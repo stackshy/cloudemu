@@ -388,7 +388,7 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkNetworkFields(w, &req) {
+	if !checkResourceName(w, req.Name) || !checkNotLegacyNetwork(w, &req) || !checkNetworkFields(w, &req) {
 		return
 	}
 
@@ -399,10 +399,10 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	cidr, tags := networkStorage(&req)
+	tags := networkTags(&req)
 
 	cfg := netdriver.VPCConfig{
-		CIDRBlock: cidr,
+		CIDRBlock: internalNetCIDR,
 		Tags:      tags,
 	}
 
@@ -425,21 +425,11 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// networkStorage derives the internal CIDR and the tag set persisted for a
-// network insert. A network with an explicit IPv4Range is a (deprecated) legacy
-// network; only those carry an IPv4Range on the wire. Auto/custom-mode networks
-// must not report one. The driver still needs a non-empty CIDR internally, so a
-// placeholder is stored but hidden from the response unless legacy.
+// networkTags derives the tag set persisted for a network insert.
 // description/routingMode/mtu have no first-class VPC slots, so they ride in
 // tags and are reconstructed on read (else Terraform shows a perpetual diff).
-func networkStorage(req *networkRequest) (cidr string, tags map[string]string) {
-	cidr = internalNetCIDR
-	tags = map[string]string{netNameTag: req.Name, createdAtTag: nowRFC3339()}
-
-	if req.IPv4Range != "" {
-		cidr = req.IPv4Range
-		tags[legacyNetTag] = trueValue
-	}
+func networkTags(req *networkRequest) map[string]string {
+	tags := map[string]string{netNameTag: req.Name, createdAtTag: nowRFC3339()}
 
 	if req.AutoCreateSubnetworks != nil && *req.AutoCreateSubnetworks {
 		tags[autoSubnetTag] = trueValue
@@ -461,7 +451,7 @@ func networkStorage(req *networkRequest) (cidr string, tags map[string]string) {
 		tags[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
 	}
 
-	return cidr, tags
+	return tags
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -1690,8 +1680,9 @@ func toNetworkResponse(info *netdriver.VPCInfo, rp gcprest.ResourcePath, host st
 		NetworkFirewallPolicyEnforcementOrder: fwPolicyOrderOr(info.Tags[netFwOrderTag]),
 	}
 
-	// IPv4Range belongs only to a legacy network; a modern auto/custom network
-	// omits it (emitting it would wrongly read as legacy and conflict with
+	// IPv4Range belongs only to a legacy network. None can be created any more,
+	// but a snapshot saved by an older version can hold one. A modern
+	// auto/custom network omits it (emitting it would wrongly read as legacy and conflict with
 	// autoCreateSubnetworks). Legacy networks predate routingConfig/mtu, so they
 	// carry neither; a modern network always reads back both, defaulting to
 	// REGIONAL routing and a 1460-byte MTU when the insert omitted them. Real

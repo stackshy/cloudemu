@@ -4,12 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 func newNetClient(t *testing.T, url string, client *http.Client) *gcpcompute.NetworksClient {
@@ -58,10 +64,8 @@ func TestSDKNetworkCreationTimestamp(t *testing.T) {
 	}
 }
 
-// TestSDKCustomModeNetworkOmitsIPv4Range covers the finding that IPv4Range was
-// always defaulted to 10.0.0.0/16 and always emitted, so a custom-mode network
-// wrongly read back as legacy. A modern (auto/custom) network must omit it; a
-// legacy network (explicit IPv4Range) must retain it.
+// TestSDKCustomModeNetworkOmitsIPv4Range checks that a custom mode network does
+// not read back with an IPv4Range, which only legacy networks have.
 func TestSDKCustomModeNetworkOmitsIPv4Range(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
@@ -82,19 +86,47 @@ func TestSDKCustomModeNetworkOmitsIPv4Range(t *testing.T) {
 	if custom.GetIPv4Range() != "" {
 		t.Errorf("custom-mode IPv4Range=%q want empty", custom.GetIPv4Range())
 	}
+}
 
-	mustInsertNetwork(t, ctx, c, &computepb.Network{
-		Name:      ptrStr("legacy-net"),
-		IPv4Range: ptrStr("192.168.0.0/16"),
-	})
+// TestLegacyNetworkInsertRejected covers networks.insert with IPv4Range: new
+// legacy networks cannot be created, whatever the subnet mode says.
+func TestLegacyNetworkInsertRejected(t *testing.T) {
+	ts := newGCPNetServer(t)
 
-	legacy, err := c.Get(ctx, &computepb.GetNetworkRequest{Project: testProject, Network: "legacy-net"})
-	if err != nil {
-		t.Fatalf("Get legacy-net: %v", err)
+	for _, mode := range []string{"", `,"autoCreateSubnetworks":true`, `,"autoCreateSubnetworks":false`} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"legacy","IPv4Range":"10.240.0.0/16"`+mode+`}`)
+		if st != 400 || !strings.Contains(errMessage(b), "'resource.IPv4Range': '10.240.0.0/16'") {
+			t.Errorf("insert%s: status %d msg %q, want 400 naming resource.IPv4Range", mode, st, errMessage(b))
+		}
+
+		st, b = rawCall(t, ts, "GET", "global/networks/legacy", "")
+		wantCode(t, "get a rejected network", st, 404, b)
 	}
 
-	if legacy.GetIPv4Range() != "192.168.0.0/16" {
-		t.Errorf("legacy IPv4Range=%q want 192.168.0.0/16", legacy.GetIPv4Range())
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"auto","autoCreateSubnetworks":true}`)
+	wantCode(t, "insert an auto mode network", st, 200, b)
+}
+
+// TestExistingLegacyNetworkKeepsIPv4Range reads a legacy network an older
+// snapshot can still hold.
+func TestExistingLegacyNetworkKeepsIPv4Range(t *testing.T) {
+	cloudP := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC}))
+	t.Cleanup(ts.Close)
+
+	_, err := cloudP.VPC.CreateVPC(projectctx.WithProject(context.Background(), testProject), netdriver.VPCConfig{
+		CIDRBlock: "192.168.0.0/16",
+		Tags:      map[string]string{netdriver.GCPNetworkNameTag: "legacy", "cloudemu:gcpLegacyNet": "true"},
+	})
+	if err != nil {
+		t.Fatalf("CreateVPC: %v", err)
+	}
+
+	st, b := rawCall(t, ts, "GET", "global/networks/legacy", "")
+	wantCode(t, "get", st, 200, b)
+
+	if b["IPv4Range"] != "192.168.0.0/16" {
+		t.Errorf("IPv4Range = %v, want 192.168.0.0/16", b["IPv4Range"])
 	}
 }
 

@@ -87,6 +87,19 @@ func cidrsOverlap(a, b *net.IPNet) bool {
 	return a.Contains(b.IP) || b.Contains(a.IP)
 }
 
+// checkNotLegacyNetwork rejects an insert with IPv4Range, the field that asks
+// for a legacy network: Google Cloud no longer creates those.
+func checkNotLegacyNetwork(w http.ResponseWriter, req *networkRequest) bool {
+	if req.IPv4Range == "" {
+		return true
+	}
+
+	writeInvalidField(w, "resource.IPv4Range", req.IPv4Range,
+		"Legacy networks can no longer be created. Set autoCreateSubnetworks to create a VPC network.")
+
+	return false
+}
+
 // checkNetworkFields validates the network body fields shared by insert and
 // patch: mtu range and routing mode.
 func checkNetworkFields(w http.ResponseWriter, req *networkRequest) bool {
