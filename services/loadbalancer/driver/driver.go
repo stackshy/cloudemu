@@ -131,6 +131,9 @@ type ListenerConfig struct {
 	SslPolicy    string
 	Certificates []Certificate
 	Tags         map[string]string
+	// MutualAuth is the optional mutual TLS (client certificate) configuration
+	// of an HTTPS listener.
+	MutualAuth *MutualAuth
 }
 
 // ListenerInfo describes a listener. See ListenerConfig for the relationship
@@ -145,6 +148,8 @@ type ListenerInfo struct {
 	SslPolicy      string
 	Certificates   []Certificate
 	Tags           map[string]string
+	// MutualAuth is the listener's mutual TLS configuration; nil when never set.
+	MutualAuth *MutualAuth
 }
 
 // Certificate is a server certificate bound to an HTTPS/TLS listener. The
@@ -280,6 +285,8 @@ type ModifyListenerInput struct {
 	DefaultActions []RuleAction
 	SslPolicy      string
 	Certificates   []Certificate
+	// MutualAuth replaces the listener's mutual TLS configuration when non-nil.
+	MutualAuth *MutualAuth
 }
 
 // LBAttributes describes configurable attributes of a load balancer.
@@ -493,3 +500,129 @@ type AccountLimit struct {
 type AccountLimitsDescriber interface {
 	DescribeAccountLimits(ctx context.Context) ([]AccountLimit, error)
 }
+
+// Mutual TLS modes of a listener (MutualAuthenticationAttributes.Mode).
+const (
+	MutualAuthOff         = "off"
+	MutualAuthPassthrough = "passthrough"
+	MutualAuthVerify      = "verify"
+)
+
+// MutualAuth is a listener's mutual TLS configuration. AdvertiseCANames is
+// "on" or "off"; AssociationStatus is "active" or "removed" and is set by the
+// provider.
+type MutualAuth struct {
+	Mode                          string
+	TrustStoreARN                 string
+	IgnoreClientCertificateExpiry bool
+	AdvertiseCANames              string
+	AssociationStatus             string
+}
+
+// Trust store statuses.
+const (
+	TrustStoreCreating = "CREATING"
+	TrustStoreActive   = "ACTIVE"
+)
+
+// TrustStore describes a mutual TLS trust store.
+type TrustStore struct {
+	Name                   string
+	ARN                    string
+	Status                 string
+	NumberOfCACertificates int
+	TotalRevokedEntries    int64
+	Tags                   map[string]string
+}
+
+// BundleSource names an S3 object ELBv2 reads a CA bundle or revocation list
+// from. Version is optional.
+type BundleSource struct {
+	Bucket  string
+	Key     string
+	Version string
+}
+
+// TrustStoreRevocation describes one revocation list of a trust store.
+type TrustStoreRevocation struct {
+	ID                     int64
+	Type                   string
+	TrustStoreARN          string
+	NumberOfRevokedEntries int64
+}
+
+// StoredObject locates the S3 object a trust store keeps as its bundle or
+// revocation list: the version observed when it was read pins the content.
+type StoredObject struct {
+	Bucket  string
+	Key     string
+	Version string
+}
+
+// TrustStoreManager is implemented by drivers that support ELBv2 trust stores
+// for mutual TLS (CreateTrustStore .. GetResourcePolicy). CA bundles and
+// revocation lists are read from S3 when created or added.
+type TrustStoreManager interface {
+	CreateTrustStore(ctx context.Context, name string, src BundleSource, tags map[string]string) (*TrustStore, error)
+	DescribeTrustStores(ctx context.Context, arns, names []string) ([]TrustStore, error)
+	ModifyTrustStore(ctx context.Context, arn string, src BundleSource) (*TrustStore, error)
+	DeleteTrustStore(ctx context.Context, arn string) error
+	GetTrustStoreBundle(ctx context.Context, arn string) (*StoredObject, error)
+
+	AddTrustStoreRevocations(ctx context.Context, arn string, srcs []BundleSource) ([]TrustStoreRevocation, error)
+	RemoveTrustStoreRevocations(ctx context.Context, arn string, ids []int64) error
+	DescribeTrustStoreRevocations(ctx context.Context, arn string, ids []int64) ([]TrustStoreRevocation, error)
+	GetTrustStoreRevocationContent(ctx context.Context, arn string, id int64) (*StoredObject, error)
+
+	DescribeTrustStoreAssociations(ctx context.Context, arn string) ([]string, error)
+	DeleteSharedTrustStoreAssociation(ctx context.Context, trustStoreARN, resourceARN string) error
+	GetResourcePolicy(ctx context.Context, resourceARN string) (string, error)
+}
+
+// ZoneCapacity is one availability zone's slice of a capacity reservation.
+type ZoneCapacity struct {
+	AvailabilityZone string
+	EffectiveUnits   float64
+	State            string // provisioned | pending | rebalancing | failed
+}
+
+// CapacityReservation is a load balancer's reserved minimum capacity.
+// MinUnits is 0 when nothing is reserved.
+type CapacityReservation struct {
+	MinUnits                  int32
+	LastModified              time.Time
+	DecreaseRequestsRemaining int32
+	Zones                     []ZoneCapacity
+}
+
+// CapacityReservationManager is implemented by drivers that support ELBv2
+// capacity (LCU) reservations. Modify takes the new minimum units, or reset to
+// clear the reservation.
+type CapacityReservationManager interface {
+	DescribeCapacityReservation(ctx context.Context, lbARN string) (*CapacityReservation, error)
+	ModifyCapacityReservation(ctx context.Context, lbARN string, minUnits *int32, reset bool) (*CapacityReservation, error)
+}
+
+// ELBv2 error codes for trust stores and capacity reservations, carried by
+// CodedError.
+const (
+	ErrCodeTrustStoreNotFound            = "TrustStoreNotFound"
+	ErrCodeTrustStoreInUse               = "TrustStoreInUse"
+	ErrCodeTrustStoreNotReady            = "TrustStoreNotReady"
+	ErrCodeDuplicateTrustStoreName       = "DuplicateTrustStoreName"
+	ErrCodeTooManyTrustStores            = "TooManyTrustStores"
+	ErrCodeCaBundleNotFound              = "CaCertificatesBundleNotFound"
+	ErrCodeInvalidCaBundle               = "InvalidCaCertificatesBundle"
+	ErrCodeInvalidRevocationContent      = "InvalidRevocationContent"
+	ErrCodeRevocationContentNotFound     = "RevocationContentNotFound"
+	ErrCodeRevocationIDNotFound          = "RevocationIdNotFound"
+	ErrCodeTooManyRevocationEntries      = "TooManyTrustStoreRevocationEntries"
+	ErrCodeAssociationNotFound           = "AssociationNotFound"
+	ErrCodeDeleteAssociationSameAccount  = "DeleteAssociationSameAccount"
+	ErrCodeResourceNotFound              = "ResourceNotFound"
+	ErrCodeCapacityUnitsLimitExceeded    = "CapacityUnitsLimitExceeded"
+	ErrCodeCapacityReservationPending    = "CapacityReservationPending"
+	ErrCodeCapacityDecreaseLimitExceeded = "CapacityDecreaseRequestLimitExceeded"
+	ErrCodeInvalidConfigurationRequest   = "InvalidConfigurationRequest"
+	ErrCodeLoadBalancerNotFound          = "LoadBalancerNotFound"
+)

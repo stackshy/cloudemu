@@ -39,6 +39,15 @@ AccountLimitsDescriber is implemented by drivers that report the account
 | --- | --- |
 | `DescribeAccountLimits` |  |
 
+### CapacityReservationManager
+
+CapacityReservationManager is implemented by drivers that support ELBv2
+
+| Operation | Description |
+| --- | --- |
+| `DescribeCapacityReservation` |  |
+| `ModifyCapacityReservation` |  |
+
 ### IPAddressTypeSetter
 
 IPAddressTypeSetter is implemented by drivers that can change the IP address
@@ -132,6 +141,25 @@ TargetGroupModifier is implemented by drivers that can apply a partial
 | Operation | Description |
 | --- | --- |
 | `ModifyTargetGroup` |  |
+
+### TrustStoreManager
+
+TrustStoreManager is implemented by drivers that support ELBv2 trust stores
+
+| Operation | Description |
+| --- | --- |
+| `AddTrustStoreRevocations` |  |
+| `CreateTrustStore` |  |
+| `DeleteSharedTrustStoreAssociation` |  |
+| `DeleteTrustStore` |  |
+| `DescribeTrustStoreAssociations` |  |
+| `DescribeTrustStoreRevocations` |  |
+| `DescribeTrustStores` |  |
+| `GetResourcePolicy` |  |
+| `GetTrustStoreBundle` |  |
+| `GetTrustStoreRevocationContent` |  |
+| `ModifyTrustStore` |  |
+| `RemoveTrustStoreRevocations` |  |
 
 ## Not in scope
 
