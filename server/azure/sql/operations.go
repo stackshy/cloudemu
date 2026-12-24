@@ -146,7 +146,7 @@ func (h *Handler) listServers(w http.ResponseWriter, r *http.Request, rp *azurea
 	out := make([]armServer, 0, len(clusters))
 
 	for i := range clusters {
-		if !visible(clusters[i].Scope, rp) {
+		if !clusters[i].Scope.VisibleIn(requestScope(rp)) {
 			continue
 		}
 

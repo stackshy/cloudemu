@@ -20,21 +20,6 @@ func requestScope(rp *azurearm.ResourcePath) scope.Scope {
 	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
 }
 
-// visible reports whether a resource of owner is reachable under rp. An owner
-// that was never recorded (portable API, older snapshot) is reachable from
-// every group.
-func visible(owner scope.Scope, rp *azurearm.ResourcePath) bool {
-	if owner.IsZero() {
-		return true
-	}
-
-	if rp.ResourceGroup == "" {
-		return strings.EqualFold(owner.Subscription, rp.Subscription)
-	}
-
-	return owner.InResourceGroup(rp.Subscription, rp.ResourceGroup)
-}
-
 // ownPath returns rp naming the item itself, for a list entry: a list path has
 // no resource name, and on a subscription list no resource group.
 func ownPath(rp *azurearm.ResourcePath, owner scope.Scope, name string) *azurearm.ResourcePath {
@@ -56,7 +41,7 @@ func (h *Handler) findServer(r *http.Request, rp *azurearm.ResourcePath) (*rdsdr
 		return nil, err
 	}
 
-	if len(clusters) == 0 || !visible(clusters[0].Scope, rp) {
+	if len(clusters) == 0 || !clusters[0].Scope.VisibleIn(requestScope(rp)) {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", rp.ResourceName)
 	}
 

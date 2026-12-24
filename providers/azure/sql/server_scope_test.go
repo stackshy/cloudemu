@@ -138,3 +138,14 @@ func TestConcurrentCreatesHaveOneOwner(t *testing.T) {
 	wg.Wait()
 	assertEqual(t, int32(1), wins.Load())
 }
+
+// A server from an older snapshot keeps a name that a new server cannot take.
+func TestOldServerNameStillUpdates(t *testing.T) {
+	m := newTestMock()
+	m.clusters.Set("OldName", rdsdriver.Cluster{ID: "OldName"})
+
+	_, err := m.CreateCluster(context.Background(), rdsdriver.ClusterConfig{ID: "OldName"})
+	if !cerrors.IsAlreadyExists(err) {
+		t.Errorf("create on an existing server = %v, want AlreadyExists", err)
+	}
+}

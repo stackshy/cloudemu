@@ -512,19 +512,20 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		return nil, cerrors.New(cerrors.InvalidArgument, "server name is required")
 	}
 
-	if !validServerName(cfg.ID) {
-		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidServerName, invalidNameMessage)
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if existing, ok := m.clusters.Get(cfg.ID); ok {
-		if !inScope(existing.Scope, cfg.Scope) {
+		if !existing.Scope.VisibleIn(cfg.Scope) {
 			return nil, nameTaken(cfg.ID + serverDomain)
 		}
 
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Azure SQL server %q already exists", cfg.ID)
+	}
+
+	// Checked for new servers only: an older snapshot can hold other names.
+	if !validServerName(cfg.ID) {
+		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidServerName, invalidNameMessage)
 	}
 
 	cluster := rdsdriver.Cluster{
@@ -603,7 +604,7 @@ func (m *Mock) ModifyClusterInScope(
 	defer m.mu.Unlock()
 
 	cluster, ok := m.clusters.Get(id)
-	if !ok || !inScope(cluster.Scope, filter) {
+	if !ok || !cluster.Scope.VisibleIn(filter) {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 
@@ -647,7 +648,7 @@ func (m *Mock) DeleteClusterInScope(_ context.Context, id string, filter scope.S
 	defer m.mu.Unlock()
 
 	cluster, ok := m.clusters.Get(id)
-	if !ok || !inScope(cluster.Scope, filter) {
+	if !ok || !cluster.Scope.VisibleIn(filter) {
 		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 

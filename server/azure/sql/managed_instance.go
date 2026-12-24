@@ -104,7 +104,7 @@ func findManagedInstance(
 		return nil, err
 	}
 
-	if !visible(out.Scope, rp) {
+	if !out.Scope.VisibleIn(requestScope(rp)) {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", rp.ResourceName)
 	}
 
@@ -281,7 +281,7 @@ func (*Handler) listManagedInstances(
 
 	out := make([]armManagedInstance, 0, len(items))
 	for i := range items {
-		if visible(items[i].Scope, rp) {
+		if items[i].Scope.VisibleIn(requestScope(rp)) {
 			out = append(out, toARMManagedInstance(&items[i], ownPath(rp, items[i].Scope, items[i].Name)))
 		}
 	}

@@ -51,7 +51,7 @@ func (m *Mock) CreateManagedInstance(
 	defer m.mu.Unlock()
 
 	if existing, ok := m.managedInstances.Get(cfg.Name); ok {
-		if !inScope(existing.Scope, cfg.Scope) {
+		if !existing.Scope.VisibleIn(cfg.Scope) {
 			return nil, nameTaken(cfg.Name + managedInstanceDomain)
 		}
 
@@ -120,7 +120,7 @@ func (m *Mock) UpdateManagedInstance(
 	defer m.mu.Unlock()
 
 	mi, ok := m.managedInstances.Get(cfg.Name)
-	if !ok || !inScope(mi.Scope, cfg.Scope) {
+	if !ok || !mi.Scope.VisibleIn(cfg.Scope) {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", cfg.Name)
 	}
 
@@ -201,7 +201,7 @@ func (m *Mock) DeleteManagedInstanceInScope(_ context.Context, name string, filt
 	defer m.mu.Unlock()
 
 	mi, ok := m.managedInstances.Get(name)
-	if !ok || !inScope(mi.Scope, filter) {
+	if !ok || !mi.Scope.VisibleIn(filter) {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
 

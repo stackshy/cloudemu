@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -26,13 +25,6 @@ var (
 	_ rdsdriver.ScopedManagedInstances = (*Mock)(nil)
 	_ rdsdriver.ServerNameChecker      = (*Mock)(nil)
 )
-
-// inScope reports whether a resource recorded under owner is visible to filter.
-// Resource group names ignore case. An empty side matches everything: it is a
-// portable API call, or a resource whose group was never recorded.
-func inScope(owner, filter scope.Scope) bool {
-	return owner.IsZero() || filter.IsZero() || owner.InResourceGroup(filter.Subscription, filter.ResourceGroup)
-}
 
 // nameTaken is the error for a name another resource group already uses. Server
 // names are DNS names, so they are unique across Azure.
