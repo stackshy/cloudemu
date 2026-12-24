@@ -3,14 +3,12 @@
 // roles, roles.queryGrantableRoles, permissions.queryTestablePermissions and
 // the permission validation of custom role create and patch.
 //
-// The catalog holds the commonly used roles with a representative permission
-// list per role, not Google's full set of several thousand permissions.
+// The data comes from Google's published IAM reference: permissions.txt from the
+// custom role support levels, roles.txt from the predefined role tables.
 package catalog
 
 import (
-	"regexp"
 	"sort"
-	"strings"
 	"sync"
 )
 
@@ -23,8 +21,9 @@ const (
 	StageBeta = "BETA"
 )
 
-// permissionShape is the {service}.{resource}.{verb} form of a permission.
-var permissionShape = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*){2,}$`)
+// supportNone is the custom role support level of a permission that no custom
+// role may include. The other levels, SUPPORTED and TESTING, may be included.
+const supportNone = "NOT_SUPPORTED"
 
 // Role is one predefined role.
 type Role struct {
@@ -40,6 +39,9 @@ type Permission struct {
 	Name  string
 	Title string
 	Stage string
+	// Support is the customRolesSupportLevel: SUPPORTED, TESTING or
+	// NOT_SUPPORTED.
+	Support string
 }
 
 // Lookup returns the predefined role named name ("roles/viewer").
@@ -62,14 +64,13 @@ func Roles() []Role {
 	return out
 }
 
-// Permissions returns the union of every predefined role's permissions,
-// sorted, as testable permissions.
+// Permissions returns every documented permission sorted by name.
 func Permissions() []Permission {
-	names := permissionSet()
-	out := make([]Permission, 0, len(names))
+	t := permissions().byName
+	out := make([]Permission, 0, len(t))
 
-	for n := range names {
-		out = append(out, Permission{Name: n, Title: n, Stage: StageGA})
+	for _, p := range t {
+		out = append(out, p)
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -77,21 +78,10 @@ func Permissions() []Permission {
 	return out
 }
 
-// Valid reports whether p is a permission a custom role may include. A
-// permission is accepted when a predefined role carries it, or when it has the
-// {service}.{resource}.{verb} shape of a known Google Cloud service.
+// Valid reports whether p is a permission a custom role may include.
 func Valid(p string) bool {
-	if permissionSet()[p] {
-		return true
-	}
-
-	if !permissionShape.MatchString(p) {
-		return false
-	}
-
-	service, _, _ := strings.Cut(p, ".")
-
-	return knownServices()[service]
+	perm, ok := permissions().byName[p]
+	return ok && perm.Support != supportNone
 }
 
 // Held returns the permissions the predefined role name grants, or nil when
@@ -106,29 +96,6 @@ func Held(name string) []string {
 }
 
 var (
-	roleTable     = sync.OnceValue(buildRoles)    //nolint:gochecknoglobals // immutable catalog, built once
-	permissionSet = sync.OnceValue(buildPerms)    //nolint:gochecknoglobals // immutable catalog, built once
-	knownServices = sync.OnceValue(buildServices) //nolint:gochecknoglobals // immutable catalog, built once
+	roleTable   = sync.OnceValue(buildRoles)       //nolint:gochecknoglobals // immutable catalog, built once
+	permissions = sync.OnceValue(buildPermissions) //nolint:gochecknoglobals // immutable catalog, built once
 )
-
-func buildPerms() map[string]bool {
-	out := map[string]bool{}
-
-	for _, r := range roleTable() {
-		for _, p := range r.Permissions {
-			out[p] = true
-		}
-	}
-
-	return out
-}
-
-func buildServices() map[string]bool {
-	out := map[string]bool{}
-
-	for _, s := range strings.Fields(serviceNames) {
-		out[s] = true
-	}
-
-	return out
-}

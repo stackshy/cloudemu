@@ -2,6 +2,7 @@ package iam_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -45,15 +46,15 @@ func TestPredefinedRoleListViewAndPaging(t *testing.T) {
 		}
 	}
 
-	seen := map[string]bool{}
+	seen := map[string][]string{}
 
 	err = svc.Roles.List().PageSize(7).View("FULL").Pages(context.Background(), func(p *iamv1.ListRolesResponse) error {
 		for _, r := range p.Roles {
-			if seen[r.Name] || len(r.IncludedPermissions) == 0 {
-				t.Errorf("duplicate or empty FULL role %s", r.Name)
+			if _, dup := seen[r.Name]; dup {
+				t.Errorf("duplicate FULL role %s", r.Name)
 			}
 
-			seen[r.Name] = true
+			seen[r.Name] = r.IncludedPermissions
 		}
 
 		return nil
@@ -63,8 +64,9 @@ func TestPredefinedRoleListViewAndPaging(t *testing.T) {
 	}
 
 	for _, want := range []string{"roles/owner", "roles/editor", "roles/viewer", "roles/iam.serviceAccountUser"} {
-		if !seen[want] {
-			t.Errorf("catalog is missing %s", want)
+		perms, ok := seen[want]
+		if !ok || len(perms) == 0 {
+			t.Errorf("catalog is missing or has empty permissions for %s (present=%v, len=%d)", want, ok, len(perms))
 		}
 	}
 }
@@ -73,37 +75,60 @@ func TestQueryGrantableRolesIncludesCustomRoles(t *testing.T) {
 	svc := newSDKService(t)
 	createMaskRole(t, svc, "projects/"+testProject)
 
-	res, err := svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{
-		FullResourceName: "//cloudresourcemanager.googleapis.com/projects/" + testProject,
-		PageSize:         2000,
-	}).Do()
-	if err != nil {
-		t.Fatalf("queryGrantableRoles: %v", err)
-	}
-
 	names := map[string]bool{}
-	for _, r := range res.Roles {
-		names[r.Name] = true
+	pageToken := ""
+
+	for {
+		res, err := svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{
+			FullResourceName: "//cloudresourcemanager.googleapis.com/projects/" + testProject,
+			PageSize:         2000,
+			PageToken:        pageToken,
+		}).Do()
+		if err != nil {
+			t.Fatalf("queryGrantableRoles: %v", err)
+		}
+
+		for _, r := range res.Roles {
+			names[r.Name] = true
+		}
+
+		if res.NextPageToken == "" {
+			break
+		}
+
+		pageToken = res.NextPageToken
 	}
 
 	if !names["roles/viewer"] || !names["projects/"+testProject+"/roles/maskRole"] {
-		t.Fatalf("grantable roles = %v", names)
+		t.Fatalf("grantable roles missing viewer or maskRole (total %d)", len(names))
 	}
 
-	other, err := svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{
-		FullResourceName: "//cloudresourcemanager.googleapis.com/projects/someone-else",
-	}).Do()
-	if err != nil {
-		t.Fatalf("queryGrantableRoles other: %v", err)
-	}
+	pageToken = ""
 
-	for _, r := range other.Roles {
-		if strings.HasPrefix(r.Name, "projects/") {
-			t.Fatalf("custom role of another project leaked: %s", r.Name)
+	for {
+		other, err := svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{
+			FullResourceName: "//cloudresourcemanager.googleapis.com/projects/someone-else",
+			PageSize:         2000,
+			PageToken:        pageToken,
+		}).Do()
+		if err != nil {
+			t.Fatalf("queryGrantableRoles other: %v", err)
 		}
+
+		for _, r := range other.Roles {
+			if strings.HasPrefix(r.Name, "projects/") {
+				t.Fatalf("custom role of another project leaked: %s", r.Name)
+			}
+		}
+
+		if other.NextPageToken == "" {
+			break
+		}
+
+		pageToken = other.NextPageToken
 	}
 
-	_, err = svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{}).Do()
+	_, err := svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{}).Do()
 	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
 }
 
@@ -242,5 +267,138 @@ func TestOrganizationRoleParityWithProjectRoles(t *testing.T) {
 	list, err := svc.Organizations.Roles.List(parent).ShowDeleted(true).Do()
 	if err != nil || len(list.Roles) != 1 || !list.Roles[0].Deleted {
 		t.Fatalf("org showDeleted = %+v, err %v", list, err)
+	}
+}
+
+// TestCustomRoleValidatesExactPermissions pins GCP-055: a custom role accepts
+// exactly the permissions Google lists as SUPPORTED or TESTING.
+func TestCustomRoleValidatesExactPermissions(t *testing.T) {
+	svc := newSDKService(t)
+	org, project := "organizations/845301245771", "projects/"+testProject
+
+	create := func(parent, id, perm string) error {
+		req := &iamv1.CreateRoleRequest{
+			RoleId: id,
+			Role:   &iamv1.Role{Title: "Archive viewer", IncludedPermissions: []string{perm}, Stage: "GA"},
+		}
+
+		if parent == org {
+			_, err := svc.Organizations.Roles.Create(parent, req).Do()
+			return err
+		}
+
+		_, err := svc.Projects.Roles.Create(parent, req).Do()
+
+		return err
+	}
+
+	for i, perm := range []string{
+		"cloudoptimization.operations.get",
+		"iam.googleapis.com/denypolicies.get",
+		"iam.denypolicies.get",
+		"agentregistry.aiApplications.createPolicyBinding", // TESTING
+	} {
+		for _, parent := range []string{org, project} {
+			if err := create(parent, fmt.Sprintf("good_%d", i), perm); err != nil {
+				t.Errorf("%s in %s: %v", perm, parent, err)
+			}
+		}
+	}
+
+	for _, perm := range []string{"iam.denypolicies.create", "iam.googleapis.com/denypolicies.create", "storage.objects.geet"} {
+		for _, parent := range []string{org, project} {
+			err := create(parent, "bad_role", perm)
+			if err == nil {
+				t.Fatalf("%s in %s was accepted", perm, parent)
+			}
+
+			requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
+
+			if !strings.Contains(err.Error(), perm) {
+				t.Errorf("error does not name %s: %v", perm, err)
+			}
+		}
+	}
+}
+
+// TestQueryTestablePermissionsSupportLevels pins GCP-055: the support level of
+// a permission matches what custom role creation accepts.
+func TestQueryTestablePermissionsSupportLevels(t *testing.T) {
+	svc := newSDKService(t)
+	levels := map[string]string{}
+
+	err := svc.Permissions.QueryTestablePermissions(&iamv1.QueryTestablePermissionsRequest{
+		FullResourceName: "//cloudresourcemanager.googleapis.com/projects/" + testProject,
+		PageSize:         1000,
+	}).Pages(context.Background(), func(p *iamv1.QueryTestablePermissionsResponse) error {
+		for _, perm := range p.Permissions {
+			levels[perm.Name] = perm.CustomRolesSupportLevel
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("queryTestablePermissions: %v", err)
+	}
+
+	for perm, want := range map[string]string{
+		"storage.objects.get":                              "SUPPORTED",
+		"iam.denypolicies.create":                          "NOT_SUPPORTED",
+		"agentregistry.aiApplications.createPolicyBinding": "TESTING",
+	} {
+		if levels[perm] != want {
+			t.Errorf("%s support level = %q, want %q", perm, levels[perm], want)
+		}
+	}
+}
+
+// TestPredefinedRolesMatchGoogle pins GCP-075 and GCP-076: the documented
+// predefined roles exist, in get and list, with their full permissions.
+func TestPredefinedRolesMatchGoogle(t *testing.T) {
+	svc := newSDKService(t)
+
+	listed := map[string]bool{}
+
+	err := svc.Roles.List().PageSize(1000).Pages(context.Background(), func(p *iamv1.ListRolesResponse) error {
+		for _, r := range p.Roles {
+			listed[r.Name] = true
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+
+	for name, title := range map[string]string{
+		"roles/iam.securityReviewer":     "Security Reviewer",
+		"roles/iam.securityAdmin":        "Security Admin",
+		"roles/iam.serviceAccountViewer": "View Service Accounts",
+		"roles/admin":                    "Admin",
+		"roles/writer":                   "Writer",
+		"roles/reader":                   "Reader",
+	} {
+		got, gerr := svc.Roles.Get(name).Do()
+		if gerr != nil {
+			t.Errorf("get %s: %v", name, gerr)
+			continue
+		}
+
+		if got.Title != title || len(got.IncludedPermissions) == 0 || !listed[name] {
+			t.Errorf("%s: title %q, %d permissions, listed %v", name, got.Title, len(got.IncludedPermissions), listed[name])
+		}
+	}
+
+	viewer, err := svc.Roles.Get("roles/storage.objectViewer").Do()
+	if err != nil {
+		t.Fatalf("get objectViewer: %v", err)
+	}
+
+	want := []string{
+		"resourcemanager.projects.get", "resourcemanager.projects.list", "storage.folders.get", "storage.folders.list",
+		"storage.managedFolders.get", "storage.managedFolders.list", "storage.objects.get", "storage.objects.list",
+	}
+	if !slices.Equal(viewer.IncludedPermissions, want) {
+		t.Errorf("objectViewer permissions = %v, want %v", viewer.IncludedPermissions, want)
 	}
 }
