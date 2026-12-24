@@ -127,6 +127,7 @@ func nameTasks(exec *driver.Execution) {
 	for i := range exec.Tasks {
 		t := &exec.Tasks[i]
 		t.Name = exec.Name + "-" + strconv.Itoa(t.Index)
+
 		if t.UID == "" {
 			t.UID = idgen.UUID()
 		}

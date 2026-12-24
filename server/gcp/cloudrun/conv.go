@@ -60,6 +60,7 @@ func toDriverPorts(in []containerPort) []driver.ContainerPort {
 	}
 
 	out := make([]driver.ContainerPort, 0, len(in))
+
 	for _, p := range in {
 		port := defaultPort
 		if p.ContainerPort != nil {

@@ -492,8 +492,10 @@ func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath
 }
 
 func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPath) {
+	job := p.jobName(p.name)
+
 	listPaged(w, r,
-		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), p.jobName(p.name)) },
+		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), job) },
 		func(e *driver.Execution) executionResource { return toExecutionResource(e, p) },
 		func(items []executionResource, next string) listExecutionsResponse {
 			return listExecutionsResponse{Executions: items, NextPageToken: next}

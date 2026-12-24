@@ -46,6 +46,30 @@ func (m *Mock) newRef(ctx context.Context, name, project, location string) resou
 	return ref
 }
 
+// addresses reports whether r, whose project and location may be empty, names
+// the resource at.
+func (r resourceRef) addresses(at resourceRef) bool {
+	return at.id == r.id && (r.project == "" || at.project == r.project) &&
+		(r.location == "" || at.location == r.location)
+}
+
+// bareIDRank orders the resources a bare id matches: the default project counts
+// more than the default region.
+func (m *Mock) bareIDRank(at resourceRef) int {
+	const projectRank, regionRank = 2, 1
+
+	rank := 0
+	if at.project == m.opts.ProjectID {
+		rank += projectRank
+	}
+
+	if at.location == regionOrDefault("") {
+		rank += regionRank
+	}
+
+	return rank
+}
+
 // resolve finds the key among keys that ref addresses, or the key a new
 // resource of that name would get when there is none. A full name matches
 // exactly. A bare id, from the Go API or a request that names no region,
@@ -62,27 +86,15 @@ func (m *Mock) resolve(ctx context.Context, keys []string, ref resourceRef) stri
 
 	slices.Sort(keys)
 
-	const projectRank, regionRank = 2, 1
-
 	best, bestRank := "", -1
 
 	for _, key := range keys {
 		at := splitKey(key)
-		if at.id != ref.id || (ref.project != "" && at.project != ref.project) ||
-			(ref.location != "" && at.location != ref.location) {
+		if !ref.addresses(at) {
 			continue
 		}
 
-		rank := 0
-		if at.project == m.opts.ProjectID {
-			rank += projectRank
-		}
-
-		if at.location == regionOrDefault("") {
-			rank += regionRank
-		}
-
-		if rank > bestRank {
+		if rank := m.bareIDRank(at); rank > bestRank {
 			best, bestRank = key, rank
 		}
 	}

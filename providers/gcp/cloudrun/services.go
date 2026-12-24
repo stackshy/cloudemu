@@ -31,6 +31,7 @@ const (
 func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
 	name := ref.id
+
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
 	}

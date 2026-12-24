@@ -86,6 +86,7 @@ func New(opts *config.Options) *Mock {
 func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
 	name := ref.id
+
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}

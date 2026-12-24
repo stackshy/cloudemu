@@ -183,9 +183,9 @@ func (m *Mock) stamp(event *ebdriver.Event) {
 }
 
 // dispatchDestination routes one event to the destination of a trigger in
-// project, reporting
-// whether it was accepted. A nil peer, and the GKE and Workflows destinations,
-// which have no runtime to receive the event, count as accepted.
+// project, reporting whether it was accepted. A nil peer, and the GKE and
+// Workflows destinations, which have no runtime to receive the event, count as
+// accepted.
 func (m *Mock) dispatchDestination(
 	ctx context.Context, project string, dest *triggerDestination, event *ebdriver.Event,
 ) bool {

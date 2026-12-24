@@ -162,9 +162,9 @@ type WorkflowResolver interface {
 const workflowNameParts = 6
 
 // validateDestination checks that dest of a trigger in project names an
-// existing Cloud Run service, Cloud Function or workflow, as Eventarc does when a trigger is created or
-// updated. A resolver left unwired (a standalone package server without the
-// peer service) skips its half of the check.
+// existing Cloud Run service, Cloud Function or workflow, as Eventarc does when
+// a trigger is created or updated. A resolver left unwired (a standalone package
+// server without the peer service) skips its half of the check.
 func (h *Handler) validateDestination(ctx context.Context, project string, dest *destinationJSON) error {
 	if err := validateDestinationShape(dest); err != nil {
 		return err
