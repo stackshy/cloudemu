@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
@@ -63,18 +64,20 @@ func (e engineEstimator) Estimate(ctx context.Context) ([]cost.Line, float64, er
 
 // Handler serves Cost Management query requests over a cost Estimator.
 type Handler struct {
-	est Estimator
+	est   Estimator
+	clock config.Clock
 }
 
 // New returns a Cost Management handler backed by inv (the provider's resource
-// discovery engine). Returns nil when inv is nil so the caller can skip
-// registration, matching the other discovery-backed Azure handlers.
-func New(inv cost.Inventory) *Handler {
+// discovery engine). clock dates the query's timeframe. Returns nil when inv is
+// nil so the caller can skip registration, matching the other discovery-backed
+// Azure handlers.
+func New(inv cost.Inventory, clock config.Clock) *Handler {
 	if inv == nil {
 		return nil
 	}
 
-	return &Handler{est: engineEstimator{inv: inv}}
+	return &Handler{est: engineEstimator{inv: inv}, clock: clock}
 }
 
 // Matches accepts POST requests whose path ends with the Cost Management query
@@ -102,7 +105,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	columns, rows := shape(&def, lines)
+	columns, rows := shape(&def, lines, h.clock.Now().UTC())
 
 	scope := strings.TrimSuffix(r.URL.Path, pathSuffix)
 

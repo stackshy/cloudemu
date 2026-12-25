@@ -4,6 +4,7 @@ package virtualmachines
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -125,6 +126,16 @@ func (a *API) AllProximityPlacementGroups(ctx context.Context) ([]driver.AzurePr
 		func(ctx context.Context) ([]driver.AzureProximityPlacementGroup, error) {
 			return a.Mock.AllProximityPlacementGroups(ctx)
 		})
+}
+
+func (a *API) AssessPatches(ctx context.Context, instanceID string) (time.Time, error) {
+	if a.chain == nil {
+		return a.Mock.AssessPatches(ctx, instanceID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AssessPatches", CanFail: true},
+		func() map[string]any { return map[string]any{"instanceID": instanceID} },
+		func(ctx context.Context) (time.Time, error) { return a.Mock.AssessPatches(ctx, instanceID) })
 }
 
 func (a *API) AttachVolume(ctx context.Context, volumeID string, instanceID string, device string) error {

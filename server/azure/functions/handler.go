@@ -24,7 +24,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
@@ -1021,7 +1020,7 @@ func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *azf
 			ServerFarmID:        serverFarmID,
 			HTTPSOnly:           httpsOnly,
 			Reserved:            reserved,
-			LastModifiedTimeUtc: time.Now().UTC().Format(time.RFC3339),
+			LastModifiedTimeUtc: info.LastModified,
 		},
 	}
 }

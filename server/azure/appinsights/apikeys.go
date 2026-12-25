@@ -59,12 +59,9 @@ func (h *Handler) createAPIKey(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	cid := componentID(rp)
-	keyID := azurearm.ETag("appinsights-apikey", cid, req.Name, nowISO8601())
 
 	key, err := h.store.CreateAPIKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName, cid, &aiprov.APIKey{
-		ID:                    cid + "/apikeys/" + keyID,
 		Name:                  req.Name,
-		CreatedDate:           nowISO8601(),
 		LinkedReadProperties:  req.LinkedReadProperties,
 		LinkedWriteProperties: req.LinkedWriteProperties,
 	})

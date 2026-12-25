@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -56,6 +57,9 @@ type roleData struct {
 	Path                string
 	AssumeRolePolicyDoc string
 	Tags                map[string]string
+	// CreatedAt is the write time, with sub-second precision so two writes in
+	// one second differ (azurerm waits for a role's updatedOn to move).
+	CreatedAt string
 }
 
 type policyData struct {
@@ -206,6 +210,7 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		Path:                path,
 		AssumeRolePolicyDoc: cfg.AssumeRolePolicyDoc,
 		Tags:                tags,
+		CreatedAt:           m.opts.Clock.Now().UTC().Format(time.RFC3339Nano),
 	}
 	m.roles.Set(cfg.Name, r)
 
@@ -1200,6 +1205,7 @@ func toRoleInfo(r *roleData) driver.RoleInfo {
 		ARN:                 r.ARN,
 		Path:                r.Path,
 		AssumeRolePolicyDoc: r.AssumeRolePolicyDoc,
+		CreatedAt:           r.CreatedAt,
 		Tags:                copyTags(r.Tags),
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
@@ -95,16 +94,13 @@ func (h *Handler) createOrUpdateRoleDefinition(
 		return
 	}
 
-	// Sub-second precision: azurerm waits for updatedOn to move after an
-	// update, so two writes in the same second must still differ.
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	props.UpdatedOn = now
-
-	// Preserve the original createdOn across updates: a PUT to an existing role
-	// definition is an update, and real Azure keeps the first-create timestamp
-	// in properties.createdOn while advancing updatedOn. Fresh creates fall back
-	// to "now".
-	props.CreatedOn = h.priorCreatedOn(r.Context(), id, now)
+	// updatedOn is the provider's write time, overlaid on read. Preserve the
+	// original createdOn across updates: a PUT to an existing role definition is
+	// an update, and real Azure keeps the first-create timestamp in
+	// properties.createdOn while advancing updatedOn. A fresh create leaves it
+	// empty, so reads take the write time.
+	props.UpdatedOn = ""
+	props.CreatedOn = h.priorCreatedOn(r.Context(), id)
 
 	propsJSON, err := json.Marshal(props)
 	if err != nil {
@@ -125,10 +121,13 @@ func (h *Handler) createOrUpdateRoleDefinition(
 	// only 201 Created as success (per the Azure REST API spec for this
 	// specific endpoint, unlike e.g. managedClusters which returns 200 on
 	// update). So we always return 201 regardless of create-vs-update.
-	if err := h.upsertRole(r.Context(), scope, id, string(propsJSON)); err != nil {
+	info, err := h.upsertRole(r.Context(), scope, id, string(propsJSON))
+	if err != nil {
 		writeCErr(w, err)
 		return
 	}
+
+	overlayRoleTimes(&props, info)
 
 	writeARMJSON(w, http.StatusCreated,
 		buildRoleDefinitionEnvelope(scope, id, &props))
@@ -136,36 +135,33 @@ func (h *Handler) createOrUpdateRoleDefinition(
 
 // upsertRole creates the role, replacing an existing one stored under the same
 // id (see the caveat on createOrUpdateRoleDefinition).
-func (h *Handler) upsertRole(ctx context.Context, scope, id, propsJSON string) error {
+func (h *Handler) upsertRole(ctx context.Context, scope, id, propsJSON string) (*iamdriver.RoleInfo, error) {
 	cfg := iamdriver.RoleConfig{Name: id, AssumeRolePolicyDoc: propsJSON, Path: scope}
 
-	_, err := h.iam.CreateRole(ctx, cfg)
+	info, err := h.iam.CreateRole(ctx, cfg)
 	if err == nil || !cerrors.IsAlreadyExists(err) {
-		return err
+		return info, err
 	}
 
 	if delErr := h.iam.DeleteRole(ctx, id); delErr != nil {
-		return delErr
+		return nil, delErr
 	}
 
-	_, err = h.iam.CreateRole(ctx, cfg)
-
-	return err
+	return h.iam.CreateRole(ctx, cfg)
 }
 
 // priorCreatedOn returns the createdOn timestamp of an already-stored role
-// definition with the given id, or fallback when there is no prior definition
-// (or it carried no timestamp). This keeps the first-create timestamp stable
-// across subsequent update PUTs.
-func (h *Handler) priorCreatedOn(ctx context.Context, id, fallback string) string {
+// definition with the given id, or "" when there is no prior definition. This
+// keeps the first-create timestamp stable across subsequent update PUTs.
+func (h *Handler) priorCreatedOn(ctx context.Context, id string) string {
 	existing, err := h.iam.GetRole(ctx, id)
 	if err != nil {
-		return fallback
+		return ""
 	}
 
-	prior, perr := decodeRoleProperties(existing.AssumeRolePolicyDoc)
-	if perr != nil || prior.CreatedOn == "" {
-		return fallback
+	prior, perr := roleProperties(existing)
+	if perr != nil {
+		return ""
 	}
 
 	return prior.CreatedOn
@@ -195,7 +191,7 @@ func (h *Handler) getRoleDefinition(w http.ResponseWriter, r *http.Request, scop
 
 	scope = normalizeScope(role.Path)
 
-	props, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
+	props, perr := roleProperties(role)
 	if perr != nil {
 		writeARMError(w, http.StatusInternalServerError, "InternalError",
 			"could not decode stored role definition: "+perr.Error())
@@ -233,7 +229,7 @@ func (h *Handler) listRoleDefinitions(w http.ResponseWriter, r *http.Request, sc
 			continue
 		}
 
-		props, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
+		props, perr := roleProperties(role)
 		if perr != nil || !filter.matches(&props) {
 			continue
 		}
@@ -289,7 +285,7 @@ func (h *Handler) deleteRoleDefinition(w http.ResponseWriter, r *http.Request, i
 
 	priorScope := normalizeScope(role.Path)
 
-	priorProps, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
+	priorProps, perr := roleProperties(role)
 	if perr != nil {
 		writeARMError(w, http.StatusInternalServerError, "InternalError",
 			"could not decode stored role definition: "+perr.Error())
@@ -715,7 +711,7 @@ func (h *Handler) lookupRoleDefinition(ctx context.Context, roleDefinitionID str
 		return roleDefinitionProperties{}, false
 	}
 
-	props, err := decodeRoleProperties(role.AssumeRolePolicyDoc)
+	props, err := roleProperties(role)
 	if err != nil {
 		return roleDefinitionProperties{}, false
 	}
@@ -739,21 +735,38 @@ func roleDefinitionGUID(roleDefinitionID string) string {
 	return trimmed
 }
 
-// decodeRoleProperties extracts the properties JSON we stashed in
-// AssumeRolePolicyDoc during create. Empty doc returns a zero-value
-// properties struct so listing pre-existing driver roles (created via the
-// portable API rather than this handler) doesn't surface as an error.
-func decodeRoleProperties(doc string) (roleDefinitionProperties, error) {
-	if doc == "" {
-		return roleDefinitionProperties{}, nil
+// roleProperties extracts the properties JSON we stashed in
+// AssumeRolePolicyDoc during create, with the provider's write time as
+// updatedOn. Empty doc returns a properties struct with only the times so
+// listing pre-existing driver roles (created via the portable API rather than
+// this handler) doesn't surface as an error.
+func roleProperties(role *iamdriver.RoleInfo) (roleDefinitionProperties, error) {
+	var props roleDefinitionProperties
+
+	if role.AssumeRolePolicyDoc != "" {
+		if err := json.Unmarshal([]byte(role.AssumeRolePolicyDoc), &props); err != nil {
+			return roleDefinitionProperties{}, err
+		}
 	}
 
-	var props roleDefinitionProperties
-	if err := json.Unmarshal([]byte(doc), &props); err != nil {
-		return roleDefinitionProperties{}, err
-	}
+	overlayRoleTimes(&props, role)
 
 	return props, nil
+}
+
+// overlayRoleTimes sets updatedOn to the role's provider write time, and
+// createdOn to it when the stored definition has none (a first create). A role
+// from an older snapshot has no write time and keeps its stored times.
+func overlayRoleTimes(props *roleDefinitionProperties, role *iamdriver.RoleInfo) {
+	if role.CreatedAt == "" {
+		return
+	}
+
+	props.UpdatedOn = role.CreatedAt
+
+	if props.CreatedOn == "" {
+		props.CreatedOn = role.CreatedAt
+	}
 }
 
 // scopeMatches returns true when a stored role's scope is acceptable for a
@@ -854,7 +867,7 @@ func (h *Handler) roleNameTaken(ctx context.Context, id, roleName string) bool {
 			continue
 		}
 
-		if props, perr := decodeRoleProperties(roles[i].AssumeRolePolicyDoc); perr == nil && strings.EqualFold(props.RoleName, roleName) {
+		if props, perr := roleProperties(&roles[i]); perr == nil && strings.EqualFold(props.RoleName, roleName) {
 			return true
 		}
 	}

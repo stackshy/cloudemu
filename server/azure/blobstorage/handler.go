@@ -521,7 +521,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusCreated)
 }
 
@@ -667,7 +667,7 @@ func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 
 	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
 		if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
@@ -958,7 +958,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 	w.Header().Set("ETag", fmt.Sprintf("%q", etag))
-	w.Header().Set("Last-Modified", httpDate(lastModified))
+	setIfNonEmpty(w, "Last-Modified", httpDate(lastModified))
 	w.Header().Set("X-Ms-Request-Server-Encrypted", "true")
 	w.WriteHeader(http.StatusCreated)
 }
@@ -1297,7 +1297,7 @@ func readConditionHandled(w http.ResponseWriter, r *http.Request, curETag, lastM
 
 	if readNotModified(r, curETag, lastModified) {
 		w.Header().Set("ETag", fmt.Sprintf("%q", curETag))
-		w.Header().Set("Last-Modified", httpDate(lastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(lastModified))
 		w.WriteHeader(http.StatusNotModified)
 
 		return true
@@ -1435,7 +1435,7 @@ func (h *Handler) headBlobVersion(w http.ResponseWriter, r *http.Request, contai
 func writeBlobHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo, size int64) {
 	w.Header().Set("Content-Type", info.ContentType)
 	w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-	w.Header().Set("Last-Modified", httpDate(info.LastModified))
+	setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Accept-Ranges", "bytes")
 
@@ -1579,7 +1579,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 	w.Header().Set("X-Ms-Copy-Status", "success")
 	if info, err := h.bucket.HeadObject(r.Context(), container, blob); err == nil {
 		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-		w.Header().Set("Last-Modified", httpDate(info.LastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -1636,12 +1636,15 @@ func extractMetadata(h http.Header) map[string]string {
 	return meta
 }
 
+// httpDate renders a provider RFC3339 timestamp in the HTTP date form, or ""
+// when there is none (a read-back that lost a race with a delete), so the
+// caller omits the header rather than inventing a time.
 func httpDate(s string) string {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC().Format(http.TimeFormat)
 	}
 
-	return time.Now().UTC().Format(http.TimeFormat)
+	return ""
 }
 
 // writeXML writes an XML response body. Every wire operation that returns an

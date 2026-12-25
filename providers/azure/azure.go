@@ -302,7 +302,7 @@ func New(opts ...config.Option) *Provider {
 		Communication:      communication.New(o),
 		DigitalTwins:       digitaltwins.New(o),
 		ManagedGrafana:     managedgrafana.New(o),
-		AppInsights:        insightscomponents.New(),
+		AppInsights:        insightscomponents.New(o.Clock),
 		Insights:           insights.New(o),
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),

@@ -202,7 +202,10 @@ func (m *Mock) emitMetric(container string, metrics map[string]float64) {
 
 // New creates a new Cosmos DB mock.
 func New(opts *config.Options) *Mock {
-	return &Mock{tables: make(map[string]*tableData), opts: opts, meta: NewMeta()}
+	meta := NewMeta()
+	meta.clock = opts.Clock
+
+	return &Mock{tables: make(map[string]*tableData), opts: opts, meta: meta}
 }
 
 func itemKey(cfg driver.TableConfig, item map[string]any) string {

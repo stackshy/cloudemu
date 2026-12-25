@@ -8,8 +8,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
+
+// creationDateFormat is the offset form Azure emits for CreationDate and an API
+// key's createdDate (e.g. 2017-01-24T01:05:38.5934061+00:00).
+const creationDateFormat = "2006-01-02T15:04:05.9999999-07:00"
 
 // Component is a stored Application Insights component. The writable properties
 // are kept in Props as a generic map so a GET/LIST echoes back exactly what the
@@ -51,12 +56,15 @@ type Component struct {
 // within a subscription and resource group, so all three segments key the entry.
 type Mock struct {
 	store *memstore.Store[*Component]
+	clock config.Clock
 }
 
-// New returns an empty component store.
-func New() *Mock {
-	return &Mock{store: memstore.New[*Component]()}
+// New returns an empty component store whose create times come from clock.
+func New(clock config.Clock) *Mock {
+	return &Mock{store: memstore.New[*Component](), clock: clock}
 }
+
+func (m *Mock) now() string { return m.clock.Now().UTC().Format(creationDateFormat) }
 
 func key(sub, rg, name string) string {
 	return strings.ToLower(sub + "/" + rg + "/" + name)
@@ -67,8 +75,13 @@ func (m *Mock) Get(sub, rg, name string) (*Component, bool) {
 	return m.store.Get(key(sub, rg, name))
 }
 
-// Set stores c under its (subscription, resourceGroup, name) scope.
+// Set stores c under its (subscription, resourceGroup, name) scope. A
+// component without a CreationDate is a new one: Set stamps it in c.
 func (m *Mock) Set(c *Component) {
+	if c.CreationDate == "" {
+		c.CreationDate = m.now()
+	}
+
 	m.store.Set(key(c.Subscription, c.ResourceGroup, c.Name), c)
 }
 

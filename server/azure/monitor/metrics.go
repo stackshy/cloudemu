@@ -44,13 +44,14 @@ func (h *MetricsHandler) SetRouter(router http.Handler) {
 }
 
 // now reads the monitoring backend's clock, so a FakeClock set on the provider
-// also drives the default metrics window.
+// also drives the default metrics window. A backend without a clock has no
+// "now", so its default window is the zero time.
 func (h *MetricsHandler) now() time.Time {
 	if c, ok := h.mon.(interface{ Clock() config.Clock }); ok {
 		return c.Clock().Now().UTC()
 	}
 
-	return time.Now().UTC()
+	return time.Time{}
 }
 
 // Matches claims GETs on {resourceUri}/providers/microsoft.insights/metrics,

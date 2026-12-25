@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
 
 // maxAPIKeys is how many API keys one component can have.
@@ -25,17 +26,19 @@ type APIKey struct {
 	LinkedWriteProperties []string `json:"linkedWriteProperties,omitempty"`
 }
 
-// CreateAPIKey adds an API key to the component at sub/rg/name. Each linked
-// property must be a path under the component's own resource id. The limit
-// check and the write happen under the store lock, so concurrent creates
-// cannot pass the limit.
+// CreateAPIKey adds an API key to the component at sub/rg/name, assigning its
+// id, secret and created date. Each linked property must be a path under the
+// component's own resource id. The limit check and the write happen under the
+// store lock, so concurrent creates cannot pass the limit.
 func (m *Mock) CreateAPIKey(sub, rg, name, componentID string, apiKey *APIKey) (*APIKey, error) {
 	if err := validateAPIKey(name, componentID, apiKey); err != nil {
 		return nil, err
 	}
 
 	stored := *apiKey
+	stored.ID = componentID + "/apikeys/" + idgen.UUID()
 	stored.Key = newSecret()
+	stored.CreatedDate = m.now()
 
 	var err error
 

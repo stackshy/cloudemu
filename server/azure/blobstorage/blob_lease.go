@@ -135,7 +135,7 @@ func writeLeaseResult(w http.ResponseWriter, result *storagedriver.BlobLeaseResu
 		}
 
 		if result.LastModified != "" {
-			w.Header().Set("Last-Modified", httpDate(result.LastModified))
+			setIfNonEmpty(w, "Last-Modified", httpDate(result.LastModified))
 		}
 	}
 
@@ -209,7 +209,7 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -234,7 +234,7 @@ func (h *Handler) getContainerACL(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 
 	out := signedIdentifiersXML{}
 	for _, id := range identifiers {

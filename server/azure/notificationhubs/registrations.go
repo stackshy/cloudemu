@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -108,7 +109,7 @@ func (*RegistrationHandler) createRegistrationID(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id := "reg-" + strings.ReplaceAll(time.Now().Format("150405.000000"), ".", "")
+	id := idgen.GenerateID("reg-")
 	loc := "https://" + host + "/" + seg[0] + "/" + segRegistrationIDs + "/" + id + "?api-version=2015-01"
 	w.Header().Set("Location", loc)
 	w.WriteHeader(http.StatusCreated)
@@ -268,7 +269,7 @@ func registrationEntryXML(c *regContext, reg *notifdriver.AzureRegistration) str
 	b.WriteString(`<entry xmlns="http://www.w3.org/2005/Atom">`)
 	b.WriteString("<id>" + self + "</id>")
 	b.WriteString(`<title type="text">` + "/" + c.hub + "/" + segRegistrations + "/" + reg.RegistrationID + "</title>")
-	b.WriteString("<updated>" + time.Now().UTC().Format(time.RFC3339) + "</updated>")
+	b.WriteString("<updated>" + reg.Updated.UTC().Format(time.RFC3339) + "</updated>")
 	b.WriteString(`<content type="application/xml">`)
 	b.WriteString("<" + platform + ` xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="` + connectNS + `">`)
 	b.WriteString("<ETag>" + reg.ETag + "</ETag>")

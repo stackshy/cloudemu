@@ -1078,6 +1078,16 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 	return computeengine.ConsoleOutput(ctx, m.opts.ComputeEngine, instanceID)
 }
 
+// AssessPatches runs a patch assessment on an instance and returns its start
+// time on the provider clock. No patches are modeled, so it finds none.
+func (m *Mock) AssessPatches(_ context.Context, instanceID string) (time.Time, error) {
+	if !m.instances.Has(instanceID) {
+		return time.Time{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return m.opts.Clock.Now().UTC(), nil
+}
+
 // DescribeInstances returns instances matching the given IDs and filters.
 func (m *Mock) DescribeInstances(
 	_ context.Context, instanceIDs []string, filters []driver.DescribeFilter, _ ...driver.DescribeInstancesOptions,

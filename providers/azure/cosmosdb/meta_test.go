@@ -136,3 +136,20 @@ func TestMetaPurgeAccount(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, []string{"acc10/db1"}, s.OfferKeys())
 }
+
+func TestOfferUpdatedAtUsesClock(t *testing.T) {
+	m := newTestMock()
+
+	m.Meta().SetOffer("acc1/db1/c1", Offer{Throughput: 400})
+
+	offer, ok := m.Meta().Offer("acc1/db1/c1")
+	require.True(t, ok)
+	assert.Equal(t, m.opts.Clock.Now().UTC(), offer.UpdatedAt)
+
+	// A Meta built without a clock leaves the time as given.
+	bare := NewMeta()
+	bare.SetOffer("k", Offer{Throughput: 400})
+
+	offer, _ = bare.Offer("k")
+	assert.True(t, offer.UpdatedAt.IsZero())
+}

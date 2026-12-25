@@ -233,7 +233,7 @@ func (m *Mock) GetPnsCredentials(_ context.Context, hubKey string) (string, erro
 // --- data-plane device registrations ---
 
 // CreateRegistration stores a new device registration under the hub, assigning
-// a registration id and ETag.
+// a registration id and ETag and stamping the write time.
 func (m *Mock) CreateRegistration(
 	_ context.Context, hubKey string, reg driver.AzureRegistration,
 ) (driver.AzureRegistration, error) {
@@ -242,6 +242,7 @@ func (m *Mock) CreateRegistration(
 	}
 
 	reg.ETag = "1"
+	reg.Updated = m.opts.Clock.Now().UTC()
 	m.registrations.Set(regKey(hubKey, reg.RegistrationID), reg)
 
 	return reg, nil

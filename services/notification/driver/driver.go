@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -240,6 +241,8 @@ type AzureRegistration struct {
 	Handle         string   // PNS handle / device token
 	Tags           []string // registration tags
 	Body           string   // raw <RegistrationDescription> inner XML
+	// Updated is when the registration was last written, on the provider clock.
+	Updated time.Time
 }
 
 // AzureNotificationHubs is the Azure-only Notification Hubs surface: namespace

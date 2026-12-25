@@ -215,7 +215,7 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		Mode:           props.Mode,
 		Tags:           group.Tags,
 		Reader:         h.reader(r),
-		Now:            h.now,
+		Start:          h.now(),
 	}, params)
 	if err != nil {
 		return nil, invalidTemplate(rt, err)

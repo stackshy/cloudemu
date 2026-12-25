@@ -1,8 +1,6 @@
 package appinsights
 
 import (
-	"time"
-
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -23,10 +21,6 @@ func newAppID(id string) string { return azurearm.ETag("appinsights-appid", id) 
 func newTenantID(subscription string) string {
 	return azurearm.ETag("appinsights-tenant", subscription)
 }
-
-// nowISO8601 formats the current instant in the offset form Azure emits for
-// CreationDate (e.g. 2017-01-24T01:05:38.5934061+00:00).
-func nowISO8601() string { return time.Now().UTC().Format("2006-01-02T15:04:05.9999999-07:00") }
 
 // cloneTags copies a request tag map so the store never aliases the request
 // body; a nil or empty map stores nil (an explicit tags:{} clears the set).

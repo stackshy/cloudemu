@@ -1,6 +1,7 @@
 package virtualmachines
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -149,16 +150,34 @@ func containsFold(list []string, v string) bool {
 	return false
 }
 
+// patchAssessor is the Azure-only assessPatches capability of the compute
+// provider.
+type patchAssessor interface {
+	AssessPatches(ctx context.Context, instanceID string) (time.Time, error)
+}
+
 // assessPatches handles POST virtualMachines/{name}/assessPatches.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) assessPatches(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	assessor, ok := h.compute.(patchAssessor)
+	if !ok {
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+		return
+	}
+
 	inst, ok := h.runningVM(w, r, rp)
 	if !ok {
 		return
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	started, err := assessor.AssessPatches(r.Context(), inst.ID)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	now := started.Format(time.RFC3339)
 	service := "APT"
 
 	if isWindows(inst) {

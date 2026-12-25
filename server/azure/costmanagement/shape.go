@@ -41,8 +41,8 @@ const hoursPerDay = 24.0
 // time period, mirroring AWS Cost Explorer: Daily emits one row (per group) per
 // day in the period, each pro-rated to a per-day rate; Monthly emits one row per
 // group at the full monthly figure; an absent/None granularity emits a single
-// aggregate over the period.
-func shape(def *queryDefinition, lines []cost.Line) (columns []column, rows [][]any) {
+// aggregate over the period. now dates the timeframe.
+func shape(def *queryDefinition, lines []cost.Line, now time.Time) (columns []column, rows [][]any) {
 	costCols := costColumnNames(def)
 	groupNames := groupingNames(def)
 	gran := strings.ToLower(def.Dataset.Granularity)
@@ -52,9 +52,9 @@ func shape(def *queryDefinition, lines []cost.Line) (columns []column, rows [][]
 
 	switch gran {
 	case granularityDaily:
-		rows = dailyRows(def, costCols, groupNames, lines)
+		rows = dailyRows(def, costCols, groupNames, lines, now)
 	case granularityMonthly:
-		rows = bucketRows(costCols, groupNames, lines, monthlyDateValue(), true, 1.0)
+		rows = bucketRows(costCols, groupNames, lines, monthlyDateValue(now), true, 1.0)
 	default:
 		rows = bucketRows(costCols, groupNames, lines, nil, false, 1.0)
 	}
@@ -85,12 +85,12 @@ func buildColumns(costCols []string, dateCol column, hasDate bool, groupNames []
 // (per group) per day carrying the per-day pro-rated cost stamped with that
 // day's yyyymmdd UsageDate. An empty estate yields no rows, matching the
 // aggregate path.
-func dailyRows(def *queryDefinition, costCols, groupNames []string, lines []cost.Line) [][]any {
+func dailyRows(def *queryDefinition, costCols, groupNames []string, lines []cost.Line, now time.Time) [][]any {
 	if len(lines) == 0 {
 		return [][]any{}
 	}
 
-	start, end := queryDateRange(def)
+	start, end := queryDateRange(def, now)
 	scale := hoursPerDay / float64(pricing.HoursPerMonth)
 
 	var rows [][]any
@@ -257,9 +257,8 @@ func granularityColumn(gran string) (column, bool) {
 }
 
 // monthlyDateValue is the BillingMonth value for a Monthly query: the first of
-// the current month, in the timestamp form real Cost Management emits.
-func monthlyDateValue() any {
-	now := time.Now().UTC()
+// now's month, in the timestamp form real Cost Management emits.
+func monthlyDateValue(now time.Time) any {
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 
 	return month.Format("2006-01-02T15:04:05")
@@ -270,9 +269,8 @@ func monthlyDateValue() any {
 // current month to today; TheLastMonth spans the whole previous calendar month;
 // Custom uses the request's explicit time period. An unrecognized or malformed
 // timeframe falls back to month-to-date, so a granular query always yields at
-// least one day.
-func queryDateRange(def *queryDefinition) (start, end time.Time) {
-	now := time.Now().UTC()
+// least one day. now is the query time.
+func queryDateRange(def *queryDefinition, now time.Time) (start, end time.Time) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 
 	switch strings.ToLower(def.Timeframe) {

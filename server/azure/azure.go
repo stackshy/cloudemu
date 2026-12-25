@@ -407,6 +407,12 @@ func assemble(d Drivers) http.Handler {
 		d.Clock = config.NewOptions().Clock
 	}
 
+	// A store that stamps times takes the clock, so its private default is
+	// built here rather than in the handler.
+	if d.AppInsights == nil {
+		d.AppInsights = aiprov.New(d.Clock)
+	}
+
 	hs, wired := handlers(d)
 	providersHandler, rgHandler, locksHandler := wired.providers, wired.rg, wired.locks
 	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
@@ -1297,7 +1303,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
 		// name from every other handler, so registration order is unconstrained.
 		// Backed by the same discovery engine, priced through services/cost.
-		hs = append(hs, costmanagement.New(d.ResourceDiscovery))
+		hs = append(hs, costmanagement.New(d.ResourceDiscovery, d.Clock))
 	}
 
 	// Managed identities claim Microsoft.ManagedIdentity/userAssignedIdentities:

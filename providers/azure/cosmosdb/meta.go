@@ -6,6 +6,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // Offer is the provisioned throughput of a database or container: a manual
@@ -14,6 +17,9 @@ type Offer struct {
 	Throughput   int32 `json:"throughput,omitempty"`
 	AutoscaleMax int32 `json:"autoscaleMax,omitempty"`
 	Autoscale    bool  `json:"autoscale,omitempty"`
+	// UpdatedAt is when the offer was last written (the offer's _ts). SetOffer
+	// stamps it; an offer from an older snapshot has none.
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
 }
 
 // ContainerSettings holds the SQL container properties the generic table
@@ -43,6 +49,8 @@ type MongoCollectionSettings struct {
 // database, "{account}/{db}/{coll}" for a container). It is part of the
 // provider snapshot, so all of it survives serve --persist.
 type Meta struct {
+	// clock stamps offer writes; nil leaves UpdatedAt as given.
+	clock       config.Clock
 	mu          sync.RWMutex
 	databases   map[string]struct{}
 	offers      map[string]Offer
@@ -115,8 +123,13 @@ func (s *Meta) DatabaseKeys() []string {
 	return keys
 }
 
-// SetOffer stores the offer of a database or container key.
+// SetOffer stores the offer of a database or container key, stamped with the
+// write time.
 func (s *Meta) SetOffer(key string, o Offer) {
+	if s.clock != nil {
+		o.UpdatedAt = s.clock.Now().UTC()
+	}
+
 	s.mu.Lock()
 	s.offers[key] = o
 	s.mu.Unlock()

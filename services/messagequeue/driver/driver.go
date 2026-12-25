@@ -179,6 +179,11 @@ type SendMessageOutput struct {
 	// its first dequeue. Providers that don't issue enqueue-time receipts leave
 	// it empty.
 	PopReceipt string
+	// InsertedAt and VisibleAt are when the message was enqueued and when it
+	// first becomes visible (Azure Queue Storage InsertionTime and
+	// TimeNextVisible). Providers that don't track them leave them zero.
+	InsertedAt time.Time
+	VisibleAt  time.Time
 }
 
 // ReceiveMessageInput configures a message receive operation.

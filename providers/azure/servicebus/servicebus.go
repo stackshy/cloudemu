@@ -418,6 +418,8 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 		MessageID:  res.msg.ID,
 		ExpiresAt:  res.msg.ExpiresAt,
 		PopReceipt: res.msg.ReceiptHandle,
+		InsertedAt: res.msg.SentAt,
+		VisibleAt:  res.msg.VisibleAt,
 	}, nil
 }
 

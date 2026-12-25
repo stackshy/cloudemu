@@ -1914,3 +1914,18 @@ func TestSetInstanceVPC(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestAssessPatchesUsesClock(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	instances, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img-1", InstanceType: "t2"}, 1)
+	require.NoError(t, err)
+
+	started, err := m.AssessPatches(ctx, instances[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), started)
+
+	_, err = m.AssessPatches(ctx, "missing")
+	require.Error(t, err)
+}

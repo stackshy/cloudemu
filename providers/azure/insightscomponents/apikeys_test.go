@@ -4,18 +4,24 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 const componentID = "/subscriptions/s/resourceGroups/r/providers/Microsoft.Insights/components/c"
 
+func newTestMock() *Mock {
+	return New(config.NewFakeClock(time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)))
+}
+
 func newKey(id string) *APIKey {
-	return &APIKey{ID: componentID + "/apikeys/" + id, Name: "k" + id, LinkedReadProperties: []string{componentID + "/api"}}
+	return &APIKey{Name: "k" + id, LinkedReadProperties: []string{componentID + "/api"}}
 }
 
 func TestAPIKeyValidationAndLifecycle(t *testing.T) {
-	m := New()
+	m := newTestMock()
 
 	if _, err := m.CreateAPIKey("s", "r", "c", componentID, newKey("1")); !cerrors.IsNotFound(err) {
 		t.Fatalf("missing component: %v", err)
@@ -62,7 +68,7 @@ func TestAPIKeyValidationAndLifecycle(t *testing.T) {
 }
 
 func TestAPIKeyLimitUnderConcurrency(t *testing.T) {
-	m := New()
+	m := newTestMock()
 	m.Set(&Component{Subscription: "s", ResourceGroup: "r", Name: "c"})
 
 	var (
@@ -90,5 +96,37 @@ func TestAPIKeyLimitUnderConcurrency(t *testing.T) {
 	c, _ := m.Get("s", "r", "c")
 	if ok != maxAPIKeys || len(c.APIKeys) != maxAPIKeys {
 		t.Fatalf("accepted %d, stored %d, want %d", ok, len(c.APIKeys), maxAPIKeys)
+	}
+}
+
+func TestCreateTimeUsesClock(t *testing.T) {
+	m := newTestMock()
+
+	c := &Component{Subscription: "s", ResourceGroup: "r", Name: "c"}
+	m.Set(c)
+
+	if c.CreationDate != "2025-01-02T03:04:05+00:00" {
+		t.Fatalf("CreationDate = %q", c.CreationDate)
+	}
+
+	// A replace keeps the stored create time.
+	m.Set(&Component{Subscription: "s", ResourceGroup: "r", Name: "c", CreationDate: "2020-01-01T00:00:00+00:00"})
+
+	if got, _ := m.Get("s", "r", "c"); got.CreationDate != "2020-01-01T00:00:00+00:00" {
+		t.Fatalf("replaced CreationDate = %q", got.CreationDate)
+	}
+
+	k1, err := m.CreateAPIKey("s", "r", "c", componentID, newKey("1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	k2, err := m.CreateAPIKey("s", "r", "c", componentID, newKey("1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if k1.CreatedDate != "2025-01-02T03:04:05+00:00" || k1.ID == k2.ID {
+		t.Fatalf("keys: %q %q / %q", k1.CreatedDate, k1.ID, k2.ID)
 	}
 }

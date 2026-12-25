@@ -32,13 +32,8 @@ type Handler struct {
 	store *aiprov.Mock
 }
 
-// New returns an Application Insights control-plane handler over store. A nil
-// store gives the handler a private one.
+// New returns an Application Insights control-plane handler over store.
 func New(store *aiprov.Mock) *Handler {
-	if store == nil {
-		store = aiprov.New()
-	}
-
 	return &Handler{store: store}
 }
 
@@ -131,7 +126,6 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		cs.InstrumentationKey = newInstrumentationKey(id)
 		cs.AppID = newAppID(id)
 		cs.TenantID = newTenantID(rp.Subscription)
-		cs.CreationDate = nowISO8601()
 	}
 
 	h.store.Set(cs)

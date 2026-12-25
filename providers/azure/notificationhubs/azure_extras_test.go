@@ -83,3 +83,16 @@ func TestAzureRegistrationLifecycle(t *testing.T) {
 	_, err = m.GetRegistration(ctx, "my-ns/hub1", reg.RegistrationID)
 	assert.Error(t, err)
 }
+
+func TestRegistrationUpdatedUsesClock(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	reg, err := m.CreateRegistration(ctx, "my-ns/hub1", driver.AzureRegistration{Platform: "GcmRegistrationDescription"})
+	require.NoError(t, err)
+	assert.Equal(t, m.opts.Clock.Now().UTC(), reg.Updated)
+
+	got, err := m.GetRegistration(ctx, "my-ns/hub1", reg.RegistrationID)
+	require.NoError(t, err)
+	assert.Equal(t, reg.Updated, got.Updated)
+}

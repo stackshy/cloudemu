@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -18,6 +19,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/notificationhubs/armnotificationhubs"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -33,10 +35,10 @@ const gcmRegistration = `<?xml version="1.0" encoding="utf-8"?>
 
 var registrationIDRe = regexp.MustCompile(`<RegistrationId>([^<]+)</RegistrationId>`)
 
-func newRegServer(t *testing.T) (*httptest.Server, *armnotificationhubs.ClientFactory) {
+func newRegServer(t *testing.T, opts ...config.Option) (*httptest.Server, *armnotificationhubs.ClientFactory) {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(opts...)
 	srv := azureserver.New(azureserver.Drivers{NotificationHubs: cloudP.NotificationHubs})
 
 	ts := httptest.NewTLSServer(srv)
@@ -50,11 +52,11 @@ func newRegServer(t *testing.T) (*httptest.Server, *armnotificationhubs.ClientFa
 			cloud.ResourceManager: {Endpoint: ts.URL, Audience: "https://management.azure.com"},
 		},
 	}
-	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	clientOpts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: myCloud, Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armnotificationhubs.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armnotificationhubs.NewClientFactory(testSub, fakeCred{}, clientOpts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}
@@ -235,4 +237,36 @@ func readBody(t *testing.T, resp *http.Response) string {
 	}
 
 	return string(b)
+}
+
+// TestRegistrationUpdatedFollowsClock: a registration entry's <updated> is the
+// provider time it was written, not the time it is read.
+func TestRegistrationUpdatedFollowsClock(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2022, 11, 12, 13, 14, 15, 0, time.UTC))
+	ts, cf := newRegServer(t, config.WithClock(fc))
+	ctx := context.Background()
+
+	if _, err := cf.NewNamespacesClient().CreateOrUpdate(ctx, testRG, "my-ns",
+		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+		t.Fatalf("namespace create: %v", err)
+	}
+
+	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-ns", "hub1",
+		armnotificationhubs.NotificationHubCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+		t.Fatalf("hub create: %v", err)
+	}
+
+	body := readBody(t, regRequest(t, ts, http.MethodPost, "/hub1/registrations/", gcmRegistration))
+
+	m := registrationIDRe.FindStringSubmatch(body)
+	if len(m) != 2 {
+		t.Fatalf("response missing RegistrationId: %s", body)
+	}
+
+	fc.Advance(time.Hour)
+
+	got := readBody(t, regRequest(t, ts, http.MethodGet, "/hub1/registrations/"+m[1], ""))
+	if !strings.Contains(got, "<updated>2022-11-12T13:14:15Z</updated>") {
+		t.Fatalf("entry lacks the write time: %s", got)
+	}
 }

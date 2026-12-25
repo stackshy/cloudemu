@@ -15,6 +15,8 @@ type offerState struct {
 	manualThroughput int32
 	autoscaleMax     int32
 	autoscale        bool
+	// updatedAt is the provider's last write time of the offer.
+	updatedAt time.Time
 }
 
 // resourceRID is the "_rid" of the database or container named by key (a
@@ -52,7 +54,7 @@ func (h *Handler) setOffer(key string, st offerState) {
 func (h *Handler) getOffer(key string) (offerState, bool) {
 	o, ok := h.meta.Offer(key)
 
-	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale}, ok
+	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}, ok
 }
 
 // offerKeyByRID resolves an offer's resource id back to the resource key.
@@ -221,12 +223,17 @@ func offerDocument(rid string, st offerState) map[string]any {
 
 	self := "offers/" + rid
 
+	var ts int64
+	if !st.updatedAt.IsZero() {
+		ts = st.updatedAt.Unix()
+	}
+
 	return map[string]any{
 		"id":              rid,
 		"_rid":            rid,
 		"_self":           self,
 		"_etag":           `"` + rid + `"`,
-		"_ts":             time.Now().Unix(),
+		sysTS:             ts,
 		"resource":        "colls/" + rid + "/",
 		"offerResourceId": rid,
 		"offerType":       "Invalid",

@@ -22,8 +22,9 @@ type Env struct {
 	Tags map[string]string
 	// Reader backs reference(); nil makes reference() fail.
 	Reader ReferenceReader
-	// Now backs utcNow(); nil uses the wall clock.
-	Now func() time.Time
+	// Start is when the deployment started; utcNow() returns it, as every
+	// utcNow() in one ARM deployment reads the same time.
+	Start time.Time
 }
 
 type copyFrame struct {
@@ -53,13 +54,7 @@ func (c *Context) pushFrame(name string, index int) {
 
 func (c *Context) popFrame() { c.frames = c.frames[:len(c.frames)-1] }
 
-func (c *Context) now() time.Time {
-	if c.env.Now != nil {
-		return c.env.Now().UTC()
-	}
-
-	return time.Now().UTC()
-}
+func (c *Context) now() time.Time { return c.env.Start.UTC() }
 
 // resourceGroupID is the id of the deployment's resource group.
 func (c *Context) resourceGroupID() string {

@@ -24,7 +24,7 @@ func testContext(t *testing.T) *Context {
 	s, err := tpl.NewSession(&Env{
 		Subscription: testSub, TenantID: "tenant-1", ResourceGroup: "rg1", Location: "eastus",
 		DeploymentName: "dep", Mode: "Incremental", Tags: map[string]string{"env": "dev"},
-		Now: func() time.Time { return time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC) },
+		Start: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
 	}, nil)
 	if err != nil {
 		t.Fatalf("session: %v", err)

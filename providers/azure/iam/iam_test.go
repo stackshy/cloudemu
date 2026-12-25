@@ -1026,3 +1026,16 @@ func TestPolicyVersionsConcurrent(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestCreateRoleCreatedAtUsesClock(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	info, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r1"})
+	require.NoError(t, err)
+	assert.Equal(t, "2025-01-01T00:00:00Z", info.CreatedAt)
+
+	got, err := m.GetRole(ctx, "r1")
+	require.NoError(t, err)
+	assert.Equal(t, info.CreatedAt, got.CreatedAt)
+}
