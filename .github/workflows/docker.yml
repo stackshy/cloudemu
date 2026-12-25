@@ -87,7 +87,9 @@ jobs:
           # An explicit tags block, NOT a global flavor.suffix: a suffix flavor
           # would append `-engines` to every tag (yielding `latest-engines`) and
           # never produce a bare `engines` tag. v2.2.0 -> :engines, :2.2.0-engines,
-          # :2.2-engines.
+          # :2.2-engines. latest=false because the action otherwise adds :latest for
+          # any semver tag, and this image would replace the small one there.
+          flavor: latest=false
           tags: |
             type=raw,value=engines
             type=semver,pattern={{version}},suffix=-engines
