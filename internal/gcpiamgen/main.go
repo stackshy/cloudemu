@@ -309,7 +309,7 @@ func (c *catalog) renderRoles(date string) string {
 
 	fmt.Fprintf(&b, "# Source: %s%s (read %s).\n", docsHost, rolesPath, date)
 	b.WriteString(license)
-	b.WriteString("# name<TAB>stage<TAB>title<TAB>description<TAB>resource:verb,verb ... (* = every verb of the resource, when it has several)\n")
+	b.WriteString("# name<TAB>stage<TAB>title<TAB>description<TAB>resource:verb,verb ... (* = all verbs of the resource, if several)\n")
 
 	for _, name := range slices.Sorted(maps.Keys(c.roles)) {
 		r := c.roles[name]

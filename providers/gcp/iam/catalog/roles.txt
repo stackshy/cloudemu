@@ -1,7 +1,7 @@
 # Source: https://docs.cloud.google.com/iam/docs/roles-permissions (read 2026-12-25).
 # Copyright Google LLC, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 # Changes: extracted from the HTML tables and regrouped by internal/gcpiamgen.
-# name<TAB>stage<TAB>title<TAB>description<TAB>resource:verb,verb ... (* = every verb of the resource, when it has several)
+# name<TAB>stage<TAB>title<TAB>description<TAB>resource:verb,verb ... (* = all verbs of the resource, if several)
 roles/accessapproval.admin	GA	Access Approval Admin	Admin role for Access Approval	accessapproval.requests:* accessapproval.serviceAccounts:get accessapproval.settings:* resourcemanager.projects:get,list
 roles/accessapproval.approver	GA	Access Approval Approver	Ability to view or act on access approval requests and view configuration.	accessapproval.requests:* accessapproval.serviceAccounts:get accessapproval.settings:get resourcemanager.projects:get,list
 roles/accessapproval.configEditor	GA	Access Approval Config Editor	Ability to update the Access Approval configuration	accessapproval.serviceAccounts:get accessapproval.settings:* resourcemanager.projects:get,list
