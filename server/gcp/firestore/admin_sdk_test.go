@@ -708,10 +708,14 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
 		`{"type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
 
-	// Deleting the document makes the change possible again.
+	// After deletion, gcloud includes the unchanged name in the type mask.
 	expectREST(t, ts, http.MethodDelete, dbPath+"/documents/cities/sf", "", http.StatusOK, "")
-	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
-		`{"type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name,type",
+		`{"name":"projects/etagproj/databases/other","type":"DATASTORE_MODE"}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name,type",
+		`{"name":"projects/etagproj/databases/dbone","type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"DATASTORE_MODE"`)
 }
 
 // TestSDKFirestoreAdminAccessModes checks that the data access and realtime

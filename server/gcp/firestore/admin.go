@@ -447,6 +447,13 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
+	// gcloud includes the resource name in updateMask even though it cannot change.
+	if name := stringField(body, "name"); mask["name"] && name != dbKey(p.project, p.database) {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
+			"cannot update field %q: resource name %q must match %q", "name", name, dbKey(p.project, p.database)))
+		return
+	}
+
 	// Only a type change depends on the documents, so scan them only then.
 	empty := false
 
@@ -706,7 +713,7 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 }
 
 const (
-	databaseMaskSupported = "type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, " +
+	databaseMaskSupported = "name, type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, " +
 		"deleteProtectionState, realtimeUpdatesMode, firestoreDataAccessMode, mongodbCompatibleDataAccessMode, etag"
 	fieldMaskSupported = "indexConfig, ttlConfig"
 
@@ -718,6 +725,7 @@ const (
 //nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
 var (
 	databaseMaskFields = map[string]string{
+		"name":                                "name",
 		"type":                                "type",
 		"concurrencyMode":                     "concurrencyMode",
 		"concurrency_mode":                    "concurrencyMode",
@@ -740,7 +748,6 @@ var (
 	// cmekConfig is immutable per Google Cloud Firestore CMEK docs (cannot be
 	// added or changed after database creation).
 	databaseMaskReadOnly = map[string]string{
-		"name":                     maskReasonIdentifier,
 		"locationId":               maskReasonImmutable,
 		"location_id":              maskReasonImmutable,
 		"databaseEdition":          maskReasonImmutable,
