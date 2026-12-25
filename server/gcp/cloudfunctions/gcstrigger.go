@@ -1,6 +1,7 @@
 package cloudfunctions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -87,7 +88,8 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 	gen1Targets, gen2Targets := h.storageTargetsLocked(bucket, eventType)
 
 	for _, name := range gen1Targets {
-		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: resource, InvokeType: "Event"})
+		// A handler may change its payload; each one gets its own copy.
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: bytes.Clone(resource), InvokeType: "Event"})
 	}
 
 	if len(gen2Targets) == 0 {

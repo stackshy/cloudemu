@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -579,5 +580,73 @@ func TestGen1StorageTriggerFiresOnUpload(t *testing.T) {
 
 	if obj.Bucket != bucket || obj.Name != "new.txt" {
 		t.Fatalf("payload object = %+v, want bucket=%q name=%q", obj, bucket, "new.txt")
+	}
+}
+
+// TestStorageTriggerPayloadsAreIsolated uploads twice: a gen1 handler that
+// overwrites its payload must not change what the other functions receive.
+func TestStorageTriggerPayloadsAreIsolated(t *testing.T) {
+	e := newFnTriggerEnv(t)
+
+	const bucket = "b-isolated"
+
+	b := e.createBucket(t, bucket)
+
+	e.createGen1StorageFunction(t, "gen1-a", bucket, "google.storage.object.finalize")
+	e.createGen1StorageFunction(t, "gen1-b", bucket, "google.storage.object.finalize")
+	e.createStorageTriggerFunction(t, "gen2-c", bucket, gen2StorageFinalizedType)
+
+	var (
+		mu    sync.Mutex
+		names = map[string][]string{}
+	)
+
+	handler := func(fn string) func(context.Context, []byte) ([]byte, error) {
+		return func(_ context.Context, payload []byte) ([]byte, error) {
+			var event struct {
+				Name string `json:"name"`
+				Data struct {
+					Name string `json:"name"`
+				} `json:"data"`
+			}
+
+			err := json.Unmarshal(payload, &event)
+
+			clear(payload)
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			names[fn] = append(names[fn], event.Name+event.Data.Name)
+
+			return nil, err
+		}
+	}
+
+	fns := []string{"gen1-a", "gen1-b", "gen2-c"}
+	for _, fn := range fns {
+		e.cloud.CloudFunctions.RegisterHandler(fn, handler(fn))
+	}
+
+	want := []string{"one.txt", "two.txt"}
+	for _, key := range want {
+		uploadTriggerObject(t, b, key, "text/plain", "hi")
+	}
+
+	for _, fn := range fns {
+		waitForCount(2*time.Second, len(want), func() int {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return len(names[fn])
+		})
+
+		mu.Lock()
+		got := slices.Sorted(slices.Values(names[fn]))
+		mu.Unlock()
+
+		if !slices.Equal(got, want) {
+			t.Errorf("%s received events for %q, want %q", fn, got, want)
+		}
 	}
 }
