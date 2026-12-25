@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,16 +40,16 @@ import (
 // awsRows are the AWS state round-trip rows (plan 6.1).
 func awsRows() []servetest.Case {
 	return []servetest.Case{
-		{Name: "aws/s3/bucket", Create: s3BucketCreate, Read: s3BucketRead, Check: s3BucketCheck},
-		{Name: "aws/iam/role", Create: iamRoleCreate, Read: iamRoleRead},
-		{Name: "aws/ec2/vpc", Create: ec2VPCCreate, Read: ec2VPCRead},
-		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead},
-		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck},
-		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead},
-		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead},
-		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion},
-		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead},
-		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction},
+		{Name: "aws/s3/bucket", Create: s3BucketCreate, Read: s3BucketRead, Check: s3BucketCheck, Want: s3BucketWant()},
+		{Name: "aws/iam/role", Create: iamRoleCreate, Read: iamRoleRead, Want: iamRoleWant()},
+		{Name: "aws/ec2/vpc", Create: ec2VPCCreate, Read: ec2VPCRead, Want: ec2VPCWant()},
+		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead, Want: dynamoTableWant()},
+		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
+		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
+		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
+		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
+		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
+		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction, Want: layerWant()},
 	}
 }
 
@@ -95,6 +96,18 @@ func s3BucketCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	}
 
 	return servetest.Ref{"bucket": s3RowBucket, "key": s3RowKey}, nil
+}
+
+// s3BucketWant is what s3BucketCreate wrote, as s3BucketRead reports it.
+func s3BucketWant() servetest.Observed {
+	return servetest.Observed{
+		"encryption.0":       "AES256",
+		"object.contentType": "text/plain",
+		"object.meta.owner":  "rt",
+		"object.size":        "31",
+		"policy":             s3RowPolicy,
+		"tags":               "env=prod,team=storage",
+	}
 }
 
 func s3BucketRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -210,6 +223,18 @@ func iamRoleCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 	return servetest.Ref{"role": iamRowRole}, nil
 }
 
+// iamRoleWant is what iamRoleCreate wrote, as iamRoleRead reports it.
+func iamRoleWant() servetest.Observed {
+	return servetest.Observed{
+		"arn":              "arn:aws:iam::000000000000:role/rt/rt-iam-role",
+		"description":      "round trip role",
+		"inline.rt-inline": url.QueryEscape(iamRowPolicy),
+		"path":             "/rt/",
+		"tag.env":          "prod",
+		"trust":            url.QueryEscape(iamRowTrust),
+	}
+}
+
 func iamRoleRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	c := awsIAM(e.Inst)
 	name := aws.String(r["role"])
@@ -283,6 +308,18 @@ func ec2VPCCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	}
 
 	return servetest.Ref{"vpc": aws.ToString(vpcID), "subnet": aws.ToString(sub.Subnet.SubnetId), "sg": aws.ToString(sg.GroupId)}, nil
+}
+
+// ec2VPCWant is what ec2VPCCreate wrote, as ec2VPCRead reports it.
+func ec2VPCWant() servetest.Observed {
+	return servetest.Observed{
+		"sg.ingress.0": "tcp 443-443 10.0.0.0/8",
+		"sg.name":      "rt-sg",
+		"subnet.az":    "us-east-1a",
+		"subnet.cidr":  "10.20.1.0/24",
+		"vpc.cidr":     "10.20.0.0/16",
+		"vpc.tag.Name": "rt-vpc",
+	}
 }
 
 func ec2VPCRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -377,6 +414,17 @@ func dynamoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 	return servetest.Ref{"table": dynamoRowTable, "pk": "item-1"}, nil
 }
 
+// dynamoTableWant is what dynamoTableCreate wrote, as dynamoTableRead reports it.
+func dynamoTableWant() servetest.Observed {
+	return servetest.Observed{
+		"arn":               "arn:aws:dynamodb:us-east-1:000000000000:table/rt-table",
+		"gsi.byOwner.count": "1",
+		"item.count":        "N:3",
+		"item.owner":        "S:alice",
+		"item.pk":           "S:item-1",
+	}
+}
+
 func dynamoTableRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	c := awsDynamoDB(e.Inst)
 
@@ -461,6 +509,17 @@ func sqsQueueCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	return servetest.Ref{"url": aws.ToString(q.QueueUrl)}, nil
 }
 
+// sqsQueueWant is what sqsQueueCreate wrote, as sqsQueueRead reports it.
+func sqsQueueWant() servetest.Observed {
+	return servetest.Observed{
+		"ApproximateNumberOfMessages": "1",
+		"MessageRetentionPeriod":      "86400",
+		"QueueArn":                    "arn:aws:sqs:us-east-1:000000000000:rt-queue",
+		"VisibilityTimeout":           "45",
+		"tag.env":                     "prod",
+	}
+}
+
 func sqsQueueRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	c := awsSQS(e.Inst)
 
@@ -541,6 +600,16 @@ func ocmClusterCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	return servetest.Ref{"id": id}, nil
 }
 
+// ocmClusterWant is what ocmClusterCreate wrote, as ocmClusterRead reports it.
+func ocmClusterWant() servetest.Observed {
+	return servetest.Observed{
+		"cloud_provider.id": `"aws"`,
+		"name":              `"rt-rosa"`,
+		"product.id":        `"rosa"`,
+		"region.id":         `"us-east-1"`,
+	}
+}
+
 func ocmClusterRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet,
 		e.Inst.URL[servetest.AWS]+ocmClustersPath+"/"+r["id"], "", http.StatusOK)
@@ -580,6 +649,13 @@ func riCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	return servetest.Ref{"id": aws.ToString(out.ReservedInstancesId)}, nil
 }
 
+// riWant is what riCreate wrote, as riRead reports it.
+func riWant() servetest.Observed {
+	return servetest.Observed{
+		"ri.InstanceCount": "2",
+	}
+}
+
 func riRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	out, err := awsEC2(e.Inst).DescribeReservedInstances(ctx, &ec2.DescribeReservedInstancesInput{
 		ReservedInstancesIds: []string{r["id"]},
@@ -609,6 +685,16 @@ func spCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	return servetest.Ref{"id": aws.ToString(out.SavingsPlanId)}, nil
+}
+
+// spWant is what spCreate wrote, as spRead reports it.
+func spWant() servetest.Observed {
+	return servetest.Observed{
+		"plan.Commitment": `"1.5"`,
+		"plan.OfferingId": `"sp-offering-compute-1yr-no"`,
+		"plan.Region":     `"us-east-1"`,
+		"plan.Tags.env":   `"rt"`,
+	}
 }
 
 func spRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -676,6 +762,15 @@ func rxCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": viewARN}, nil
+}
+
+// rxWant is what rxCreate wrote, as rxRead reports it.
+func rxWant() servetest.Observed {
+	return servetest.Observed{
+		"view.Filters.FilterString":      `"service:s3"`,
+		"view.IncludedProperties.0.Name": `"tags"`,
+		"view.ViewName":                  `"rt-view"`,
+	}
 }
 
 func rxRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -756,6 +851,15 @@ func layerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		"arn": aws.ToString(out.LayerVersionArn), "version": strconv.FormatInt(out.Version, 10),
 		"size": strconv.Itoa(len(content)),
 	}, nil
+}
+
+// layerWant is what layerCreate wrote, as layerRead reports it.
+func layerWant() servetest.Observed {
+	return servetest.Observed{
+		"layer.CompatibleRuntimes.0": `"python3.12"`,
+		"layer.LayerArn":             `"arn:aws:lambda:us-east-1:000000000000:layer:rt-layer"`,
+		"layer.Version":              "1",
+	}
 }
 
 func layerRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {

@@ -82,6 +82,7 @@ func fakeCase(srv *fakeServer, name string) Case {
 
 			return Observed{"value": v}, nil
 		},
+		Want: Observed{"value": "v-" + name},
 	}
 }
 
@@ -171,6 +172,25 @@ func TestRoundTripResetHygiene(t *testing.T) {
 		t.Fatalf("changed row: err = %v", err)
 	}
 
+	// A field wrong on every read fails at the first read, before the round
+	// trip can only compare it with itself.
+	wrong, missing := fakeCase(srv, "aws/s3/wrong"), fakeCase(srv, "aws/s3/missing")
+	wrong.Want = Observed{"value": "what Create sent"}
+	missing.Want = Observed{"value": "v-aws/s3/missing", "size": "3"}
+	written := []*row{{c: wrong}, {c: missing}}
+
+	prepare(t.Context(), e, written)
+
+	for i, want := range []string{`value: "v-aws/s3/wrong", want "what Create sent"`, `size: missing, want "3"`} {
+		if err := written[i].err; !errors.Is(err, errNotWritten) || !strings.Contains(err.Error(), want) {
+			t.Fatalf("row %s: err = %v, want %v with %q", written[i].c.Name, err, errNotWritten, want)
+		}
+	}
+
+	if err := verifyRow(t.Context(), e, written[0], nil); !errors.Is(err, errNotWritten) {
+		t.Fatalf("verifyRow of a row whose first read is not what Create wrote: err = %v", err)
+	}
+
 	// A round-trip failure reaches every row.
 	srv.state["aws/s3/clean"] = "v-aws/s3/clean"
 	if err := verifyRow(t.Context(), e, rows[0], errRoundTrip); !errors.Is(err, errRoundTrip) {
@@ -241,6 +261,8 @@ func TestRoundTripCrashBarrier(t *testing.T) {
 
 func TestRoundTripDuplicateNames(t *testing.T) {
 	srv := newFakeServer()
+	noWant := fakeCase(srv, "aws/s3/w")
+	noWant.Want = nil
 
 	for _, tc := range []struct {
 		name  string
@@ -252,6 +274,7 @@ func TestRoundTripDuplicateNames(t *testing.T) {
 		{"one-segment", []Case{fakeCase(srv, "aws")}, "want <cloud>/<service>/<resource>"},
 		{"k8s-without-clouds", []Case{fakeCase(srv, "k8s/deployment")}, "name the listeners it needs"},
 		{"no-read", []Case{{Name: "aws/s3/x", Create: fakeCase(srv, "aws/s3/x").Create}}, "Create and Read are required"},
+		{"no-want", []Case{noWant}, `row "aws/s3/w": Want lists no value Create wrote`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := newRunner(t.Name(), tc.cases, nil, "")

@@ -354,7 +354,7 @@ CI runs the real-user tests in four legs: `aws`, `azure`, `gcp` and `other`. A r
 
 ### Round-trip modes
 
-Every state row runs through each persistence mode. `TestServeStateRoundTrip/<mode>/<cloud>/<service>/<resource>` is one cell.
+Every state row runs through each persistence mode. `TestServeStateRoundTrip/<mode>/<cloud>/<service>/<resource>` is one cell. A cell creates the row, reads it, makes the round trip and reads it again: the second read must equal the first, and the first must return every value of the row's `Want` (the names, tags, settings and content its `Create` wrote), so a field that is wrong on every read fails the row too. A row without `Want` fails the run.
 
 | Mode | Subtest | What it does |
 |---|---|---|

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,28 +50,37 @@ func azureRows() []servetest.Case {
 	g := noCLIEndpoint()
 
 	return []servetest.Case{
-		{Name: "azure/resources/group+identity", Gap: g, Create: azGroupIdentityCreate, Read: azGroupIdentityRead},
-		{Name: "azure/blob/container+blob", Gap: g, Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck},
+		{Name: "azure/resources/group+identity", Gap: g, Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},
+		{
+			Name: "azure/blob/container+blob", Gap: g, Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck,
+			Want: azBlobWant(),
+		},
 		{
 			Name: "azure/blob/default-cert", Gap: g, DefaultTLS: true,
 			Create: azBlobCreate("rt-container-tls"), Read: azBlobRead, Check: azDefaultCertCheck,
+			Want: azBlobWant(),
 		},
-		{Name: "azure/servicebus/namespace+queue", Gap: g, Create: azServiceBusCreate, Read: azServiceBusRead},
-		{Name: "azure/cosmosdb/account+db+container+document", Gap: g, Create: azCosmosCreate, Read: azCosmosRead},
-		{Name: "azure/async-operation", Gap: g, Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck},
-		{Name: "azure/rg-delete-location", Gap: g, Create: azGroupDeleteCreate, Read: azGroupDeleteRead},
-		{Name: "azure/eventgrid/system-topic+domain+subscription+keys", Gap: g, Create: azEventGridCreate, Read: azEventGridRead},
-		{Name: "azure/kusto/cluster+database", Gap: g, Create: azKustoCreate, Read: azKustoRead},
-		{Name: "azure/monitor/diagnostic-setting", Gap: g, Create: azDiagnosticCreate, Read: azDiagnosticRead},
-		{Name: "azure/monitor/metric-alert+action-group+autoscale", Gap: g, Create: azAlertsCreate, Read: azAlertsRead},
-		{Name: "azure/monitor/notification-ids", Gap: g, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck},
+		{Name: "azure/servicebus/namespace+queue", Gap: g, Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
+		{Name: "azure/cosmosdb/account+db+container+document", Gap: g, Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
+		{Name: "azure/async-operation", Gap: g, Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck, Want: azDiskWant()},
+		{Name: "azure/rg-delete-location", Gap: g, Create: azGroupDeleteCreate, Read: azGroupDeleteRead, Want: azGroupDeleteWant()},
+		{
+			Name: "azure/eventgrid/system-topic+domain+subscription+keys", Gap: g, Create: azEventGridCreate, Read: azEventGridRead,
+			Want: azEventGridWant(),
+		},
+		{Name: "azure/kusto/cluster+database", Gap: g, Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
+		{Name: "azure/monitor/diagnostic-setting", Gap: g, Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
+		{Name: "azure/monitor/metric-alert+action-group+autoscale", Gap: g, Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
+		{Name: "azure/monitor/notification-ids", Gap: g, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
 		{
 			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Gap: g,
 			Create: azEventHubCreate, Read: azEventHubRead,
+			Want: azEventHubWant(),
 		},
 		{
 			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Gap: g,
 			Create: azSynapseCreate, Read: azSynapseRead,
+			Want: azSynapseWant(),
 		},
 	}
 }
@@ -127,6 +137,18 @@ func azGroupIdentityCreate(ctx context.Context, e *servetest.Env) (servetest.Ref
 	}
 
 	return servetest.Ref{"group": s20Group, "identity": s20Identity}, nil
+}
+
+// azGroupIdentityWant is what azGroupIdentityCreate wrote, as azGroupIdentityRead reports it.
+func azGroupIdentityWant() servetest.Observed {
+	return servetest.Observed{
+		"group.location":     `"eastus"`,
+		"group.name":         `"rt-rg-identity"`,
+		"group.tags.env":     `"prod"`,
+		"identity.location":  `"eastus"`,
+		"identity.name":      `"rt-identity"`,
+		"identity.tags.team": `"platform"`,
+	}
 }
 
 func azGroupIdentityRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -194,6 +216,17 @@ func azBlobCreate(container string) func(context.Context, *servetest.Env) (serve
 		}
 
 		return servetest.Ref{"container": container, "blob": blobRowKey}, nil
+	}
+}
+
+// azBlobWant is what azBlobCreate wrote, as azBlobRead reports it.
+func azBlobWant() servetest.Observed {
+	return servetest.Observed{
+		"blob.contentLength":   "36",
+		"blob.contentType":     "text/plain",
+		"blob.meta.kind":       "text",
+		"blob.type":            "BlockBlob",
+		"container.meta.owner": "rt",
 	}
 }
 
@@ -328,6 +361,20 @@ func azServiceBusCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 	return servetest.Ref{"group": s22Group, "namespace": s22Namespace, "queue": s22Queue}, nil
 }
 
+// azServiceBusWant is what azServiceBusCreate wrote, as azServiceBusRead reports it.
+func azServiceBusWant() servetest.Observed {
+	return servetest.Observed{
+		"namespace.location":                `"eastus"`,
+		"namespace.name":                    `"rtsbnamespace"`,
+		"namespace.sku.name":                `"Standard"`,
+		"namespace.sku.tier":                `"Standard"`,
+		"namespace.tags.env":                `"prod"`,
+		"queue.name":                        `"rt-queue"`,
+		"queue.properties.lockDuration":     `"PT45S"`,
+		"queue.properties.maxDeliveryCount": "7",
+	}
+}
+
 func azServiceBusRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	f, err := armservicebus.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
 	if err != nil {
@@ -427,6 +474,29 @@ func azCosmosCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	}
 
 	return servetest.Ref{"group": s23Group, "account": s23Account}, nil
+}
+
+// azCosmosWant is what azCosmosCreate wrote, as azCosmosRead reports it.
+func azCosmosWant() servetest.Observed {
+	return servetest.Observed{
+		"account.kind":     `"GlobalDocumentDB"`,
+		"account.location": `"eastus"`,
+		"account.name":     `"rtcosmosaccount"`,
+		"account.properties.databaseAccountOfferType":     `"Standard"`,
+		"account.properties.locations.0.failoverPriority": "0",
+		"account.properties.locations.0.locationName":     `"eastus"`,
+		"container.name":                                     `"rtc"`,
+		"container.properties.resource.id":                   `"rtc"`,
+		"container.properties.resource.partitionKey.kind":    `"Hash"`,
+		"container.properties.resource.partitionKey.paths.0": `"/pk"`,
+		"database.name":                                      `"rtdb"`,
+		"database.properties.resource.id":                    `"rtdb"`,
+		"document.id":                                        `"doc-1"`,
+		"document.pk":                                        `"p1"`,
+		"document.tags.0":                                    `"a"`,
+		"document.tags.1":                                    `"b"`,
+		"document.value":                                     "42",
+	}
 }
 
 // azCosmosContainer builds the data-plane client the way a user does: the
@@ -559,6 +629,17 @@ func azDiskCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	return servetest.Ref{"group": s41Group, "disk": s41Disk, "operation": op}, nil
 }
 
+// azDiskWant is what azDiskCreate wrote, as azDiskRead reports it.
+func azDiskWant() servetest.Observed {
+	return servetest.Observed{
+		"disk.location": `"eastus"`,
+		"disk.name":     `"rt-disk"`,
+		"disk.properties.creationData.createOption": `"Empty"`,
+		"disk.properties.diskSizeGB":                "8",
+		"disk.sku.name":                             `"Standard_LRS"`,
+	}
+}
+
 // azDiskRead reads the operation status and the disk. The status answer's
 // endTime is left out: serve computes it at every poll
 // (server/azure/virtualmachines/handler.go serveOperationStatus), so it moves
@@ -642,6 +723,13 @@ func azGroupDeleteCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, 
 	}
 
 	return servetest.Ref{"group": s42Group, "location": loc}, nil
+}
+
+// azGroupDeleteWant is what azGroupDeleteCreate wrote, as azGroupDeleteRead reports it.
+func azGroupDeleteWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.status": "200",
+	}
 }
 
 func azGroupDeleteRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -744,6 +832,26 @@ func azEventGridCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 	}
 
 	return servetest.Ref{"group": s44Group}, nil
+}
+
+// azEventGridWant is what azEventGridCreate wrote, as azEventGridRead reports it.
+func azEventGridWant() servetest.Observed {
+	acct := strconv.Quote(azGroupID(s44Group) + "/providers/Microsoft.Storage/storageAccounts/" + s44Account)
+
+	return servetest.Observed{
+		"domain.location":   `"eastus"`,
+		"domain.name":       `"rt-domain"`,
+		"domain.tags.env":   `"prod"`,
+		"subscription.name": `"rt-subscription"`,
+		"subscription.properties.destination.endpointType":          `"StorageQueue"`,
+		"subscription.properties.destination.properties.queueName":  `"events"`,
+		"subscription.properties.destination.properties.resourceId": acct,
+		"subscription.properties.filter.subjectBeginsWith":          `"/blobServices/default/containers/rt"`,
+		"systemTopic.location":                                      `"eastus"`,
+		"systemTopic.name":                                          `"rt-system-topic"`,
+		"systemTopic.properties.source":                             acct,
+		"systemTopic.properties.topicType":                          `"Microsoft.Storage.StorageAccounts"`,
+	}
 }
 
 func azStorageAccount(ctx context.Context, inst *servetest.Instance, rg, name string) (string, error) {
@@ -852,6 +960,22 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 	return servetest.Ref{"group": s45Group}, nil
 }
 
+// azKustoWant is what azKustoCreate wrote, as azKustoRead reports it.
+func azKustoWant() servetest.Observed {
+	return servetest.Observed{
+		"cluster.location":                     `"eastus"`,
+		"cluster.name":                         `"rtkustocluster"`,
+		"cluster.sku.capacity":                 "2",
+		"cluster.sku.name":                     `"Standard_D11_v2"`,
+		"cluster.sku.tier":                     `"Standard"`,
+		"database.kind":                        `"ReadWrite"`,
+		"database.location":                    `"eastus"`,
+		"database.name":                        `"rtkustocluster/rtdb"`,
+		"database.properties.hotCachePeriod":   `"P7D"`,
+		"database.properties.softDeletePeriod": `"P30D"`,
+	}
+}
+
 func azKustoRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	f, err := armkusto.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
 	if err != nil {
@@ -926,6 +1050,20 @@ func azDiagnosticCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 	}
 
 	return servetest.Ref{"resource": s48WorkspaceID(), "setting": s48Setting}, nil
+}
+
+// azDiagnosticWant is what azDiagnosticCreate wrote, as azDiagnosticRead reports it.
+func azDiagnosticWant() servetest.Observed {
+	return servetest.Observed{
+		"setting.name":                         `"rt-diagnostic"`,
+		"setting.properties.logs.0.category":   `"Audit"`,
+		"setting.properties.logs.0.enabled":    "true",
+		"setting.properties.workspaceId":       strconv.Quote(s48WorkspaceID()),
+		"workspace.location":                   `"eastus"`,
+		"workspace.name":                       `"rt-law"`,
+		"workspace.properties.retentionInDays": "30",
+		"workspace.properties.sku.name":        `"PerGB2018"`,
+	}
 }
 
 func azDiagnosticRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -1007,6 +1145,45 @@ func azAlertsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	}
 
 	return servetest.Ref{"group": s49Group}, nil
+}
+
+// azAlertsWant is what azAlertsCreate wrote, as azAlertsRead reports it.
+func azAlertsWant() servetest.Observed {
+	return servetest.Observed{
+		"actionGroup.location": `"global"`,
+		"actionGroup.name":     `"rt-action-group"`,
+		"actionGroup.properties.emailReceivers.0.emailAddress":             `"ops@example.com"`,
+		"actionGroup.properties.emailReceivers.0.name":                     `"ops"`,
+		"actionGroup.properties.enabled":                                   "true",
+		"actionGroup.properties.groupShortName":                            `"rtag"`,
+		"alert.location":                                                   `"global"`,
+		"alert.name":                                                       `"rt-metric-alert"`,
+		"alert.properties.autoMitigate":                                    "true",
+		"alert.properties.criteria.allOf.0.criterionType":                  `"StaticThresholdCriterion"`,
+		"alert.properties.criteria.allOf.0.metricName":                     `"Percentage CPU"`,
+		"alert.properties.criteria.allOf.0.metricNamespace":                `"Microsoft.Compute/virtualMachines"`,
+		"alert.properties.criteria.allOf.0.name":                           `"cpu"`,
+		"alert.properties.criteria.allOf.0.operator":                       `"GreaterThan"`,
+		"alert.properties.criteria.allOf.0.threshold":                      "80",
+		"alert.properties.criteria.allOf.0.timeAggregation":                `"Average"`,
+		"alert.properties.enabled":                                         "true",
+		"alert.properties.evaluationFrequency":                             `"PT1M"`,
+		"alert.properties.severity":                                        "3",
+		"alert.properties.windowSize":                                      `"PT5M"`,
+		"autoscale.location":                                               `"eastus"`,
+		"autoscale.name":                                                   `"rt-autoscale"`,
+		"autoscale.properties.enabled":                                     "true",
+		"autoscale.properties.profiles.0.capacity.default":                 `"2"`,
+		"autoscale.properties.profiles.0.capacity.maximum":                 `"10"`,
+		"autoscale.properties.profiles.0.capacity.minimum":                 `"1"`,
+		"autoscale.properties.profiles.0.name":                             `"default"`,
+		"autoscale.properties.profiles.0.rules.0.metricTrigger.metricName": `"Percentage CPU"`,
+		"autoscale.properties.profiles.0.rules.0.metricTrigger.threshold":  "75",
+		"autoscale.properties.profiles.0.rules.0.metricTrigger.timeGrain":  `"PT1M"`,
+		"autoscale.properties.profiles.0.rules.0.metricTrigger.timeWindow": `"PT5M"`,
+		"autoscale.properties.profiles.0.rules.0.scaleAction.cooldown":     `"PT5M"`,
+		"autoscale.properties.profiles.0.rules.0.scaleAction.value":        `"1"`,
+	}
 }
 
 func azActionGroup(short string) armmonitor.ActionGroupResource {
@@ -1136,6 +1313,14 @@ func azNotifyCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	return servetest.Ref{"status": loc}, nil
 }
 
+// azNotifyWant is what azNotifyCreate wrote, as azNotifyRead reports it.
+func azNotifyWant() servetest.Observed {
+	return servetest.Observed{
+		"actionDetails.0.MechanismType": `"Email"`,
+		"actionDetails.0.Name":          `"ops"`,
+	}
+}
+
 func azNotifyRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, r["status"], "", http.StatusOK)
 	if err != nil {
@@ -1254,6 +1439,25 @@ func azEventHubCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	}
 
 	return servetest.Ref{"group": ehGroup}, nil
+}
+
+// azEventHubWant is what azEventHubCreate wrote, as azEventHubRead reports it.
+func azEventHubWant() servetest.Observed {
+	return servetest.Observed{
+		"consumerGroup.name":                    `"rt-workers"`,
+		"consumerGroup.properties.userMetadata": `"team-a"`,
+		"hub.name":                              `"rt-hub"`,
+		"hub.properties.messageRetentionInDays": "2",
+		"hub.properties.partitionCount":         "3",
+		"hubRule.keys.keyName":                  `"rt-send"`,
+		"namespace.location":                    `"eastus"`,
+		"namespace.name":                        `"rtehnamespace"`,
+		"namespace.sku.capacity":                "2",
+		"namespace.sku.name":                    `"Standard"`,
+		"namespace.sku.tier":                    `"Standard"`,
+		"namespace.tags.env":                    `"prod"`,
+		"rule.name":                             `"rt-send"`,
+	}
 }
 
 // azEventHubRead reads every resource of the row, and the keys of the
@@ -1376,6 +1580,28 @@ func azSynapseCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 	}
 
 	return servetest.Ref{"group": synGroup}, nil
+}
+
+// azSynapseWant is what azSynapseCreate wrote, as azSynapseRead reports it.
+func azSynapseWant() servetest.Observed {
+	return servetest.Observed{
+		"integrationRuntime.name":                                `"rt-managed-ir"`,
+		"integrationRuntime.properties.description":              `"managed IR"`,
+		"sparkPool.location":                                     `"eastus"`,
+		"sparkPool.name":                                         `"rtspark"`,
+		"sparkPool.properties.nodeCount":                         "3",
+		"sparkPool.properties.sparkVersion":                      `"3.3"`,
+		"sqlPool.location":                                       `"eastus"`,
+		"sqlPool.name":                                           `"rtdwpool"`,
+		"sqlPool.properties.collation":                           `"SQL_Latin1_General_CP1_CI_AS"`,
+		"sqlPool.sku.name":                                       `"DW100c"`,
+		"workspace.location":                                     `"eastus"`,
+		"workspace.name":                                         `"rtsynapsews"`,
+		"workspace.properties.defaultDataLakeStorage.accountUrl": `"https://rtlake.dfs.core.windows.net"`,
+		"workspace.properties.defaultDataLakeStorage.filesystem": `"synapsefs"`,
+		"workspace.properties.sqlAdministratorLogin":             `"sqladmin"`,
+		"workspace.tags.env":                                     `"prod"`,
+	}
 }
 
 // azSynapseChildren makes a paused SQL pool, a Spark pool and a managed

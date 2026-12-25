@@ -20,8 +20,8 @@ import (
 // no endpoint for them (H3); the Azure rows track that gap.
 func ociRows() []servetest.Case {
 	return []servetest.Case{
-		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead},
-		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead},
+		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},
+		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
 	}
 }
 
@@ -44,6 +44,17 @@ func ociVCNCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	}
 
 	return servetest.Ref{"vcn": *out.Id}, nil
+}
+
+// ociVCNWant is what ociVCNCreate wrote, as ociVCNRead reports it.
+func ociVCNWant() servetest.Observed {
+	return servetest.Observed{
+		"cidr":        "10.90.0.0/16",
+		"compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy",
+		"displayName": "rt-vcn",
+		"dnsLabel":    "rtvcn",
+		"tag.env":     "prod",
+	}
 }
 
 func ociVCNRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -91,6 +102,16 @@ func ociCompartmentCreate(ctx context.Context, e *servetest.Env) (servetest.Ref,
 	}
 
 	return servetest.Ref{"compartment": *out.Id}, nil
+}
+
+// ociCompartmentWant is what ociCompartmentCreate wrote, as ociCompartmentRead reports it.
+func ociCompartmentWant() servetest.Observed {
+	return servetest.Observed{
+		"description": "round trip compartment",
+		"name":        "rt-compartment",
+		"parent":      "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy",
+		"tag.env":     "prod",
+	}
 }
 
 func ociCompartmentRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {

@@ -27,11 +27,12 @@ var ErrNotFound = errors.New("servetest: not found")
 
 // errRoundTrip and errSentinel describe failures of the round trip itself.
 var (
-	errRoundTrip = errors.New("servetest: round trip")
-	errSentinel  = errors.New("servetest: sentinel write")
-	errRows      = errors.New("servetest: bad round-trip rows")
-	errChanged   = errors.New("changed across the round trip")
-	errNotGone   = errors.New("still readable after the reset, want not found")
+	errRoundTrip  = errors.New("servetest: round trip")
+	errSentinel   = errors.New("servetest: sentinel write")
+	errRows       = errors.New("servetest: bad round-trip rows")
+	errChanged    = errors.New("changed across the round trip")
+	errNotGone    = errors.New("still readable after the reset, want not found")
+	errNotWritten = errors.New("is not what Create wrote")
 )
 
 // Ref names what a row created (ids, names, URLs) for its later reads.
@@ -65,6 +66,12 @@ type Case struct {
 	Create func(ctx context.Context, e *Env) (Ref, error)
 	Read   func(ctx context.Context, e *Env, r Ref) (Observed, error) // ErrNotFound when gone
 	Check  func(ctx context.Context, e *Env, r Ref) error             // optional, after the round trip
+
+	// Want is what Create wrote, key by key as Read reports it: names, tags,
+	// settings and content, not what the server fills in. The read after
+	// Create must return each value, so a field that is wrong on every read
+	// fails the row; the round trip alone compares a read only with another.
+	Want Observed
 }
 
 const (
@@ -204,12 +211,25 @@ func validateCases(cases []Case) error {
 			errs = append(errs, fmt.Errorf("%w: row %q: name the listeners it needs in Clouds", errRows, c.Name))
 		}
 
-		if c.Create == nil || c.Read == nil {
-			errs = append(errs, fmt.Errorf("%w: row %q: Create and Read are required", errRows, c.Name))
-		}
+		errs = append(errs, validateFuncs(c)...)
 	}
 
 	return errors.Join(errs...)
+}
+
+// validateFuncs wants Create and Read, and a Want for the first read.
+func validateFuncs(c *Case) []error {
+	var errs []error
+
+	if c.Create == nil || c.Read == nil {
+		errs = append(errs, fmt.Errorf("%w: row %q: Create and Read are required", errRows, c.Name))
+	}
+
+	if len(c.Want) == 0 {
+		errs = append(errs, fmt.Errorf("%w: row %q: Want lists no value Create wrote", errRows, c.Name))
+	}
+
+	return errs
 }
 
 // rowLeg maps the first segment of a row name to its CI leg and the listener
@@ -375,6 +395,8 @@ func prepare(ctx context.Context, env *Env, rows []*row) {
 
 		if rw.first, err = rw.c.Read(ctx, env, ref); err != nil {
 			rw.err = fmt.Errorf("read after create: %w", err)
+		} else if d := diffWant(rw.c.Want, rw.first); d != "" {
+			rw.err = fmt.Errorf("read after create %w: %s", errNotWritten, d)
 		}
 	}
 }
@@ -426,6 +448,22 @@ func verifyRow(ctx context.Context, env *Env, rw *row, rtErr error) error {
 	}
 
 	return nil
+}
+
+// diffWant lists every key of want whose value got lacks or differs, sorted.
+func diffWant(want, got Observed) string {
+	var out []string
+
+	for _, k := range slices.Sorted(maps.Keys(want)) {
+		switch v, ok := got[k]; {
+		case !ok:
+			out = append(out, fmt.Sprintf("%s: missing, want %q", k, want[k]))
+		case v != want[k]:
+			out = append(out, fmt.Sprintf("%s: %q, want %q", k, v, want[k]))
+		}
+	}
+
+	return strings.Join(out, "; ")
 }
 
 // diffObserved lists every key whose value differs, sorted.

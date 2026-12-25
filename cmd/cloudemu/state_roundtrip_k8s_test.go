@@ -36,10 +36,13 @@ func k8sRows() []servetest.Case {
 	awsK8s := []servetest.Cloud{servetest.AWS, servetest.K8s}
 
 	return []servetest.Case{
-		{Name: "aws/eks/cluster+configmap", Clouds: awsK8s, Create: eksConfigMapCreate, Read: eksConfigMapRead},
-		{Name: "k8s/deployment", Clouds: awsK8s, Create: deploymentCreate, Read: deploymentRead},
-		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead},
-		{Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead},
+		{Name: "aws/eks/cluster+configmap", Clouds: awsK8s, Create: eksConfigMapCreate, Read: eksConfigMapRead, Want: eksConfigMapWant()},
+		{Name: "k8s/deployment", Clouds: awsK8s, Create: deploymentCreate, Read: deploymentRead, Want: deploymentWant()},
+		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
+		{
+			Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead,
+			Want: openshiftWant(),
+		},
 	}
 }
 
@@ -120,6 +123,20 @@ func eksConfigMapCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 	return servetest.Ref{"cluster": s06Cluster}, nil
 }
 
+// eksConfigMapWant is what eksConfigMapCreate wrote, as eksConfigMapRead reports it.
+func eksConfigMapWant() servetest.Observed {
+	return servetest.Observed{
+		"cluster.Name":                           `"rt-eks"`,
+		"cluster.ResourcesVpcConfig.SubnetIds.0": `"subnet-a"`,
+		"cluster.ResourcesVpcConfig.SubnetIds.1": `"subnet-b"`,
+		"cluster.RoleArn":                        `"arn:aws:iam::123456789012:role/eks"`,
+		"cluster.Tags.env":                       `"prod"`,
+		"configmap.data.greeting":                `"kept across the round trip"`,
+		"configmap.metadata.labels.app":          `"rt"`,
+		"configmap.metadata.name":                `"rt-config"`,
+	}
+}
+
 func eksConfigMapRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	cl, err := eksEndpoint(ctx, e.Inst, r["cluster"])
 	if err != nil {
@@ -192,6 +209,15 @@ func deploymentCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	return servetest.Ref{"cluster": s95Cluster}, waitRunningPods(ctx, cs)
 }
 
+// deploymentWant is what deploymentCreate wrote, as deploymentRead reports it.
+func deploymentWant() servetest.Observed {
+	return servetest.Observed{
+		"deployment.container.web": "nginx:1.27",
+		"deployment.readyReplicas": "2",
+		"deployment.replicas":      "2",
+	}
+}
+
 func waitRunningPods(ctx context.Context, cs *kubernetes.Clientset) error {
 	deadline := time.Now().Add(podsTimeout)
 
@@ -241,7 +267,12 @@ func deploymentRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 	}
 
 	obs := servetest.Observed{"deployment.uid": string(d.UID), "deployment.created": d.CreationTimestamp.UTC().Format(time.RFC3339),
-		"deployment.generation": fmt.Sprint(d.Generation), "deployment.readyReplicas": fmt.Sprint(d.Status.ReadyReplicas)}
+		"deployment.generation": fmt.Sprint(d.Generation), "deployment.readyReplicas": fmt.Sprint(d.Status.ReadyReplicas),
+		"deployment.replicas": fmt.Sprint(aws.ToInt32(d.Spec.Replicas))}
+
+	for _, c := range d.Spec.Template.Spec.Containers {
+		obs["deployment.container."+c.Name] = c.Image
+	}
 
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceDefault).List(ctx, metav1.ListOptions{LabelSelector: "app=rt"})
 	if err != nil {
@@ -318,6 +349,20 @@ func rosaCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	return openshiftObjects(ctx, e.Inst, []byte(creds.Kubeconfig))
+}
+
+// openshiftWant is what rosaCreate and aroCreate wrote, as openshiftRead
+// reports it.
+func openshiftWant() servetest.Observed {
+	return servetest.Observed{
+		"project.metadata.name":    `"rt-project"`,
+		"route.metadata.name":      `"rt-route"`,
+		"route.metadata.namespace": `"rt-project"`,
+		"route.spec.host":          `"rt.apps.example.com"`,
+		"route.spec.to.kind":       `"Service"`,
+		"route.spec.to.name":       `"web"`,
+		"whoami.metadata.name":     `"rt-developer"`,
+	}
 }
 
 const s98Group = "rt-rg-aro"

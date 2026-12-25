@@ -33,36 +33,45 @@ func databricksRows() []servetest.Case {
 	g := noCLIEndpoint()
 
 	return []servetest.Case{
-		{Name: "azure/databricks/secret-scope+secret+acl", Gap: g, Create: dbxSecretsCreate, Read: dbxSecretsRead},
-		{Name: "azure/databricks/token", Gap: g, Create: dbxTokenCreate, Read: dbxTokenRead, Check: dbxTokenCheck},
+		{Name: "azure/databricks/secret-scope+secret+acl", Gap: g, Create: dbxSecretsCreate, Read: dbxSecretsRead, Want: dbxSecretsWant()},
+		{Name: "azure/databricks/token", Gap: g, Create: dbxTokenCreate, Read: dbxTokenRead, Check: dbxTokenCheck, Want: dbxTokenWant()},
 		{
 			Name: "azure/databricks/git-credential", Gap: g,
 			Create: dbxGitCredentialCreate, Read: dbxGitCredentialRead, Check: dbxGitCredentialCheck,
+			Want: dbxGitCredentialWant(),
 		},
-		{Name: "azure/databricks/repo", Gap: g, Create: dbxRepoCreate, Read: dbxRepoRead, Check: dbxRepoCheck},
-		{Name: "azure/databricks/dbfs/dir+file", Gap: g, Create: dbxDBFSCreate, Read: dbxDBFSRead},
+		{Name: "azure/databricks/repo", Gap: g, Create: dbxRepoCreate, Read: dbxRepoRead, Check: dbxRepoCheck, Want: dbxRepoWant()},
+		{Name: "azure/databricks/dbfs/dir+file", Gap: g, Create: dbxDBFSCreate, Read: dbxDBFSRead, Want: dbxDBFSWant()},
 		{
 			Name: "azure/databricks/workspace/dir+notebook", Gap: g,
 			Create: dbxNotebookCreate, Read: dbxNotebookRead, Check: dbxNotebookCheck,
+			Want: dbxNotebookWant(),
 		},
 		{
 			Name: "azure/databricks/sql-warehouse", Gap: g,
 			Create: dbxWarehouseCreate, Read: dbxWarehouseRead, Check: dbxWarehouseCheck,
+			Want: dbxWarehouseWant(),
 		},
 		{
 			Name: "azure/databricks/pipeline", Gap: g,
 			Create: dbxPipelineCreate, Read: dbxPipelineRead, Check: dbxPipelineCheck,
+			Want: dbxPipelineWant(),
 		},
 		{
 			Name: "azure/databricks/serving-endpoint", Gap: g,
 			Create: dbxServingCreate, Read: dbxServingRead, Check: dbxServingCheck,
+			Want: dbxServingWant(),
 		},
-		{Name: "azure/databricks/unity-catalog/catalog+schema+table", Gap: g, Create: dbxCatalogCreate, Read: dbxCatalogRead},
+		{
+			Name: "azure/databricks/unity-catalog/catalog+schema+table", Gap: g, Create: dbxCatalogCreate, Read: dbxCatalogRead,
+			Want: dbxCatalogWant(),
+		},
 		{
 			Name: "azure/databricks/unity-catalog/metastore+credential+location+volume", Gap: g,
 			Create: dbxStorageCreate, Read: dbxStorageRead,
+			Want: dbxStorageWant(),
 		},
-		{Name: "azure/databricks/scim/user+group+service-principal", Gap: g, Create: dbxSCIMCreate, Read: dbxSCIMRead},
+		{Name: "azure/databricks/scim/user+group+service-principal", Gap: g, Create: dbxSCIMCreate, Read: dbxSCIMRead, Want: dbxSCIMWant()},
 	}
 }
 
@@ -182,6 +191,16 @@ func dbxSecretsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	})
 }
 
+// dbxSecretsWant is what dbxSecretsCreate wrote, as dbxSecretsRead reports it.
+func dbxSecretsWant() servetest.Observed {
+	return servetest.Observed{
+		"acl.permission": `"READ"`,
+		"acl.principal":  `"data-scientists"`,
+		"secret.key":     `"db-password"`,
+		"secrets.0.key":  `"db-password"`,
+	}
+}
+
 func dbxSecretsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	return dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
 		return []modelRead{
@@ -207,6 +226,13 @@ func dbxTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 
 		return servetest.Ref{"id": tok.TokenInfo.TokenId}, nil
 	})
+}
+
+// dbxTokenWant is what dbxTokenCreate wrote, as dbxTokenRead reports it.
+func dbxTokenWant() servetest.Observed {
+	return servetest.Observed{
+		"token.comment": `"rt-token"`,
+	}
 }
 
 func dbxTokenRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -252,6 +278,14 @@ func dbxGitCredentialCreate(ctx context.Context, e *servetest.Env) (servetest.Re
 	})
 }
 
+// dbxGitCredentialWant is what dbxGitCredentialCreate wrote, as dbxGitCredentialRead reports it.
+func dbxGitCredentialWant() servetest.Observed {
+	return servetest.Observed{
+		"credential.git_provider": `"gitHub"`,
+		"credential.git_username": `"octocat"`,
+	}
+}
+
 func dbxGitCredentialRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	id, err := strconv.ParseInt(r["id"], 10, 64)
 	if err != nil {
@@ -285,6 +319,15 @@ func dbxRepoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 
 		return servetest.Ref{"id": strconv.FormatInt(repo.Id, 10)}, nil
 	})
+}
+
+// dbxRepoWant is what dbxRepoCreate wrote, as dbxRepoRead reports it.
+func dbxRepoWant() servetest.Observed {
+	return servetest.Observed{
+		"repo.path":     `"/Repos/rt/roundtrip"`,
+		"repo.provider": `"gitHub"`,
+		"repo.url":      `"https://github.com/example/roundtrip.git"`,
+	}
 }
 
 func dbxRepoRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -331,6 +374,16 @@ func dbxDBFSCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 	})
 }
 
+// dbxDBFSWant is what dbxDBFSCreate wrote, as dbxDBFSRead reports it.
+func dbxDBFSWant() servetest.Observed {
+	return servetest.Observed{
+		"dir.is_dir": "true",
+		"dir.path":   `"/rt/dir"`,
+		"file.body.": `"dbfs bytes kept across the round trip"`,
+		"file.path":  `"/rt/dir/kept.txt"`,
+	}
+}
+
 func dbxDBFSRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	return dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
 		return []modelRead{
@@ -371,6 +424,15 @@ func dbxNotebookCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 
 		return servetest.Ref{"id": strconv.FormatInt(obj.ObjectId, 10)}, nil
 	})
+}
+
+// dbxNotebookWant is what dbxNotebookCreate wrote, as dbxNotebookRead reports it.
+func dbxNotebookWant() servetest.Observed {
+	return servetest.Observed{
+		"dir.path":          `"/Users/rt@example.com"`,
+		"notebook.language": `"PYTHON"`,
+		"notebook.path":     `"/Users/rt@example.com/kept"`,
+	}
 }
 
 func dbxNotebookRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -423,6 +485,20 @@ func dbxWarehouseCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 	})
 }
 
+// dbxWarehouseWant is what dbxWarehouseCreate wrote, as dbxWarehouseRead reports it.
+func dbxWarehouseWant() servetest.Observed {
+	return servetest.Observed{
+		"warehouse.auto_stop_mins":           "30",
+		"warehouse.cluster_size":             `"Small"`,
+		"warehouse.enable_photon":            "true",
+		"warehouse.max_num_clusters":         "2",
+		"warehouse.min_num_clusters":         "1",
+		"warehouse.name":                     `"rt-warehouse"`,
+		"warehouse.tags.custom_tags.0.key":   `"team"`,
+		"warehouse.tags.custom_tags.0.value": `"rt"`,
+	}
+}
+
 func dbxWarehouseRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	return dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
 		return []modelRead{{"warehouse", func() (any, error) { return w.Warehouses.GetById(ctx, r["id"]) }}}
@@ -451,6 +527,18 @@ func dbxPipelineCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 
 		return servetest.Ref{"id": p.PipelineId}, nil
 	})
+}
+
+// dbxPipelineWant is what dbxPipelineCreate wrote, as dbxPipelineRead reports it.
+func dbxPipelineWant() servetest.Observed {
+	return servetest.Observed{
+		"pipeline.name":             `"rt-pipeline"`,
+		"pipeline.spec.continuous":  "true",
+		"pipeline.spec.development": "true",
+		"pipeline.spec.name":        `"rt-pipeline"`,
+		"pipeline.spec.storage":     `"/mnt/rt"`,
+		"pipeline.spec.target":      `"rtdb"`,
+	}
 }
 
 func dbxPipelineRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -499,6 +587,20 @@ func dbxServingCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	})
 }
 
+// dbxServingWant is what dbxServingCreate wrote, as dbxServingRead reports it.
+func dbxServingWant() servetest.Observed {
+	return servetest.Observed{
+		"endpoint.config.served_entities.0.entity_name":              `"main.default.model"`,
+		"endpoint.config.served_entities.0.entity_version":           `"1"`,
+		"endpoint.config.served_entities.0.name":                     `"m"`,
+		"endpoint.config.served_entities.0.scale_to_zero_enabled":    "true",
+		"endpoint.config.traffic_config.routes.0.served_model_name":  `"m"`,
+		"endpoint.config.traffic_config.routes.0.traffic_percentage": "100",
+		"endpoint.description":                                       `"kept across the round trip"`,
+		"endpoint.name":                                              `"rt-endpoint"`,
+	}
+}
+
 func dbxServingRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	return dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
 		return []modelRead{{"endpoint", func() (any, error) { return w.ServingEndpoints.GetByName(ctx, dbxEndpoint) }}}
@@ -544,6 +646,22 @@ func dbxCatalogCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 
 		return servetest.Ref{}, err
 	})
+}
+
+// dbxCatalogWant is what dbxCatalogCreate wrote, as dbxCatalogRead reports it.
+func dbxCatalogWant() servetest.Observed {
+	return servetest.Observed{
+		"catalog.comment":     `"kept"`,
+		"catalog.name":        `"rtcat"`,
+		"schema.catalog_name": `"rtcat"`,
+		"schema.comment":      `"kept"`,
+		"schema.full_name":    `"rtcat.rtsch"`,
+		"schema.name":         `"rtsch"`,
+		"table.catalog_name":  `"rtcat"`,
+		"table.full_name":     `"rtcat.rtsch.rttbl"`,
+		"table.name":          `"rttbl"`,
+		"table.schema_name":   `"rtsch"`,
+	}
 }
 
 func dbxCatalogRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -594,6 +712,24 @@ func dbxStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	})
 }
 
+// dbxStorageWant is what dbxStorageCreate wrote, as dbxStorageRead reports it.
+func dbxStorageWant() servetest.Observed {
+	return servetest.Observed{
+		"credential.comment":       `"kept"`,
+		"credential.name":          `"rt-credential"`,
+		"location.comment":         `"kept"`,
+		"location.credential_name": `"rt-credential"`,
+		"location.name":            `"rt-location"`,
+		"location.url":             `"abfss://data@rtacct.dfs.core.windows.net/dir"`,
+		"metastore.name":           `"rt-metastore"`,
+		"metastore.storage_root":   `"abfss://root@rtacct.dfs.core.windows.net/"`,
+		"volume.catalog_name":      `"rtcat"`,
+		"volume.comment":           `"kept"`,
+		"volume.name":              `"rtvol"`,
+		"volume.schema_name":       `"rtsch"`,
+	}
+}
+
 func dbxStorageRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	return dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
 		return []modelRead{
@@ -627,6 +763,19 @@ func dbxSCIMCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 
 		return servetest.Ref{"user": u.Id, "group": g.Id, "sp": sp.Id}, nil
 	})
+}
+
+// dbxSCIMWant is what dbxSCIMCreate wrote, as dbxSCIMRead reports it.
+func dbxSCIMWant() servetest.Observed {
+	return servetest.Observed{
+		"group.displayName":            `"rt-engineers"`,
+		"servicePrincipal.displayName": `"rt-runner"`,
+		"user.displayName":             `"Round Trip"`,
+		"user.emails.0.primary":        "true",
+		"user.emails.0.type":           `"work"`,
+		"user.emails.0.value":          `"rt@example.com"`,
+		"user.userName":                `"rt@example.com"`,
+	}
 }
 
 func dbxSCIMRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {

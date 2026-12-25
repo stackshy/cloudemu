@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"path"
 	"strings"
 
 	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
@@ -48,32 +49,38 @@ import (
 // is 404 after every round trip today, so it lands with WS2-47t.
 func gcpRows() []servetest.Case {
 	return []servetest.Case{
-		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck},
-		{Name: "gcp/pubsub/topic+subscription", Create: pubsubCreate, Read: pubsubRead},
-		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead},
-		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead},
-		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead},
-		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead},
-		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead},
-		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead},
+		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
+		{Name: "gcp/pubsub/topic+subscription", Create: pubsubCreate, Read: pubsubRead, Want: pubsubWant()},
+		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
+		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
+		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
+		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
+		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
+		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
 			Name: "gcp/bigtable/table-grpc", Clouds: []servetest.Cloud{servetest.GCPGRPC},
 			Create: bigtableTableCreate, Read: bigtableTableRead,
+			Want: bigtableTableWant(),
 		},
 		{
 			Name: "gcp/operation/bigtable-grpc", Clouds: []servetest.Cloud{servetest.GCPGRPC},
 			Create: bigtableOpCreate, Read: bigtableOpRead,
+			Want: bigtableOpWant(),
 		},
 		{
 			// Its own project, so its own instance: Check resets the server.
 			Name: "gcp/compute/ip-after-reset", Flags: []string{"--project-id", s108Project},
 			Create: ipCreate, Read: ipRead, Check: ipCheck,
+			Want: ipWant(),
 		},
-		{Name: "gcp/compute/ip-not-reused-after-restore", Create: ipRestoreCreate, Read: ipRestoreRead, Check: ipRestoreCheck},
-		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead},
-		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead},
-		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead},
-		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead},
+		{
+			Name: "gcp/compute/ip-not-reused-after-restore", Create: ipRestoreCreate, Read: ipRestoreRead, Check: ipRestoreCheck,
+			Want: ipRestoreWant(),
+		},
+		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead, Want: filestoreWant()},
+		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead, Want: billingWant()},
+		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead, Want: snConnectionWant()},
+		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Want: assetFeedWant()},
 	}
 }
 
@@ -148,6 +155,18 @@ func gcsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	return servetest.Ref{"bucket": s60Bucket, "object": s60Object}, nil
+}
+
+// gcsWant is what gcsCreate wrote, as gcsRead reports it.
+func gcsWant() servetest.Observed {
+	return servetest.Observed{
+		"bucket.label.env":   "prod",
+		"bucket.location":    "US",
+		"object.contentType": "text/plain",
+		"object.md5":         "4fa7445ac6e66f9f358da3ca8924f13a",
+		"object.meta.owner":  "rt",
+		"object.size":        "35",
+	}
 }
 
 func gcsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -243,6 +262,18 @@ func pubsubCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	return servetest.Ref{"topic": s61Topic, "subscription": s61Sub}, nil
 }
 
+// pubsubWant is what pubsubCreate wrote, as pubsubRead reports it.
+func pubsubWant() servetest.Observed {
+	return servetest.Observed{
+		"subscription.ackDeadlineSeconds": "45",
+		"subscription.labels.team":        `"events"`,
+		"subscription.name":               `"projects/cloudemu-local/subscriptions/rt-subscription"`,
+		"subscription.topic":              `"projects/cloudemu-local/topics/rt-topic"`,
+		"topic.labels.env":                `"prod"`,
+		"topic.name":                      `"projects/cloudemu-local/topics/rt-topic"`,
+	}
+}
+
 func pubsubRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	svc, err := pubsub.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
@@ -317,6 +348,19 @@ func firestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 	return servetest.Ref{"database": s62Database}, nil
 }
 
+// firestoreWant is what firestoreCreate wrote, as firestoreRead reports it.
+func firestoreWant() servetest.Observed {
+	return servetest.Observed{
+		"database.locationId":      `"us-central1"`,
+		"database.name":            `"projects/cloudemu-local/databases/rt-firestore"`,
+		"database.type":            `"FIRESTORE_NATIVE"`,
+		"document.data.name":       `"San Francisco"`,
+		"document.data.population": "815201",
+		"document.data.tags.0":     `"coastal"`,
+		"document.data.tags.1":     `"hilly"`,
+	}
+}
+
 func firestoreRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	ac, err := firestoreAdmin(ctx, e.Inst)
 	if err != nil {
@@ -375,6 +419,17 @@ func sqlCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	return servetest.Ref{"instance": s63Instance}, nil
 }
 
+// sqlWant is what sqlCreate wrote, as sqlRead reports it.
+func sqlWant() servetest.Observed {
+	return servetest.Observed{
+		"instance.databaseVersion":         `"POSTGRES_15"`,
+		"instance.name":                    `"rt-sql"`,
+		"instance.region":                  `"us-central1"`,
+		"instance.settings.tier":           `"db-f1-micro"`,
+		"instance.settings.userLabels.env": `"prod"`,
+	}
+}
+
 func sqlRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	svc, err := sqladmin.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
@@ -420,6 +475,16 @@ func networkCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 	}
 
 	return servetest.Ref{"network": s64Network, "subnet": s64Subnet}, nil
+}
+
+// networkWant is what networkCreate wrote, as networkRead reports it.
+func networkWant() servetest.Observed {
+	return servetest.Observed{
+		"network.name":                      `"rt-network"`,
+		"network.routingConfig.routingMode": `"REGIONAL"`,
+		"subnet.ipCidrRange":                `"10.64.0.0/24"`,
+		"subnet.name":                       `"rt-subnet"`,
+	}
 }
 
 func networkRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -468,6 +533,14 @@ func gkeOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	return servetest.Ref{"operation": s75Parent + "/operations/" + op.Name}, nil
 }
 
+// gkeOpWant is what gkeOpCreate wrote, as gkeOpRead reports it.
+func gkeOpWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.location":      `"us-central1"`,
+		"operation.operationType": `"CREATE_CLUSTER"`,
+	}
+}
+
 func gkeOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	svc, err := container.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
@@ -502,6 +575,14 @@ func crmOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// crmOpWant is what crmOpCreate wrote, as crmOpRead reports it.
+func crmOpWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.response.displayName": `"rt crm project"`,
+		"operation.response.projectId":   `"rt-crm-project"`,
+	}
 }
 
 func crmOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -541,6 +622,17 @@ func spannerOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 	}
 
 	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// spannerOpWant is what spannerOpCreate wrote, as spannerOpRead reports it.
+func spannerOpWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.metadata.instance.displayName": `"rt spanner"`,
+		"operation.metadata.instance.nodeCount":   "1",
+		"operation.response.displayName":          `"rt spanner"`,
+		"operation.response.name":                 `"projects/cloudemu-local/instances/rt-spanner"`,
+		"operation.response.nodeCount":            "1",
+	}
 }
 
 func spannerOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
@@ -608,6 +700,16 @@ func bigtableTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, 
 	return servetest.Ref{"instance": inst, "table": inst + "/tables/" + s100Table}, nil
 }
 
+// bigtableTableWant is what bigtableTableCreate wrote, as bigtableTableRead reports it.
+func bigtableTableWant() servetest.Observed {
+	return servetest.Observed{
+		"instance.displayName":                           `"rt rt-bt-tables"`,
+		"instance.labels.env":                            `"prod"`,
+		"table.columnFamilies.cf1.gcRule.maxNumVersions": "3",
+		"table.name":                                     `"projects/cloudemu-local/instances/rt-bt-tables/tables/rt-table"`,
+	}
+}
+
 func bigtableTableRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	conn, err := bigtableConn(e.Inst)
 	if err != nil {
@@ -650,6 +752,15 @@ func bigtableOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 	}
 
 	return servetest.Ref{"operation": op.GetName()}, nil
+}
+
+// bigtableOpWant is what bigtableOpCreate wrote, as bigtableOpRead reports it.
+func bigtableOpWant() servetest.Observed {
+	return servetest.Observed{
+		"instance.displayName": `"rt rt-bt-op"`,
+		"instance.labels.env":  `"prod"`,
+		"instance.name":        `"projects/cloudemu-local/instances/rt-bt-op"`,
+	}
 }
 
 // bigtableOpRead reads the CreateInstance operation through
@@ -707,6 +818,16 @@ func ipCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	return servetest.Ref{"ip": vm.NetworkInterfaces[0].NetworkIP}, nil
 }
 
+// ipWant is what ipCreate wrote, as ipRead reports it.
+func ipWant() servetest.Observed {
+	return servetest.Observed{
+		"vm.ip":          "10.108.0.4",
+		"vm.machineType": "e2-micro",
+		"vm.name":        "rt-ip-vm",
+		"vm.subnet":      "rt-ip-subnet",
+	}
+}
+
 func ipResources(ctx context.Context, svc *compute.Service) error {
 	if _, err := svc.Networks.Insert(s108Project, &compute.Network{
 		Name: "rt-ip-network", AutoCreateSubnetworks: false, ForceSendFields: []string{"AutoCreateSubnetworks"},
@@ -745,6 +866,7 @@ func ipRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.O
 
 	return servetest.Observed{
 		"vm.id": fmt.Sprint(vm.Id), "vm.ip": vm.NetworkInterfaces[0].NetworkIP, "vm.created": vm.CreationTimestamp, "vm.status": vm.Status,
+		"vm.name": vm.Name, "vm.machineType": path.Base(vm.MachineType), "vm.subnet": path.Base(vm.NetworkInterfaces[0].Subnetwork),
 	}, nil
 }
 
@@ -839,6 +961,16 @@ func ipRestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 	return servetest.Ref{"ip": ip}, nil
 }
 
+// ipRestoreWant is what ipRestoreCreate wrote, as ipRestoreRead reports it.
+func ipRestoreWant() servetest.Observed {
+	return servetest.Observed{
+		"vm.ip":          "10.109.0.4",
+		"vm.machineType": "e2-micro",
+		"vm.name":        "rt-ipr-vm-1",
+		"vm.subnet":      "rt-ipr-subnet",
+	}
+}
+
 func ipRestoreRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
 	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
 	if err != nil {
@@ -850,7 +982,10 @@ func ipRestoreRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (serv
 		return nil, notFound(err)
 	}
 
-	return servetest.Observed{"vm.id": fmt.Sprint(vm.Id), "vm.ip": vm.NetworkInterfaces[0].NetworkIP}, nil
+	return servetest.Observed{
+		"vm.id": fmt.Sprint(vm.Id), "vm.ip": vm.NetworkInterfaces[0].NetworkIP,
+		"vm.name": vm.Name, "vm.machineType": path.Base(vm.MachineType), "vm.subnet": path.Base(vm.NetworkInterfaces[0].Subnetwork),
+	}, nil
 }
 
 // ipRestoreCheck runs after the round trip: a second instance in the subnet
@@ -917,6 +1052,19 @@ func filestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 	return servetest.Ref{"name": parent + "/instances/rt-nfs"}, nil
 }
 
+// filestoreWant is what filestoreCreate wrote, as filestoreRead reports it.
+func filestoreWant() servetest.Observed {
+	return servetest.Observed{
+		"instance.description":             `"kept"`,
+		"instance.fileShares.0.capacityGb": `"1024"`,
+		"instance.fileShares.0.name":       `"share1"`,
+		"instance.labels.env":              `"rt"`,
+		"instance.networks.0.modes.0":      `"MODE_IPV4"`,
+		"instance.networks.0.network":      `"default"`,
+		"instance.tier":                    `"BASIC_HDD"`,
+	}
+}
+
 func filestoreRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
@@ -976,6 +1124,19 @@ func billingCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 	return servetest.Ref{"account": acct.Name, "budget": budget.Name, "project": project}, nil
 }
 
+// billingWant is what billingCreate wrote, as billingRead reports it.
+func billingWant() servetest.Observed {
+	return servetest.Observed{
+		"account.displayName":                        `"rt-sub"`,
+		"account.masterBillingAccount":               `"billingAccounts/012345-567890-ABCDEF"`,
+		"billingInfo.projectId":                      `"cloudemu-local"`,
+		"budget.amount.specifiedAmount.currencyCode": `"USD"`,
+		"budget.amount.specifiedAmount.units":        `"100"`,
+		"budget.displayName":                         `"rt-budget"`,
+		"budget.thresholdRules.0.thresholdPercent":   "0.5",
+	}
+}
+
 // billingRead reads the sub-account, its budget and the project link. The
 // account answers 404 once it is gone; a project without a link still reads
 // 200 with billing disabled, so its fields are compared, not its status.
@@ -1033,6 +1194,16 @@ func snConnectionCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 	return servetest.Ref{"network": network}, nil
 }
 
+// snConnectionWant is what snConnectionCreate wrote, as snConnectionRead reports it.
+func snConnectionWant() servetest.Observed {
+	return servetest.Observed{
+		"connection.network":                 `"projects/cloudemu-local/global/networks/rt-sn-net"`,
+		"connection.reservedPeeringRanges.0": `"rt-sn-range"`,
+		"connection.service":                 `"services/servicenetworking.googleapis.com"`,
+		"count":                              "1",
+	}
+}
+
 func snConnectionRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	svc, err := servicenetworking.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
@@ -1072,6 +1243,16 @@ func assetFeedCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 	}
 
 	return servetest.Ref{"name": f.Name}, nil
+}
+
+// assetFeedWant is what assetFeedCreate wrote, as assetFeedRead reports it.
+func assetFeedWant() servetest.Observed {
+	return servetest.Observed{
+		"feed.assetTypes.0": `"storage.googleapis.com/Bucket"`,
+		"feed.contentType":  `"RESOURCE"`,
+		"feed.feedOutputConfig.pubsubDestination.topic": `"projects/cloudemu-local/topics/rt-feed-topic"`,
+		"feed.name": `"projects/cloudemu-local/feeds/rt-feed"`,
+	}
 }
 
 func assetFeedRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
