@@ -1,7 +1,3 @@
-aws/cloudfront T1
-aws/globalaccelerator T1
-aws/route53 T1
-aws@<region>/acm T1
 aws@<region>/aps T1
 aws@<region>/bedrock T1
 aws@<region>/bedrockagent T1
@@ -9,7 +5,6 @@ aws@<region>/bedrockagentruntime T1
 aws@<region>/cognito T1
 aws@<region>/ecr T1
 aws@<region>/ecs T1
-aws@<region>/elb T1
 aws@<region>/eventbridge T1
 aws@<region>/grafana T1
 aws@<region>/guardduty T1
@@ -19,11 +14,8 @@ aws@<region>/kendra T1
 aws@<region>/kinesis T1
 aws@<region>/kinesisvideo T1
 aws@<region>/kms T1
-aws@<region>/location T1
 aws@<region>/mq T1
 aws@<region>/mwaa T1
-aws@<region>/networkfirewall T1
-aws@<region>/route53resolver T1
 aws@<region>/sagemaker T1
 aws@<region>/scheduler T1
 aws@<region>/secretsmanager T1
@@ -32,8 +24,6 @@ aws@<region>/sfn T1
 aws@<region>/sns T1
 aws@<region>/ssm T1
 aws@<region>/transfer T1
-aws@<region>/vpclattice T1
-aws@<region>/wafv2 T1
 azure/acr T1
 azure/ai T1
 azure/aks T1

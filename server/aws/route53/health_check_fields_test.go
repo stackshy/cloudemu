@@ -156,3 +156,46 @@ func TestSDKStringMatchHealthCheckSearchString(t *testing.T) {
 		t.Fatalf("search string after update = %q, want ready", got)
 	}
 }
+
+// TestSDKHealthCheckProbeFieldsRoundTrip checks an endpoint check returns the
+// probe settings and the caller reference it was created with. Terraform's
+// measure_latency forces a new check, so losing it plans a replacement forever.
+func TestSDKHealthCheckProbeFieldsRoundTrip(t *testing.T) {
+	client := newRoute53Client(t)
+	ctx := context.Background()
+
+	out, err := client.CreateHealthCheck(ctx, &awsr53.CreateHealthCheckInput{
+		CallerReference: aws.String("probe-fields"),
+		HealthCheckConfig: &r53types.HealthCheckConfig{
+			Type: r53types.HealthCheckTypeHttps, FullyQualifiedDomainName: aws.String("example.com"),
+			MeasureLatency: aws.Bool(true), EnableSNI: aws.Bool(false),
+			Regions: []r53types.HealthCheckRegion{
+				r53types.HealthCheckRegionUsEast1, r53types.HealthCheckRegionEuWest1, r53types.HealthCheckRegionUsWest2,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateHealthCheck: %v", err)
+	}
+
+	if _, err := client.UpdateHealthCheck(ctx, &awsr53.UpdateHealthCheckInput{
+		HealthCheckId: out.HealthCheck.Id, Disabled: aws.Bool(true), EnableSNI: aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("UpdateHealthCheck: %v", err)
+	}
+
+	got, err := client.GetHealthCheck(ctx, &awsr53.GetHealthCheckInput{HealthCheckId: out.HealthCheck.Id})
+	if err != nil {
+		t.Fatalf("GetHealthCheck: %v", err)
+	}
+
+	if ref := aws.ToString(got.HealthCheck.CallerReference); ref != "probe-fields" {
+		t.Errorf("caller reference = %q, want probe-fields", ref)
+	}
+
+	cfg := got.HealthCheck.HealthCheckConfig
+	if !aws.ToBool(cfg.MeasureLatency) || !aws.ToBool(cfg.EnableSNI) || !aws.ToBool(cfg.Disabled) || len(cfg.Regions) != 3 {
+		t.Errorf("measureLatency=%v enableSNI=%v disabled=%v regions=%v, want true, true, true and 3 regions",
+			aws.ToBool(cfg.MeasureLatency), aws.ToBool(cfg.EnableSNI), aws.ToBool(cfg.Disabled), cfg.Regions)
+	}
+}

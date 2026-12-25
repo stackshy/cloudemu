@@ -3,6 +3,7 @@ package wafv2
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -71,5 +72,48 @@ func TestSnapshotRoundTripWAFV2(t *testing.T) {
 	protecting, err := dst.GetWebACLForResource(ctx, protectedARN)
 	if err != nil || protecting == nil || protecting.ARN != acl.ARN {
 		t.Fatalf("restored association = %+v, err %v", protecting, err)
+	}
+}
+
+// TestSnapshotDuringAssociationWrites checks a snapshot does not read the
+// associations while another call changes them. It fails under -race otherwise.
+func TestSnapshotDuringAssociationWrites(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	acl, err := m.CreateWebACL(ctx, driver.CreateWebACLInput{Name: "acl", Scope: driver.ScopeRegional})
+	if err != nil {
+		t.Fatalf("create web acl: %v", err)
+	}
+
+	stop, done := make(chan struct{}), make(chan error, 1)
+
+	go func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+
+			lb := fmt.Sprintf("arn:aws:elasticloadbalancing:us-east-1:000000000000:loadbalancer/app/x/%d", i%100)
+			if err := m.AssociateWebACL(ctx, acl.ARN, lb); err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+
+	for range 200 {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true}); err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+	}
+
+	close(stop)
+
+	if err := <-done; err != nil {
+		t.Fatalf("write: %v", err)
 	}
 }

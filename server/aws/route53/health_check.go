@@ -38,6 +38,14 @@ type healthCheckConfigXML struct {
 	ChildHealthChecks            *childHealthChecksXML `xml:"ChildHealthChecks,omitempty"`
 	AlarmIdentifier              *alarmIdentifierXML   `xml:"AlarmIdentifier,omitempty"`
 	InsufficientDataHealthStatus string                `xml:"InsufficientDataHealthStatus,omitempty"`
+	MeasureLatency               *bool                 `xml:"MeasureLatency,omitempty"`
+	EnableSNI                    *bool                 `xml:"EnableSNI,omitempty"`
+	Disabled                     *bool                 `xml:"Disabled,omitempty"`
+	Regions                      *healthRegionsXML     `xml:"Regions,omitempty"`
+}
+
+type healthRegionsXML struct {
+	Names []string `xml:"Region"`
 }
 
 type childHealthChecksXML struct {
@@ -100,6 +108,9 @@ type updateHealthCheckRequest struct {
 	ChildHealthChecks            *childHealthChecksXML `xml:"ChildHealthChecks"`
 	AlarmIdentifier              *alarmIdentifierXML   `xml:"AlarmIdentifier"`
 	InsufficientDataHealthStatus string                `xml:"InsufficientDataHealthStatus"`
+	EnableSNI                    *bool                 `xml:"EnableSNI"`
+	Disabled                     *bool                 `xml:"Disabled"`
+	Regions                      *healthRegionsXML     `xml:"Regions"`
 }
 
 type updateHealthCheckResponse struct {
@@ -119,17 +130,17 @@ func (h *Handler) createHealthCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.dns.CreateHealthCheck(r.Context(), toHealthCheckConfig(&req.HealthCheckConfig))
+	cfg := toHealthCheckConfig(&req.HealthCheckConfig)
+	cfg.CallerReference = req.CallerReference
+
+	info, err := h.dns.CreateHealthCheck(r.Context(), cfg)
 	if err != nil {
 		writeHealthCheckErr(w, err)
 		return
 	}
 
-	hc := toHealthCheckXML(info)
-	hc.CallerReference = req.CallerReference
-
 	w.Header().Set("Location", healthCheckPrefix+"/"+info.ID)
-	wire.WriteXML(w, http.StatusCreated, createHealthCheckResponse{Xmlns: xmlns, HealthCheck: hc})
+	wire.WriteXML(w, http.StatusCreated, createHealthCheckResponse{Xmlns: xmlns, HealthCheck: toHealthCheckXML(info)})
 }
 
 func (h *Handler) getHealthCheck(w http.ResponseWriter, r *http.Request, id string) {
@@ -200,6 +211,9 @@ func (h *Handler) updateHealthCheck(w http.ResponseWriter, r *http.Request, id s
 		ChildHealthChecks:            req.ChildHealthChecks.ids(),
 		AlarmIdentifier:              req.AlarmIdentifier.toDriver(),
 		InsufficientDataHealthStatus: req.InsufficientDataHealthStatus,
+		EnableSNI:                    req.EnableSNI,
+		Disabled:                     req.Disabled,
+		Regions:                      req.Regions.names(),
 	}
 
 	info, err := h.dns.UpdateHealthCheck(r.Context(), id, cfg)
@@ -238,7 +252,21 @@ func toHealthCheckConfig(x *healthCheckConfigXML) dnsdriver.HealthCheckConfig {
 		ChildHealthChecks:            x.ChildHealthChecks.ids(),
 		AlarmIdentifier:              x.AlarmIdentifier.toDriver(),
 		InsufficientDataHealthStatus: x.InsufficientDataHealthStatus,
+		MeasureLatency:               x.MeasureLatency,
+		EnableSNI:                    x.EnableSNI,
+		Disabled:                     x.Disabled,
+		Regions:                      x.Regions.names(),
 	}
+}
+
+// names returns the probe regions, nil (unchanged on update) when the element
+// is missing.
+func (r *healthRegionsXML) names() []string {
+	if r == nil {
+		return nil
+	}
+
+	return append([]string{}, r.Names...)
 }
 
 // ids returns the child check IDs. A missing element gives nil, which means
@@ -262,8 +290,8 @@ func (a *alarmIdentifierXML) toDriver() *dnsdriver.HealthCheckAlarm {
 // setRoute53Fields writes the Route 53 only fields into a response config.
 // Each type returns only the fields that apply to it, as real Route 53 does.
 func setRoute53Fields(cfg *healthCheckConfigXML, info *dnsdriver.HealthCheckInfo) {
-	inverted := info.Inverted
-	cfg.Inverted = &inverted
+	inverted, disabled := info.Inverted, info.Disabled
+	cfg.Inverted, cfg.Disabled = &inverted, &disabled
 	cfg.SearchString = info.SearchString
 
 	switch info.Protocol {
@@ -277,6 +305,14 @@ func setRoute53Fields(cfg *healthCheckConfigXML, info *dnsdriver.HealthCheckInfo
 		}
 
 		cfg.InsufficientDataHealthStatus = info.InsufficientDataHealthStatus
+	case "RECOVERY_CONTROL":
+	default:
+		latency, sni := info.MeasureLatency, info.EnableSNI
+		cfg.MeasureLatency, cfg.EnableSNI = &latency, &sni
+
+		if len(info.Regions) > 0 {
+			cfg.Regions = &healthRegionsXML{Names: info.Regions}
+		}
 	}
 }
 
@@ -297,7 +333,9 @@ func toHealthCheckXML(info *dnsdriver.HealthCheckInfo) healthCheckXML {
 
 	setRoute53Fields(&cfg, info)
 
-	return healthCheckXML{ID: info.ID, HealthCheckConfig: cfg, HealthCheckVersion: healthCheckVersion}
+	return healthCheckXML{
+		ID: info.ID, CallerReference: info.CallerReference, HealthCheckConfig: cfg, HealthCheckVersion: healthCheckVersion,
+	}
 }
 
 func writeHealthCheckErr(w http.ResponseWriter, err error) {

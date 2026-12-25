@@ -250,6 +250,16 @@ type HealthCheckConfig struct {
 	// InsufficientDataHealthStatus is the status a CLOUDWATCH_METRIC check
 	// reports while its alarm has too little data.
 	InsufficientDataHealthStatus string
+	// CallerReference is the caller's own name for the create request.
+	CallerReference string
+	// MeasureLatency asks for latency graphs of an endpoint check.
+	MeasureLatency *bool
+	// EnableSNI sends the host name in the TLS handshake of an HTTPS check.
+	EnableSNI *bool
+	// Disabled stops the check's requests and counts it as healthy.
+	Disabled *bool
+	// Regions are the regions an endpoint check probes from.
+	Regions []string
 }
 
 // HealthCheckAlarm identifies a CloudWatch alarm by region and name.
@@ -277,6 +287,11 @@ type HealthCheckInfo struct {
 	ChildHealthChecks            []string
 	AlarmIdentifier              *HealthCheckAlarm
 	InsufficientDataHealthStatus string
+	CallerReference              string
+	MeasureLatency               bool
+	EnableSNI                    bool
+	Disabled                     bool
+	Regions                      []string
 }
 
 // ChangeInfo is a Route 53 change: its id, status and submit time.

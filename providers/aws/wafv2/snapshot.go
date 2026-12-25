@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
@@ -146,15 +147,15 @@ func (m *Mock) snapshotLogCfgs() map[string]*loggingSnapshot {
 
 func (m *Mock) snapshotSideMaps(snap *wafv2Snapshot) {
 	m.assocMu.RLock()
-	snap.Assoc = m.assoc
+	snap.Assoc = maps.Clone(m.assoc)
 	m.assocMu.RUnlock()
 
 	m.policyMu.RLock()
-	snap.Policies = m.policies
+	snap.Policies = maps.Clone(m.policies)
 	m.policyMu.RUnlock()
 
 	m.apiKeyMu.RLock()
-	snap.APIKeys = m.apiKeys
+	snap.APIKeys = maps.Clone(m.apiKeys)
 	m.apiKeyMu.RUnlock()
 }
 

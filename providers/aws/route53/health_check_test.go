@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -97,4 +99,35 @@ func TestHealthCheckRoute53FieldsRoundTrip(t *testing.T) {
 	after, err := m.GetHealthCheck(ctx, str.ID)
 	requireNoError(t, err)
 	assertEqual(t, "ok", after.SearchString)
+}
+
+// TestSnapshotKeepsHealthCheckProbeFields checks the settings of the probes and
+// the caller reference are stored, and survive a snapshot and restore.
+func TestSnapshotKeepsHealthCheckProbeFields(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	yes, no := true, false
+
+	hc, err := m.CreateHealthCheck(ctx, driver.HealthCheckConfig{
+		Protocol: "HTTPS", Endpoint: "example.com", CallerReference: "probe-1",
+		MeasureLatency: &yes, Disabled: &yes, Regions: []string{"us-east-1", "eu-west-1", "us-west-2"},
+	})
+	requireNoError(t, err)
+
+	_, err = m.UpdateHealthCheck(ctx, hc.ID, driver.HealthCheckConfig{Disabled: &no})
+	requireNoError(t, err)
+
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	restored := newTestMock()
+	requireNoError(t, restored.Restore(ctx, snap))
+
+	got, err := restored.GetHealthCheck(ctx, hc.ID)
+	requireNoError(t, err)
+	assertEqual(t, "probe-1", got.CallerReference)
+	assertEqual(t, true, got.MeasureLatency)
+	assertEqual(t, true, got.EnableSNI)
+	assertEqual(t, false, got.Disabled)
+	assertEqual(t, 3, len(got.Regions))
 }
