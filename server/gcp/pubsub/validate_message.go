@@ -2,11 +2,12 @@ package pubsub
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -50,11 +51,7 @@ func (h *Handler) checkMessage(project string, req *validateMessageRequest) erro
 		return invalidArg("Invalid value at 'message' (TYPE_BYTES), Base64 decoding failed for %q", req.Message)
 	}
 
-	if !s.accepts(data, req.Encoding == encodingBinary) {
-		return invalidArg("Invalid data in message: Message failed schema validation.")
-	}
-
-	return nil
+	return s.validateData(data, req.Encoding == encodingBinary)
 }
 
 // schemaSpec returns the schema a request validates against.
@@ -89,44 +86,48 @@ func (h *Handler) schemaSpec(project string, req *validateMessageRequest) (*sche
 	return &s, nil
 }
 
-// accepts reports whether data is a message of the schema. A protocol buffer
-// definition is not compiled, so for one only the encoding itself is checked:
-// a JSON object, or well-formed wire format.
-func (s *schema) accepts(data []byte, binaryEncoded bool) bool {
+func (s *schema) validateData(data []byte, binaryEncoded bool) error {
+	const failed = "Invalid data in message: Message failed schema validation."
+
 	if s.Type == schemaTypeAvro {
 		t, err := parseAvro(s.Definition)
-
-		return err == nil && conforms([]*avroType{t}, data, binaryEncoded)
-	}
-
-	if binaryEncoded {
-		return isProtoWire(data)
-	}
-
-	var fields map[string]json.RawMessage
-
-	return json.Unmarshal(data, &fields) == nil && fields != nil
-}
-
-// isProtoWire reports whether data is a sequence of complete protocol buffer
-// fields.
-func isProtoWire(data []byte) bool {
-	for len(data) > 0 {
-		_, _, n := protowire.ConsumeField(data)
-		if n < 0 {
-			return false
+		if err != nil || !conforms([]*avroType{t}, data, binaryEncoded) {
+			return invalidArg(failed)
 		}
 
-		data = data[n:]
+		return nil
 	}
 
-	return true
+	desc, err := parseProto(s.Definition)
+	if err != nil {
+		return invalidArg("Invalid schema.definition: %v", err)
+	}
+
+	msg := dynamicpb.NewMessage(desc)
+	if binaryEncoded {
+		err = proto.Unmarshal(data, msg)
+	} else {
+		err = protojson.Unmarshal(data, msg)
+	}
+
+	if err != nil {
+		return invalidArg("%s %v", failed, err)
+	}
+
+	return nil
 }
 
 // decodeBytesField decodes a protobuf JSON bytes field, which may use the
 // standard or the URL-safe base64 alphabet, with or without padding.
 func decodeBytesField(s string) ([]byte, error) {
-	s = strings.NewReplacer("-", "+", "_", "/").Replace(strings.TrimRight(s, "="))
+	enc := base64.StdEncoding
+	if strings.ContainsAny(s, "-_") {
+		enc = base64.URLEncoding
+	}
 
-	return base64.RawStdEncoding.DecodeString(s)
+	if !strings.HasSuffix(s, "=") {
+		enc = enc.WithPadding(base64.NoPadding)
+	}
+
+	return enc.DecodeString(s)
 }

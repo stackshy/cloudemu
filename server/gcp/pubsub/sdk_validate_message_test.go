@@ -111,3 +111,104 @@ func TestValidateMessageWire(t *testing.T) {
 		t.Errorf("GET validateMessage = %d, want 405", resp.StatusCode)
 	}
 }
+
+func TestSDKPubSubValidateProtobufFields(t *testing.T) {
+	svc := newSDKService(t)
+	schema := &pubsubv1.Schema{Type: "PROTOCOL_BUFFER", Definition: protoDef}
+	stored, err := svc.Projects.Schemas.Create("projects/demo", schema).SchemaId("proto-check").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	for _, source := range []string{"named", "inline"} {
+		for _, tc := range []struct {
+			what, encoding, data string
+			valid                bool
+		}{
+			{"string", "JSON", `{"a":"hi"}`, true},
+			{"string wire", "BINARY", "\x0a\x01x", true},
+			{"number for string", "JSON", `{"a":123}`, false},
+			{"unknown field", "JSON", `{"unknown":"x"}`, false},
+			{"invalid UTF-8", "BINARY", "\x0a\x01\xff", false},
+		} {
+			t.Run(source+"/"+tc.what, func(t *testing.T) {
+				req := &pubsubv1.ValidateMessageRequest{Encoding: tc.encoding, Message: base64.StdEncoding.EncodeToString([]byte(tc.data))}
+				if source == "named" {
+					req.Name = stored.Name
+				} else {
+					req.Schema = schema
+				}
+
+				_, err := svc.Projects.Schemas.ValidateMessage("projects/demo", req).Do()
+				if !tc.valid {
+					requireStatus(t, err, http.StatusBadRequest, tc.what)
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestSDKPubSubValidateProtobufTypes(t *testing.T) {
+	const nested = `syntax = "proto3";
+		package example;
+		option go_package = "example.org/pkg";
+		message Outer {
+			// The inner message uses both string and bytes.
+			message Inner { string text = 1; bytes raw = 2; }
+			enum State { OFF = 0; ON = 1; }
+			repeated .example.Outer.Inner rows = 1;
+			map<string, State> states = 2;
+			oneof kind { bool flag = 3; int64 id = 4; }
+			optional string extra_field = 5 [json_name = "custom"];
+		}`
+	const required = `syntax = 'proto2'; message Item { required int32 count = 1; }`
+	svc := newSDKService(t)
+
+	for _, tc := range []struct {
+		what, definition, encoding, data string
+		valid                            bool
+	}{
+		{"nested fields", nested, "JSON", `{"rows":[{"text":"x","raw":"/w=="}],"states":{"x":"ON"},"id":"42","custom":"ok"}`, true},
+		{"nested bytes", nested, "BINARY", "\x0a\x03\x12\x01\xff", true},
+		{"nested text", nested, "BINARY", "\x0a\x03\x0a\x01\xff", false},
+		{"bad enum", nested, "JSON", `{"states":{"x":"OTHER"}}`, false},
+		{"oneof", nested, "JSON", `{"flag":true,"id":1}`, false},
+		{"required", required, "JSON", `{"count":1}`, true},
+		{"missing required", required, "JSON", `{}`, false},
+		{"missing required wire", required, "BINARY", "", false},
+		{"invalid schema", `syntax = "proto3"; message M { Missing a = 1; }`, "JSON", `{}`, false},
+		{"missing brace", `message M {`, "JSON", `{}`, false},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			_, err := svc.Projects.Schemas.ValidateMessage("projects/demo", &pubsubv1.ValidateMessageRequest{
+				Schema:   &pubsubv1.Schema{Type: "PROTOCOL_BUFFER", Definition: tc.definition},
+				Encoding: tc.encoding, Message: base64.StdEncoding.EncodeToString([]byte(tc.data)),
+			}).Do()
+			if !tc.valid {
+				requireStatus(t, err, http.StatusBadRequest, tc.what)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestValidateMessagePadding(t *testing.T) {
+	srv := newServer(t)
+	const path = "/v1/projects/" + project + "/schemas:validateMessage"
+	for _, message := range []string{"ImhpIg=====", "ImhpIg=", "ImhpIg==", "ImhpIg"} {
+		body := `{"schema":{"type":"AVRO","definition":"\"string\""},"encoding":"JSON","message":"` + message + `"}`
+		resp := doRequest(t, srv, http.MethodPost, path, body)
+		got := readBody(t, resp)
+		if message == "ImhpIg==" || message == "ImhpIg" {
+			if resp.StatusCode != http.StatusOK || got != "{}" {
+				t.Errorf("validate %q = %d %s, want 200 {}", message, resp.StatusCode, got)
+			}
+		} else if resp.StatusCode != http.StatusBadRequest || !strings.Contains(got, "INVALID_ARGUMENT") ||
+			!strings.Contains(got, "'message'") || !strings.Contains(got, message) {
+			t.Errorf("validate %q = %d %s, want 400 INVALID_ARGUMENT naming message and value", message, resp.StatusCode, got)
+		}
+	}
+}
