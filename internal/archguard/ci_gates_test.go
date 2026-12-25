@@ -1,6 +1,7 @@
 package archguard
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -17,7 +18,20 @@ const testLegName = "Test (${{ matrix.shard }}/${{ strategy.job-total }})"
 // Lint and Format (owner decision 22), so these fail the PR only through
 // the Test gate.
 func testGateJobs() []string {
-	return []string{buildJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName}
+	return append([]string{buildJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},
+		slices.Sorted(maps.Keys(contribGateJobs()))...)
+}
+
+// contribGateJobs are the contrib module jobs of the "Test" gate, each with
+// the classifier output it skips on. The other jobs of a gate skip on the
+// output of its legs.
+func contribGateJobs() map[string]string {
+	return map[string]string{
+		"Contrib (dockerengine)":   "contrib_dockerengine",
+		"Contrib (realengine)":     "contrib_realengine",
+		"Contrib (server)":         "contrib_server",
+		"Contrib (testcontainers)": "contrib_testcontainers",
+	}
 }
 
 // ciGates maps each aggregating gate, the check a branch rule requires, to
@@ -41,13 +55,14 @@ var classifierOutput = regexp.MustCompile(`needs\.changes\.outputs\.([a-z_]+)`)
 
 // TestGuardGatesFailClosed keeps every aggregating gate fail-closed: it runs
 // each gate's scripts (bash -e, as GitHub does) for every result of each job
-// it reports on, the classifier's result and the classifier output the legs
-// skip on, and wants the gate to pass only when each job succeeded, or was
-// skipped on a successful classifier run that said false. The gate job runs
-// on ${{ !cancelled() }}, needs the classifier and every job of ciGates,
-// reads the same classifier output as the legs' condition, each other job
-// runs always or skips only on that output, and no step of the gate has a
-// condition or continue-on-error.
+// it reports on, the classifier's result and the classifier output each job
+// skips on, and wants the gate to pass only when each job succeeded, or was
+// skipped on a successful classifier run that said false for that job's
+// output. The gate job runs on ${{ !cancelled() }}, needs the classifier and
+// every job of ciGates, reads only the classifier outputs its jobs skip on,
+// each other job runs always or skips only on its output (the legs' output,
+// or its contribGateJobs output), and no step of the gate has a condition or
+// continue-on-error.
 func TestGuardGatesFailClosed(t *testing.T) {
 	t.Parallel()
 
@@ -118,13 +133,17 @@ func checkGate(t *testing.T, wf ciWorkflow, gateName string) []string {
 		return append(out, fmt.Sprintf("gate %q and its legs must both read a needs.changes.outputs value", gateName))
 	}
 
+	outputs := jobOutputs(gateName, ids, output[1])
+	known := slices.Sorted(maps.Values(outputs))
+
 	for _, m := range gateOutputs {
-		if m[1] != output[1] {
-			out = append(out, fmt.Sprintf("gate %q reads needs.changes.outputs.%s, its legs skip on %s", gateName, m[1], output[1]))
+		if !slices.Contains(known, m[1]) {
+			out = append(out, fmt.Sprintf("gate %q reads needs.changes.outputs.%s, which none of its jobs skips on %v",
+				gateName, m[1], slices.Compact(known)))
 		}
 	}
 
-	out = append(out, checkGateJobConditions(wf, gateName, ids[1:], output[1])...)
+	out = append(out, checkGateJobConditions(wf, gateName, ids[1:], outputs)...)
 
 	for _, st := range gate.Steps {
 		if st.If != "" || truthy(st.ContinueOnError) || st.Shell != "" || st.Uses != "" {
@@ -136,13 +155,25 @@ func checkGate(t *testing.T, wf ciWorkflow, gateName string) []string {
 		return out
 	}
 
-	return gateBehaviour(t, gate, gateName, ids, output[1])
+	return gateBehaviour(t, gate, gateName, ids, outputs)
+}
+
+// jobOutputs maps each job id of a gate (ids, in ciGates order) to the
+// classifier output it skips on: its contribGateJobs output, or legsOutput.
+func jobOutputs(gateName string, ids []string, legsOutput string) map[string]string {
+	out := make(map[string]string, len(ids))
+
+	for i, name := range ciGates()[gateName] {
+		out[ids[i]] = cmp.Or(contribGateJobs()[name], legsOutput)
+	}
+
+	return out
 }
 
 // checkGateJobConditions wants every other job of a gate to run always, or
-// to skip only on the classifier output the gate reads: the gate passes a
-// skip only when the classifier says the job does not apply.
-func checkGateJobConditions(wf ciWorkflow, gateName string, ids []string, output string) []string {
+// to skip only on its classifier output: the gate passes a skip only when
+// the classifier says the job does not apply.
+func checkGateJobConditions(wf ciWorkflow, gateName string, ids []string, outputs map[string]string) []string {
 	var out []string
 
 	for _, id := range ids {
@@ -151,9 +182,9 @@ func checkGateJobConditions(wf ciWorkflow, gateName string, ids []string, output
 			continue
 		}
 
-		if m := classifierOutput.FindAllStringSubmatch(cond, -1); len(m) != 1 || m[0][1] != output {
+		if m := classifierOutput.FindAllStringSubmatch(cond, -1); len(m) != 1 || m[0][1] != outputs[id] {
 			out = append(out, fmt.Sprintf("gate %q needs %s, which may skip only on needs.changes.outputs.%s, got if: %q",
-				gateName, id, output, cond))
+				gateName, id, outputs[id], cond))
 		}
 	}
 
@@ -162,11 +193,13 @@ func checkGateJobConditions(wf ciWorkflow, gateName string, ids []string, output
 
 // gateBehaviour runs the gate for every result of each job, the other jobs
 // passing, and for every result of all jobs at once, against every
-// classifier result and value of its output.
-func gateBehaviour(t *testing.T, gate ciJob, gateName string, ids []string, output string) []string {
+// classifier result and value of their outputs. Every other output gets the
+// opposite value, so a gate that reads the wrong output for a job fails.
+func gateBehaviour(t *testing.T, gate ciJob, gateName string, ids []string, outputs map[string]string) []string {
 	t.Helper()
 
 	results := []string{"success", "failure", "cancelled", "skipped"}
+	opposite := map[string]string{"true": "false", "false": "true", "": "false"}
 	dir := t.TempDir()
 
 	var out []string
@@ -175,14 +208,16 @@ func gateBehaviour(t *testing.T, gate ciJob, gateName string, ids []string, outp
 		for _, value := range []string{"true", "false", ""} {
 			for _, r := range results {
 				for _, set := range gateJobSets(ids) {
-					exprs := map[string]string{"needs.changes.result": changes, "needs.changes.outputs." + output: value}
+					exprs := map[string]string{"needs.changes.result": changes}
 
 					for _, id := range ids {
 						exprs["needs."+id+".result"] = "success"
+						exprs["needs.changes.outputs."+outputs[id]] = opposite[value]
 					}
 
 					for _, id := range set {
 						exprs["needs."+id+".result"] = r
+						exprs["needs.changes.outputs."+outputs[id]] = value
 					}
 
 					passed := true
@@ -195,8 +230,8 @@ func gateBehaviour(t *testing.T, gate ciJob, gateName string, ids []string, outp
 
 					want := r == "success" || (r == "skipped" && changes == "success" && value == "false")
 					if passed != want {
-						out = append(out, fmt.Sprintf("gate %q with %s %s, classifier %s and %s=%q: passed=%v, want %v",
-							gateName, strings.Join(set, "+"), r, changes, output, value, passed, want))
+						out = append(out, fmt.Sprintf("gate %q with %s %s, classifier %s and its output %q, the others %q: passed=%v, want %v",
+							gateName, strings.Join(set, "+"), r, changes, value, opposite[value], passed, want))
 					}
 				}
 			}
@@ -279,6 +314,23 @@ func TestGatesFailClosedCatches(t *testing.T) {
 		"race-skips-on-push": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) { j.If = "${{ github.event_name == 'push' }}" })
 		}, "may skip only on needs.changes.outputs.root"},
+		"test-ignores-contrib": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, "Test", func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = dropLines(st.Run, "needs.contrib-realengine.result") })
+			})
+		}, "with contrib-realengine failure"},
+		"contrib-skip-read-from-root": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, "Test", func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${{ needs.changes.outputs.contrib_server }}"`, `"$changes_root"`, 1)
+				})
+			})
+		}, "with contrib-server skipped"},
+		"contrib-skips-on-root": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, "Contrib (dockerengine)", func(j *ciJob) {
+				j.If = "${{ !cancelled() && needs.changes.outputs.root != 'false' }}"
+			})
+		}, "may skip only on needs.changes.outputs.contrib_dockerengine"},
 	}
 
 	// Dropping any job from the Test gate's needs is reported.

@@ -891,17 +891,20 @@ jobs:
   # sharding. Branch protection should require "Test", not the per-shard
   # "Test (n/m)" names. The ruleset requires only Test, Real-user (Docker),
   # Contrib (terraform), Lint and Format (owner decision 22), so this gate also
-  # reports on Build, Race, Tidy, Generate, Compat matrix, Structure and
-  # Ratchets: a red one turns "Test" red. The gate fails closed: a skipped job
-  # passes only on a docs-only change (the classifier succeeded and said
-  # root=='false'). A failed or cancelled classifier, or a job skipped while
-  # root=='true', turn it red, so "Test" never goes green with a check not run.
+  # reports on Build, Race, Tidy, Generate, Compat matrix, Structure, Ratchets
+  # and the contrib module jobs (server, realengine, dockerengine,
+  # testcontainers): a red one turns "Test" red. The gate fails closed: a
+  # skipped job passes only when the classifier succeeded and said 'false' for
+  # the output the job skips on (root, or the contrib module's own output). A
+  # failed or cancelled classifier, or a job skipped while its output is not
+  # 'false', turn it red, so "Test" never goes green with a check not run.
   # TestGuardGatesFailClosed runs this gate and the other two for every
   # combination of results.
   test-gate:
     name: Test
     runs-on: ubuntu-latest
-    needs: [changes, test, build-vet, race, tidy, generate, compat, structure, ratchets]
+    needs: [changes, test, build-vet, race, tidy, generate, compat, structure, ratchets,
+      contrib-server, contrib-realengine, contrib-dockerengine, contrib-testcontainers]
     # !cancelled() instead of always(): a run superseded by a newer push
     # (cancel-in-progress) skips the gate instead of reporting a red Test.
     if: ${{ !cancelled() }}
@@ -912,26 +915,31 @@ jobs:
           changes_root="${{ needs.changes.outputs.root }}"
           echo "changes.result=$changes_result changes.root=$changes_root"
           failed=""
-          # passed <job> <result>: success, or skipped on a docs-only change.
+          # passed <job> <result> <output>: success, or skipped when the
+          # classifier succeeded and the output the job skips on is 'false'.
           passed() {
-            echo "$1.result=$2"
+            echo "$1.result=$2 output=$3"
             [ "$2" = success ] && return 0
-            [ "$2" = skipped ] && [ "$changes_result" = success ] && [ "$changes_root" = false ] && return 0
+            [ "$2" = skipped ] && [ "$changes_result" = success ] && [ "$3" = false ] && return 0
             failed="$failed $1"
           }
-          passed test "${{ needs.test.result }}"
-          passed build-vet "${{ needs.build-vet.result }}"
-          passed race "${{ needs.race.result }}"
-          passed tidy "${{ needs.tidy.result }}"
-          passed generate "${{ needs.generate.result }}"
-          passed compat "${{ needs.compat.result }}"
-          passed structure "${{ needs.structure.result }}"
-          passed ratchets "${{ needs.ratchets.result }}"
+          passed test "${{ needs.test.result }}" "$changes_root"
+          passed build-vet "${{ needs.build-vet.result }}" "$changes_root"
+          passed race "${{ needs.race.result }}" "$changes_root"
+          passed tidy "${{ needs.tidy.result }}" "$changes_root"
+          passed generate "${{ needs.generate.result }}" "$changes_root"
+          passed compat "${{ needs.compat.result }}" "$changes_root"
+          passed structure "${{ needs.structure.result }}" "$changes_root"
+          passed ratchets "${{ needs.ratchets.result }}" "$changes_root"
+          passed contrib-server "${{ needs.contrib-server.result }}" "${{ needs.changes.outputs.contrib_server }}"
+          passed contrib-realengine "${{ needs.contrib-realengine.result }}" "${{ needs.changes.outputs.contrib_realengine }}"
+          passed contrib-dockerengine "${{ needs.contrib-dockerengine.result }}" "${{ needs.changes.outputs.contrib_dockerengine }}"
+          passed contrib-testcontainers "${{ needs.contrib-testcontainers.result }}" "${{ needs.changes.outputs.contrib_testcontainers }}"
           if [ -n "$failed" ]; then
             echo "Test gate FAILED:$failed did not pass (a job failed, the classifier failed, or a job was skipped unexpectedly)"
             exit 1
           fi
-          echo "every Test shard and check passed, or was skipped on a docs-only change"
+          echo "every Test shard and check passed, or was skipped where the classifier said it does not apply"
 
   # Real-user tests (cmd/cloudemu and the harness self-tests in
   # internal/servetest) against the binary and then the Docker image, one leg
