@@ -542,3 +542,39 @@ func TestSDKWildcardParentLists(t *testing.T) {
 	_, err = jobs.Executions.List(parent + "/jobs/missing").Context(ctx).Do()
 	wantAPIError(t, err, http.StatusNotFound, "missing")
 }
+
+func TestSDKLabelsAndAnnotationsValidation(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	badSvc := sdkService()
+	badSvc.Labels = map[string]string{"run.googleapis.com/x": "y"}
+	_, err := svcs.Create(parent, badSvc).ServiceId("bad-lbl").Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+
+	badSvc.Labels = map[string]string{"BAD KEY!": "UPPER case!"}
+	_, err = svcs.Create(parent, badSvc).ServiceId("bad-fmt").Context(ctx).Do()
+	wantInvalidArgument(t, err, "invalid label key")
+
+	badSvc.Labels = nil
+	badSvc.Annotations = map[string]string{"serving.knative.dev/x": "y"}
+	_, err = svcs.Create(parent, badSvc).ServiceId("bad-ann").Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+
+	goodSvc := sdkService()
+	goodSvc.Labels = map[string]string{"env": "prod"}
+	goodSvc.Annotations = map[string]string{"example.com/owner": "team-a"}
+	if _, err := svcs.Create(parent, goodSvc).ServiceId("good-svc").Context(ctx).Do(); err != nil {
+		t.Fatalf("create valid service: %v", err)
+	}
+
+	goodSvc.Template.Annotations = map[string]string{"autoscaling.knative.dev/maxScale": "10"}
+	_, err = svcs.Patch(parent+"/services/good-svc", goodSvc).Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+
+	badJob := jobWith(1, 0, "busybox")
+	badJob.Labels = map[string]string{"cloud.googleapis.com/location": "us-central1"}
+	_, err = jobs.Create(parent, badJob).JobId("bad-job").Context(ctx).Do()
+	wantInvalidArgument(t, err, "reserved namespace")
+}

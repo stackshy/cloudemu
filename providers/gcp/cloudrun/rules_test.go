@@ -325,3 +325,107 @@ func TestEngineReceivesContractAndSecretEnv(t *testing.T) {
 		t.Fatalf("missing secret: %+v", exec.Conditions)
 	}
 }
+
+func TestLabelsAndAnnotationsValidation(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	tooMany := make(map[string]string, 65)
+	for i := range 65 {
+		tooMany[string(rune('a'+i/26))+string(rune('a'+i%26))] = "v"
+	}
+
+	svcCases := map[string]struct {
+		edit func(*driver.ServiceConfig)
+		want string
+	}{
+		"reserved label run": {func(c *driver.ServiceConfig) {
+			c.Labels = map[string]string{"run.googleapis.com/x": "y"}
+		}, "reserved namespace"},
+		"reserved label cloud": {func(c *driver.ServiceConfig) {
+			c.Labels = map[string]string{"cloud.googleapis.com/location": "us-central1"}
+		}, "reserved namespace"},
+		"reserved label serving": {func(c *driver.ServiceConfig) {
+			c.TemplateLabels = map[string]string{"serving.knative.dev/x": "y"}
+		}, "reserved namespace"},
+		"reserved label autoscaling": {func(c *driver.ServiceConfig) {
+			c.TemplateLabels = map[string]string{"autoscaling.knative.dev/x": "y"}
+		}, "reserved namespace"},
+		"bad label key": {func(c *driver.ServiceConfig) {
+			c.Labels = map[string]string{"BAD KEY!": "ok"}
+		}, "invalid label key"},
+		"bad label value": {func(c *driver.ServiceConfig) {
+			c.Labels = map[string]string{"ok": "UPPER case!"}
+		}, "invalid label value"},
+		"too many labels": {func(c *driver.ServiceConfig) {
+			c.Labels = tooMany
+		}, "at most 64"},
+		"reserved annotation serving": {func(c *driver.ServiceConfig) {
+			c.Annotations = map[string]string{"serving.knative.dev/x": "y"}
+		}, "reserved namespace"},
+		"reserved annotation autoscaling": {func(c *driver.ServiceConfig) {
+			c.TemplateAnnotations = map[string]string{"autoscaling.knative.dev/maxScale": "10"}
+		}, "reserved namespace"},
+		"bad annotation key": {func(c *driver.ServiceConfig) {
+			c.Annotations = map[string]string{"BAD KEY!": "v"}
+		}, "invalid annotation key"},
+		"reserved subdomain annotation": {func(c *driver.ServiceConfig) {
+			c.Annotations = map[string]string{"sub.run.googleapis.com/x": "y"}
+		}, "reserved namespace"},
+		"valid labels and annotations": {func(c *driver.ServiceConfig) {
+			c.Labels = map[string]string{"env": "prod", "empty": "", "app-1": "web_2"}
+			c.Annotations = map[string]string{"example.com/note": "Hello World!", "cloudfunctions.googleapis.com/function-id": "my-fn"}
+			c.TemplateLabels = map[string]string{"team": "core"}
+			c.TemplateAnnotations = map[string]string{"custom-note": "any value"}
+		}, ""},
+	}
+
+	for name, tc := range svcCases {
+		t.Run("service/"+name, func(t *testing.T) {
+			cfg := svcCfg()
+			cfg.ValidateOnly = true
+			tc.edit(&cfg)
+
+			_, err := m.CreateService(ctx, cfg)
+			if tc.want == "" {
+				requireNoError(t, err)
+				return
+			}
+
+			wantCode(t, err, cerrors.InvalidArgument, tc.want)
+		})
+	}
+
+	// Job create and patch enforce the same rules.
+	job := jobCfg()
+	job.Labels = map[string]string{"run.googleapis.com/x": "y"}
+	_, err := m.CreateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, "reserved namespace")
+
+	job.Labels = nil
+	job.Annotations = map[string]string{"serving.knative.dev/x": "y"}
+	_, err = m.CreateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, "reserved namespace")
+
+	job.Annotations = nil
+	_, err = m.CreateJob(ctx, job)
+	requireNoError(t, err)
+
+	job.Labels = map[string]string{"BAD KEY!": "v"}
+	_, err = m.UpdateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, "invalid label key")
+
+	job.Labels = map[string]string{"env": "dev"}
+	job.Annotations = map[string]string{"example.com/note": "ok"}
+	_, err = m.UpdateJob(ctx, job)
+	requireNoError(t, err)
+
+	// Service patch enforces the same rules without persisting.
+	svc := svcCfg()
+	_, err = m.CreateService(ctx, svc)
+	requireNoError(t, err)
+
+	svc.Labels = map[string]string{"BAD": "v"}
+	_, err = m.UpdateService(ctx, svc)
+	wantCode(t, err, cerrors.InvalidArgument, "invalid label key")
+}

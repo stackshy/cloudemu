@@ -198,7 +198,7 @@ func TestSDKServiceTemplateLabelsAnnotationsRoundTrip(t *testing.T) {
 
 	in := sdkService()
 	in.Template.Labels = map[string]string{"team": "web"}
-	in.Template.Annotations = map[string]string{"autoscaling.knative.dev/maxScale": "10"}
+	in.Template.Annotations = map[string]string{"example.com/note": "v1"}
 	createWebService(t, svc, in)
 
 	got, err := svc.Projects.Locations.Services.Get(parent + "/services/web").Context(ctx).Do()
@@ -210,8 +210,8 @@ func TestSDKServiceTemplateLabelsAnnotationsRoundTrip(t *testing.T) {
 		t.Errorf("template labels = %+v, want team=web", got.Template.Labels)
 	}
 
-	if got.Template.Annotations["autoscaling.knative.dev/maxScale"] != "10" {
-		t.Errorf("template annotations = %+v, want maxScale=10", got.Template.Annotations)
+	if got.Template.Annotations["example.com/note"] != "v1" {
+		t.Errorf("template annotations = %+v, want example.com/note=v1", got.Template.Annotations)
 	}
 }
 

@@ -65,6 +65,10 @@ func (m *Mock) createServiceLocked(ref resourceRef, cfg *driver.ServiceConfig) (
 	}
 	applyServiceConfig(svc, cfg)
 
+	if err := validateServiceMetadata(svc); err != nil {
+		return nil, err
+	}
+
 	if err := finalizeTemplate(svc); err != nil {
 		return nil, err
 	}
@@ -166,6 +170,10 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 	}
 
 	keepFunctionAnnotation(svc, stored)
+
+	if err := validateServiceMetadata(svc); err != nil {
+		return nil, err
+	}
 
 	if err := finalizeTemplate(svc); err != nil {
 		return nil, err

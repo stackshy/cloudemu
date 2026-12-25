@@ -1,21 +1,142 @@
 package cloudrun
 
 import (
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
 const (
-	maxServiceIDLen = 49
-	maxJobIDLen     = 63
+	maxServiceIDLen        = 49
+	maxJobIDLen            = 63
+	maxLabels              = 64
+	maxLabelLen            = 63
+	maxAnnotationPrefixLen = 253
+	maxAnnotationNameLen   = 63
+	fieldLabels            = "labels"
+	fieldAnnotations       = "annotations"
 )
 
 // resourceIDPattern is the RFC1035 label shape Cloud Run requires of service
 // and job ids: lowercase letters, digits and hyphens, starting with a letter
 // and not ending with a hyphen.
-var resourceIDPattern = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
+var (
+	resourceIDPattern       = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
+	labelKeyPattern         = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValuePattern       = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+	annotationPrefixPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+	annotationNamePattern   = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9_.-]{0,61}[a-zA-Z0-9])?$`)
+)
+
+// reservedNamespaces lists metadata namespaces Cloud Run API v2 rejects in
+// labels and annotations because v1 system metadata moved to first-class fields.
+func reservedNamespaces() []string {
+	return []string{
+		"run.googleapis.com",
+		"cloud.googleapis.com",
+		"serving.knative.dev",
+		"autoscaling.knative.dev",
+	}
+}
+
+func checkReservedNamespace(field, key string) error {
+	prefix, _, hasSlash := strings.Cut(key, "/")
+	if !hasSlash {
+		return nil
+	}
+
+	for _, ns := range reservedNamespaces() {
+		if prefix == ns || strings.HasSuffix(prefix, "."+ns) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s: key %q uses reserved namespace %q, which is not supported in Cloud Run API v2.",
+				field, key, ns)
+		}
+	}
+
+	return nil
+}
+
+func validateLabels(field string, labels map[string]string) error {
+	if len(labels) > maxLabels {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"%s: at most %d labels are allowed, got %d.", field, maxLabels, len(labels))
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if err := checkReservedNamespace(field, k); err != nil {
+			return err
+		}
+
+		if utf8.RuneCountInString(k) > maxLabelLen || !labelKeyPattern.MatchString(k) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s: invalid label key %q; must start with a lowercase letter and contain only "+
+					"lowercase letters, digits, underscores, and hyphens (max %d characters).",
+				field, k, maxLabelLen)
+		}
+
+		v := labels[k]
+		if utf8.RuneCountInString(v) > maxLabelLen || !labelValuePattern.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s: invalid label value %q for key %q; must contain only lowercase letters, "+
+					"digits, underscores, and hyphens (max %d characters).",
+				field, v, k, maxLabelLen)
+		}
+	}
+
+	return nil
+}
+
+func validateAnnotations(field string, annotations map[string]string) error {
+	for _, k := range slices.Sorted(maps.Keys(annotations)) {
+		if err := checkReservedNamespace(field, k); err != nil {
+			return err
+		}
+
+		if !isValidAnnotationKey(k) {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s: invalid annotation key %q.", field, k)
+		}
+
+		if !utf8.ValidString(annotations[k]) {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s: value for annotation %q must be valid UTF-8.", field, k)
+		}
+	}
+
+	return nil
+}
+
+func isValidAnnotationKey(key string) bool {
+	prefix, name, hasSlash := strings.Cut(key, "/")
+	if !hasSlash {
+		return len(key) <= maxAnnotationNameLen && annotationNamePattern.MatchString(key)
+	}
+
+	if len(prefix) == 0 || len(prefix) > maxAnnotationPrefixLen || !annotationPrefixPattern.MatchString(prefix) {
+		return false
+	}
+
+	return len(name) > 0 && len(name) <= maxAnnotationNameLen && annotationNamePattern.MatchString(name)
+}
+
+func validateServiceMetadata(svc *driver.Service) error {
+	if err := validateLabels(fieldLabels, svc.Labels); err != nil {
+		return err
+	}
+
+	if err := validateAnnotations(fieldAnnotations, svc.Annotations); err != nil {
+		return err
+	}
+
+	if err := validateLabels("template.labels", svc.TemplateLabels); err != nil {
+		return err
+	}
+
+	return validateAnnotations("template.annotations", svc.TemplateAnnotations)
+}
 
 func validateResourceID(kind, field, id string, maxLen int) error {
 	if len(id) > maxLen || !resourceIDPattern.MatchString(id) {
@@ -98,6 +219,14 @@ func validateJobConfig(cfg *driver.JobConfig) error {
 	if totalCPUMilli(cfg.Containers) < millisPerCPU {
 		return cerrors.New(cerrors.InvalidArgument,
 			"template.template.containers.resources.limits.cpu: a job requires at least 1 CPU.")
+	}
+
+	if err := validateLabels(fieldLabels, cfg.Labels); err != nil {
+		return err
+	}
+
+	if err := validateAnnotations(fieldAnnotations, cfg.Annotations); err != nil {
+		return err
 	}
 
 	return validateRuntime("template.template.containers", cfg.Containers, cfg.ExecutionEnvironment, jobReservedEnv())
