@@ -5,10 +5,10 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/endpointctx"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	ecrsrv "github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // newRegionStamp builds a pre-dispatch hook that reads the caller's region from
@@ -29,7 +29,7 @@ func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, b
 		}
 
 		if region := requestRegion(r); region != "" {
-			ctx, changed = regionctx.WithRegion(ctx, region), true
+			ctx, changed = scope.WithRegion(ctx, region), true
 		}
 
 		if !changed {

@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // routeKind is the kind of every route body.
@@ -285,7 +285,7 @@ func (h *Handler) checkNextHopTunnel(w http.ResponseWriter, r *http.Request, ref
 	region, name := subnetRefParts(ref, "")
 
 	_, err := h.netRes.GetGCPNetResource(r.Context(), netdriver.GCPNetKey{
-		Collection: netdriver.GCPColVPNTunnels, Project: refProject(ref, projectctx.ProjectOr(r.Context(), "")),
+		Collection: netdriver.GCPColVPNTunnels, Project: refProject(ref, scope.ProjectOr(r.Context(), "")),
 		Scope: region, Name: name,
 	})
 	if err != nil {
@@ -303,7 +303,7 @@ func (h *Handler) checkNextHopInstance(w http.ResponseWriter, r *http.Request, r
 		return true
 	}
 
-	instances, err := h.compute.DescribeInstances(projectctx.AllProjects(r.Context()), nil, nil)
+	instances, err := h.compute.DescribeInstances(scope.AllProjects(r.Context()), nil, nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return false

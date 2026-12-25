@@ -45,11 +45,11 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -200,7 +200,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	r = r.WithContext(scope.WithProject(r.Context(), rt.project))
 
 	switch rt.kind {
 	case serviceAccountsSeg:
@@ -386,7 +386,7 @@ func roleScopeOf(roleName string) string {
 		return ""
 	}
 
-	return projectctx.FromPath(roleName)
+	return scope.FromPath(roleName)
 }
 
 // stripVerb drops a trailing ":method" from a path segment.

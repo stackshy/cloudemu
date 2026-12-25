@@ -1,40 +1,28 @@
-// Package regionctx carries the AWS region a caller actually addressed on a
-// request context, so in-memory backends stamp resources and ARNs with the
-// region the client used rather than the emulator's fixed default.
+// Package regionctx reads and stamps the AWS region of a call for the AWS
+// providers that still take it from the request context. The region lives on
+// the one scope.Request carrier that server code stamps; this package only
+// forwards to it, so the region and the rest of a call's scope never travel on
+// separate context keys.
 //
-// The AWS query/REST wire protocols carry no region parameter; the only place a
-// caller states which region it believes it is talking to is the SigV4
-// credential scope (Credential=AKID/DATE/<REGION>/<SERVICE>/aws4_request). The
-// server derives that region once, in a pre-dispatch hook, and stamps it here;
-// every driver method then reads it back with RegionOr, falling back to the
-// configured default when the request carried no region (an unsigned request,
-// or the typed Go API with no HTTP request at all). That fallback keeps the
-// library path and all existing default-region behavior byte-for-byte
-// identical.
+// RegionOr falls back to the provider's configured default when the request
+// carried no region (an unsigned request, or the typed Go API with no HTTP
+// request at all).
 package regionctx
 
-import "context"
+import (
+	"context"
 
-type regionKey struct{}
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
-// WithRegion returns a copy of ctx carrying region. An empty region is not
-// stored, so RegionOr falls back to the caller's default rather than an empty
-// string.
+// WithRegion returns a copy of ctx whose scope.Request carries region. An empty
+// region is not stored, so RegionOr falls back to the caller's default.
 func WithRegion(ctx context.Context, region string) context.Context {
-	if region == "" {
-		return ctx
-	}
-
-	return context.WithValue(ctx, regionKey{}, region)
+	return scope.WithRegion(ctx, region)
 }
 
-// RegionOr returns the request region stamped on ctx, or fallback when none is
-// present. Backends pass their configured default (opts.Region) as fallback so
-// callers with no request region keep the existing behavior.
+// RegionOr returns the region on ctx's scope.Request, or fallback when none is
+// present. Backends pass their configured default (opts.Region).
 func RegionOr(ctx context.Context, fallback string) string {
-	if r, ok := ctx.Value(regionKey{}).(string); ok && r != "" {
-		return r
-	}
-
-	return fallback
+	return scope.RegionOr(ctx, fallback)
 }

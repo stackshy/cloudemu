@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -115,7 +115,7 @@ func subnetRefParts(ref, fallback string) (region, name string) {
 // refProject returns the project a resource reference names, or fallback for
 // a bare name or a relative reference with no project.
 func refProject(ref, fallback string) string {
-	if p := projectctx.FromPath(ref); p != "" {
+	if p := scope.FromPath(ref); p != "" {
 		return p
 	}
 

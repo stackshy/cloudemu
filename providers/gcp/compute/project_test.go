@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestDescribeIsScopedToProject(t *testing.T) {
 	m := newTestMock()
 	bg := context.Background()
-	pb := projectctx.WithProject(bg, "p-b")
+	pb := scope.WithProject(bg, "p-b")
 
 	if _, err := m.RunInstances(bg, driver.InstanceConfig{ImageID: "img"}, 1); err != nil {
 		t.Fatal(err)
@@ -34,8 +34,8 @@ func TestDescribeIsScopedToProject(t *testing.T) {
 	}{
 		{"unstamped is the default project", bg, 1, 0, "test-project"},
 		{"stamped project", pb, 1, 1, "p-b"},
-		{"other project", projectctx.WithProject(bg, "p-c"), 0, 0, ""},
-		{"all projects", projectctx.AllProjects(bg), 2, 1, ""},
+		{"other project", scope.WithProject(bg, "p-c"), 0, 0, ""},
+		{"all projects", scope.AllProjects(bg), 2, 1, ""},
 	}
 
 	for _, tc := range tests {

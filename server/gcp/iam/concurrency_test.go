@@ -16,9 +16,9 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const concurrentPatches = 100
@@ -102,7 +102,7 @@ func TestConcurrentRolePatches(t *testing.T) {
 
 	wg.Wait()
 
-	r, err := drv.GetRole(projectctx.WithProject(context.Background(), testProject), "maskRole")
+	r, err := drv.GetRole(scope.WithProject(context.Background(), testProject), "maskRole")
 	if err != nil {
 		t.Fatal(err)
 	}

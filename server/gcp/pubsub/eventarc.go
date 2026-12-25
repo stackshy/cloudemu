@@ -8,9 +8,9 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Eventarc subscriptions are push subscriptions whose endpoint is a trigger.
@@ -57,7 +57,7 @@ func (h *Handler) SetTriggerDeliverer(d TriggerDeliverer) {
 }
 
 func (h *Handler) findTopic(ctx context.Context, topic string) (*mqdriver.QueueInfo, error) {
-	r := (&http.Request{}).WithContext(projectctx.WithProject(ctx, projectctx.FromPath(topic)))
+	r := (&http.Request{}).WithContext(scope.WithProject(ctx, scope.FromPath(topic)))
 
 	return h.findQueueByName(r, shortName(topic))
 }
@@ -71,7 +71,7 @@ func (h *Handler) TopicExists(ctx context.Context, topic string) bool {
 
 // CreateManagedTopic creates a topic for Eventarc.
 func (h *Handler) CreateManagedTopic(ctx context.Context, topic string) error {
-	ctx = projectctx.WithProject(ctx, projectctx.FromPath(topic))
+	ctx = scope.WithProject(ctx, scope.FromPath(topic))
 
 	_, err := h.mq.CreateQueue(ctx, mqdriver.QueueConfig{Name: shortName(topic)})
 	if err != nil && !cerrors.IsAlreadyExists(err) {
@@ -81,7 +81,7 @@ func (h *Handler) CreateManagedTopic(ctx context.Context, topic string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	h.topicLog(h.keyFor(projectctx.FromPath(topic), shortName(topic)))
+	h.topicLog(h.keyFor(scope.FromPath(topic), shortName(topic)))
 
 	return nil
 }
@@ -98,7 +98,7 @@ func (h *Handler) CreateManagedSubscription(ctx context.Context, subscriptionRef
 	}
 	applySubscriptionDefaults(&cfg)
 
-	key := h.keyFor(projectctx.FromPath(subscriptionRef), shortName(subscriptionRef))
+	key := h.keyFor(scope.FromPath(subscriptionRef), shortName(subscriptionRef))
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -107,7 +107,7 @@ func (h *Handler) CreateManagedSubscription(ctx context.Context, subscriptionRef
 		return cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", subscriptionRef)
 	}
 
-	h.newSub(key, h.keyFor(projectctx.FromPath(topic), shortName(topic)), &cfg, nil)
+	h.newSub(key, h.keyFor(scope.FromPath(topic), shortName(topic)), &cfg, nil)
 	h.subs[key].trigger = trigger
 
 	return nil
@@ -121,7 +121,7 @@ func (h *Handler) DeleteManagedTopic(ctx context.Context, topic string) {
 		return
 	}
 
-	h.orphanSubscriptions(h.keyFor(projectctx.FromPath(topic), shortName(topic)))
+	h.orphanSubscriptions(h.keyFor(scope.FromPath(topic), shortName(topic)))
 }
 
 // DeleteManagedSubscription removes a trigger's subscription.
@@ -129,13 +129,13 @@ func (h *Handler) DeleteManagedSubscription(_ context.Context, subscriptionRef s
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	delete(h.subs, h.keyFor(projectctx.FromPath(subscriptionRef), shortName(subscriptionRef)))
+	delete(h.subs, h.keyFor(scope.FromPath(subscriptionRef), shortName(subscriptionRef)))
 }
 
 // PublishEvent publishes an event Eventarc routes through a trigger's transport
 // topic, given by full resource name. The message is marked routed.
 func (h *Handler) PublishEvent(ctx context.Context, topic string, data []byte, attributes map[string]string) {
-	h.publishStored(ctx, projectctx.FromPath(topic), shortName(topic),
+	h.publishStored(ctx, scope.FromPath(topic), shortName(topic),
 		&storedMessage{body: string(data), attributes: attributes, routed: true})
 }
 

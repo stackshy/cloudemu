@@ -6,9 +6,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time checks that Mock implements the GCP-specific optional interfaces.
@@ -242,7 +242,7 @@ func (m *Mock) leaseRuleIP(ctx context.Context, tags map[string]string) error {
 		return nil
 	}
 
-	ip, err := m.subnetIPs.ReserveSubnetIP(projectctx.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
+	ip, err := m.subnetIPs.ReserveSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
 	if err != nil {
 		return err
 	}
@@ -259,5 +259,5 @@ func (m *Mock) releaseRuleIP(ctx context.Context, tags map[string]string) {
 		return
 	}
 
-	m.subnetIPs.ReleaseSubnetIP(projectctx.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
+	m.subnetIPs.ReleaseSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
 }

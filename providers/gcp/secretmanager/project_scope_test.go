@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -30,7 +30,7 @@ func TestProjectScopedSecrets(t *testing.T) {
 	m := newTestMock()
 	def := m.opts.ProjectID
 	bg := context.Background()
-	pb := projectctx.WithProject(bg, "p-b")
+	pb := scope.WithProject(bg, "p-b")
 
 	if _, err := m.CreateSecret(bg, driver.SecretConfig{Name: "sec1"}, []byte("a")); err != nil {
 		t.Fatalf("create default: %v", err)
@@ -46,7 +46,7 @@ func TestProjectScopedSecrets(t *testing.T) {
 		want string
 	}{
 		{"unstamped is the default project", bg, "a"},
-		{"stamped default project", projectctx.WithProject(bg, def), "a"},
+		{"stamped default project", scope.WithProject(bg, def), "a"},
 		{"other project", pb, "b"},
 	}
 
@@ -63,7 +63,7 @@ func TestProjectScopedSecrets(t *testing.T) {
 		})
 	}
 
-	if got := names(t, m, projectctx.AllProjects(bg)); len(got) != 2 {
+	if got := names(t, m, scope.AllProjects(bg)); len(got) != 2 {
 		t.Fatalf("AllProjects ListSecrets = %v, want both", got)
 	}
 
@@ -87,7 +87,7 @@ func TestProjectScopedSecretsConcurrent(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 
-			ctx := projectctx.WithProject(context.Background(), fmt.Sprintf("p-%d", i%2))
+			ctx := scope.WithProject(context.Background(), fmt.Sprintf("p-%d", i%2))
 			_, _ = m.CreateSecret(ctx, driver.SecretConfig{Name: fmt.Sprintf("s%d", i/2)}, []byte("v"))
 			_, _ = m.ListSecrets(ctx)
 		}(i)
@@ -95,7 +95,7 @@ func TestProjectScopedSecretsConcurrent(t *testing.T) {
 
 	wg.Wait()
 
-	if got := names(t, m, projectctx.AllProjects(context.Background())); len(got) != 20 {
+	if got := names(t, m, scope.AllProjects(context.Background())); len(got) != 20 {
 		t.Fatalf("got %d secrets, want 20", len(got))
 	}
 }

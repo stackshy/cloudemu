@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // RegionEntry is one region's fully-wired backend: the wire server that serves
@@ -239,7 +239,7 @@ func (a *AggregatingInventory) ListAll(ctx context.Context) ([]resourcediscovery
 	var all []resourcediscovery.Resource
 
 	for _, e := range a.engines() {
-		rs, err := e.ListAll(regionctx.WithRegion(ctx, e.Region()))
+		rs, err := e.ListAll(scope.WithRegion(ctx, e.Region()))
 		if err != nil {
 			return nil, err
 		}
@@ -257,7 +257,7 @@ func (a *AggregatingInventory) List(ctx context.Context, q resourcediscovery.Que
 	var all []resourcediscovery.Resource
 
 	for _, e := range a.engines() {
-		rs, err := e.List(regionctx.WithRegion(ctx, e.Region()), q)
+		rs, err := e.List(scope.WithRegion(ctx, e.Region()), q)
 		if err != nil {
 			return nil, err
 		}

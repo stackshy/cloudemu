@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -274,7 +274,7 @@ func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request, project st
 	items := make([]schema, 0, len(h.schemas))
 
 	for key, st := range h.schemas {
-		if p, id, _ := projectctx.Split(key); p == project {
+		if p, id, _ := scope.Split(key); p == project {
 			items = append(items, schemaJSON(project, id, &st.revisions[len(st.revisions)-1], full))
 		}
 	}

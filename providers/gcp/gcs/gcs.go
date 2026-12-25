@@ -23,8 +23,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
@@ -254,7 +254,7 @@ func (m *Mock) CreateBucket(ctx context.Context, name string) error {
 	m.buckets.Set(name, &bucketMeta{
 		Name:           name,
 		Region:         m.opts.Region,
-		Project:        projectctx.ProjectOr(ctx, m.opts.ProjectID),
+		Project:        scope.ProjectOr(ctx, m.opts.ProjectID),
 		CreatedAt:      now,
 		objects:        memstore.New[*gcsObject](),
 		multiparts:     memstore.New[*gcsMultipartUpload](),

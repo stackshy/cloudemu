@@ -17,8 +17,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // validGCPBalancingModes are the GCP-recognized backendService.backends[].balancingMode
@@ -398,14 +398,14 @@ func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) e
 			continue
 		}
 
-		collection, scope, name := parseGroupRef(backends[i].Group)
+		collection, location, name := parseGroupRef(backends[i].Group)
 		if collection == "" {
 			continue
 		}
 
 		err := errOtherProject
-		if refInProject(backends[i].Group, projectctx.ProjectOr(ctx, "")) {
-			_, err = store.GetGCPResource(ctx, collection, scope, name)
+		if refInProject(backends[i].Group, scope.ProjectOr(ctx, "")) {
+			_, err = store.GetGCPResource(ctx, collection, location, name)
 		}
 
 		if err != nil {
@@ -431,7 +431,7 @@ var errOtherProject error = cerrors.New(cerrors.NotFound, "referenced resource i
 // that project, or none (a bare name or a scope-relative path). An empty
 // project accepts every reference.
 func refInProject(ref, project string) bool {
-	p := projectctx.FromPath(ref)
+	p := scope.FromPath(ref)
 
 	return p == "" || project == "" || p == project
 }
@@ -439,5 +439,5 @@ func refInProject(ref, project string) bool {
 // refContext addresses the project ref names, or keeps ctx's project when ref
 // carries none.
 func refContext(ctx context.Context, ref string) context.Context {
-	return projectctx.WithProject(ctx, projectctx.FromPath(ref))
+	return scope.WithProject(ctx, scope.FromPath(ref))
 }

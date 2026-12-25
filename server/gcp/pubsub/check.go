@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -100,7 +100,7 @@ func (h *Handler) markSchemaDeletedLocked(project, name string) {
 
 	for topicKey, ts := range h.topics {
 		s, ok := parseSchemaSettings(ts.schemaSettings)
-		topicProject, _, _ := projectctx.Split(topicKey)
+		topicProject, _, _ := scope.Split(topicKey)
 
 		if !ok || h.refKeyIn(topicProject, s.Schema) != key {
 			continue
@@ -248,7 +248,7 @@ func (h *Handler) checkDeadLetter(project string, raw json.RawMessage) error {
 		return invalidArg("maxDeliveryAttempts must be between 5 and 100, got %d", n)
 	}
 
-	topicProject := projectctx.FromPath(p.DeadLetterTopic)
+	topicProject := scope.FromPath(p.DeadLetterTopic)
 	if topicProject == "" {
 		topicProject = project
 	}
@@ -257,7 +257,7 @@ func (h *Handler) checkDeadLetter(project string, raw json.RawMessage) error {
 }
 
 func (h *Handler) topicMustExist(project, name string) error {
-	queues, err := h.mq.ListQueues(projectctx.WithProject(context.Background(), project), "")
+	queues, err := h.mq.ListQueues(scope.WithProject(context.Background(), project), "")
 	if err != nil {
 		return err
 	}

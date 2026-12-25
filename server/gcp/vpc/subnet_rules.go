@@ -8,10 +8,10 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -142,7 +142,7 @@ func (h *Handler) checkPeeringRanges(ctx context.Context, vpcID string, mine []c
 
 	network := nets[0].Tags[netNameTag]
 
-	for _, raw := range h.addresses.list(ctx, projectctx.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
+	for _, raw := range h.addresses.list(ctx, scope.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
 		var a struct {
 			Name         string `json:"name"`
 			Address      string `json:"address"`

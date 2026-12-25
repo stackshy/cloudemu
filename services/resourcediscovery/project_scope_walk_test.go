@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcpiam "github.com/stackshy/cloudemu/v2/providers/gcp/iam"
 	gcppubsub "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	gcpsecrets "github.com/stackshy/cloudemu/v2/providers/gcp/secretmanager"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -26,7 +26,7 @@ func TestDiscoverySeesAllProjects(t *testing.T) {
 	iam := gcpiam.New(opts)
 
 	for _, p := range []string{"p-a", "p-b"} {
-		ctx := projectctx.WithProject(context.Background(), p)
+		ctx := scope.WithProject(context.Background(), p)
 
 		if _, err := sm.CreateSecret(ctx, secretsdriver.SecretConfig{Name: "sec1"}, nil); err != nil {
 			t.Fatalf("create secret in %s: %v", p, err)

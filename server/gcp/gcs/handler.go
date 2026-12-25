@@ -36,9 +36,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -496,7 +496,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 
 	// The bucket belongs to the ?project= the caller named. The name itself
 	// stays globally unique, so a create in another project still conflicts.
-	r = r.WithContext(projectctx.WithProject(r.Context(), r.URL.Query().Get("project")))
+	r = r.WithContext(scope.WithProject(r.Context(), r.URL.Query().Get("project")))
 
 	if err := h.bucket.CreateBucket(r.Context(), body.Name); err != nil {
 		writeErr(w, err)

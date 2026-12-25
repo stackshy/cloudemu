@@ -13,7 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -112,12 +112,12 @@ func New(opts *config.Options) *Mock {
 // project is the request project, or the configured default when none is
 // stamped.
 func (m *Mock) project(ctx context.Context) string {
-	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
 // key is the store key of secret name in the request project.
 func (m *Mock) key(ctx context.Context, name string) string {
-	return projectctx.Key(m.project(ctx), name)
+	return scope.Key(m.project(ctx), name)
 }
 
 // lookup returns a live secret, first applying time-driven transitions: an
@@ -316,16 +316,16 @@ func (m *Mock) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, 
 }
 
 // ListSecrets lists the secrets of the request project, or of every project
-// under projectctx.AllProjects.
+// under scope.AllProjects.
 func (m *Mock) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
 	all := m.secrets.All()
 	project := m.project(ctx)
-	every := projectctx.IsAllProjects(ctx)
+	every := scope.IsAllProjects(ctx)
 
 	secrets := make([]driver.SecretInfo, 0, len(all))
 
 	for key, sd := range all {
-		if p, _, _ := projectctx.Split(key); !every && p != project {
+		if p, _, _ := scope.Split(key); !every && p != project {
 			continue
 		}
 

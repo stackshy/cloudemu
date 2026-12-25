@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -89,7 +89,7 @@ type lease struct {
 // verbatim) plus independent delivery cursor over its topic's message log.
 type subState struct {
 	cfg        subscription
-	topic      string // projectctx key of the topic whose log backs this subscription
+	topic      string // scope.Key of the topic whose log backs this subscription
 	createTime time.Time
 
 	acked            map[int]bool      // message indices already acknowledged
@@ -112,7 +112,7 @@ type subState struct {
 
 // snapState captures a subscription's ack cursor for later seek/replay.
 type snapState struct {
-	topic      string // projectctx key of the snapshotted topic
+	topic      string // scope.Key of the snapshotted topic
 	acked      map[int]bool
 	labels     map[string]string
 	createTime time.Time
@@ -128,7 +128,7 @@ type Handler struct {
 	mq mqdriver.MessageQueue
 
 	// defaultProject owns requests and cross-service publishes that name no
-	// project. Every map below is keyed by projectctx.Key(project, name).
+	// project. Every map below is keyed by scope.Key(project, name).
 	defaultProject string
 
 	mu        sync.RWMutex
@@ -212,12 +212,12 @@ func (h *Handler) keyFor(project, name string) string {
 		project = h.defaultProject
 	}
 
-	return projectctx.Key(project, name)
+	return scope.Key(project, name)
 }
 
 // key is the store key of name in the project the request addressed.
 func (h *Handler) key(r *http.Request, name string) string {
-	return h.keyFor(projectctx.ProjectOr(r.Context(), h.defaultProject), name)
+	return h.keyFor(scope.ProjectOr(r.Context(), h.defaultProject), name)
 }
 
 // refKeyIn is the store key of a resource reference. A full name such as
@@ -225,7 +225,7 @@ func (h *Handler) key(r *http.Request, name string) string {
 // subscription reaches a topic in another project; a short name resolves in
 // project.
 func (h *Handler) refKeyIn(project, ref string) string {
-	if p := projectctx.FromPath(ref); p != "" {
+	if p := scope.FromPath(ref); p != "" {
 		project = p
 	}
 
@@ -234,7 +234,7 @@ func (h *Handler) refKeyIn(project, ref string) string {
 
 // inProject reports whether a store key belongs to project.
 func inProject(key, project string) bool {
-	p, _, _ := projectctx.Split(key)
+	p, _, _ := scope.Split(key)
 
 	return p == project
 }

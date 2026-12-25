@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ProjectTag is the internal tag holding the GCP project that owns an
@@ -15,14 +15,14 @@ const ProjectTag = "cloudemu:gcp:project"
 // project returns the project the request addressed, or the configured
 // default project when nothing was stamped.
 func (m *Mock) project(ctx context.Context) string {
-	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
 // visible reports whether a record with tags belongs to the project ctx
 // addresses. A record with no project tag belongs to the default project.
-// projectctx.AllProjects sees every record.
+// scope.AllProjects sees every record.
 func (m *Mock) visible(ctx context.Context, tags map[string]string) bool {
-	if projectctx.IsAllProjects(ctx) {
+	if scope.IsAllProjects(ctx) {
 		return true
 	}
 

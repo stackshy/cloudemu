@@ -7,11 +7,11 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestAggregatingInventoryListsQueuesInEveryRegion: a caller in one region sees
@@ -34,7 +34,7 @@ func TestAggregatingInventoryListsQueuesInEveryRegion(t *testing.T) {
 		return []*resourcediscovery.Engine{base.ResourceDiscovery, other.ResourceDiscovery}
 	})
 
-	caller := regionctx.WithRegion(ctx, base.ResourceDiscovery.Region())
+	caller := scope.WithRegion(ctx, base.ResourceDiscovery.Region())
 
 	all, err := inv.ListAll(caller)
 	if err != nil {

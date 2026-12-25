@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // defaultNetworkName is the network every project has without creating it.
@@ -102,11 +102,11 @@ func (h *Handler) checkNetwork(ctx context.Context, project, network string) err
 		return nil
 	}
 
-	if owner := projectctx.FromPath(network); owner != "" {
+	if owner := scope.FromPath(network); owner != "" {
 		project = owner
 	}
 
-	vpcs, err := h.net.DescribeVPCs(projectctx.WithProject(ctx, project), nil)
+	vpcs, err := h.net.DescribeVPCs(scope.WithProject(ctx, project), nil)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func (h *Handler) checkSubnetwork(ctx context.Context, project, zone, ref, netwo
 		return "", invalidField("resource.subnetwork", ref, "The subnetwork must be in the instance's region.")
 	}
 
-	subnets, err := h.net.DescribeSubnets(projectctx.WithProject(ctx, project), nil)
+	subnets, err := h.net.DescribeSubnets(scope.WithProject(ctx, project), nil)
 	if err != nil {
 		return "", err
 	}
@@ -198,11 +198,11 @@ func checkDiskType(diskType, project, zone string) error {
 // refScope resolves the project a source reference names, falling back to the
 // request's, and returns a context that looks there.
 func refScope(ctx context.Context, project, ref string) (scoped context.Context, owner string) {
-	if owner := projectctx.FromPath(ref); owner != "" {
+	if owner := scope.FromPath(ref); owner != "" {
 		project = owner
 	}
 
-	return projectctx.WithProject(ctx, project), project
+	return scope.WithProject(ctx, project), project
 }
 
 // sourceImageSizeGb returns the disk size of the image ref names, or 0 when it
@@ -215,7 +215,7 @@ func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (i
 	}
 
 	requestProject := project
-	owner := projectctx.FromPath(ref)
+	owner := scope.FromPath(ref)
 	name := lastSegment(ref)
 	family := strings.Contains(ref, "images/family/")
 

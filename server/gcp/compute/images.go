@@ -7,11 +7,11 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // gcpImageNameTag is the tag we round-trip the image name through.
@@ -308,7 +308,7 @@ func (h *Handler) imageDiskSizeGb(ctx context.Context, req *imageRequest) string
 	}
 
 	if req.SourceImage != "" {
-		if size, err := h.sourceImageSizeGb(ctx, projectctx.ProjectOr(ctx, ""), req.SourceImage); err == nil && size > 0 {
+		if size, err := h.sourceImageSizeGb(ctx, scope.ProjectOr(ctx, ""), req.SourceImage); err == nil && size > 0 {
 			return strconv.Itoa(size)
 		}
 	}
@@ -317,7 +317,7 @@ func (h *Handler) imageDiskSizeGb(ctx context.Context, req *imageRequest) string
 		return ""
 	}
 
-	diskCtx, _ := refScope(ctx, projectctx.ProjectOr(ctx, ""), req.SourceDisk)
+	diskCtx, _ := refScope(ctx, scope.ProjectOr(ctx, ""), req.SourceDisk)
 
 	if vol, err := findDiskByName(diskCtx, h.compute, lastSegment(req.SourceDisk), zoneFromDiskURL(req.SourceDisk)); err == nil {
 		return strconv.Itoa(vol.Size)

@@ -10,9 +10,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const auditLogName = "cloudaudit.googleapis.com/activity"
@@ -33,7 +33,7 @@ func TestAuditLogRecordsMutatingOp(t *testing.T) {
 		t.Fatalf("create topic: status %d", code)
 	}
 
-	events, err := p.CloudLogging.GetLogEvents(projectctx.WithProject(context.Background(), "demo"), &logdriver.LogQueryInput{
+	events, err := p.CloudLogging.GetLogEvents(scope.WithProject(context.Background(), "demo"), &logdriver.LogQueryInput{
 		LogGroup: auditLogName,
 	})
 	if err != nil {
@@ -70,7 +70,7 @@ func TestAuditLogUsesInjectedClock(t *testing.T) {
 		t.Fatalf("create topic: status %d", code)
 	}
 
-	events, err := p.CloudLogging.GetLogEvents(projectctx.WithProject(context.Background(), "demo"), &logdriver.LogQueryInput{
+	events, err := p.CloudLogging.GetLogEvents(scope.WithProject(context.Background(), "demo"), &logdriver.LogQueryInput{
 		LogGroup: auditLogName,
 	})
 	if err != nil {

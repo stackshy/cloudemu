@@ -13,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -184,12 +183,12 @@ func (m *Mock) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupIn
 }
 
 // ListLogGroups lists the logs of the request project, or of every project
-// under projectctx.AllProjects.
+// under scope.AllProjects.
 func (m *Mock) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
 	keys := m.groups.Keys()
 	sort.Strings(keys)
 
-	project, every := m.project(ctx), projectctx.IsAllProjects(ctx)
+	project, every := m.project(ctx), scope.IsAllProjects(ctx)
 	groups := make([]driver.LogGroupInfo, 0, len(keys))
 
 	for _, key := range keys {
@@ -198,7 +197,7 @@ func (m *Mock) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.
 			continue
 		}
 
-		if p, _, _ := projectctx.Split(key); !every && p != project {
+		if p, _, _ := scope.Split(key); !every && p != project {
 			continue
 		}
 
@@ -210,12 +209,12 @@ func (m *Mock) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.
 
 // project is the request project, or the default project when none is stamped.
 func (m *Mock) project(ctx context.Context) string {
-	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
 // gkey is the store key of log name in the request project.
 func (m *Mock) gkey(ctx context.Context, name string) string {
-	return projectctx.Key(m.project(ctx), name)
+	return scope.Key(m.project(ctx), name)
 }
 
 // CreateLogStream creates a new log stream in a log bucket.

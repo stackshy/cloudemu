@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const snapshotTTL = 7 * 24 * time.Hour
@@ -128,7 +128,7 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project 
 	items := make([]snapshot, 0, len(h.snapshots))
 
 	for key, snap := range h.snapshots {
-		if p, snapName, _ := projectctx.Split(key); p == project {
+		if p, snapName, _ := scope.Split(key); p == project {
 			items = append(items, snapshotJSON(project, snapName, snap))
 		}
 	}
@@ -153,7 +153,7 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 
 	for key, snap := range h.snapshots {
 		if snap.topic == topicKey {
-			snapProject, snapName, _ := projectctx.Split(key)
+			snapProject, snapName, _ := scope.Split(key)
 			names = append(names, snapshotName(snapProject, snapName))
 		}
 	}
@@ -198,7 +198,7 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 	case req.Snapshot != "":
 		h.sweepSnapshotsLocked(h.now())
 
-		snap, sok := h.snapshots[h.refKeyIn(projectctx.ProjectOr(r.Context(), h.defaultProject), req.Snapshot)]
+		snap, sok := h.snapshots[h.refKeyIn(scope.ProjectOr(r.Context(), h.defaultProject), req.Snapshot)]
 		if !sok {
 			return http.StatusNotFound, reasonNotFound, "snapshot not found"
 		}
@@ -251,7 +251,7 @@ func (h *Handler) seekToTime(sub *subState, t time.Time) {
 }
 
 func snapshotJSON(project, name string, snap *snapState) snapshot {
-	topicProject, topicShort, _ := projectctx.Split(snap.topic)
+	topicProject, topicShort, _ := scope.Split(snap.topic)
 
 	return snapshot{
 		Name:       snapshotName(project, name),

@@ -12,8 +12,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -200,7 +200,7 @@ func (m *Mock) ListUsers(_ context.Context) ([]driver.UserInfo, error) {
 // roleKey is the store key of custom role name in the request project. Role
 // ids are unique per project, as in real GCP.
 func (m *Mock) roleKey(ctx context.Context, name string) string {
-	return projectctx.Key(projectctx.ProjectOr(ctx, m.opts.ProjectID), name)
+	return scope.Key(scope.ProjectOr(ctx, m.opts.ProjectID), name)
 }
 
 // CreateRole creates a new IAM custom role.
@@ -232,7 +232,7 @@ func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.R
 	}
 
 	id := idgen.GenerateID("role-")
-	arn := idgen.GCPID(projectctx.ProjectOr(ctx, m.opts.ProjectID), "roles", cfg.Name)
+	arn := idgen.GCPID(scope.ProjectOr(ctx, m.opts.ProjectID), "roles", cfg.Name)
 
 	tags := copyTags(cfg.Tags)
 
@@ -270,15 +270,15 @@ func (m *Mock) GetRole(ctx context.Context, name string) (*driver.RoleInfo, erro
 }
 
 // ListRoles returns the custom roles of the request project, or of every
-// project under projectctx.AllProjects.
+// project under scope.AllProjects.
 func (m *Mock) ListRoles(ctx context.Context) ([]driver.RoleInfo, error) {
 	all := m.roles.All()
 	result := make([]driver.RoleInfo, 0, len(all))
-	project := projectctx.ProjectOr(ctx, m.opts.ProjectID)
-	every := projectctx.IsAllProjects(ctx)
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
+	every := scope.IsAllProjects(ctx)
 
 	for key, r := range all {
-		if p, _, _ := projectctx.Split(key); !every && p != project {
+		if p, _, _ := scope.Split(key); !every && p != project {
 			continue
 		}
 

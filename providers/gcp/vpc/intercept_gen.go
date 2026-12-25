@@ -292,14 +292,14 @@ func (a *API) DeleteFlowLog(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteFlowLog(ctx, id) })
 }
 
-func (a *API) DeleteGCPAddress(ctx context.Context, project string, scope string, name string) error {
+func (a *API) DeleteGCPAddress(ctx context.Context, project string, addrScope string, name string) error {
 	if a.chain == nil {
-		return a.Mock.DeleteGCPAddress(ctx, project, scope, name)
+		return a.Mock.DeleteGCPAddress(ctx, project, addrScope, name)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteGCPAddress", CanFail: true},
-		func() map[string]any { return map[string]any{"project": project, "scope": scope, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteGCPAddress(ctx, project, scope, name) })
+		func() map[string]any { return map[string]any{"project": project, "addrScope": addrScope, "name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteGCPAddress(ctx, project, addrScope, name) })
 }
 
 func (a *API) DeleteGCPNetResource(ctx context.Context, key driver.GCPNetKey) error {

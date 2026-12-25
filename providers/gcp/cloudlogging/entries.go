@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -321,7 +320,7 @@ func (m *Mock) store(ctx context.Context, pending []pendingEntry, now time.Time)
 			return err
 		}
 
-		key := projectctx.Key(storeProject(p.parent), p.logID)
+		key := scope.Key(storeProject(p.parent), p.logID)
 		if _, ok := byLog[key]; !ok {
 			order = append(order, key)
 		}
@@ -330,8 +329,8 @@ func (m *Mock) store(ctx context.Context, pending []pendingEntry, now time.Time)
 	}
 
 	for _, key := range order {
-		project, logID, _ := projectctx.Split(key)
-		if err := m.appendEvents(projectctx.WithProject(ctx, project), logID, byLog[key]); err != nil {
+		project, logID, _ := scope.Split(key)
+		if err := m.appendEvents(scope.WithProject(ctx, project), logID, byLog[key]); err != nil {
 			return err
 		}
 	}

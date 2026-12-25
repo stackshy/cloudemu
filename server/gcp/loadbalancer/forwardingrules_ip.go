@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -52,7 +52,7 @@ func refRegionName(ref, fallback string) (region, name string) {
 }
 
 func refProjectOr(ref, fallback string) string {
-	if p := projectctx.FromPath(ref); p != "" {
+	if p := scope.FromPath(ref); p != "" {
 		return p
 	}
 
@@ -162,7 +162,7 @@ func (h *Handler) autoSubnetRef(ctx context.Context, network string, rp gcprest.
 
 	netName := lastSeg(network)
 
-	subnets, err := h.net.DescribeSubnets(projectctx.WithProject(ctx, refProjectOr(network, rp.Project)), nil)
+	subnets, err := h.net.DescribeSubnets(scope.WithProject(ctx, refProjectOr(network, rp.Project)), nil)
 	if err != nil {
 		return ""
 	}

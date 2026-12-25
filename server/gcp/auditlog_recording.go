@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -93,7 +93,7 @@ func (a *auditor) describe(h server.Handler, r *http.Request) (auditCall, bool) 
 
 	path, _ := splitVerb(r.URL.Path)
 
-	project := projectctx.FromPath(path)
+	project := scope.FromPath(path)
 	if project == "" {
 		project = r.URL.Query().Get("project")
 	}

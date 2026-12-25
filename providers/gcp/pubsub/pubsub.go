@@ -14,9 +14,9 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements driver.MessageQueue.
@@ -182,7 +182,7 @@ func (m *Mock) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver
 		return nil, cerrors.New(cerrors.InvalidArgument, "FIFO topic name must end with .fifo")
 	}
 
-	project := projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
 	url := fmt.Sprintf("projects/%s/subscriptions/%s", project, cfg.Name)
 	arn := idgen.GCPID(project, "topics", cfg.Name)
 
@@ -267,17 +267,17 @@ func (m *Mock) GetQueueInfo(_ context.Context, url string) (*driver.QueueInfo, e
 }
 
 // ListQueues returns the request project's topics whose names match the given
-// prefix, or every project's under projectctx.AllProjects. If prefix is
+// prefix, or every project's under scope.AllProjects. If prefix is
 // empty, all of them are returned.
 func (m *Mock) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
 	all := m.queues.All()
-	project := projectctx.ProjectOr(ctx, m.opts.ProjectID)
-	every := projectctx.IsAllProjects(ctx)
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
+	every := scope.IsAllProjects(ctx)
 
 	results := make([]driver.QueueInfo, 0, len(all))
 
 	for _, qd := range all {
-		if !every && projectctx.FromPath(qd.info.URL) != project {
+		if !every && scope.FromPath(qd.info.URL) != project {
 			continue
 		}
 

@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // subnetNameTag mirrors the tag the GCP VPC wire handler stamps the
@@ -25,7 +25,7 @@ func (h *Handler) autoSubnetFor(ctx context.Context, network, zone string) strin
 		return ""
 	}
 
-	subnets, err := h.net.DescribeSubnets(projectctx.WithProject(ctx, projectctx.FromPath(network)), nil)
+	subnets, err := h.net.DescribeSubnets(scope.WithProject(ctx, scope.FromPath(network)), nil)
 	if err != nil {
 		return ""
 	}
@@ -69,7 +69,7 @@ func firstNetworkIP(nics []networkInterface) string {
 // subnetProject returns the project a subnet reference names, or fallback for
 // a bare name or a relative reference with no project.
 func subnetProject(ref, fallback string) string {
-	if p := projectctx.FromPath(ref); p != "" {
+	if p := scope.FromPath(ref); p != "" {
 		return p
 	}
 

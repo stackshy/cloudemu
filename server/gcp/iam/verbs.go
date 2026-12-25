@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -154,8 +154,8 @@ func (h *Handler) rolePermissions(r *http.Request, roleName string) []string {
 
 	// A custom role resolves in the project or organization its name carries.
 	ctx := r.Context()
-	if scope := roleScopeOf(roleName); scope != "" {
-		ctx = projectctx.WithProject(ctx, scope)
+	if parent := roleScopeOf(roleName); parent != "" {
+		ctx = scope.WithProject(ctx, parent)
 	}
 
 	dr, err := h.iam.GetRole(ctx, roleName[strings.LastIndex(roleName, "/")+1:])

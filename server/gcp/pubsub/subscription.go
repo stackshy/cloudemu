@@ -7,7 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ---------- Subscriptions ----------
@@ -79,12 +79,12 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, pro
 	// The topic may live in another project: a full topic name resolves there.
 	topicShort := shortName(body.Topic)
 
-	topicProject := projectctx.FromPath(body.Topic)
+	topicProject := scope.FromPath(body.Topic)
 	if topicProject == "" {
 		topicProject = project
 	}
 
-	topicReq := r.WithContext(projectctx.WithProject(r.Context(), topicProject))
+	topicReq := r.WithContext(scope.WithProject(r.Context(), topicProject))
 	if _, err := h.findQueueByName(topicReq, topicShort); err != nil {
 		writeErr(w, err)
 		return
@@ -203,7 +203,7 @@ func (h *Handler) updateSubscription(r *http.Request, name string, src *subscrip
 		checked.DeadLetterPolicy = nil
 	}
 
-	if err := h.checkSubscription(projectctx.ProjectOr(r.Context(), h.defaultProject), &checked); err != nil {
+	if err := h.checkSubscription(scope.ProjectOr(r.Context(), h.defaultProject), &checked); err != nil {
 		return next, err
 	}
 
@@ -381,7 +381,7 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 
 	for subKey, meta := range h.subs {
 		if meta.topic == topicKey && meta.end == nil {
-			subProject, subName, _ := projectctx.Split(subKey)
+			subProject, subName, _ := scope.Split(subKey)
 			names = append(names, subscriptionName(subProject, subName))
 		}
 	}

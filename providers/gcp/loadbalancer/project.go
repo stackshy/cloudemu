@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // keySep separates the parts of an opaque GCP resource key. NUL can't collide
@@ -14,7 +14,7 @@ const keySep = "\x00"
 // project returns the project the request addressed, or the configured
 // default project when nothing was stamped.
 func (m *Mock) project(ctx context.Context) string {
-	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
 // gcpResourceKey builds the store key for an opaque GCP resource.
@@ -30,7 +30,7 @@ func (m *Mock) resourceKey(ctx context.Context, collection, scope, name string) 
 // inProject reports whether a record owned by keyProject is visible to ctx:
 // it is in the project ctx addresses, or ctx is marked AllProjects.
 func (m *Mock) inProject(ctx context.Context, keyProject string) bool {
-	return projectctx.IsAllProjects(ctx) || keyProject == m.project(ctx)
+	return scope.IsAllProjects(ctx) || keyProject == m.project(ctx)
 }
 
 // describeScoped returns the records named by arns, or, with no arns, every
@@ -42,6 +42,6 @@ func describeScoped[T any](ctx context.Context, m *Mock, store *memstore.Store[T
 	}
 
 	return filterToSlice(store, func(arn string, _ T) bool {
-		return m.inProject(ctx, projectctx.FromPath(arn))
+		return m.inProject(ctx, scope.FromPath(arn))
 	})
 }

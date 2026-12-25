@@ -18,9 +18,9 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -313,8 +313,8 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 
 // customRolesInScope lists the live custom roles of a project or organization
 // scope. includedPermissions is only set when full is true (view=FULL).
-func (h *Handler) customRolesInScope(r *http.Request, scope string, full bool) ([]role, error) {
-	roles, err := h.iam.ListRoles(projectctx.WithProject(r.Context(), scope))
+func (h *Handler) customRolesInScope(r *http.Request, parent string, full bool) ([]role, error) {
+	roles, err := h.iam.ListRoles(scope.WithProject(r.Context(), parent))
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +329,7 @@ func (h *Handler) customRolesInScope(r *http.Request, scope string, full bool) (
 		// its name rather than silently dropping it from the list. The
 		// underlying entry exists and the caller should see something.
 		props, _ := decodeRoleProps(dr.AssumeRolePolicyDoc)
-		out := toRoleJSON(scope, dr.Name, &props)
+		out := toRoleJSON(parent, dr.Name, &props)
 
 		if !full {
 			out.IncludedPermissions = nil
@@ -352,19 +352,19 @@ func (h *Handler) customRolesOf(r *http.Request, scope string, full bool) []role
 	return out
 }
 
-// deletedRolesOf lists the soft-deleted custom roles of scope, flagged deleted.
-func (h *Handler) deletedRolesOf(r *http.Request, scope string, full bool) []role {
+// deletedRolesOf lists the soft-deleted custom roles of parent, flagged deleted.
+func (h *Handler) deletedRolesOf(r *http.Request, parent string, full bool) []role {
 	s, ok := h.iam.(iamdriver.GCPExtras)
 	if !ok {
 		return nil
 	}
 
-	roles := s.DeletedRoles(projectctx.WithProject(r.Context(), scope))
+	roles := s.DeletedRoles(scope.WithProject(r.Context(), parent))
 	out := make([]role, 0, len(roles))
 
 	for i := range roles {
 		props, _ := decodeRoleProps(roles[i].AssumeRolePolicyDoc)
-		item := toRoleJSON(scope, roles[i].Name, &props)
+		item := toRoleJSON(parent, roles[i].Name, &props)
 		item.Deleted = true
 
 		if !full {

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // GCP keeps deleted service accounts and custom roles recoverable for a while.
@@ -337,12 +337,12 @@ func (m *Mock) DeletedRoles(ctx context.Context) []driver.RoleInfo {
 
 	m.pruneTombstones()
 
-	project := projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
 
 	var out []driver.RoleInfo
 
 	for key, t := range m.deletedRoles.All() {
-		if p, _, _ := projectctx.Split(key); p == project {
+		if p, _, _ := scope.Split(key); p == project {
 			out = append(out, toRoleInfo(t.Role))
 		}
 	}

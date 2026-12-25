@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestProjectScopedRoles(t *testing.T) {
 	m := newTestMock()
 	bg := context.Background()
-	pb := projectctx.WithProject(bg, "p-b")
+	pb := scope.WithProject(bg, "p-b")
 
 	if _, err := m.CreateRole(bg, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: "a"}); err != nil {
 		t.Fatalf("create default: %v", err)
@@ -50,7 +50,7 @@ func TestProjectScopedRoles(t *testing.T) {
 		})
 	}
 
-	if list, _ := m.ListRoles(projectctx.AllProjects(bg)); len(list) != 2 {
+	if list, _ := m.ListRoles(scope.AllProjects(bg)); len(list) != 2 {
 		t.Fatalf("AllProjects ListRoles = %d roles, want 2", len(list))
 	}
 

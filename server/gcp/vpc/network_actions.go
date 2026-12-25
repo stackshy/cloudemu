@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -201,7 +201,7 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 			continue
 		}
 
-		peerCtx := projectctx.WithProject(ctx, refProject(p.Network, project))
+		peerCtx := scope.WithProject(ctx, refProject(p.Network, project))
 		if peer, err := findNetByName(peerCtx, h.net, lastSegment(p.Network)); err == nil {
 			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, true)...)
 		}

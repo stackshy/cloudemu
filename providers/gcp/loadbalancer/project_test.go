@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestPatchersUseRequestProject(t *testing.T) {
 	m := newTestMock()
-	ctxA := projectctx.WithProject(context.Background(), "p-a")
-	ctxB := projectctx.WithProject(context.Background(), "p-b")
+	ctxA := scope.WithProject(context.Background(), "p-a")
+	ctxB := scope.WithProject(context.Background(), "p-b")
 
 	for _, ctx := range []context.Context{ctxA, ctxB} {
 		if _, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "fr", Type: "network"}); err != nil {
@@ -56,7 +56,7 @@ func TestPatchersUseRequestProject(t *testing.T) {
 		}
 	}
 
-	all, _ := m.DescribeLoadBalancers(projectctx.AllProjects(context.Background()), nil)
+	all, _ := m.DescribeLoadBalancers(scope.AllProjects(context.Background()), nil)
 	if len(all) != 2 {
 		t.Errorf("AllProjects: %d forwarding rules, want 2", len(all))
 	}
@@ -64,8 +64,8 @@ func TestPatchersUseRequestProject(t *testing.T) {
 
 func TestOpaqueResourcesPerProject(t *testing.T) {
 	m := newTestMock()
-	ctxA := projectctx.WithProject(context.Background(), "p-a")
-	ctxB := projectctx.WithProject(context.Background(), "p-b")
+	ctxA := scope.WithProject(context.Background(), "p-a")
+	ctxB := scope.WithProject(context.Background(), "p-b")
 	res := driver.GCPResource{Collection: "healthChecks", Scope: "global", Name: "hc", Body: map[string]any{"type": "TCP"}}
 
 	for _, ctx := range []context.Context{ctxA, ctxB} {

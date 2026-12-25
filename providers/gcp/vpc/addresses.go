@@ -10,8 +10,8 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the reserved-address capability.
@@ -87,7 +87,7 @@ func (m *Mock) leaseAddressIP(ctx context.Context, addr *driver.GCPAddress, key 
 		return func() {}, nil
 	}
 
-	ctx = projectctx.WithProject(ctx, addr.Project)
+	ctx = scope.WithProject(ctx, addr.Project)
 	holder := addressHolder(addr)
 
 	ip, err := m.reserve(ctx, subnet, str(obj, fieldAddress), holder, key)
@@ -139,8 +139,8 @@ func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]dri
 
 // DeleteGCPAddress removes the named address, or returns NotFound. An
 // internal address another resource uses is refused with FailedPrecondition.
-func (m *Mock) DeleteGCPAddress(ctx context.Context, project, scope, name string) error {
-	key := addressKey(project, scope, name)
+func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name string) error {
+	key := addressKey(project, addrScope, name)
 
 	a, ok := m.addresses.Get(key)
 	if !ok {
@@ -149,7 +149,7 @@ func (m *Mock) DeleteGCPAddress(ctx context.Context, project, scope, name string
 
 	if obj, err := addressObject(a.Body); err == nil {
 		if subnet := internalAddressSubnet(a, obj); subnet != "" {
-			err := m.release(projectctx.WithProject(ctx, project), subnet, str(obj, fieldAddress), addressHolder(a))
+			err := m.release(scope.WithProject(ctx, project), subnet, str(obj, fieldAddress), addressHolder(a))
 			if err != nil {
 				return err
 			}

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // deadLetter is a message waiting to be published to its dead letter topic.
@@ -42,13 +42,13 @@ func (h *Handler) deadLetterSpent(sub *subState, idx int) bool {
 	}
 
 	msg := *src.at(idx)
-	subProject, _, _ := projectctx.Split(sub.topic)
+	subProject, _, _ := scope.Split(sub.topic)
 
-	if p := projectctx.FromPath(sub.cfg.Name); p != "" {
+	if p := scope.FromPath(sub.cfg.Name); p != "" {
 		subProject = p
 	}
 
-	project := projectctx.FromPath(ref)
+	project := scope.FromPath(ref)
 	if project == "" {
 		project = subProject
 	}

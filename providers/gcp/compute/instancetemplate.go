@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // InstanceTemplate is the in-memory record of a GCE instance template, global or regional
@@ -54,7 +54,7 @@ func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
 	t.Spec = append(json.RawMessage(nil), t.Spec...)
 	t.Project = m.orDefault(t.Project)
 
-	if !m.instTemplates.SetIfAbsent(projectctx.Key(t.Project, TemplateRef(t.Region, t.Name)), t) {
+	if !m.instTemplates.SetIfAbsent(scope.Key(t.Project, TemplateRef(t.Region, t.Name)), t) {
 		return cerrors.Newf(cerrors.AlreadyExists, "The resource '%s' already exists", templateScopeLabel(t.Region, t.Name))
 	}
 
@@ -64,7 +64,7 @@ func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
 // GetInstanceTemplateGCP returns a template of project by name; an empty region
 // is the global scope. An empty project is the default project.
 func (m *Mock) GetInstanceTemplateGCP(project, region, name string) (InstanceTemplate, bool) {
-	t, ok := m.instTemplates.Get(projectctx.Key(m.orDefault(project), TemplateRef(region, name)))
+	t, ok := m.instTemplates.Get(scope.Key(m.orDefault(project), TemplateRef(region, name)))
 	if ok {
 		t.Spec = append(json.RawMessage(nil), t.Spec...)
 	}
@@ -126,7 +126,7 @@ func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
 
 	project = m.orDefault(project)
 	ref := TemplateRef(region, name)
-	key := projectctx.Key(project, ref)
+	key := scope.Key(project, ref)
 
 	if _, ok := m.instTemplates.Get(key); !ok {
 		return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", templateScopeLabel(region, name))
@@ -199,7 +199,7 @@ func migTemplateRefs(igm *InstanceGroupManager) []string {
 func (m *Mock) checkTemplatesExist(igm *InstanceGroupManager) error {
 	for _, ref := range migTemplateRefs(igm) {
 		project, region, name := parseTemplateRefParts(igm.Project, ref)
-		if !m.instTemplates.Has(projectctx.Key(project, TemplateRef(region, name))) {
+		if !m.instTemplates.Has(scope.Key(project, TemplateRef(region, name))) {
 			return cerrors.Newf(cerrors.NotFound, "The resource 'projects/%s/%s' was not found", project, templateScopeLabel(region, name))
 		}
 	}

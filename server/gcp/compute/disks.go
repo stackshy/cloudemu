@@ -7,11 +7,11 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // gcpDiskNameTag is the tag key used to round-trip the GCP disk name through
@@ -585,7 +585,7 @@ func mergeDiskTags(in map[string]string, name, sourceImage string) map[string]st
 // "debian-cloud/debian-12" only against that form. Any other reference is
 // kept as given.
 func canonicalSourceImage(ref string) string {
-	project := projectctx.FromPath(ref)
+	project := scope.FromPath(ref)
 	if !gcecompute.IsPublicImageProject(project) {
 		return ref
 	}

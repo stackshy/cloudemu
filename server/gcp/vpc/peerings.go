@@ -8,9 +8,9 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // netPeeringsTag holds a network's peerings[] as JSON. Each side of a GCP
@@ -235,7 +235,7 @@ func (h *Handler) validateNewPeering(ctx context.Context, rp gcprest.ResourcePat
 		return err
 	}
 
-	peerCtx := projectctx.WithProject(ctx, peerProj)
+	peerCtx := scope.WithProject(ctx, peerProj)
 
 	peer, err := findNetByName(peerCtx, h.net, peerName)
 	if err != nil {
@@ -417,7 +417,7 @@ func (h *Handler) peeringsView(ctx context.Context, info *netdriver.VPCInfo, pro
 		p.Network = gcprest.SelfLink(host, peerProj, gcprest.ScopeGlobal, "", resourceNetworks, peerName)
 		p.State, p.StateDetails = peeringStateInactive, "Waiting for peer network to connect."
 
-		peer, err := findNetByName(projectctx.WithProject(ctx, peerProj), h.net, peerName)
+		peer, err := findNetByName(scope.WithProject(ctx, peerProj), h.net, peerName)
 		if err != nil {
 			continue
 		}

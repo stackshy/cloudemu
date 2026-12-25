@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -49,7 +49,7 @@ func storeProject(parent string) string {
 }
 
 func parentContext(ctx context.Context, parent string) context.Context {
-	return projectctx.WithProject(ctx, storeProject(parent))
+	return scope.WithProject(ctx, storeProject(parent))
 }
 
 // splitLogName parses "{kind}/{id}/logs/{LOG_ID}" with a URL encoded LOG_ID.

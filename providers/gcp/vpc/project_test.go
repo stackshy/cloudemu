@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestDescribeIsScopedToProject(t *testing.T) {
 	m := newTestMock()
 	bg := context.Background()
-	pb := projectctx.WithProject(bg, "p-b")
+	pb := scope.WithProject(bg, "p-b")
 
 	for _, ctx := range []context.Context{bg, pb} {
 		v, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
@@ -35,8 +35,8 @@ func TestDescribeIsScopedToProject(t *testing.T) {
 	}{
 		{"unstamped is the default project", bg, 1},
 		{"stamped project", pb, 1},
-		{"other project", projectctx.WithProject(bg, "p-c"), 0},
-		{"all projects", projectctx.AllProjects(bg), 2},
+		{"other project", scope.WithProject(bg, "p-c"), 0},
+		{"all projects", scope.AllProjects(bg), 2},
 	}
 
 	for _, tc := range tests {

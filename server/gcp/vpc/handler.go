@@ -38,13 +38,13 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -201,7 +201,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rp.Project))
+	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
 
 	switch rp.ResourceType {
 	case resourceNetworks:
@@ -1533,7 +1533,7 @@ func (h *Handler) instanceInSubnet(ctx context.Context, host, project, subnetNam
 		return "", nil
 	}
 
-	instances, err := h.compute.DescribeInstances(projectctx.AllProjects(ctx), nil, nil)
+	instances, err := h.compute.DescribeInstances(scope.AllProjects(ctx), nil, nil)
 	if err != nil {
 		return "", err
 	}
@@ -1544,7 +1544,7 @@ func (h *Handler) instanceInSubnet(ctx context.Context, host, project, subnetNam
 		}
 
 		instProject := tagOr(instances[i].Tags, instProjectTag, project)
-		refProject := projectctx.FromPath(instances[i].SubnetID)
+		refProject := scope.FromPath(instances[i].SubnetID)
 
 		if refProject == "" {
 			refProject = instProject

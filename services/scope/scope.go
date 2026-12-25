@@ -4,6 +4,10 @@
 // lists by it, so scoped list endpoints (ListByResourceGroup, per-project
 // lists, compartmentId queries) return only what the caller's scope actually
 // contains.
+//
+// Request is the one carrier of what a call addressed (container, account,
+// region, project, cluster) on the request context; Key and Split shape the
+// keys of project-scoped stores.
 package scope
 
 import "strings"

@@ -12,12 +12,12 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // --- backend services (target groups) ---
@@ -245,12 +245,12 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 		return nil
 	}
 
-	collection, scope, name := parseGroupRef(group)
-	if collection == "" || collection == resourceNEGs || !refInProject(group, projectctx.ProjectOr(ctx, "")) {
+	collection, location, name := parseGroupRef(group)
+	if collection == "" || collection == resourceNEGs || !refInProject(group, scope.ProjectOr(ctx, "")) {
 		return nil
 	}
 
-	res, err := store.GetGCPResource(ctx, collection, scope, name)
+	res, err := store.GetGCPResource(ctx, collection, location, name)
 	if err != nil {
 		return nil
 	}
