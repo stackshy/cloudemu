@@ -48,3 +48,25 @@ func TestSnapshotEmpty(t *testing.T) {
 		t.Fatalf("restore empty snapshot: %v", err)
 	}
 }
+
+// TestSnapshotKeepsUnsetNetworkAccessControl proves a workspace open to every
+// network stays open after a restore, instead of reading the JSON value null.
+func TestSnapshotKeepsUnsetNetworkAccessControl(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+	w := createWS(t, src)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	dst := newMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	got, err := dst.DescribeWorkspace(ctx, w.ID)
+	requireNoError(t, err)
+
+	if string(got.NetworkAccessControl) != string(w.NetworkAccessControl) || string(got.VpcConfiguration) != string(w.VpcConfiguration) {
+		t.Fatalf("restored network access = %q, vpc = %q, want %q, %q",
+			got.NetworkAccessControl, got.VpcConfiguration, w.NetworkAccessControl, w.VpcConfiguration)
+	}
+}

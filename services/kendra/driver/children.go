@@ -212,7 +212,7 @@ type Experience struct {
 	Name          string
 	Description   string
 	RoleArn       string
-	Configuration json.RawMessage
+	Configuration json.RawMessage `json:",omitempty"`
 	Status        string
 	ErrorMessage  string
 	Endpoints     []ExperienceEndpoint
@@ -264,8 +264,8 @@ type AccessControlConfiguration struct {
 	IndexID                       string
 	Name                          string
 	Description                   string
-	AccessControlList             json.RawMessage
-	HierarchicalAccessControlList json.RawMessage
+	AccessControlList             json.RawMessage `json:",omitempty"`
+	HierarchicalAccessControlList json.RawMessage `json:",omitempty"`
 	ErrorMessage                  string
 	ClientToken                   string
 }

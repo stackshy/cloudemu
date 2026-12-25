@@ -39,9 +39,9 @@ type ActionGroup struct {
 	ParentActionGroupSignature       string
 	ParentActionGroupSignatureParams map[string]string
 	State                            string
-	Executor                         json.RawMessage
-	APISchema                        json.RawMessage
-	FunctionSchema                   json.RawMessage
+	Executor                         json.RawMessage `json:",omitempty"`
+	APISchema                        json.RawMessage `json:",omitempty"`
+	FunctionSchema                   json.RawMessage `json:",omitempty"`
 	CreatedAt                        string
 	UpdatedAt                        string
 }
