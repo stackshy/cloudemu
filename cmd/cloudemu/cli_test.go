@@ -63,6 +63,18 @@ func TestCLIRestart(t *testing.T) {
 			after:  [][]string{{"az", "group", "show", "-n", "clp2-rg", "--query", "name", "-o", "tsv"}},
 			want:   `(?m)^clp2-rg$`,
 		},
+		{
+			name: "aws-reserved-instance", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{{
+				"aws", "ec2", "purchase-reserved-instances-offering",
+				"--reserved-instances-offering-id", "649fd0c8-1yr-std-noupfront", "--instance-count", "2",
+			}},
+			after: [][]string{{
+				"aws", "ec2", "describe-reserved-instances",
+				"--query", "ReservedInstances[].[InstanceType,State,InstanceCount]", "--output", "text",
+			}},
+			want: `(?m)^t3\.medium\s+active\s+2$`,
+		},
 	})
 }
 
