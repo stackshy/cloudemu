@@ -62,15 +62,8 @@ const (
 // checkAddressBody validates the name, IP address and enum fields of an
 // address insert.
 func checkAddressBody(w http.ResponseWriter, scope, name string, body map[string]any) bool {
-	if !checkResourceName(w, name) || !checkAddressIP(w, body) {
+	if !checkResourceName(w, name) || !checkAddressIP(w, body) || !checkAddressEnums(w, body) {
 		return false
-	}
-
-	for _, field := range []string{fieldAddressType, fieldNetworkTier, fieldIPVersion, fieldPurpose} {
-		if val, ok := body[field].(string); ok && val != "" && !addressEnumOK(field, val) {
-			writeInvalidField(w, "resource."+field, val, "Not a valid value for this field.")
-			return false
-		}
 	}
 
 	if p, ok := body["prefixLength"].(float64); ok && (p < 0 || p > 128) {
@@ -79,6 +72,17 @@ func checkAddressBody(w http.ResponseWriter, scope, name string, body map[string
 	}
 
 	return checkAddressScope(w, scope, body) && checkPeeringFields(w, body)
+}
+
+func checkAddressEnums(w http.ResponseWriter, body map[string]any) bool {
+	for _, field := range []string{fieldAddressType, fieldNetworkTier, fieldIPVersion, fieldPurpose} {
+		if val, ok := body[field].(string); ok && val != "" && !addressEnumOK(field, val) {
+			writeInvalidField(w, "resource."+field, val, "Not a valid value for this field.")
+			return false
+		}
+	}
+
+	return true
 }
 
 func checkAddressIP(w http.ResponseWriter, body map[string]any) bool {
