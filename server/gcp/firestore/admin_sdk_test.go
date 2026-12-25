@@ -102,6 +102,25 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Errorf("uid mismatch: get=%q create=%q", got.GetUid(), db.GetUid())
 	}
 
+	// An etag is a precondition. Masking it alone must preserve the revision.
+	check, err := client.UpdateDatabase(ctx, &adminpb.UpdateDatabaseRequest{
+		Database:   &adminpb.Database{Name: got.GetName(), Etag: got.GetEtag()},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"etag"}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateDatabase etag: %v", err)
+	}
+
+	unchanged, err := check.Wait(ctx)
+	if err != nil {
+		t.Fatalf("UpdateDatabase etag Wait: %v", err)
+	}
+
+	if unchanged.GetEtag() != got.GetEtag() || !unchanged.GetUpdateTime().AsTime().Equal(got.GetUpdateTime().AsTime()) {
+		t.Errorf("etag-only patch changed revision from %q at %v to %q at %v",
+			got.GetEtag(), got.GetUpdateTime(), unchanged.GetEtag(), unchanged.GetUpdateTime())
+	}
+
 	// List.
 	list, err := client.ListDatabases(ctx, &adminpb.ListDatabasesRequest{Parent: "projects/p1"})
 	if err != nil {

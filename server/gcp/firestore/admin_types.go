@@ -156,6 +156,11 @@ func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool, emp
 		return dbRecord{}, err
 	}
 
+	// An etag-only mask checks the revision without changing it.
+	if next == *cur {
+		return next, nil
+	}
+
 	next.updateTime = time.Now().UTC()
 	next.etag = newEtag()
 
