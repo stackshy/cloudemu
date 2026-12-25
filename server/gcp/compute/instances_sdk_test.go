@@ -297,6 +297,68 @@ func TestSDKGCEInstanceAttachDetachDisk(t *testing.T) {
 	}
 }
 
+// TestSDKGCEInstanceAttachDiskWrongZone checks that a zonal disk source URL
+// pointing at another zone is rejected even when a disk with the same name
+// exists in the instance's zone.
+func TestSDKGCEInstanceAttachDiskWrongZone(t *testing.T) {
+	client, ts, ctx := newInstancesEnv(t)
+
+	disks := newDisksSDKClient(t, ts)
+	insertDisk(t, disks, &computepb.Disk{Name: ptrStr("shared-name"), SizeGb: ptrInt64(10)})
+
+	mustInsert(t, client, testZone, &computepb.Instance{
+		Name:        ptrStr("wz-vm"),
+		MachineType: ptrStr("zones/" + testZone + "/machineTypes/n1-standard-1"),
+	})
+
+	wrongSource := ts.URL + "/compute/v1/projects/" + testProject + "/zones/europe-west1-b/disks/shared-name"
+
+	if _, err := client.AttachDisk(ctx, &computepb.AttachDiskInstanceRequest{
+		Project: testProject, Zone: testZone, Instance: "wz-vm",
+		AttachedDiskResource: &computepb.AttachedDisk{
+			DeviceName: ptrStr("d1"),
+			Source:     ptrStr(wrongSource),
+		},
+	}); err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "europe-west1-b") {
+		t.Fatalf("AttachDisk wrong zone: err=%v, want 400 naming europe-west1-b", err)
+	}
+
+	if hasDevice(mustGet(t, client, testZone, "wz-vm").GetDisks(), "d1") {
+		t.Fatal("disk from instance zone was attached despite wrong source zone")
+	}
+
+	if _, err := client.Insert(ctx, &computepb.InsertInstanceRequest{
+		Project: testProject, Zone: testZone,
+		InstanceResource: &computepb.Instance{
+			Name:        ptrStr("wz-insert-vm"),
+			MachineType: ptrStr("zones/" + testZone + "/machineTypes/n1-standard-1"),
+			Disks: []*computepb.AttachedDisk{{
+				DeviceName: ptrStr("d1"),
+				Source:     ptrStr(wrongSource),
+			}},
+		},
+	}); err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "europe-west1-b") {
+		t.Fatalf("Insert wrong zone disk: err=%v, want 400 naming europe-west1-b", err)
+	}
+
+	// Same-zone full URL still attaches cleanly.
+	sameSource := ts.URL + "/compute/v1/projects/" + testProject + "/zones/" + testZone + "/disks/shared-name"
+	attachOp, err := client.AttachDisk(ctx, &computepb.AttachDiskInstanceRequest{
+		Project: testProject, Zone: testZone, Instance: "wz-vm",
+		AttachedDiskResource: &computepb.AttachedDisk{
+			DeviceName: ptrStr("d1"),
+			Source:     ptrStr(sameSource),
+		},
+	})
+	if err != nil {
+		t.Fatalf("AttachDisk same zone full URL: %v", err)
+	}
+
+	if err := attachOp.Wait(ctx); err != nil {
+		t.Fatalf("AttachDisk wait: %v", err)
+	}
+}
+
 func hasDevice(disks []*computepb.AttachedDisk, device string) bool {
 	for _, d := range disks {
 		if d.GetDeviceName() == device {

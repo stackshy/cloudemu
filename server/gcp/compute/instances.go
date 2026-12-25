@@ -183,6 +183,10 @@ func (h *Handler) validateDiskSources(ctx context.Context, disks []attachedDisk,
 			continue
 		}
 
+		if err := checkDiskSourceZone("resource.disks["+strconv.Itoa(i)+"].source", disks[i].Source, zone); err != nil {
+			return err
+		}
+
 		vol, err := findDiskByName(ctx, h.compute, lastSegment(disks[i].Source), zone)
 		if err != nil {
 			return err
@@ -268,6 +272,10 @@ func (h *Handler) diskVolumeID(
 	ctx context.Context, diskName string, d *attachedDisk, rp gcprest.ResourcePath,
 ) (string, error) {
 	if d.InitializeParams == nil && d.Source != "" {
+		if err := checkDiskSourceZone("resource.source", d.Source, rp.ScopeName); err != nil {
+			return "", err
+		}
+
 		vol, err := findDiskByName(ctx, h.compute, lastSegment(d.Source), rp.ScopeName)
 		if err != nil {
 			return "", err
@@ -298,6 +306,18 @@ func (h *Handler) diskVolumeID(
 	}
 
 	return vol.ID, nil
+}
+
+// checkDiskSourceZone rejects a zonal disk source URL whose zone does not match
+// the instance's zone. Bare disk names and URLs without a zone segment are left
+// to the zone-scoped lookup.
+func checkDiskSourceZone(field, source, instanceZone string) error {
+	sourceZone := zoneFromDiskURL(source)
+	if sourceZone == "" || sourceZone == instanceZone {
+		return nil
+	}
+
+	return invalidField(field, source, "The disk must be in the same zone as the instance.")
 }
 
 // insertDiskName resolves the Disk resource name for a disks[] entry: an
