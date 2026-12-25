@@ -821,7 +821,7 @@ func ipCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 // ipWant is what ipCreate wrote, as ipRead reports it.
 func ipWant() servetest.Observed {
 	return servetest.Observed{
-		"vm.ip":          "10.108.0.4",
+		"vm.ip":          "10.108.0.2",
 		"vm.machineType": "e2-micro",
 		"vm.name":        "rt-ip-vm",
 		"vm.subnet":      "rt-ip-subnet",
@@ -954,7 +954,7 @@ func ipRestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 		return nil, err
 	}
 
-	if want := ipalloc.FirstFree(c10CIDR, nil); ip != want {
+	if want := ipalloc.GCP.FirstFree(c10CIDR, nil); ip != want {
 		return nil, fmt.Errorf("%w: first instance got %s, want the first host IP %s", errMismatch, ip, want)
 	}
 
@@ -964,7 +964,7 @@ func ipRestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 // ipRestoreWant is what ipRestoreCreate wrote, as ipRestoreRead reports it.
 func ipRestoreWant() servetest.Observed {
 	return servetest.Observed{
-		"vm.ip":          "10.109.0.4",
+		"vm.ip":          "10.109.0.2",
 		"vm.machineType": "e2-micro",
 		"vm.name":        "rt-ipr-vm-1",
 		"vm.subnet":      "rt-ipr-subnet",
