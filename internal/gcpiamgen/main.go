@@ -1,16 +1,31 @@
 // Command gcpiamgen rebuilds the IAM catalog of predefined roles and
 // permissions (providers/gcp/iam/catalog/roles.txt and permissions.txt) from
-// Google's public IAM reference pages.
+// saved copies of Google's public IAM reference pages.
 //
-// It reads the network, so `go generate ./...` does not run it. To refresh the
-// catalog, run it from the module root and review the diff:
+// It reads local files only, so `go generate ./...` does not run it. To
+// refresh the catalog, save the support level page, the index and one page
+// per service into a directory (for example /tmp/gcp-iam-pages):
 //
-//	go run ./internal/gcpiamgen
+//	dir=/tmp/gcp-iam-pages
+//	mkdir -p "$dir/roles-permissions"
+//	curl -fsSL https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support \
+//	  -o "$dir/custom-roles-permissions-support.html"
+//	curl -fsSL https://docs.cloud.google.com/iam/docs/roles-permissions \
+//	  -o "$dir/roles-permissions.html"
+//	grep -oE 'href="/iam/docs/roles-permissions/[a-z0-9-]+"' "$dir/roles-permissions.html" |
+//	  sed 's|.*/||;s|"$||' | sort -u | while read -r s; do
+//	    curl -fsSL "https://docs.cloud.google.com/iam/docs/roles-permissions/$s" \
+//	      -o "$dir/roles-permissions/$s.html"
+//	  done
+//
+// Then run it from the module root with that directory and the date the pages
+// were downloaded, and review the diff:
+//
+//	go run ./internal/gcpiamgen -pages "$dir" -date YYYY-MM-DD
 package main
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,7 +33,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,12 +46,16 @@ const (
 	supportPath = "/iam/docs/custom-roles-permissions-support"
 	rolesPath   = "/iam/docs/roles-permissions"
 
+	supportFile    = "custom-roles-permissions-support.html"
+	rolesIndexFile = "roles-permissions.html"
+	rolesDir       = "roles-permissions"
+	pageExt        = ".html"
+
 	catalogDir = "providers/gcp/iam/catalog"
 	// outputMode is the permission for a newly written file. git tracks only the
 	// executable bit, so the checked-in mode is unaffected.
 	outputMode = 0o600
 
-	fetchTimeout = 2 * time.Minute
 	maxPageBytes = 64 << 20
 
 	stageGA   = "GA"
@@ -49,8 +67,8 @@ const (
 )
 
 var (
-	errStatus = errors.New("unexpected HTTP status")
-	errParse  = errors.New("page layout not recognized")
+	errArgs  = errors.New("invalid arguments")
+	errParse = errors.New("page layout not recognized")
 )
 
 // The parts of the reference pages the catalog is built from.
@@ -92,19 +110,22 @@ type catalog struct {
 }
 
 func main() {
-	host := flag.String("host", docsHost, "site to read the reference pages from")
+	pagesDir := flag.String("pages", "", "directory containing saved reference pages (required)")
+	date := flag.String("date", "", "date the pages were read, in YYYY-MM-DD format (required)")
 	flag.Parse()
 
-	c, err := read(context.Background(), *host)
+	if err := validateArgs(*pagesDir, *date); err != nil {
+		log.Fatalf("gcpiamgen: %v", err)
+	}
+
+	c, err := read(*pagesDir)
 	if err != nil {
 		log.Fatalf("gcpiamgen: %v", err)
 	}
 
-	date := time.Now().UTC().Format(time.DateOnly)
-
 	for name, data := range map[string]string{
-		"permissions.txt": c.renderPermissions(date),
-		"roles.txt":       c.renderRoles(date),
+		"permissions.txt": c.renderPermissions(*date),
+		"roles.txt":       c.renderRoles(*date),
 	} {
 		if err := os.WriteFile(filepath.Join(catalogDir, name), []byte(data), outputMode); err != nil {
 			log.Fatalf("gcpiamgen: %v", err)
@@ -112,68 +133,88 @@ func main() {
 	}
 }
 
-// read fetches the support level page and the page of every service.
-func read(ctx context.Context, host string) (*catalog, error) {
+func validateArgs(pagesDir, date string) error {
+	if pagesDir == "" {
+		return fmt.Errorf("%w: -pages is required", errArgs)
+	}
+
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return fmt.Errorf("%w: -date must be YYYY-MM-DD (got %q)", errArgs, date)
+	}
+
+	return nil
+}
+
+// read loads the support level page, the index and the page of every service
+// from dir.
+func read(dir string) (*catalog, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
 	c := &catalog{support: map[string]string{}, basic: map[string]map[string]bool{}, roles: map[string]role{}}
 
-	page, err := fetch(ctx, host+supportPath)
+	support, err := readPage(root, supportFile)
 	if err != nil {
 		return nil, err
 	}
 
-	for _, m := range supportRow.FindAllStringSubmatch(page, -1) {
+	for _, m := range supportRow.FindAllStringSubmatch(support, -1) {
 		c.support[m[1]] = m[2]
 	}
 
-	index, err := fetch(ctx, host+rolesPath)
+	index, err := readPage(root, rolesIndexFile)
 	if err != nil {
 		return nil, err
 	}
 
-	services := map[string]bool{}
-	for _, m := range serviceLink.FindAllStringSubmatch(index, -1) {
-		services[m[1]] = true
-	}
-
+	services := serviceSlugs(index)
 	if len(c.support) == 0 || len(services) == 0 {
 		return nil, fmt.Errorf("%w: %d permissions, %d services", errParse, len(c.support), len(services))
 	}
 
-	for _, s := range slices.Sorted(maps.Keys(services)) {
-		page, err := fetch(ctx, host+rolesPath+"/"+s)
-		if err != nil {
-			return nil, err
-		}
-
-		if err := c.addService(page); err != nil {
-			return nil, fmt.Errorf("%s: %w", s, err)
-		}
+	if err := c.loadServices(root, services); err != nil {
+		return nil, err
 	}
 
 	return c, nil
 }
 
-// fetch returns a page without the line-break hints that split its names.
-func fetch(ctx context.Context, url string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
+func serviceSlugs(index string) []string {
+	seen := map[string]bool{}
+	for _, m := range serviceLink.FindAllStringSubmatch(index, -1) {
+		seen[m[1]] = true
+	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func (c *catalog) loadServices(root *os.Root, services []string) error {
+	for _, s := range services {
+		page, err := readPage(root, filepath.Join(rolesDir, s+pageExt))
+		if err != nil {
+			return err
+		}
+
+		if err := c.addService(page); err != nil {
+			return fmt.Errorf("%s: %w", s, err)
+		}
+	}
+
+	return nil
+}
+
+// readPage returns a saved page without the line-break hints that split its names.
+func readPage(root *os.Root, name string) (string, error) {
+	f, err := root.Open(name)
 	if err != nil {
 		return "", err
 	}
+	defer f.Close()
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%w: %s: %s", errStatus, url, resp.Status)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPageBytes))
+	body, err := io.ReadAll(io.LimitReader(f, maxPageBytes))
 	if err != nil {
 		return "", err
 	}
@@ -320,7 +361,7 @@ func (c *catalog) renderRoles(date string) string {
 			verbs[resource] = append(verbs[resource], verb)
 		}
 
-		var grants []string
+		grants := make([]string, 0, len(verbs))
 
 		for _, resource := range slices.Sorted(maps.Keys(verbs)) {
 			list := strings.Join(verbs[resource], ",")

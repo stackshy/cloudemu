@@ -1,10 +1,9 @@
 package main
 
 import (
-	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,23 +46,26 @@ Views objects.
 </tr>
 </table>`
 
-// docsSite serves the reference pages with storage as the only service.
-func docsSite(t *testing.T, storage string) string {
+// writePages writes the saved reference pages with storage as the only service.
+func writePages(t *testing.T, storage string) string {
 	t.Helper()
 
-	mux := http.NewServeMux()
-	for path, body := range map[string]string{
-		supportPath:            supportPage,
-		rolesPath:              `<a href="/iam/docs/roles-permissions/storage">Storage</a>`,
-		rolesPath + "/storage": storage,
-	} {
-		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, rolesDir), 0o755); err != nil {
+		t.Fatal(err)
 	}
 
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	for name, body := range map[string]string{
+		supportFile:                             supportPage,
+		rolesIndexFile:                          `<a href="/iam/docs/roles-permissions/storage">Storage</a>`,
+		filepath.Join(rolesDir, "storage.html"): storage,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	return srv.URL
+	return dir
 }
 
 // rows returns the lines of a rendered file without its comments.
@@ -79,8 +81,29 @@ func rows(data string) string {
 	return strings.Join(out, "\n")
 }
 
+func TestValidateArgs(t *testing.T) {
+	if err := validateArgs("/tmp/pages", "2026-12-25"); err != nil {
+		t.Errorf("valid args rejected: %v", err)
+	}
+
+	cases := map[string][2]string{
+		"missing pages":    {"", "2026-12-25"},
+		"missing date":     {"/tmp/pages", ""},
+		"single digit day": {"/tmp/pages", "2026-12-5"},
+		"invalid calendar": {"/tmp/pages", "2026-02-30"},
+		"timestamp":        {"/tmp/pages", "2026-12-25T00:00:00Z"},
+		"not a date":       {"/tmp/pages", "yesterday"},
+	}
+
+	for name, args := range cases {
+		if err := validateArgs(args[0], args[1]); !errors.Is(err, errArgs) {
+			t.Errorf("%s: err = %v, want errArgs", name, err)
+		}
+	}
+}
+
 func TestRender(t *testing.T) {
-	c, err := read(context.Background(), docsSite(t, storagePage))
+	c, err := read(writePages(t, storagePage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +136,21 @@ func TestReadRejectsUnknownLayout(t *testing.T) {
 		"no permissions": strings.ReplaceAll(storagePage, "role-permissions", "other"),
 		"unknown stage":  strings.ReplaceAll(storagePage, "Beta", "Alpha"),
 	} {
-		if _, err := read(context.Background(), docsSite(t, page)); !errors.Is(err, errParse) {
+		if _, err := read(writePages(t, page)); !errors.Is(err, errParse) {
 			t.Errorf("%s: err = %v, want errParse", name, err)
 		}
 	}
 
-	if _, err := read(context.Background(), docsSite(t, storagePage)+"/missing"); !errors.Is(err, errStatus) {
-		t.Errorf("missing page: err = %v, want errStatus", err)
+	dir := writePages(t, storagePage)
+	if err := os.Remove(filepath.Join(dir, rolesDir, "storage.html")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := read(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing service page: err = %v, want os.ErrNotExist", err)
+	}
+
+	if _, err := read(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing dir: err = %v, want os.ErrNotExist", err)
 	}
 }
