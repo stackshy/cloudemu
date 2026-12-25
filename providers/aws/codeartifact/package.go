@@ -6,19 +6,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
-// assetRecord is one stored file of a package version. Content is shared between
-// copies of a version and is never modified after it is stored, so it can be
-// shared safely; reads hand out a copy. After a snapshot taken without assets
-// Stored is false: the metadata survives, the bytes do not.
+// assetRecord is one stored file of a package version. Stored is false after
+// a restore from a snapshot taken without bodies: the metadata survives, the
+// bytes do not.
 type assetRecord struct {
 	Name    string            `json:"name"`
 	Size    int64             `json:"size"`
 	Hashes  map[string]string `json:"hashes"`
-	Content []byte            `json:"content,omitempty"` //clonegen:share
-	Stored  bool              `json:"stored"`
+	Content memstore.Body     `json:"-"`
+	Stored  bool              `json:"-"`
 }
 
 // versionRecord is a stored package version.

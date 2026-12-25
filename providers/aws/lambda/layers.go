@@ -1,7 +1,6 @@
 package lambda
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -46,10 +45,10 @@ func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) 
 
 		if len(cfg.Content) > 0 {
 			if cur.content == nil {
-				cur.content = make(map[int][]byte)
+				cur.content = make(map[int]memstore.Body)
 			}
 
-			cur.content[ver] = bytes.Clone(cfg.Content)
+			cur.content[ver] = memstore.NewBody(cfg.Content)
 		}
 
 		return nil
@@ -161,7 +160,12 @@ func (m *Mock) LayerVersionContent(name string, version int) []byte {
 		return nil
 	}
 
-	return bytes.Clone(ld.content[version])
+	body, ok := ld.content[version]
+	if !ok {
+		return nil
+	}
+
+	return body.Bytes()
 }
 
 // ListLayers returns the latest version of each layer.

@@ -147,7 +147,7 @@ const (
 func TestSameBodyStoredOnce(t *testing.T) {
 	servetest.SkipInShort(t, "builds and execs a binary")
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B5"}, Symptom: "3 copies, want 1"}, "same-body", func() error {
+	servetest.Expect(t, nil, "same-body", func() error {
 		return sameBodyStoredOnce(t)
 	})
 }
@@ -250,7 +250,7 @@ const (
 func TestMetadataOnlyRestoreIsConsistent(t *testing.T) {
 	servetest.SkipInShort(t, "builds and execs a binary")
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B5"}, Symptom: "head size 1024, body 0"}, "metadata-only", func() error {
+	servetest.Expect(t, nil, "metadata-only", func() error {
 		return metadataOnlyRestoreIsConsistent(t)
 	})
 }

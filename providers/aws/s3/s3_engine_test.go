@@ -99,7 +99,7 @@ func TestS3StorageEnginePutGetRoundTrip(t *testing.T) {
 	bkt, _ := m.buckets.Get("b1")
 	obj, ok := bkt.objects.Get("k1")
 	require.True(t, ok)
-	assert.Nil(t, obj.Data)
+	assert.Zero(t, obj.Data.Len())
 	assert.Equal(t, int64(len(body)), obj.Size)
 
 	got, err := m.GetObject(ctx, "b1", "k1")

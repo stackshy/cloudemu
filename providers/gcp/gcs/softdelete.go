@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -85,19 +86,17 @@ func (q *expiryQueue) Pop() any {
 }
 
 // detach returns a copy of obj that stays readable after the storage engine
-// entry for its key is overwritten or removed. Stored bytes are never modified
-// in place, so in-memory data is shared; only engine-held bytes are read back.
+// entry for its key is overwritten or removed: engine-held bytes are read back.
 func (m *Mock) detach(ctx context.Context, bkt *bucketMeta, obj *gcsObject) (*gcsObject, error) {
 	cp := *obj
 
-	if cp.Data == nil && m.opts.StorageEngine != nil {
+	if cp.offloaded() && m.opts.StorageEngine != nil {
 		data, err := m.objectBytes(ctx, bkt, obj)
 		if err != nil {
 			return nil, err
 		}
 
-		// A nil Data would read the key's current engine content later.
-		cp.Data = append([]byte{}, data...)
+		cp.Data = memstore.NewBody(data)
 	}
 
 	return &cp, nil

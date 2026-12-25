@@ -61,12 +61,11 @@ type bucketSnapshot struct {
 	Extras                 map[string]json.RawMessage              `json:"extras,omitempty"`
 }
 
-// objectSnapshot mirrors gcsObject (all exported already), but Data is dropped
-// in a metadata-only (IncludeBodies=false) snapshot while Size is kept so the
-// metadata stays correct.
+// objectSnapshot mirrors gcsObject (all exported already). Body is nil when the
+// StorageEngine holds the bytes; Size is then the size of the object.
 type objectSnapshot struct {
 	Key                string            `json:"key"`
-	Data               []byte            `json:"data,omitempty"`
+	Body               *snapshot.BodyRef `json:"body,omitempty"`
 	Size               int64             `json:"size"`
 	ContentType        string            `json:"contentType,omitempty"`
 	LastModified       string            `json:"lastModified,omitempty"`
@@ -94,8 +93,8 @@ type objectSnapshot struct {
 	HardDeleteTime     string            `json:"hardDeleteTime,omitempty"`
 }
 
-// Snapshot captures every bucket's state as JSON. When IncludeBodies is false
-// the object bytes are omitted (metadata-only).
+// Snapshot captures every bucket's state. When IncludeBodies is false the
+// object bytes are left out (metadata-only).
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := gcsSnapshot{
 		Buckets:  make(map[string]*bucketSnapshot, m.buckets.Len()),
@@ -103,8 +102,10 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		NotifGen: m.notifGen.Load(),
 	}
 
+	bodies := &snapshot.Bodies{Options: o}
+
 	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, o.IncludeBodies)
+		snap.Buckets[name] = snapshotBucket(bkt, bodies)
 	}
 
 	if keys := m.hmacKeys.All(); len(keys) > 0 {
@@ -116,10 +117,10 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	return snapshot.Encoded(snap)
+	return bodies.Frozen(snap), nil
 }
 
-func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
+func snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
 	bs := &bucketSnapshot{
 		Name: bkt.Name, Region: bkt.Region, Project: bkt.Project, CreatedAt: bkt.CreatedAt,
 		Versioning: bkt.versioning, VersioningSet: bkt.versioningSet,
@@ -136,10 +137,10 @@ func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
 	}
 
 	for key, obj := range bkt.objects.All() {
-		bs.Objects[key] = objectToSnapshot(obj, includeAssets)
+		bs.Objects[key] = objectToSnapshot(obj, bodies)
 	}
 
-	snapshotBucketVersionsAndNotifications(bkt, bs, includeAssets)
+	snapshotBucketVersionsAndNotifications(bkt, bs, bodies)
 
 	return bs
 }
@@ -147,12 +148,12 @@ func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
 // snapshotBucketVersionsAndNotifications captures the archived (noncurrent)
 // object generations and the bucket's Pub/Sub notification configs, both guarded
 // by bkt.mu.
-func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot, includeAssets bool) {
+func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot, bodies *snapshot.Bodies) {
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()
 
-	bs.Versions = snapshotChains(bkt.versions, includeAssets)
-	bs.SoftDeleted = snapshotChains(bkt.softDeleted, includeAssets)
+	bs.Versions = snapshotChains(bkt.versions, bodies)
+	bs.SoftDeleted = snapshotChains(bkt.softDeleted, bodies)
 	bs.SoftDeleteSeconds, bs.SoftDeleteEffective = bkt.softDeleteSeconds, bkt.softDeleteEffective
 	bs.ObjectRetention, bs.DefaultEventBasedHold = bkt.objectRetention, bkt.defaultEventBasedHold
 	bs.Extras = bkt.extras
@@ -169,7 +170,7 @@ func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot,
 }
 
 // snapshotChains serializes per-key generation chains, nil when there are none.
-func snapshotChains(chains map[string][]*gcsObject, includeAssets bool) map[string][]*objectSnapshot {
+func snapshotChains(chains map[string][]*gcsObject, bodies *snapshot.Bodies) map[string][]*objectSnapshot {
 	if len(chains) == 0 {
 		return nil
 	}
@@ -179,7 +180,7 @@ func snapshotChains(chains map[string][]*gcsObject, includeAssets bool) map[stri
 	for key, chain := range chains {
 		list := make([]*objectSnapshot, 0, len(chain))
 		for _, v := range chain {
-			list = append(list, objectToSnapshot(v, includeAssets))
+			list = append(list, objectToSnapshot(v, bodies))
 		}
 
 		out[key] = list
@@ -188,12 +189,17 @@ func snapshotChains(chains map[string][]*gcsObject, includeAssets bool) map[stri
 	return out
 }
 
-// objectToSnapshot projects a stored gcsObject into its serializable form,
-// dropping the bytes for a metadata-only snapshot. Shared by the current-object
-// and archived-version paths so both carry identical fields.
-func objectToSnapshot(obj *gcsObject, includeAssets bool) *objectSnapshot {
+// objectToSnapshot projects a stored gcsObject into its serializable form.
+// Shared by the current-object and archived-version paths so both carry
+// identical fields.
+func objectToSnapshot(obj *gcsObject, bodies *snapshot.Bodies) *objectSnapshot {
+	var body *snapshot.BodyRef
+	if !obj.offloaded() {
+		body = bodies.Ref(obj.Data)
+	}
+
 	return &objectSnapshot{
-		Key: obj.Key, Data: assetBytes(obj.Data, includeAssets), Size: obj.Size,
+		Key: obj.Key, Body: body, Size: obj.Size,
 		ContentType: obj.ContentType, LastModified: obj.LastModified,
 		Created: obj.Created, Metadata: obj.Metadata, Tags: obj.Tags,
 		Generation: obj.Generation, Metageneration: obj.Metageneration,
@@ -208,16 +214,6 @@ func objectToSnapshot(obj *gcsObject, includeAssets bool) *objectSnapshot {
 	}
 }
 
-// assetBytes returns data only when assets are included, so metadata-only
-// snapshots omit object bodies.
-func assetBytes(data []byte, includeAssets bool) []byte {
-	if !includeAssets {
-		return nil
-	}
-
-	return data
-}
-
 // Restore rebuilds every bucket under its original name with its objects and
 // configuration intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
@@ -230,7 +226,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.notifGen.Store(snap.NotifGen)
 
 	for name, bs := range snap.Buckets {
-		m.buckets.Set(name, restoreBucket(bs))
+		bkt, err := restoreBucket(seg, bs)
+		if err != nil {
+			return fmt.Errorf("gcs: bucket %s: %w", name, err)
+		}
+
+		m.buckets.Set(name, bkt)
 	}
 
 	for id, rec := range snap.HMACKeys {
@@ -241,7 +242,17 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreBucket(bs *bucketSnapshot) *bucketMeta {
+func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
+	versions, err := restoreVersions(seg, bs.Versions)
+	if err != nil {
+		return nil, err
+	}
+
+	softDeleted, err := restoreVersions(seg, bs.SoftDeleted)
+	if err != nil {
+		return nil, err
+	}
+
 	bkt := &bucketMeta{
 		Name: bs.Name, Region: bs.Region, Project: bs.Project, CreatedAt: bs.CreatedAt,
 		objects:    memstore.New[*gcsObject](),
@@ -256,7 +267,7 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		retentionPeriod:        bs.RetentionPeriod,
 		retentionEffectiveTime: bs.RetentionEffectiveTime,
 		retentionLocked:        bs.RetentionLocked,
-		versions:               restoreVersions(bs.Versions),
+		versions:               versions,
 		notifications:          bs.Notifications,
 		acl:                    bs.ACL,
 		defaultObjectACL:       bs.DefaultObjectACL,
@@ -268,40 +279,52 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 	}
 
 	for key, os := range bs.Objects {
-		bkt.objects.Set(key, snapshotToObject(os))
+		obj, err := snapshotToObject(seg, os)
+		if err != nil {
+			return nil, err
+		}
+
+		bkt.objects.Set(key, obj)
 	}
 
-	for _, chain := range restoreVersions(bs.SoftDeleted) {
+	for _, chain := range softDeleted {
 		for _, obj := range chain {
 			addSoftDeletedLocked(bkt, obj)
 		}
 	}
 
-	return bkt
+	return bkt, nil
 }
 
 // restoreVersions rebuilds the archived (noncurrent) generation chains,
 // preserving order. An empty history yields a fresh, non-nil map so the write
 // path can append without a nil check.
-func restoreVersions(snap map[string][]*objectSnapshot) map[string][]*gcsObject {
+func restoreVersions(seg snapshot.Segment, snap map[string][]*objectSnapshot) (map[string][]*gcsObject, error) {
 	versions := make(map[string][]*gcsObject, len(snap))
 
 	for key, chain := range snap {
 		out := make([]*gcsObject, 0, len(chain))
 		for _, os := range chain {
-			out = append(out, snapshotToObject(os))
+			obj, err := snapshotToObject(seg, os)
+			if err != nil {
+				return nil, err
+			}
+
+			out = append(out, obj)
 		}
 
 		versions[key] = out
 	}
 
-	return versions
+	return versions, nil
 }
 
-// snapshotToObject reconstructs a stored gcsObject from its serialized form.
-func snapshotToObject(os *objectSnapshot) *gcsObject {
-	return &gcsObject{
-		Key: os.Key, Data: os.Data, Size: os.Size, ContentType: os.ContentType,
+// snapshotToObject reconstructs a stored gcsObject from its serialized form. An
+// object whose bytes were left out of the snapshot comes back empty, with the
+// checksums of no bytes.
+func snapshotToObject(seg snapshot.Segment, os *objectSnapshot) (*gcsObject, error) {
+	obj := &gcsObject{
+		Key: os.Key, Size: os.Size, ContentType: os.ContentType,
 		LastModified: os.LastModified, Created: os.Created,
 		Metadata: os.Metadata, Tags: os.Tags,
 		Generation: os.Generation, Metageneration: os.Metageneration,
@@ -314,4 +337,20 @@ func snapshotToObject(os *objectSnapshot) *gcsObject {
 		RetentionMode: os.RetentionMode, RetainUntil: os.RetainUntil,
 		SoftDeleteTime: os.SoftDeleteTime, HardDeleteTime: os.HardDeleteTime,
 	}
+
+	if os.Body == nil {
+		return obj, nil
+	}
+
+	body, omitted, err := seg.Body(*os.Body)
+	if err != nil {
+		return nil, fmt.Errorf("object %s: %w", os.Key, err)
+	}
+
+	obj.Data, obj.Size = body, body.Len()
+	if omitted {
+		obj.MD5, obj.CRC32C = objectChecksums(nil, os.ComponentCount > 0)
+	}
+
+	return obj, nil
 }

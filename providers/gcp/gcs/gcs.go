@@ -52,8 +52,10 @@ var (
 )
 
 type gcsObject struct {
-	Key                string
-	Data               []byte
+	Key string
+	// Data is empty when the StorageEngine holds the bytes; Size is always the
+	// size of the object.
+	Data               memstore.Body
 	Size               int64
 	ContentType        string
 	LastModified       string
@@ -96,6 +98,10 @@ type gcsObject struct {
 	// Empty for the live generation.
 	Deleted string
 }
+
+// offloaded reports whether the object's bytes are not in Data: the
+// StorageEngine holds them.
+func (o *gcsObject) offloaded() bool { return o.Data.Len() != o.Size }
 
 type gcsMultipartUpload struct {
 	id          string
@@ -462,25 +468,22 @@ func (m *Mock) storeObject(
 		return nil, err
 	}
 
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
-
 	metaCopy := make(map[string]string, len(metadata))
 	maps.Copy(metaCopy, metadata)
 
-	stored := dataCopy
+	stored := memstore.NewBody(data)
 
 	if m.opts.StorageEngine != nil {
 		ref := bkt.engineRef(key)
 
 		err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: dataCopy, ContentType: contentType, Metadata: metaCopy,
+			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: metaCopy,
 		})
 		if err != nil {
 			return nil, err
 		}
 
-		stored = nil
+		stored = memstore.Body{}
 	}
 
 	now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
@@ -680,7 +683,7 @@ func (b *bucketMeta) engineRef(key string) config.StorageRef {
 // objectBytes returns a copy of an object's bytes, loading them from the
 // storage engine when one is wired and the in-memory copy was dropped.
 func (m *Mock) objectBytes(ctx context.Context, bkt *bucketMeta, obj *gcsObject) ([]byte, error) {
-	if m.opts.StorageEngine != nil && obj.Data == nil {
+	if m.opts.StorageEngine != nil && obj.offloaded() {
 		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, bkt.engineRef(obj.Key))
 		if err != nil {
 			return nil, err
@@ -691,10 +694,7 @@ func (m *Mock) objectBytes(ctx context.Context, bkt *bucketMeta, obj *gcsObject)
 		}
 	}
 
-	dataCopy := make([]byte, len(obj.Data))
-	copy(dataCopy, obj.Data)
-
-	return dataCopy, nil
+	return obj.Data.Bytes(), nil
 }
 
 func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
@@ -1072,15 +1072,12 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		return err
 	}
 
-	dataCopy := make([]byte, len(srcObj.Data))
-	copy(dataCopy, srcObj.Data)
-
 	meta := make(map[string]string, len(srcObj.Metadata))
 	for k, v := range srcObj.Metadata {
 		meta[k] = v
 	}
 
-	stored := dataCopy
+	stored := srcObj.Data
 
 	if m.opts.StorageEngine != nil {
 		err := storageengine.Copy(ctx, m.opts.StorageEngine,
@@ -1089,7 +1086,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 			return err
 		}
 
-		stored = nil
+		stored = memstore.Body{}
 	}
 
 	copyNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
@@ -1276,7 +1273,7 @@ func (m *Mock) CompleteMultipartUpload(
 		return err
 	}
 
-	stored := data
+	stored := memstore.NewBody(data)
 
 	if m.opts.StorageEngine != nil {
 		ref := bkt.engineRef(key)
@@ -1288,7 +1285,7 @@ func (m *Mock) CompleteMultipartUpload(
 			return err
 		}
 
-		stored = nil
+		stored = memstore.Body{}
 	}
 
 	completeNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)

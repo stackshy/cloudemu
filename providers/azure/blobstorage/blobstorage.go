@@ -40,8 +40,10 @@ const (
 var _ driver.Bucket = (*Mock)(nil)
 
 type blobObject struct {
-	Key          string
-	Data         []byte
+	Key string
+	// Data is empty when the StorageEngine holds the bytes; Size is always the
+	// size of the blob.
+	Data         memstore.Body
 	Size         int64
 	ContentType  string
 	ETag         string
@@ -539,9 +541,7 @@ func (m *Mock) putBlockBlobInternal(
 			return nil, err
 		}
 	} else {
-		dataCopy := make([]byte, len(data))
-		copy(dataCopy, data)
-		obj.Data = dataCopy
+		obj.Data = memstore.NewBody(data)
 	}
 
 	m.carryOverLease(ctr, key, obj)
@@ -618,11 +618,15 @@ func (m *Mock) engineRef(container, blob string) config.StorageRef {
 }
 
 // loadObjectData returns the object's bytes: from the wired StorageEngine when
-// one is configured and the in-memory copy was dropped (Data nil), otherwise a
-// copy of the in-memory bytes. Azure has a flat versioning flag with no version
+// one is configured and the in-memory copy was dropped (Data is shorter than
+// Size), otherwise a copy of the in-memory bytes. Azure has a flat versioning flag with no version
 // history, so the engine reference carries no version.
 func (m *Mock) loadObjectData(ctx context.Context, bucket string, obj *blobObject) ([]byte, error) {
-	if m.opts.StorageEngine != nil && obj.Data == nil {
+	obj.mu.Lock()
+	body, size := obj.Data, obj.Size
+	obj.mu.Unlock()
+
+	if m.opts.StorageEngine != nil && body.Len() != size {
 		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, m.engineRef(bucket, obj.Key))
 		if err != nil {
 			return nil, err
@@ -633,10 +637,7 @@ func (m *Mock) loadObjectData(ctx context.Context, bucket string, obj *blobObjec
 		}
 	}
 
-	dataCopy := make([]byte, len(obj.Data))
-	copy(dataCopy, obj.Data)
-
-	return dataCopy, nil
+	return body.Bytes(), nil
 }
 
 // DeleteObject deletes a blob from a container.
@@ -873,9 +874,9 @@ func (m *Mock) copyBlobInternal(
 			return nil, err
 		}
 	} else {
-		dataCopy := make([]byte, len(srcObj.Data))
-		copy(dataCopy, srcObj.Data)
-		dstObj.Data = dataCopy
+		srcObj.mu.Lock()
+		dstObj.Data = srcObj.Data
+		srcObj.mu.Unlock()
 	}
 
 	m.carryOverLease(dstCtr, dstKey, dstObj)
@@ -1139,7 +1140,7 @@ func (m *Mock) CompleteMultipartUpload(
 			return err
 		}
 	} else {
-		obj.Data = data
+		obj.Data = memstore.NewBody(data)
 	}
 
 	m.recordVersion(ctr, obj)

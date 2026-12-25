@@ -2,20 +2,23 @@
 // capture its state and restore it under the same identities.
 //
 // It sits at the bottom of the import graph: it imports only the standard
-// library, so any mock can implement Snapshottable, and config can carry the
-// writer Gate, without an import cycle back into persist. Discover finds a
-// provider's services by their snapshot struct tags.
+// library and internal/memstore, so any mock can implement Snapshottable, and
+// config can carry the writer Gate, without an import cycle back into persist.
+// Discover finds a provider's services by their snapshot struct tags.
 package snapshot
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
 // Options is what the destination asks of a service.
 type Options struct {
-	// IncludeBodies selects whether large object bodies (e.g. S3 object bytes)
-	// are captured; false yields a metadata-only snapshot.
+	// IncludeBodies selects whether object bodies (S3 object bytes, image
+	// layers) are captured. Without them an object restores as an empty one.
 	IncludeBodies bool
 }
 
@@ -34,4 +37,23 @@ type Snapshottable interface {
 // Segment is the encoded state of one service.
 type Segment struct {
 	State json.RawMessage
+	// Bodies resolves the BodyRefs in State.
+	Bodies BodySource
+}
+
+// Body returns the bytes ref names. omitted is true, and the body empty, when
+// the snapshot was taken without bodies: the service then restores an empty
+// object, with the ETag and checksums of one.
+func (s Segment) Body(ref BodyRef) (b memstore.Body, omitted bool, err error) {
+	src := s.Bodies
+	if src == nil {
+		src = BodyTable(nil)
+	}
+
+	b, err = src.Open(ref)
+	if errors.Is(err, ErrBodyOmitted) {
+		return memstore.Body{}, true, nil
+	}
+
+	return b, false, err
 }

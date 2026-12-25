@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -233,7 +234,7 @@ func putAssetLocked(v *versionRecord, in *driver.PublishInput) int {
 
 	v.Assets[in.AssetName] = &assetRecord{
 		Name: in.AssetName, Size: int64(len(in.Content)), Hashes: assetHashes(in.Content),
-		Content: append([]byte(nil), in.Content...), Stored: true,
+		Content: memstore.NewBody(in.Content), Stored: true,
 	}
 
 	if present {

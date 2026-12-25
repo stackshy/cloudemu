@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -134,7 +135,7 @@ func (m *Mock) planPut(bucket, key string, data []byte, opts *PutOptions) (*buck
 
 	obj := &objectData{
 		Name:         key,
-		Data:         cloneBytes(data),
+		Data:         memstore.NewBody(data),
 		Size:         int64(len(data)),
 		ContentType:  orDefault(opts.ContentType, "application/octet-stream"),
 		ContentMD5:   contentMD5(data),
@@ -169,28 +170,28 @@ func (m *Mock) loadObject(ctx context.Context, bucket, key string) (*driver.Obje
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, info.VersionID), inMemory)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, info.VersionID), inMemory, info.Size)
 	if err != nil {
 		return nil, err
 	}
 
-	return &driver.Object{Info: info, Data: cloneBytes(data)}, nil
+	return &driver.Object{Info: info, Data: data}, nil
 }
 
 // objectRecord returns a current object's info and its bytes when they are on
 // the heap.
-func (m *Mock) objectRecord(bucket, key string) (driver.ObjectInfo, []byte, error) {
+func (m *Mock) objectRecord(bucket, key string) (driver.ObjectInfo, memstore.Body, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
-		return driver.ObjectInfo{}, nil, err
+		return driver.ObjectInfo{}, memstore.Body{}, err
 	}
 
 	obj, err := objectLocked(bkt, key)
 	if err != nil {
-		return driver.ObjectInfo{}, nil, err
+		return driver.ObjectInfo{}, memstore.Body{}, err
 	}
 
 	return infoOf(obj), obj.Data, nil
@@ -311,7 +312,6 @@ func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *obj
 	moved := *src
 	moved.Name = newName
 	moved.TimeModified = m.now()
-	moved.Data = cloneBytes(src.Data)
 	moved.Metadata = cloneMeta(src.Metadata)
 
 	stampVersionLocked(bkt, &moved)
@@ -409,7 +409,7 @@ func (m *Mock) planCopy(spec CopySpec) (*bucketData, *objectData, config.Storage
 	now := m.now()
 	dstObj := &objectData{
 		Name:         spec.DestinationObject,
-		Data:         cloneBytes(src.data),
+		Data:         src.data,
 		Size:         src.size,
 		ContentType:  src.contentType,
 		ContentMD5:   src.contentMD5,

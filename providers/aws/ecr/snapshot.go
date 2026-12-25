@@ -46,14 +46,15 @@ type previewSnapshot struct {
 type repoSnapshot struct {
 	Info   driver.Repository         `json:"info"`
 	Images map[string]*imageSnapshot `json:"images,omitempty"`
-	// Blobs are the registry v2 layer bytes, keyed by digest. They are large,
-	// so they are captured only when the snapshot includes assets.
-	Blobs         map[string][]byte       `json:"blobs,omitempty"`
-	Scans         json.RawMessage         `json:"scans,omitempty"`
-	Policy        *driver.LifecyclePolicy `json:"policy,omitempty"`
-	RepoPolicy    string                  `json:"repoPolicy,omitempty"`
-	ScanOnPush    bool                    `json:"scanOnPush,omitempty"`
-	TagMutability string                  `json:"tagMutability,omitempty"`
+	// Blobs are the registry v2 layers, keyed by layer digest. They are
+	// captured only when the snapshot includes bodies: a layer without its
+	// bytes would not match its digest.
+	Blobs         map[string]*snapshot.BodyRef `json:"blobs,omitempty"`
+	Scans         json.RawMessage              `json:"scans,omitempty"`
+	Policy        *driver.LifecyclePolicy      `json:"policy,omitempty"`
+	RepoPolicy    string                       `json:"repoPolicy,omitempty"`
+	ScanOnPush    bool                         `json:"scanOnPush,omitempty"`
+	TagMutability string                       `json:"tagMutability,omitempty"`
 }
 
 // imageSnapshot mirrors imageData (whose fields are exported but whose type is
@@ -63,7 +64,7 @@ type imageSnapshot struct {
 	Layers []driver.LayerInfo `json:"layers,omitempty"`
 }
 
-// Snapshot captures every repository's state as JSON. Layer bytes pushed
+// Snapshot captures every repository's state. Layer bytes pushed
 // through the registry v2 API are included only when IncludeBodies is set;
 // without them a restored image keeps its manifest but its layers must be
 // pushed again before it can be pulled. In-flight upload sessions are never
@@ -102,23 +103,55 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	if m.repos.Len() > 0 {
-		snap.Repos = make(map[string]*repoSnapshot, m.repos.Len())
+	repos, err := m.snapshotRepos()
+	if err != nil {
+		return nil, err
+	}
 
-		for name, rd := range m.repos.All() {
-			rs, err := snapshotRepo(rd, o.IncludeBodies)
-			if err != nil {
-				return nil, err
+	snap.Repos = repos
+
+	// The state is encoded after mu is released, so it must not share the maps
+	// writers edit in place.
+	snap, _ = memstore.CloneTree(snap).(ecrSnapshot)
+	bodies := &snapshot.Bodies{Options: o}
+
+	if o.IncludeBodies {
+		for name, rs := range snap.Repos {
+			if rd, ok := m.repos.Get(name); ok {
+				rs.Blobs = snapshotBlobs(rd, bodies)
 			}
-
-			snap.Repos[name] = rs
 		}
 	}
 
-	return snapshot.Encoded(snap)
+	return bodies.Frozen(snap), nil
 }
 
-func snapshotRepo(rd *repoData, includeAssets bool) (*repoSnapshot, error) {
+// snapshotRepos captures every repository without its layer bytes.
+func (m *Mock) snapshotRepos() (map[string]*repoSnapshot, error) {
+	out := make(map[string]*repoSnapshot, m.repos.Len())
+
+	for name, rd := range m.repos.All() {
+		rs, err := snapshotRepo(rd)
+		if err != nil {
+			return nil, err
+		}
+
+		out[name] = rs
+	}
+
+	return out, nil
+}
+
+func snapshotBlobs(rd *repoData, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
+	out := make(map[string]*snapshot.BodyRef, rd.blobs.Len())
+	for digest, body := range rd.blobs.All() {
+		out[digest] = bodies.Ref(body)
+	}
+
+	return out
+}
+
+func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
 	rs := &repoSnapshot{
 		Info: rd.info, Policy: rd.policy, RepoPolicy: rd.repoPolicy,
 		ScanOnPush: rd.scanOnPush, TagMutability: rd.tagMutability,
@@ -137,10 +170,6 @@ func snapshotRepo(rd *repoData, includeAssets bool) (*repoSnapshot, error) {
 		for key, img := range rd.images.All() {
 			rs.Images[key] = &imageSnapshot{Detail: img.detail, Layers: img.layers}
 		}
-	}
-
-	if includeAssets && rd.blobs.Len() > 0 {
-		rs.Blobs = rd.blobs.All()
 	}
 
 	return rs, nil
@@ -162,7 +191,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.dropUploads("")
 
 	for name, rs := range snap.Repos {
-		rd, err := restoreRepo(rs)
+		rd, err := restoreRepo(seg, rs)
 		if err != nil {
 			return err
 		}
@@ -204,7 +233,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreRepo(rs *repoSnapshot) (*repoData, error) {
+func restoreRepo(seg snapshot.Segment, rs *repoSnapshot) (*repoData, error) {
 	rd := &repoData{
 		info:          rs.Info,
 		images:        memstore.New[*imageData](),
@@ -226,8 +255,13 @@ func restoreRepo(rs *repoSnapshot) (*repoData, error) {
 		rd.images.Set(key, &imageData{detail: is.Detail, layers: is.Layers})
 	}
 
-	for digest, data := range rs.Blobs {
-		rd.blobs.Set(digest, data)
+	for digest, ref := range rs.Blobs {
+		body, _, err := seg.Body(*ref)
+		if err != nil {
+			return nil, fmt.Errorf("ecr: restore layer %s: %w", digest, err)
+		}
+
+		rd.blobs.Set(digest, body)
 	}
 
 	return rd, nil

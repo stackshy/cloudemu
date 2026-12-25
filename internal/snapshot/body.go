@@ -1,0 +1,120 @@
+package snapshot
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+)
+
+var (
+	// ErrBodyOmitted means the snapshot was taken without object bodies, so it
+	// knows the size of the body but not the bytes.
+	ErrBodyOmitted = errors.New("body omitted from the snapshot")
+	// ErrBodyMissing means the snapshot should hold the bytes of a body and
+	// does not, or holds other bytes.
+	ErrBodyMissing = errors.New("body missing from the snapshot")
+)
+
+// BodyRef stands for an object body in a service's state. The bytes are in the
+// snapshot's BodyTable under the digests in Chunks. A ref with a size and no
+// chunks is a body that was left out (Options.IncludeBodies is false).
+type BodyRef struct {
+	Size   int64    `json:"size"`
+	Chunks []string `json:"chunks,omitempty"`
+
+	body memstore.Body // the body of a ref from Bodies.Ref; it gives Chunks
+}
+
+// MarshalJSON writes the size and the digests of the chunks.
+func (r *BodyRef) MarshalJSON() ([]byte, error) {
+	type plain BodyRef
+
+	out := plain{Size: r.Size, Chunks: r.Chunks}
+	for _, c := range r.body.Chunks() {
+		out.Chunks = append(out.Chunks, c.Digest())
+	}
+
+	return json.Marshal(out)
+}
+
+// BodySource gives a restore the bytes behind the BodyRefs of a segment.
+type BodySource interface {
+	// Open returns the body ref names. It fails with ErrBodyOmitted for a body
+	// that was left out and with ErrBodyMissing for one that is damaged.
+	Open(ref BodyRef) (memstore.Body, error)
+}
+
+// BodyTable holds the body chunks of a snapshot by digest, each one once
+// however many objects share it.
+type BodyTable map[string]*memstore.Chunk
+
+// Open implements BodySource.
+func (t BodyTable) Open(ref BodyRef) (memstore.Body, error) {
+	if len(ref.Chunks) == 0 && ref.Size > 0 {
+		return memstore.Body{}, ErrBodyOmitted
+	}
+
+	chunks := make([]*memstore.Chunk, 0, len(ref.Chunks))
+
+	for _, digest := range ref.Chunks {
+		c, ok := t[digest]
+		if !ok || c == nil {
+			return memstore.Body{}, fmt.Errorf("%w: no chunk %s", ErrBodyMissing, digest)
+		}
+
+		if c.Digest() != digest {
+			return memstore.Body{}, fmt.Errorf("%w: chunk %s holds other bytes", ErrBodyMissing, digest)
+		}
+
+		chunks = append(chunks, c)
+	}
+
+	b := memstore.BodyFromChunks(chunks)
+	if b.Len() != ref.Size {
+		return memstore.Body{}, fmt.Errorf("%w: %d bytes, want %d", ErrBodyMissing, b.Len(), ref.Size)
+	}
+
+	return b, nil
+}
+
+// Bodies collects the object bodies of one Snapshot call. The service puts the
+// ref it gets for each body in its state and returns Frozen(state). The refs
+// are hashed when the state is encoded, so writers never wait for that.
+type Bodies struct {
+	Options
+	held []memstore.Body
+}
+
+// Ref returns the ref of b. Without IncludeBodies it holds the size only and b
+// is not kept.
+func (s *Bodies) Ref(b memstore.Body) *BodyRef {
+	ref := &BodyRef{Size: b.Len()}
+	if s.IncludeBodies {
+		ref.body = b
+		s.held = append(s.held, b)
+	}
+
+	return ref
+}
+
+// Frozen returns the state v, which holds refs from Ref, as a Frozen. v is
+// encoded later: it must hold only copies and values that writers replace
+// whole.
+func (s *Bodies) Frozen(v any) Frozen { return frozenBodies{held: s.held, state: v} }
+
+type frozenBodies struct {
+	held  []memstore.Body
+	state any
+}
+
+// Encode implements Frozen.
+func (f frozenBodies) Encode(_ context.Context, e *Encoder) error {
+	for _, b := range f.held {
+		e.Body(b)
+	}
+
+	return e.State(f.state)
+}

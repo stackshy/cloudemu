@@ -5,27 +5,27 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// codeartifactSnapshot is the full serialized state of the CodeArtifact mock. The
-// stores hold exported types, so they serialize directly. The wired opts and
-// event publisher are not serialized. Asset bytes are included only when the
-// snapshot asks for assets; without them package versions keep their assets'
-// names, sizes and hashes but the content is gone.
+// codeartifactSnapshot is the full serialized state of the CodeArtifact mock.
+// The wired opts and event publisher are not serialized. Asset bytes are
+// included only when the snapshot asks for bodies; without them package
+// versions keep their assets' names, sizes and hashes but the content is gone.
 type codeartifactSnapshot struct {
 	Domains        map[string]driver.Domain         `json:"domains,omitempty"`
 	Repositories   map[string]driver.Repository     `json:"repositories,omitempty"`
 	DomainPolicies map[string]driver.ResourcePolicy `json:"domainPolicies,omitempty"`
 	RepoPolicies   map[string]driver.ResourcePolicy `json:"repoPolicies,omitempty"`
-	Packages       map[string]*packageRecord        `json:"packages,omitempty"`
+	Packages       map[string]*packageSnapshot      `json:"packages,omitempty"`
 	Groups         map[string]*groupRecord          `json:"groups,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. IncludeBodies selects
+// Snapshot captures the mock's entire state. IncludeBodies selects
 // whether asset bytes are part of it.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
@@ -49,51 +49,90 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		snap.RepoPolicies = m.repoPolicies.All()
 	}
 
-	if m.packages.Len() > 0 {
-		snap.Packages = m.packages.All()
-
-		if !o.IncludeBodies {
-			snap.Packages = stripAssetBytes(snap.Packages)
-		}
-	}
-
 	if m.groups.Len() > 0 {
 		snap.Groups = m.groups.All()
 	}
 
-	b, err := snapshot.Encoded(snap)
-	if err != nil {
-		return nil, fmt.Errorf("codeartifact: snapshot: %w", err)
+	// The state is encoded after mu is released, so it must not share the maps
+	// writers edit in place.
+	snap, _ = memstore.CloneTree(snap).(codeartifactSnapshot)
+	bodies := &snapshot.Bodies{Options: o}
+
+	if m.packages.Len() > 0 {
+		snap.Packages = make(map[string]*packageSnapshot, m.packages.Len())
+		for key, p := range m.packages.All() {
+			snap.Packages[key] = snapshotPackage(p, bodies)
+		}
 	}
 
-	return b, nil
+	return bodies.Frozen(snap), nil
 }
 
-// stripAssetBytes returns copies of the packages whose assets have no content.
-func stripAssetBytes(in map[string]*packageRecord) map[string]*packageRecord {
-	out := make(map[string]*packageRecord, len(in))
+// packageSnapshot is a packageRecord with its assets in saved form.
+type packageSnapshot struct {
+	packageRecord
+	Versions map[string]*versionSnapshot `json:"versions,omitempty"`
+}
 
-	for k, p := range in {
-		cp := *p
-		cp.Versions = make(map[string]*versionRecord, len(p.Versions))
+type versionSnapshot struct {
+	versionRecord
+	Assets map[string]*assetSnapshot `json:"assets,omitempty"`
+}
 
-		for name, v := range p.Versions {
-			cv := *v
-			cv.Assets = make(map[string]*assetRecord, len(v.Assets))
+type assetSnapshot struct {
+	assetRecord
+	// Body is nil when the asset's bytes were gone already.
+	Body *snapshot.BodyRef `json:"body,omitempty"`
+}
 
-			for an, a := range v.Assets {
-				ca := *a
-				ca.Content, ca.Stored = nil, false
-				cv.Assets[an] = &ca
+func snapshotPackage(p *packageRecord, bodies *snapshot.Bodies) *packageSnapshot {
+	ps := &packageSnapshot{packageRecord: *p, Versions: make(map[string]*versionSnapshot, len(p.Versions))}
+
+	for name, v := range p.Versions {
+		vs := &versionSnapshot{versionRecord: *v, Assets: make(map[string]*assetSnapshot, len(v.Assets))}
+
+		for an, a := range v.Assets {
+			as := &assetSnapshot{assetRecord: *a}
+			if a.Stored {
+				as.Body = bodies.Ref(a.Content)
 			}
 
-			cp.Versions[name] = &cv
+			vs.Assets[an] = as
 		}
 
-		out[k] = &cp
+		ps.Versions[name] = vs
 	}
 
-	return out
+	return ps
+}
+
+func restorePackage(seg snapshot.Segment, ps *packageSnapshot) (*packageRecord, error) {
+	p := ps.packageRecord
+	p.Versions = make(map[string]*versionRecord, len(ps.Versions))
+
+	for name, vs := range ps.Versions {
+		v := vs.versionRecord
+		v.Assets = make(map[string]*assetRecord, len(vs.Assets))
+
+		for an, as := range vs.Assets {
+			a := as.assetRecord
+
+			if as.Body != nil {
+				body, omitted, err := seg.Body(*as.Body)
+				if err != nil {
+					return nil, fmt.Errorf("asset %s of version %s: %w", an, name, err)
+				}
+
+				a.Content, a.Stored = body, !omitted
+			}
+
+			v.Assets[an] = &a
+		}
+
+		p.Versions[name] = &v
+	}
+
+	return &p, nil
 }
 
 // Restore rebuilds the mock's state under the original identities: every domain
@@ -125,9 +164,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		m.repoPolicies.Set(key, snap.RepoPolicies[key])
 	}
 
-	for key, p := range snap.Packages {
-		if p.Versions == nil {
-			p.Versions = map[string]*versionRecord{}
+	for key, ps := range snap.Packages {
+		p, err := restorePackage(seg, ps)
+		if err != nil {
+			return fmt.Errorf("codeartifact: package %s: %w", key, err)
 		}
 
 		m.packages.Set(key, p)

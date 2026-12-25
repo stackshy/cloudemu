@@ -44,12 +44,11 @@ type bucketSnapshot struct {
 	ObjectLockDefault *lockDefaultSnapshot `json:"objectLockDefault,omitempty"`
 }
 
-// objectSnapshot is a current object. Data is omitted in a metadata-only
-// (IncludeBodies=false) snapshot; Size is kept independently so metadata stays
-// correct.
+// objectSnapshot is a current object. Body is nil when the StorageEngine holds
+// the bytes; Size is then the size of the object.
 type objectSnapshot struct {
 	Key          string            `json:"key"`
-	Data         []byte            `json:"data,omitempty"`
+	Body         *snapshot.BodyRef `json:"body,omitempty"`
 	Size         int64             `json:"size"`
 	ContentType  string            `json:"contentType,omitempty"`
 	ETag         string            `json:"etag,omitempty"`
@@ -172,7 +171,7 @@ func lockFromSnapshot(ls *lockSnapshot) objectLock {
 // cannot see that type's unexported data.
 type versionSnapshot struct {
 	VersionID    string            `json:"versionId"`
-	Data         []byte            `json:"data,omitempty"`
+	Body         *snapshot.BodyRef `json:"body,omitempty"`
 	Size         int64             `json:"size"`
 	ContentType  string            `json:"contentType,omitempty"`
 	ETag         string            `json:"etag,omitempty"`
@@ -185,23 +184,25 @@ type versionSnapshot struct {
 	Restore     *restoreSnapshot          `json:"restore,omitempty"`
 }
 
-// Snapshot captures every bucket's state as JSON. When IncludeBodies is false
-// the object and version bytes are omitted (metadata-only), mirroring the
-// persist default that keeps snapshot files small.
+// Snapshot captures every bucket's state. When IncludeBodies is false the
+// object and version bytes are left out (metadata-only), mirroring the persist
+// default that keeps snapshot files small.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := s3Snapshot{
 		Buckets:  make(map[string]*bucketSnapshot, m.buckets.Len()),
 		EventSeq: m.eventSeq.Load(),
 	}
 
+	bodies := &snapshot.Bodies{Options: o}
+
 	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, o.IncludeBodies)
+		snap.Buckets[name] = snapshotBucket(bkt, bodies)
 	}
 
-	return snapshot.Encoded(snap)
+	return bodies.Frozen(snap), nil
 }
 
-func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
+func snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
 	cfg := bkt.config.Load()
 	bs := &bucketSnapshot{
 		Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt,
@@ -212,7 +213,7 @@ func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
 
 	for key, obj := range bkt.objects.All() {
 		bs.Objects[key] = &objectSnapshot{
-			Key: obj.Key, Data: assetBytes(obj.Data, includeAssets), Size: obj.Size,
+			Key: obj.Key, Body: bodyRef(bodies, obj.Data, obj.Size), Size: obj.Size,
 			ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
 			Metadata: obj.Metadata, Tags: obj.Tags, VersionID: obj.VersionID,
 			Lock: lockToSnapshot(obj.lock), SystemProps: systemPropsToSnapshot(&obj.SystemProps),
@@ -220,13 +221,13 @@ func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
 		}
 	}
 
-	snapshotBucketVersions(bkt.vers.Load(), bs, includeAssets)
+	snapshotBucketVersions(bkt.vers.Load(), bs, bodies)
 	snapshotBucketRawConfigs(cfg.rawConfigs, bs)
 
 	return bs
 }
 
-func snapshotBucketVersions(vs versionState, bs *bucketSnapshot, includeAssets bool) {
+func snapshotBucketVersions(vs versionState, bs *bucketSnapshot, bodies *snapshot.Bodies) {
 	bs.VersionStatus = vs.versionStatus
 	bs.ObjectLock = vs.objectLockEnabled
 
@@ -245,7 +246,7 @@ func snapshotBucketVersions(vs versionState, bs *bucketSnapshot, includeAssets b
 
 		for _, v := range chain {
 			out = append(out, &versionSnapshot{
-				VersionID: v.versionID, Data: assetBytes(v.data, includeAssets), Size: v.size,
+				VersionID: v.versionID, Body: bodyRef(bodies, v.data, v.size), Size: v.size,
 				ContentType: v.contentType, ETag: v.etag, LastModified: v.lastModified,
 				Metadata: v.metadata, DeleteMarker: v.deleteMarker, Lock: lockToSnapshot(v.lock),
 				SystemProps: systemPropsToSnapshot(&v.systemProps), Restore: restoreToSnapshot(v.restore),
@@ -267,14 +268,14 @@ func snapshotBucketRawConfigs(rawConfigs map[string][]byte, bs *bucketSnapshot) 
 	}
 }
 
-// assetBytes returns data only when assets are included, so metadata-only
-// snapshots omit object/version bodies.
-func assetBytes(data []byte, includeAssets bool) []byte {
-	if !includeAssets {
+// bodyRef returns the ref of an object's bytes, or nil when the StorageEngine
+// holds them.
+func bodyRef(bodies *snapshot.Bodies, data memstore.Body, size int64) *snapshot.BodyRef {
+	if data.Len() != size {
 		return nil
 	}
 
-	return data
+	return bodies.Ref(data)
 }
 
 // Restore rebuilds every bucket under its original name with its objects,
@@ -288,7 +289,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.eventSeq.Store(snap.EventSeq)
 
 	for name, bs := range snap.Buckets {
-		m.buckets.Set(name, restoreBucket(bs))
+		bkt, err := restoreBucket(seg, bs)
+		if err != nil {
+			return fmt.Errorf("s3: bucket %s: %w", name, err)
+		}
+
+		m.buckets.Set(name, bkt)
 		// Re-claim the name in the shared cross-region namespace so a post-restore
 		// CreateBucket still sees restored names as taken. A nil reservation (the
 		// single-region library path) makes this a no-op.
@@ -298,7 +304,25 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreBucket(bs *bucketSnapshot) *bucketMeta {
+// restoredBody returns the bytes, size and ETag of a saved object. An object
+// whose bytes were left out of the snapshot comes back empty; one whose bytes
+// the StorageEngine holds keeps its size.
+func restoredBody(seg snapshot.Segment, ref *snapshot.BodyRef, size int64, etag string) (
+	body memstore.Body, newSize int64, newETag string, err error,
+) {
+	if ref == nil {
+		return memstore.Body{}, size, etag, nil
+	}
+
+	body, omitted, err := seg.Body(*ref)
+	if omitted {
+		etag = md5Hex(nil)
+	}
+
+	return body, body.Len(), etag, err
+}
+
+func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
 	bkt := &bucketMeta{
 		Name: bs.Name, Region: bs.Region, CreatedAt: bs.CreatedAt,
 		objects:    memstore.New[*s3Object](),
@@ -311,9 +335,14 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 	}
 
 	for key, os := range bs.Objects {
+		data, size, etag, err := restoredBody(seg, os.Body, os.Size, os.ETag)
+		if err != nil {
+			return nil, fmt.Errorf("object %s: %w", key, err)
+		}
+
 		bkt.objects.Set(key, &s3Object{
-			Key: os.Key, Data: os.Data, Size: os.Size, ContentType: os.ContentType,
-			ETag: os.ETag, LastModified: os.LastModified, Metadata: os.Metadata,
+			Key: os.Key, Data: data, Size: size, ContentType: os.ContentType,
+			ETag: etag, LastModified: os.LastModified, Metadata: os.Metadata,
 			Tags: os.Tags, VersionID: os.VersionID, lock: lockFromSnapshot(os.Lock),
 			SystemProps: systemPropsFromSnapshot(os.SystemProps), restore: restoreFromSnapshot(os.Restore),
 		})
@@ -324,15 +353,18 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		vs.lockDefault = &objectLockDefault{mode: d.Mode, days: d.Days, years: d.Years}
 	}
 
-	restoreBucketVersions(&vs, bs)
+	if err := restoreBucketVersions(seg, &vs, bs); err != nil {
+		return nil, err
+	}
+
 	bkt.vers = memstore.NewCell(vs)
 
-	return bkt
+	return bkt, nil
 }
 
-func restoreBucketVersions(vs *versionState, bs *bucketSnapshot) {
+func restoreBucketVersions(seg snapshot.Segment, vs *versionState, bs *bucketSnapshot) error {
 	if len(bs.Versions) == 0 {
-		return
+		return nil
 	}
 
 	vs.versions = make(map[string][]*s3Version, len(bs.Versions))
@@ -341,9 +373,14 @@ func restoreBucketVersions(vs *versionState, bs *bucketSnapshot) {
 		out := make([]*s3Version, 0, len(chain))
 
 		for _, v := range chain {
+			data, size, etag, err := restoredBody(seg, v.Body, v.Size, v.ETag)
+			if err != nil {
+				return fmt.Errorf("object %s version %s: %w", key, v.VersionID, err)
+			}
+
 			out = append(out, &s3Version{
-				versionID: v.VersionID, data: v.Data, size: v.Size, contentType: v.ContentType,
-				etag: v.ETag, lastModified: v.LastModified, metadata: v.Metadata, deleteMarker: v.DeleteMarker,
+				versionID: v.VersionID, data: data, size: size, contentType: v.ContentType,
+				etag: etag, lastModified: v.LastModified, metadata: v.Metadata, deleteMarker: v.DeleteMarker,
 				lock: lockFromSnapshot(v.Lock), systemProps: systemPropsFromSnapshot(v.SystemProps),
 				restore: restoreFromSnapshot(v.Restore),
 			})
@@ -355,4 +392,6 @@ func restoreBucketVersions(vs *versionState, bs *bucketSnapshot) {
 
 		vs.versions[key] = out
 	}
+
+	return nil
 }

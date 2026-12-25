@@ -140,7 +140,7 @@ also read `CLOUDEMU_PERSIST_STRATEGY` and `CLOUDEMU_PERSIST_INTERVAL`.
 Every save includes object bodies by default, so an S3 object comes back with its
 contents. The shared Kubernetes data plane is saved too. If you only need the
 resource structure and want a smaller snapshot, add `--persist-metadata-only`;
-restored objects then come back as zero-byte keys until you re-upload them:
+restored objects then come back empty (size 0) until you re-upload them:
 
 ```sh
 cloudemu start --persist                       # full: structure + object bodies

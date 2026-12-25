@@ -16,7 +16,7 @@ func (f frozenFunc) Encode(_ context.Context, e *snapshot.Encoder) error { retur
 func encode(t *testing.T, f snapshot.Frozen) string {
 	t.Helper()
 
-	seg, err := snapshot.Encode(t.Context(), f)
+	seg, err := snapshot.Encode(t.Context(), f, snapshot.BodyTable{})
 	if err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestEncodeWantsOneState(t *testing.T) {
 		},
 		"unencodable": func(e *snapshot.Encoder) error { return e.State(make(chan int)) },
 	} {
-		if seg, err := snapshot.Encode(t.Context(), f); err == nil {
+		if seg, err := snapshot.Encode(t.Context(), f, snapshot.BodyTable{}); err == nil {
 			t.Errorf("%s: Encode gave %s", name, seg.State)
 		}
 	}

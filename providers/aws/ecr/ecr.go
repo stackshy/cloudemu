@@ -49,7 +49,7 @@ type repoData struct {
 	// blobs holds the layer and config blobs pushed through the registry v2
 	// API, keyed by digest. Blobs are content-addressed, so a cross-repository
 	// mount shares the same (never modified) byte slice.
-	blobs         *memstore.Store[[]byte]             //clonegen:share
+	blobs         *memstore.Store[memstore.Body]      //clonegen:share
 	scans         *memstore.Store[*driver.ScanResult] //clonegen:share
 	policy        *driver.LifecyclePolicy
 	repoPolicy    string // resource (permissions) policy JSON, set via SetRepositoryPolicy

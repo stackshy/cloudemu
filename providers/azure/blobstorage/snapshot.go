@@ -58,10 +58,11 @@ type containerSnapshot struct {
 
 // blobObjectSnapshot mirrors blobObject, promoting its meaningful unexported
 // fields (append count and the full Lease Blob state) to exported ones so they
-// survive JSON. The mutex is deliberately excluded.
+// survive JSON. The mutex is deliberately excluded. Body is nil when the
+// StorageEngine holds the bytes; Size is then the size of the blob.
 type blobObjectSnapshot struct {
 	Key                   string             `json:"key"`
-	Data                  []byte             `json:"data,omitempty"`
+	Body                  *snapshot.BodyRef  `json:"body,omitempty"`
 	Size                  int64              `json:"size"`
 	ContentType           string             `json:"contentType,omitempty"`
 	ETag                  string             `json:"etag,omitempty"`
@@ -91,20 +92,22 @@ type blobObjectSnapshot struct {
 	LegalHold             bool               `json:"legalHold,omitempty"`
 }
 
-// Snapshot captures every container's state as JSON. When IncludeBodies is false
-// the blob bytes are omitted (metadata-only).
+// Snapshot captures every container's state. When IncludeBodies is false the
+// blob bytes are left out (metadata-only).
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := blobSnapshot{Containers: make(map[string]*containerSnapshot, m.containers.Len())}
 
+	bodies := &snapshot.Bodies{Options: o}
+
 	for name, c := range m.containers.All() {
-		snap.Containers[name] = snapshotContainer(c, o.IncludeBodies)
+		snap.Containers[name] = snapshotContainer(c, bodies)
 	}
 
 	if err := m.snapshotAccountStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return snapshot.Encoded(snap)
+	return bodies.Frozen(snap), nil
 }
 
 func (m *Mock) snapshotAccountStores(snap *blobSnapshot) error {
@@ -133,7 +136,7 @@ func (m *Mock) snapshotAccountStores(snap *blobSnapshot) error {
 	return nil
 }
 
-func snapshotContainer(c *containerMeta, includeAssets bool) *containerSnapshot {
+func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies) *containerSnapshot {
 	cs := &containerSnapshot{
 		Name: c.Name, Region: c.Region, CreatedAt: c.CreatedAt,
 		Versioning: c.versioning, Lifecycle: c.lifecycle, Policy: c.policy,
@@ -157,35 +160,35 @@ func snapshotContainer(c *containerMeta, includeAssets bool) *containerSnapshot 
 	c.mu.Unlock()
 
 	for key, obj := range c.objects.All() {
-		cs.Objects[key] = snapshotBlob(obj, includeAssets)
+		cs.Objects[key] = snapshotBlob(obj, bodies)
 	}
 
 	for key, obj := range c.snapshots.All() {
-		cs.Snapshots[key] = snapshotBlob(obj, includeAssets)
+		cs.Snapshots[key] = snapshotBlob(obj, bodies)
 	}
 
 	for key, obj := range c.versions.All() {
-		cs.Versions[key] = snapshotBlob(obj, includeAssets)
+		cs.Versions[key] = snapshotBlob(obj, bodies)
 	}
 
 	for key, obj := range c.softDeleted.All() {
-		cs.SoftDeleted[key] = snapshotBlob(obj, includeAssets)
+		cs.SoftDeleted[key] = snapshotBlob(obj, bodies)
 	}
 
 	return cs
 }
 
-func snapshotBlob(obj *blobObject, includeAssets bool) *blobObjectSnapshot {
+func snapshotBlob(obj *blobObject, bodies *snapshot.Bodies) *blobObjectSnapshot {
 	obj.mu.Lock()
 	defer obj.mu.Unlock()
 
-	data := obj.Data
-	if !includeAssets {
-		data = nil
+	var body *snapshot.BodyRef
+	if obj.Data.Len() == obj.Size {
+		body = bodies.Ref(obj.Data)
 	}
 
 	return &blobObjectSnapshot{
-		Key: obj.Key, Data: data, Size: obj.Size, ContentType: obj.ContentType,
+		Key: obj.Key, Body: body, Size: obj.Size, ContentType: obj.ContentType,
 		ETag: obj.ETag, LastModified: obj.LastModified, Metadata: obj.Metadata, Tags: obj.Tags,
 		BlobType: obj.BlobType, VersionID: obj.VersionID, AccessTier: obj.AccessTier, ContentEncoding: obj.ContentEncoding,
 		DeletedTime: obj.DeletedTime, DeletedRetentionDays: obj.deletedRetentionDays,
@@ -210,7 +213,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, cs := range snap.Containers {
-		m.containers.Set(name, restoreContainer(cs))
+		c, err := restoreContainer(seg, cs)
+		if err != nil {
+			return fmt.Errorf("blobstorage: container %s: %w", name, err)
+		}
+
+		m.containers.Set(name, c)
 	}
 
 	return m.restoreAccountStores(&snap)
@@ -243,7 +251,7 @@ func (m *Mock) restoreAccountStores(snap *blobSnapshot) error {
 	return nil
 }
 
-func restoreContainer(cs *containerSnapshot) *containerMeta {
+func restoreContainer(seg snapshot.Segment, cs *containerSnapshot) (*containerMeta, error) {
 	c := &containerMeta{
 		Name: cs.Name, Region: cs.Region, CreatedAt: cs.CreatedAt,
 		objects:    memstore.New[*blobObject](),
@@ -265,28 +273,30 @@ func restoreContainer(cs *containerSnapshot) *containerMeta {
 		c.encryptionScope = *cs.EncryptionScope
 	}
 
-	for key, os := range cs.Objects {
-		c.objects.Set(key, restoreBlob(os))
+	for _, l := range []struct {
+		src map[string]*blobObjectSnapshot
+		dst *memstore.Store[*blobObject]
+	}{
+		{cs.Objects, c.objects}, {cs.Snapshots, c.snapshots}, {cs.Versions, c.versions}, {cs.SoftDeleted, c.softDeleted},
+	} {
+		for key, os := range l.src {
+			obj, err := restoreBlob(seg, os)
+			if err != nil {
+				return nil, err
+			}
+
+			l.dst.Set(key, obj)
+		}
 	}
 
-	for key, os := range cs.Snapshots {
-		c.snapshots.Set(key, restoreBlob(os))
-	}
-
-	for key, os := range cs.Versions {
-		c.versions.Set(key, restoreBlob(os))
-	}
-
-	for key, os := range cs.SoftDeleted {
-		c.softDeleted.Set(key, restoreBlob(os))
-	}
-
-	return c
+	return c, nil
 }
 
-func restoreBlob(os *blobObjectSnapshot) *blobObject {
-	return &blobObject{
-		Key: os.Key, Data: os.Data, Size: os.Size, ContentType: os.ContentType,
+// restoreBlob rebuilds one blob. A blob whose bytes were left out of the
+// snapshot comes back empty: no pages, no blocks, and the ETag of no content.
+func restoreBlob(seg snapshot.Segment, os *blobObjectSnapshot) (*blobObject, error) {
+	obj := &blobObject{
+		Key: os.Key, Size: os.Size, ContentType: os.ContentType,
 		ETag: os.ETag, LastModified: os.LastModified, Metadata: os.Metadata, Tags: os.Tags,
 		BlobType: os.BlobType, VersionID: os.VersionID, AccessTier: os.AccessTier, ContentEncoding: os.ContentEncoding,
 		DeletedTime: os.DeletedTime, deletedRetentionDays: os.DeletedRetentionDays,
@@ -302,4 +312,22 @@ func restoreBlob(os *blobObjectSnapshot) *blobObject {
 		immutabilityExpiry: os.ImmutabilityExpiry,
 		legalHold:          os.LegalHold,
 	}
+
+	if os.Body == nil {
+		return obj, nil
+	}
+
+	body, omitted, err := seg.Body(*os.Body)
+	if err != nil {
+		return nil, fmt.Errorf("blob %s: %w", os.Key, err)
+	}
+
+	obj.Data, obj.Size = body, body.Len()
+
+	if omitted {
+		obj.CommittedBlocks, obj.appendBlocks, obj.pages = nil, 0, nil
+		obj.ETag = computeBlobETag(obj)
+	}
+
+	return obj, nil
 }

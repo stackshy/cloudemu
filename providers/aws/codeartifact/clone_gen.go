@@ -41,7 +41,6 @@ func (x *packageRecord) Clone() *packageRecord {
 				if v5 != nil {
 					p6 := *v5
 					p6.Hashes = maps.Clone(p6.Hashes)
-					p6.Content = slices.Clone(p6.Content)
 					v5 = &p6
 				}
 				p3.Assets[k4] = v5

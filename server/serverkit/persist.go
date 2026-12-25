@@ -91,7 +91,7 @@ func exportSnapshot(
 			return persist.Snapshot{}, fmt.Errorf("snapshot kubernetes data plane: %w", err)
 		}
 
-		seg, err := snapshot.Encode(ctx, f)
+		seg, err := snapshot.Encode(ctx, f, snap.Bodies)
 		if err != nil {
 			return persist.Snapshot{}, fmt.Errorf("encode kubernetes data plane: %w", err)
 		}

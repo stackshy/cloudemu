@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -19,7 +20,7 @@ const (
 	pageSize = 512
 	// maxPageBlobBytes is Azure's documented page-blob ceiling (8 TiB). A caller
 	// controls the requested size via x-ms-blob-content-length, so bound it before
-	// allocating the backing buffer: a valid page blob stays far under this.
+	// building the zeroed content: a valid page blob stays far under this.
 	maxPageBlobBytes int64 = 8 << 40
 )
 
@@ -49,7 +50,7 @@ func (m *Mock) CreatePageBlob(
 		}
 	}
 
-	// Reject an oversized request before allocating the zeroed buffer, so a caller
+	// Reject an oversized request before building the zeroed content, so a caller
 	// cannot drive an unbounded allocation with a huge content-length header.
 	if size > maxPageBlobBytes {
 		return nil, &driver.BlobOpError{
@@ -64,7 +65,7 @@ func (m *Mock) CreatePageBlob(
 	}
 
 	obj := &blobObject{
-		Key: blob, Data: make([]byte, size), Size: size, ContentType: contentType,
+		Key: blob, Data: memstore.Body{}.Zero(0, size), Size: size, ContentType: contentType,
 		LastModified: m.opts.Clock.Now().UTC().Format(blobTimeFormat),
 		Metadata:     maps.Clone(metadata), BlobType: blobTypePage,
 		pages: make(map[int64]bool),
@@ -116,7 +117,7 @@ func (m *Mock) PutPage(
 		}
 	}
 
-	copy(obj.Data[start:end+1], data)
+	obj.Data = obj.Data.WriteAt(data, start)
 	setPages(obj, start, end, true)
 
 	m.finishPageWrite(ctr, container, obj, int64(len(data)))
@@ -145,10 +146,7 @@ func (m *Mock) ClearPage(_ context.Context, container, blob string, start, end i
 		return nil, err
 	}
 
-	for i := start; i <= end; i++ {
-		obj.Data[i] = 0
-	}
-
+	obj.Data = obj.Data.Zero(start, end-start+1)
 	setPages(obj, start, end, false)
 
 	m.finishPageWrite(ctr, container, obj, 0)

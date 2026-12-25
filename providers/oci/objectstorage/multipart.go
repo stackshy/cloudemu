@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -183,7 +184,7 @@ func (m *Mock) planCommit(
 	now := m.now()
 	obj := &objectData{
 		Name:         mp.object,
-		Data:         data,
+		Data:         memstore.NewBody(data),
 		Size:         int64(len(data)),
 		ContentType:  mp.contentType,
 		ContentMD5:   contentMD5(data),

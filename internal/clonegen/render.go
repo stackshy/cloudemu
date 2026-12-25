@@ -435,7 +435,7 @@ func (g *gen) needsCopy(t types.Type) bool {
 	t = types.Unalias(t)
 
 	switch {
-	case isTime(t):
+	case isImmutable(t):
 		return false
 	case isLock(t):
 		return true
@@ -528,7 +528,12 @@ func typeKey(t types.Type) string {
 	return n.Obj().Pkg().Path() + "." + n.Obj().Name()
 }
 
-func isTime(t types.Type) bool { return typeKey(t) == "time.Time" }
+// isImmutable reports a type whose values never change, so copies share them.
+func isImmutable(t types.Type) bool {
+	key := typeKey(t)
+
+	return key == "time.Time" || key == memstorePath+".Body"
+}
 
 // isLock reports a sync or sync/atomic type: stored values hold none.
 func isLock(t types.Type) bool {

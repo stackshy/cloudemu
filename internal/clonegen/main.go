@@ -11,8 +11,9 @@
 // packages are type-checked from source without their clone_gen.go, so a
 // stale generated file never blocks a run. A field of type any must be
 // tagged: //clonegen:tree deep-copies it with memstore.CloneTree,
-// //clonegen:share keeps the same immutable value. Channels, funcs, locks and
-// atomics fail generation: stored values hold none.
+// //clonegen:share keeps the same immutable value. A memstore.Body never
+// changes and needs no tag. Channels, funcs, locks and atomics fail
+// generation: stored values hold none.
 //
 // Run it with `go generate ./...` from the repo root.
 package main

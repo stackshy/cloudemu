@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,11 +86,10 @@ func (l objectLock) blocksDelete(now time.Time, bypassGovernance bool) bool {
 
 type s3Object struct {
 	Key string
-	// Data is the in-memory object bytes, or nil when a StorageEngine holds the
-	// bytes instead. Size is tracked independently so metadata (Head/List) stays
-	// correct once Data has been offloaded to the engine. It is never edited in
-	// place, so clones share it.
-	Data         []byte //clonegen:share
+	// Data is the in-memory object bytes, or empty when a StorageEngine holds
+	// the bytes instead. Size is tracked independently so metadata (Head/List)
+	// stays correct once Data has been offloaded to the engine.
+	Data         memstore.Body
 	Size         int64
 	ContentType  string
 	ETag         string
@@ -114,9 +114,8 @@ type s3Object struct {
 // s3Version is one entry in a key's version history (a stored object or a
 // delete marker), oldest-first within versionState.versions.
 type s3Version struct {
-	versionID string
-	// data is never edited in place, so clones share it.
-	data         []byte //clonegen:share
+	versionID    string
+	data         memstore.Body
 	size         int64
 	contentType  string
 	etag         string
@@ -335,12 +334,12 @@ func (m *Mock) engineStore(ctx context.Context, bucket, key, version, contentTyp
 	})
 }
 
-// engineLoad returns the object bytes to serve, preferring the in-memory copy
-// and falling back to the StorageEngine only when the bytes have been offloaded
-// (inMemory == nil). With no engine wired it returns inMemory unchanged.
-func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory []byte) ([]byte, error) {
-	if m.opts.StorageEngine == nil || inMemory != nil {
-		return inMemory, nil
+// engineLoad returns a copy of the object bytes to serve, preferring the
+// in-memory body and falling back to the StorageEngine only when the bytes have
+// been offloaded (the body is shorter than the object's size).
+func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory memstore.Body, size int64) ([]byte, error) {
+	if m.opts.StorageEngine == nil || inMemory.Len() == size {
+		return inMemory.Bytes(), nil
 	}
 
 	loaded, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, ref)
@@ -349,10 +348,10 @@ func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory [
 	}
 
 	if ok {
-		return loaded, nil
+		return slices.Clone(loaded), nil // the engine may keep the slice it returned
 	}
 
-	return inMemory, nil
+	return inMemory.Bytes(), nil
 }
 
 // New creates a new S3 mock.
@@ -556,12 +555,9 @@ func (m *Mock) PutObjectConditional(
 // newObject builds a fresh current-object record from a PutObject body, copying
 // the bytes so a later caller mutation cannot alias stored data.
 func (m *Mock) newObject(key string, data []byte, contentType string, metadata map[string]string) *s3Object {
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
-
 	return &s3Object{
 		Key:          key,
-		Data:         dataCopy,
+		Data:         memstore.NewBody(data),
 		Size:         int64(len(data)),
 		ContentType:  contentType,
 		ETag:         md5Hex(data),
@@ -602,7 +598,7 @@ func dropObjectData(bkt *bucketMeta, key string, obj *s3Object) {
 	_ = bkt.vers.Mutate(func(*versionState) error {
 		if cur, ok := bkt.objects.Get(key); ok && cur == obj {
 			cp := *cur
-			cp.Data = nil
+			cp.Data = memstore.Body{}
 			bkt.objects.Set(key, &cp)
 		}
 
@@ -744,7 +740,7 @@ func failedPrecondition() error {
 func versionFromObject(obj *s3Object, dropData bool) *s3Version {
 	data := obj.Data
 	if dropData {
-		data = nil
+		data = memstore.Body{}
 	}
 
 	return &s3Version{
@@ -825,13 +821,10 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, obj.VersionID), obj.Data)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, obj.VersionID), obj.Data, obj.Size)
 	if err != nil {
 		return nil, err
 	}
-
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
 
 	dims := map[string]string{"BucketName": bucket}
 	m.emitMetric("AllRequests", 1, "Count", dims)
@@ -845,7 +838,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 	}
 	applyObjectSystemProps(&info, obj, now)
 
-	return &driver.Object{Info: info, Data: dataCopy}, nil
+	return &driver.Object{Info: info, Data: data}, nil
 }
 
 func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
@@ -1036,9 +1029,6 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		return cerrors.Newf(cerrors.NotFound, "destination bucket %q not found", dstBucket)
 	}
 
-	dataCopy := make([]byte, len(srcObj.Data))
-	copy(dataCopy, srcObj.Data)
-
 	meta := make(map[string]string, len(srcObj.Metadata))
 	for k, v := range srcObj.Metadata {
 		meta[k] = v
@@ -1048,8 +1038,8 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 	// ETag is always the plain MD5 of the copied bytes, even when the source's
 	// ETag carries a multipart "-N" suffix.
 	dstObj := &s3Object{
-		Key: dstKey, Data: dataCopy, Size: srcObj.Size, ContentType: srcObj.ContentType,
-		ETag: md5Hex(dataCopy), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
+		Key: dstKey, Data: srcObj.Data, Size: srcObj.Size, ContentType: srcObj.ContentType,
+		ETag: md5Hex(srcObj.Data.Bytes()), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
 		Metadata: meta, Tags: maps.Clone(srcObj.Tags), SystemProps: srcObj.SystemProps,
 	}
 
@@ -1064,7 +1054,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 			return err
 		}
 
-		dstObj.Data = nil
+		dstObj.Data = memstore.Body{}
 	}
 
 	dims := map[string]string{"BucketName": dstBucket}
@@ -1142,9 +1132,6 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 		}
 	}
 
-	dataCopy := make([]byte, len(src.data))
-	copy(dataCopy, src.data)
-
 	// COPY tagging directive (the default) inherits the source object's tags;
 	// REPLACE takes the request's x-amz-tagging tag set instead.
 	tags := src.tags
@@ -1157,8 +1144,8 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 	// ETag carries a multipart "-N" suffix (copy-source preconditions above already
 	// matched against the source's own ETag, so this doesn't affect them).
 	dstObj := &s3Object{
-		Key: req.DstKey, Data: dataCopy, Size: src.size, ContentType: contentType,
-		ETag: md5Hex(dataCopy), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
+		Key: req.DstKey, Data: memstore.NewBody(src.data), Size: src.size, ContentType: contentType,
+		ETag: md5Hex(src.data), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
 		Metadata: maps.Clone(metadata), Tags: maps.Clone(tags), SystemProps: copyDstSystemProps(req, src),
 	}
 
@@ -1166,12 +1153,12 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 		return nil, err
 	}
 
-	if err := m.engineStore(ctx, req.DstBucket, req.DstKey, dstObj.VersionID, contentType, dataCopy, metadata); err != nil {
+	if err := m.engineStore(ctx, req.DstBucket, req.DstKey, dstObj.VersionID, contentType, src.data, metadata); err != nil {
 		return nil, err
 	}
 
 	if m.opts.StorageEngine != nil {
-		dstObj.Data = nil
+		dstObj.Data = memstore.Body{}
 	}
 
 	dims := map[string]string{"BucketName": req.DstBucket}
@@ -1208,7 +1195,7 @@ func (m *Mock) resolveCopySource(ctx context.Context, src driver.CopySource, ver
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(src.Bucket, src.Key, srcObj.VersionID), srcObj.Data)
+	data, err := m.engineLoad(ctx, m.engineRef(src.Bucket, src.Key, srcObj.VersionID), srcObj.Data, srcObj.Size)
 	if err != nil {
 		return nil, err
 	}
@@ -1237,7 +1224,7 @@ func (m *Mock) resolveCopySourceVersion(
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(src.Bucket, src.Key, versionID), v.data)
+	data, err := m.engineLoad(ctx, m.engineRef(src.Bucket, src.Key, versionID), v.data, v.size)
 	if err != nil {
 		return nil, err
 	}
@@ -1570,7 +1557,7 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 	// versioned like a PutObject on a versioning-enabled bucket.
 	obj := &s3Object{
 		Key:          key,
-		Data:         data,
+		Data:         memstore.NewBody(data),
 		Size:         int64(len(data)),
 		ContentType:  mp.contentType,
 		ETag:         multipartETag(ordered),
@@ -1785,15 +1772,12 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), v.data)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), v.data, v.size)
 	if err != nil {
 		return nil, err
 	}
 
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
-
-	return &driver.Object{Info: infoFromVersion(key, v, now), Data: dataCopy}, nil
+	return &driver.Object{Info: infoFromVersion(key, v, now), Data: data}, nil
 }
 
 // HeadObjectVersion returns metadata for a specific version.

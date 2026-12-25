@@ -20,6 +20,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -111,6 +112,8 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
 type plain struct {
@@ -147,7 +150,8 @@ type Shapes struct {
 	Doc map[string]any
 	//clonegen:tree
 	Any any
-	Body []byte //clonegen:share
+	Body   []byte //clonegen:share
+	Object memstore.Body
 	embedded
 }
 
@@ -262,7 +266,7 @@ func TestClonegenRender(t *testing.T) {
 		}
 	}
 
-	for _, unwanted := range []string{"c.Name", "c.At", "c.Plain =", "c.Body"} {
+	for _, unwanted := range []string{"c.Name", "c.At", "c.Plain =", "c.Body", "c.Object"} {
 		if strings.Contains(string(src), unwanted) {
 			t.Errorf("generated code copies %q, which a shallow copy already holds:\n%s", unwanted, src)
 		}
@@ -450,7 +454,10 @@ func next(t reflect.Type) []reflect.Type {
 	return out
 }
 
-var timeType = reflect.TypeFor[time.Time]()
+var (
+	timeType = reflect.TypeFor[time.Time]()
+	bodyType = reflect.TypeFor[memstore.Body]() // immutable, so clones share it
+)
 
 // fill sets v, unexported fields included, to random data. Maps, slices
 // and pointers are nil a quarter of the time; interfaces, channels and funcs
@@ -458,6 +465,12 @@ var timeType = reflect.TypeFor[time.Time]()
 func fill(r *rand.Rand, v reflect.Value, depth int) {
 	if v.Type() == timeType {
 		v.Set(reflect.ValueOf(time.Unix(r.Int64N(1<<31), 0).UTC()))
+
+		return
+	}
+
+	if v.Type() == bodyType {
+		v.Set(reflect.ValueOf(memstore.NewBody([]byte{byte(r.IntN(100))})))
 
 		return
 	}
@@ -528,7 +541,7 @@ func fillRef(r *rand.Rand, v reflect.Value, depth int) {
 // share, or "". share names, per listed struct type, the fields that may be
 // shared.
 func sharedRef(a, b reflect.Value, path string, share map[reflect.Type]map[string]bool) string {
-	if a.Type() == timeType {
+	if a.Type() == timeType || a.Type() == bodyType {
 		return ""
 	}
 

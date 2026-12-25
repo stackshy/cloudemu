@@ -139,6 +139,7 @@ azure/streamanalytics
 azure/virtualmachines
 azure/vnet
 azure/webpubsub
+bodies
 gcp/accesscontextmanager
 gcp/alloydb
 gcp/apigateway

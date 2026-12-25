@@ -70,7 +70,7 @@ func versionKey(blob, versionID string) string {
 // point-in-time content snapshot, not a leasable live blob.
 func cloneBlobObject(obj *blobObject) *blobObject {
 	return &blobObject{
-		Key: obj.Key, Data: append([]byte(nil), obj.Data...), Size: obj.Size,
+		Key: obj.Key, Data: obj.Data, Size: obj.Size,
 		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
 		Metadata: maps.Clone(obj.Metadata), Tags: maps.Clone(obj.Tags),
 		BlobType: obj.BlobType, AccessTier: obj.AccessTier, VersionID: obj.VersionID,
@@ -133,7 +133,7 @@ func (m *Mock) GetBlobVersion(_ context.Context, container, blob, versionID stri
 		return nil, err
 	}
 
-	return &driver.Object{Info: objectInfo(ver), Data: append([]byte(nil), ver.Data...)}, nil
+	return &driver.Object{Info: objectInfo(ver), Data: ver.Data.Bytes()}, nil
 }
 
 // HeadBlobVersion returns a specific version's info (HEAD ?versionid=…).

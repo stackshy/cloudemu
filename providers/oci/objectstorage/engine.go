@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
@@ -37,7 +38,7 @@ func (m *Mock) offload(ctx context.Context, bucket string, obj *objectData) erro
 		Bucket:      ref.Bucket,
 		Key:         ref.Key,
 		Version:     ref.Version,
-		Data:        obj.Data,
+		Data:        obj.Data.Bytes(),
 		ContentType: obj.ContentType,
 		Metadata:    obj.Metadata,
 	})
@@ -45,7 +46,7 @@ func (m *Mock) offload(ctx context.Context, bucket string, obj *objectData) erro
 		return err
 	}
 
-	obj.Data = nil
+	obj.Data = memstore.Body{}
 
 	return nil
 }
@@ -81,7 +82,7 @@ func (m *Mock) moveObject(ctx context.Context, from config.StorageRef, bucket st
 		return nil
 	}
 
-	obj.Data = nil
+	obj.Data = memstore.Body{}
 
 	return m.moveBytes(ctx, []engineMove{{from: from, to: m.engineRef(bucket, obj.Name, obj.VersionID)}})
 }
@@ -105,11 +106,11 @@ func (m *Mock) purgeDeleted(ctx context.Context, bucket, key, versionID string, 
 	m.purge(ctx, m.engineRef(bucket, key, versionID))
 }
 
-// engineLoad returns the bytes for a version, preferring the in-memory copy so
-// an unwired emulator behaves exactly as before.
-func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory []byte) ([]byte, error) {
-	if !m.engineWired() || inMemory != nil {
-		return inMemory, nil
+// engineLoad returns a copy of the bytes of a version of size bytes, from the
+// in-memory body unless they were offloaded to the engine.
+func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory memstore.Body, size int64) ([]byte, error) {
+	if !m.engineWired() || inMemory.Len() == size {
+		return inMemory.Bytes(), nil
 	}
 
 	data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, ref)
@@ -121,5 +122,5 @@ func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory [
 		return nil, nil
 	}
 
-	return data, nil
+	return cloneBytes(data), nil // the engine may keep the slice it returned
 }

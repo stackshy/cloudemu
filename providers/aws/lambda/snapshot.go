@@ -1,7 +1,6 @@
 package lambda
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -94,9 +93,9 @@ type layerSnapshot struct {
 	Versions    json.RawMessage                        `json:"versions,omitempty"`
 	NextVer     int                                    `json:"nextVer,omitempty"`
 	Permissions map[string]*layerVersionPolicySnapshot `json:"permissions,omitempty"`
-	// Content is each version's zip bytes, keyed by version number. Like S3
-	// object bodies it is kept only when the snapshot includes assets.
-	Content map[string][]byte `json:"content,omitempty"`
+	// Content is each version's zip, keyed by version number. It is kept only
+	// when the snapshot includes bodies.
+	Content map[string]*snapshot.BodyRef `json:"content,omitempty"`
 }
 
 // layerVersionPolicySnapshot mirrors layerVersionPolicy.
@@ -105,45 +104,29 @@ type layerVersionPolicySnapshot struct {
 	RevisionID string                                     `json:"revisionId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. Published function versions retain only their
+// Snapshot captures the mock's entire state. Published function versions retain only their
 // code identity (CodeSHA256) and config, not raw deployment-package bytes. IncludeBodies gates the
 // only bulk bodies the mock keeps: layer version zips.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
-	// Held through the final Marshal: the snapshot shares funcData's policy and
-	// config maps, which writers edit under mu.
+	// Held until the state is copied: funcData's policy and config maps are
+	// edited in place under mu.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	snap := lambdaSnapshot{}
+	snap := lambdaSnapshot{Funcs: make(map[string]*funcSnapshot, m.funcs.Len())}
 
-	if m.funcs.Len() > 0 {
-		snap.Funcs = make(map[string]*funcSnapshot, m.funcs.Len())
-
-		for _, name := range m.funcs.Keys() {
-			fd, ok := m.funcs.Get(name)
-			if !ok {
-				continue
-			}
-
+	for _, name := range m.funcs.Keys() {
+		if fd, ok := m.funcs.Get(name); ok {
 			snap.Funcs[name] = snapshotFunc(&fd, m.drainingKeys(name))
 		}
 	}
 
-	if m.layers.Len() > 0 {
-		snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
-
-		for name, ld := range m.layers.All() {
-			vers, err := ld.versions.Snapshot()
-			if err != nil {
-				return nil, fmt.Errorf("lambda: snapshot layer versions: %w", err)
-			}
-
-			snap.Layers[name] = &layerSnapshot{
-				Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld),
-				Content: snapshotLayerContent(ld, o.IncludeBodies),
-			}
-		}
+	layers, err := m.snapshotLayers()
+	if err != nil {
+		return nil, err
 	}
+
+	snap.Layers = layers
 
 	mappings, err := m.mappings.Snapshot()
 	if err != nil {
@@ -161,7 +144,36 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		snap.CodeSigningConfigs = cscs
 	}
 
-	return snapshot.Encoded(snap)
+	snap, _ = memstore.CloneTree(snap).(lambdaSnapshot)
+	bodies := &snapshot.Bodies{Options: o}
+
+	if o.IncludeBodies {
+		for name, ls := range snap.Layers {
+			if ld, ok := m.layers.Get(name); ok {
+				ls.Content = snapshotLayerContent(ld, bodies)
+			}
+		}
+	}
+
+	return bodies.Frozen(snap), nil
+}
+
+// snapshotLayers captures every layer without its zip bytes.
+func (m *Mock) snapshotLayers() (map[string]*layerSnapshot, error) {
+	out := make(map[string]*layerSnapshot, m.layers.Len())
+
+	for name, ld := range m.layers.All() {
+		vers, err := ld.versions.Snapshot()
+		if err != nil {
+			return nil, fmt.Errorf("lambda: snapshot layer versions: %w", err)
+		}
+
+		out[name] = &layerSnapshot{
+			Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld),
+		}
+	}
+
+	return out, nil
 }
 
 // snapshotLayerPermissions captures ld's per-version resource policies, keyed
@@ -182,18 +194,14 @@ func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnaps
 	return out
 }
 
-func snapshotLayerContent(ld *layerData, includeAssets bool) map[string][]byte {
-	if !includeAssets {
-		return nil
-	}
-
+func snapshotLayerContent(ld *layerData, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
 	if len(ld.content) == 0 {
 		return nil
 	}
 
-	out := make(map[string][]byte, len(ld.content))
+	out := make(map[string]*snapshot.BodyRef, len(ld.content))
 	for ver, b := range ld.content {
-		out[strconv.Itoa(ver)] = bytes.Clone(b)
+		out[strconv.Itoa(ver)] = bodies.Ref(b)
 	}
 
 	return out
@@ -251,7 +259,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Unlock()
 
 	for name, ls := range snap.Layers {
-		ld, err := restoreLayerData(ls)
+		ld, err := restoreLayerData(seg, ls)
 		if err != nil {
 			return err
 		}
@@ -278,7 +286,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 // version store, the monotonic version counter, and any per-version resource
 // policies (skipping a policy entry whose key isn't a valid version number,
 // snapshot JSON tampered with out of band, never produced by Snapshot itself).
-func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
+func restoreLayerData(seg snapshot.Segment, ls *layerSnapshot) (*layerData, error) {
 	ld := &layerData{versions: memstore.New[*driver.LayerVersion](), nextVer: ls.NextVer}
 
 	if len(ls.Versions) > 0 {
@@ -287,7 +295,12 @@ func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
 		}
 	}
 
-	ld.content = restoreLayerContent(ls.Content)
+	content, err := restoreLayerContent(seg, ls.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	ld.content = content
 
 	if len(ls.Permissions) == 0 {
 		return ld, nil
@@ -307,23 +320,28 @@ func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
 	return ld, nil
 }
 
-func restoreLayerContent(in map[string][]byte) map[int][]byte {
+func restoreLayerContent(seg snapshot.Segment, in map[string]*snapshot.BodyRef) (map[int]memstore.Body, error) {
 	if len(in) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	out := make(map[int][]byte, len(in))
+	out := make(map[int]memstore.Body, len(in))
 
-	for verStr, b := range in {
+	for verStr, ref := range in {
 		ver, err := strconv.Atoi(verStr)
 		if err != nil {
 			continue
 		}
 
-		out[ver] = b
+		body, _, err := seg.Body(*ref)
+		if err != nil {
+			return nil, fmt.Errorf("lambda: restore layer version %d: %w", ver, err)
+		}
+
+		out[ver] = body
 	}
 
-	return out
+	return out, nil
 }
 
 func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {

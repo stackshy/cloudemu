@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -265,23 +266,23 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), inMemory)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), inMemory, info.Size)
 	if err != nil {
 		return nil, err
 	}
 
-	return &driver.Object{Info: info, Data: cloneBytes(data)}, nil
+	return &driver.Object{Info: info, Data: data}, nil
 }
 
 // versionRecord returns a stored version's info and its bytes when they are on
 // the heap.
-func (m *Mock) versionRecord(bucket, key, versionID string) (driver.ObjectInfo, []byte, error) {
+func (m *Mock) versionRecord(bucket, key, versionID string) (driver.ObjectInfo, memstore.Body, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, err := m.findVersionLocked(bucket, key, versionID)
 	if err != nil {
-		return driver.ObjectInfo{}, nil, err
+		return driver.ObjectInfo{}, memstore.Body{}, err
 	}
 
 	return infoOfVersion(key, v), v.data, nil

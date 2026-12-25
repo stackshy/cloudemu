@@ -223,7 +223,7 @@ type layerData struct {
 	permissions map[int]*layerVersionPolicy
 	// content holds each version's zip bytes, so a function that imports the
 	// layer gets its files and its real CodeSize.
-	content map[int][]byte
+	content map[int]memstore.Body
 }
 
 // layerVersionPolicy is one layer version's resource-based policy: the set of

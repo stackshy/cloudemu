@@ -1,0 +1,204 @@
+package memstore
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"sync"
+)
+
+// PageChunkSize is the most bytes an edit (WriteAt, Zero, Append) puts in one
+// chunk, so a small write copies one chunk and not the whole object.
+const PageChunkSize = 4 << 20
+
+// Chunk is a run of bytes that never changes. Bodies share chunks, and a
+// saved state holds each distinct chunk once, under its digest.
+type Chunk struct {
+	data   []byte
+	digest func() string // hashes data on the first call and keeps the result
+}
+
+// newChunk returns a chunk of data, which the caller gives up.
+func newChunk(data []byte) *Chunk {
+	return &Chunk{data: data, digest: sync.OnceValue(func() string {
+		sum := sha256.Sum256(data)
+
+		return hex.EncodeToString(sum[:])
+	})}
+}
+
+// Len returns the number of bytes.
+func (c *Chunk) Len() int { return len(c.data) }
+
+// Digest returns the hex SHA-256 of the bytes. It is computed on first need
+// and kept.
+func (c *Chunk) Digest() string { return c.digest() }
+
+// MarshalJSON writes the bytes as a base64 string.
+func (c *Chunk) MarshalJSON() ([]byte, error) { return json.Marshal(c.data) }
+
+// UnmarshalJSON reads what MarshalJSON wrote. It is for a new Chunk only.
+func (c *Chunk) UnmarshalJSON(b []byte) error {
+	var data []byte
+	if err := json.Unmarshal(b, &data); err != nil {
+		return err
+	}
+
+	*c = *newChunk(data)
+
+	return nil
+}
+
+// Body is the content of an object as immutable chunks. It is a value: an edit
+// returns a new Body and leaves every Body and chunk that exists as it is, so
+// a copy of the struct is a snapshot of the content. The zero Body is empty.
+type Body struct {
+	chunks []*Chunk
+	size   int64
+}
+
+// NewBody returns a Body holding a copy of b in one chunk.
+func NewBody(b []byte) Body {
+	if len(b) == 0 {
+		return Body{}
+	}
+
+	return BodyFromChunks([]*Chunk{newChunk(slices.Clone(b))})
+}
+
+// BodyFromChunks returns the Body made of cs in order.
+func BodyFromChunks(cs []*Chunk) Body {
+	b := Body{chunks: cs}
+	for _, c := range cs {
+		b.size += int64(len(c.data))
+	}
+
+	return b
+}
+
+// Len returns the number of bytes.
+func (b Body) Len() int64 { return b.size }
+
+// Bytes returns a copy of the content, never nil.
+func (b Body) Bytes() []byte {
+	out := make([]byte, 0, b.size)
+	for _, c := range b.chunks {
+		out = append(out, c.data...)
+	}
+
+	return out
+}
+
+// Chunks returns the chunks in order. They are shared and read-only.
+func (b Body) Chunks() []*Chunk { return slices.Clone(b.chunks) }
+
+// WriteAt returns b with p written at off, growing it with zeros when the
+// write ends past the end. Only the chunks the write touches are copied.
+func (b Body) WriteAt(p []byte, off int64) Body {
+	return b.edit(off, int64(len(p)), func(dst []byte, at int64) *Chunk {
+		out := slices.Clone(dst)
+		skip := max(off-at, 0)
+		copy(out[skip:], p[max(at-off, 0):])
+
+		return newChunk(out)
+	})
+}
+
+// Zero returns b with n bytes at off set to zero, growing it when the range
+// ends past the end.
+func (b Body) Zero(off, n int64) Body {
+	var blank *Chunk // every whole piece the range covers is this one chunk
+
+	return b.edit(off, n, func(dst []byte, at int64) *Chunk {
+		size := int64(len(dst))
+		if at >= off && at+size <= off+n {
+			if blank == nil || int64(blank.Len()) != size {
+				blank = newChunk(make([]byte, size))
+			}
+
+			return blank
+		}
+
+		out := slices.Clone(dst)
+		clear(out[max(off-at, 0):min(off+n-at, size)])
+
+		return newChunk(out)
+	})
+}
+
+// Append returns b with a copy of p at the end. It joins p with a small last
+// chunk, so many small appends do not make many small chunks.
+func (b Body) Append(p []byte) Body {
+	if len(p) == 0 {
+		return b
+	}
+
+	cs := slices.Clone(b.chunks)
+
+	if n := len(cs); n > 0 && cs[n-1].Len()+len(p) <= PageChunkSize {
+		cs[n-1] = newChunk(slices.Concat(cs[n-1].data, p))
+	} else {
+		cs = append(cs, newChunk(slices.Clone(p)))
+	}
+
+	return Body{chunks: cs, size: b.size + int64(len(p))}
+}
+
+// edit returns b, grown to hold [off, off+n), with every piece that overlaps
+// the range replaced by repl(piece, offset of the piece). Chunks outside the
+// range are kept, and a touched chunk is first cut into pieces of at most
+// PageChunkSize that share its bytes.
+func (b Body) edit(off, n int64, repl func(piece []byte, at int64) *Chunk) Body {
+	if n <= 0 {
+		return b
+	}
+
+	out := Body{chunks: make([]*Chunk, 0, len(b.chunks)+1), size: max(b.size, off+n)}
+
+	var at int64
+
+	for _, c := range b.grown(off + n) {
+		end := at + int64(len(c.data))
+		if end <= off || at >= off+n {
+			out.chunks = append(out.chunks, c)
+			at = end
+
+			continue
+		}
+
+		for piece := range slices.Chunk(c.data, PageChunkSize) {
+			next := at + int64(len(piece))
+			if next <= off || at >= off+n {
+				out.chunks = append(out.chunks, newChunk(piece))
+			} else {
+				out.chunks = append(out.chunks, repl(piece, at))
+			}
+
+			at = next
+		}
+	}
+
+	return out
+}
+
+// grown returns b's chunks followed by enough zero chunks to reach size.
+func (b Body) grown(size int64) []*Chunk {
+	missing := size - b.size
+	if missing <= 0 {
+		return b.chunks
+	}
+
+	cs := slices.Clone(b.chunks)
+	blank := newChunk(make([]byte, min(missing, PageChunkSize)))
+
+	for ; missing >= int64(blank.Len()); missing -= int64(blank.Len()) {
+		cs = append(cs, blank)
+	}
+
+	if missing > 0 {
+		cs = append(cs, newChunk(make([]byte, missing)))
+	}
+
+	return cs
+}

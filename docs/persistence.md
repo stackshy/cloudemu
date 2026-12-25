@@ -61,7 +61,8 @@ docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest 
 
 By default the snapshot includes object bodies (an S3 object comes back with
 its contents). `--persist-metadata-only` keeps only the resource structure for a
-smaller file; restored objects then come back as zero-byte keys until re-uploaded.
+smaller file; restored objects then come back empty until re-uploaded: size 0, with
+the ETag and checksums of an empty object, in HEAD, GET and lists alike.
 Databricks DBFS files and workspace notebooks and files come back empty the same way.
 
 ### Save strategy (`--persist-strategy`, `--persist-interval`)
@@ -110,7 +111,7 @@ Details:
   default, so an S3 object survives a crash with its contents instead of coming
   back as an empty key. LocalStack behaves the same way. Pass
   `--persist-metadata-only` to leave bodies out of every save for a smaller, faster
-  snapshot; restored objects then come back as zero-byte keys until re-uploaded.
+  snapshot; restored objects then come back empty until re-uploaded.
 
 ### A state file serve cannot read or write
 
@@ -288,6 +289,12 @@ providers.
 
 ## Notes
 
+- Object bodies (S3, Cloud Storage, Azure blobs, OCI objects, ECR layers,
+  CodeArtifact assets, Lambda layer zips) are not in the state of their service.
+  The state names each body by the SHA-256 of its chunks, and the top-level
+  `bodies` map of the file holds every distinct chunk once, so the same content
+  stored in ten objects, or in two clouds, takes the room of one. A restore checks
+  every chunk against its name and fails when one is missing or damaged.
 - A build reads one format and never converts an older one. A state file written
   by an older build (schema 5 or earlier) stops `serve --persist` at start:
   `state file <path>: written by an older build (schema 5); this build reads

@@ -76,7 +76,7 @@ type uploadSession struct {
 	// session. A completed upload is stored only while it is still the blob
 	// store of the live repository of that name, so a delete and re-create in
 	// between cannot receive it. Clones of the repository share it.
-	blobs *memstore.Store[[]byte] //clonegen:share
+	blobs *memstore.Store[memstore.Body] //clonegen:share
 	// buf only grows by append under the uploads store's lock, so clones may
 	// share it: a holder of an older clone never reads past its own length.
 	buf       []byte //clonegen:share
@@ -127,27 +127,35 @@ func (m *Mock) StatBlob(_ context.Context, repository, digest string) (int64, er
 	return int64(len(data)), nil
 }
 
-// GetBlob returns the bytes of a layer stored in repository. The returned
-// slice is shared with the store and must not be modified.
+// GetBlob returns a copy of the bytes of a layer stored in repository.
 func (m *Mock) GetBlob(_ context.Context, repository, digest string) ([]byte, error) {
 	return m.blob(repository, digest)
 }
 
 func (m *Mock) blob(repository, digest string) ([]byte, error) {
+	body, err := m.blobBody(repository, digest)
+	if err != nil {
+		return nil, err
+	}
+
+	return body.Bytes(), nil
+}
+
+func (m *Mock) blobBody(repository, digest string) (memstore.Body, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	rd, err := m.repoLocked(repository)
 	if err != nil {
-		return nil, err
+		return memstore.Body{}, err
 	}
 
-	data, ok := rd.blobs.Get(digest)
+	body, ok := rd.blobs.Get(digest)
 	if !ok {
-		return nil, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, repository)
+		return memstore.Body{}, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, repository)
 	}
 
-	return data, nil
+	return body, nil
 }
 
 // MissingBlobs returns the digests, in order, that repository does not hold. A
@@ -190,14 +198,14 @@ func (m *Mock) MountBlob(_ context.Context, repository, from, digest string) (in
 		return 0, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, from)
 	}
 
-	data, ok := src.blobs.Get(digest)
+	body, ok := src.blobs.Get(digest)
 	if !ok {
 		return 0, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, from)
 	}
 
-	rd.blobs.Set(digest, data)
+	rd.blobs.Set(digest, body)
 
-	return int64(len(data)), nil
+	return body.Len(), nil
 }
 
 // PutBlob stores data as a layer of repository in one step (a monolithic
@@ -215,7 +223,7 @@ func (m *Mock) PutBlob(_ context.Context, repository, digest string, data []byte
 		return 0, err
 	}
 
-	rd.blobs.Set(digest, data)
+	rd.blobs.Set(digest, memstore.NewBody(data))
 
 	return int64(len(data)), nil
 }
@@ -324,7 +332,7 @@ func (m *Mock) CompleteLayerUpload(_ context.Context, repository, uploadID, dige
 		return 0, uploadNotFound(uploadID, repository)
 	}
 
-	s.blobs.Set(digest, full)
+	s.blobs.Set(digest, memstore.NewBody(full))
 
 	return int64(len(full)), nil
 }
@@ -453,8 +461,8 @@ func uploadNotFound(uploadID, repository string) error {
 }
 
 // newBlobStore returns an empty per-repository layer store.
-func newBlobStore() *memstore.Store[[]byte] {
-	return memstore.New[[]byte]()
+func newBlobStore() *memstore.Store[memstore.Body] {
+	return memstore.New[memstore.Body]()
 }
 
 // newPresignKey generates a random HMAC key for signing layer download URLs.

@@ -461,8 +461,8 @@ const (
 )
 
 // persistMetadataOnly is P15: with --persist-metadata-only the bucket and the
-// object's metadata come back after a restart, and the body is left out, as
-// docs/persistence.md says.
+// object's metadata come back after a restart, and the object is empty, with
+// the ETag of an empty object, as docs/persistence.md says.
 func persistMetadataOnly(t *testing.T, on servetest.Option) error {
 	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-metadata-only"))
@@ -487,11 +487,11 @@ func persistMetadataOnly(t *testing.T, on servetest.Option) error {
 		return fmt.Errorf("object metadata after the restart: %w", err)
 	}
 
-	if aws.ToString(after.ETag) != aws.ToString(before.ETag) || aws.ToString(after.ContentType) != aws.ToString(before.ContentType) ||
+	if aws.ToString(after.ETag) != emptyBodyETag || aws.ToString(after.ContentType) != aws.ToString(before.ContentType) ||
 		after.Metadata["owner"] != before.Metadata["owner"] {
 		return fmt.Errorf("%w: object metadata %s %s %v, want %s %s %v", errMismatch,
 			aws.ToString(after.ETag), aws.ToString(after.ContentType), after.Metadata,
-			aws.ToString(before.ETag), aws.ToString(before.ContentType), before.Metadata)
+			emptyBodyETag, aws.ToString(before.ContentType), before.Metadata)
 	}
 
 	body, err := s3ObjectBody(ctx, inst, p15Bucket, p15Key)

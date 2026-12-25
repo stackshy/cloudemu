@@ -70,6 +70,10 @@ type Snapshot struct {
 	// a k8s-less snapshot and must attach/restore this field itself if it wires a
 	// data plane. Left nil (omitted) when no Kubernetes data plane is running.
 	Kubernetes json.RawMessage `json:"kubernetes,omitempty"`
+
+	// Bodies holds the object bodies of every service by digest. Two objects
+	// with the same content, in one cloud or two, share one entry.
+	Bodies snapshot.BodyTable `json:"bodies,omitempty"`
 }
 
 // Meta is optional descriptive header for a named snapshot (the auto
@@ -92,14 +96,17 @@ type ProviderState struct {
 	// counter-minted id in Services. Restore moves the counter past it, so a
 	// resource created after the restore never reuses a restored id.
 	IDCounter uint64 `json:"idCounter,omitempty"`
+
+	// Bodies holds the object bodies of a state from Export. ExportAll leaves
+	// it empty: a Snapshot has one table for all its providers.
+	Bodies snapshot.BodyTable `json:"bodies,omitempty"`
 }
 
 // Options controls what Export captures.
 type Options struct {
-	// IncludeAssets includes large object bodies (e.g. S3 object bytes). When
-	// false (the default) the snapshot is metadata-only, which keeps the file
-	// small. The flag is threaded to each service's Snapshot, so a service that
-	// distinguishes metadata from bulk bytes honors it.
+	// IncludeAssets includes object bodies (e.g. S3 object bytes). When false
+	// (the default) the snapshot is metadata-only, which keeps the file small:
+	// its objects restore empty, with size 0.
 	IncludeAssets bool
 }
 
@@ -107,10 +114,13 @@ type Options struct {
 // It is the whole-emulator core shared by the persist-on-stop path and the
 // snapshot admin endpoint. Each provider's value is its SnapshotServices() map.
 func ExportAll(ctx context.Context, targets map[string]Services, opts Options) (Snapshot, error) {
-	snap := Snapshot{Format: Format, FormatVersion: FormatVersion, Providers: make(map[string]ProviderState, len(targets))}
+	snap := Snapshot{
+		Format: Format, FormatVersion: FormatVersion,
+		Providers: make(map[string]ProviderState, len(targets)), Bodies: snapshot.BodyTable{},
+	}
 
 	for name := range targets {
-		ps, err := Export(ctx, targets[name], opts)
+		ps, err := exportServices(ctx, targets[name], opts, snap.Bodies)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf("export %s: %w", name, err)
 		}
@@ -164,7 +174,13 @@ func RestoreAllWithFactory(
 		}
 
 		ps := snap.Providers[name]
-		if err := restoreServices(ctx, svcs, &ps); err != nil {
+
+		bodies := snap.Bodies
+		if ps.Bodies != nil {
+			bodies = ps.Bodies
+		}
+
+		if err := restoreServices(ctx, svcs, &ps, bodies); err != nil {
 			return fmt.Errorf("restore %s: %w", name, err)
 		}
 	}
@@ -176,6 +192,20 @@ func RestoreAllWithFactory(
 // identity-preserving self-snapshot, keyed by service name under
 // ProviderState.Services. Keys are visited in sorted order for stable output.
 func Export(ctx context.Context, services Services, opts Options) (ProviderState, error) {
+	bodies := snapshot.BodyTable{}
+
+	ps, err := exportServices(ctx, services, opts, bodies)
+	if err != nil {
+		return ProviderState{}, err
+	}
+
+	ps.Bodies = bodies
+
+	return ps, nil
+}
+
+// exportServices is Export with the object bodies put in bodies.
+func exportServices(ctx context.Context, services Services, opts Options, bodies snapshot.BodyTable) (ProviderState, error) {
 	ps := ProviderState{Services: map[string]json.RawMessage{}}
 
 	for _, name := range sortedKeys(services) {
@@ -189,7 +219,7 @@ func Export(ctx context.Context, services Services, opts Options) (ProviderState
 			return ProviderState{}, fmt.Errorf("snapshot %s: %w", name, err)
 		}
 
-		seg, err := snapshot.Encode(ctx, f)
+		seg, err := snapshot.Encode(ctx, f, bodies)
 		if err != nil {
 			return ProviderState{}, fmt.Errorf("encode %s: %w", name, err)
 		}
@@ -218,12 +248,13 @@ func Export(ctx context.Context, services Services, opts Options) (ProviderState
 func Restore(ctx context.Context, services Services, ps *ProviderState) error {
 	idgen.AdvanceTo(ps.IDCounter)
 
-	return restoreServices(ctx, services, ps)
+	return restoreServices(ctx, services, ps, ps.Bodies)
 }
 
 // restoreServices is Restore without the id counter step, for RestoreAll which
-// advances the counter for every provider up front.
-func restoreServices(ctx context.Context, services Services, ps *ProviderState) error {
+// advances the counter for every provider up front. bodies holds the object
+// bodies of the services.
+func restoreServices(ctx context.Context, services Services, ps *ProviderState, bodies snapshot.BodyTable) error {
 	names := make([]string, 0, len(ps.Services))
 	for name := range ps.Services {
 		names = append(names, name)
@@ -247,7 +278,7 @@ func restoreServices(ctx context.Context, services Services, ps *ProviderState) 
 			continue
 		}
 
-		if err := s.Restore(ctx, snapshot.Segment{State: ps.Services[name]}); err != nil {
+		if err := s.Restore(ctx, snapshot.Segment{State: ps.Services[name], Bodies: bodies}); err != nil {
 			return fmt.Errorf("restore %s: %w", name, err)
 		}
 	}

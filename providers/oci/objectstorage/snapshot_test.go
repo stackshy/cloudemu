@@ -104,8 +104,8 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	require.Error(t, err, "the restored retention rule still holds the object")
 }
 
-// A metadata-only snapshot keeps every identity and size but drops the bodies,
-// which is the persist default.
+// A metadata-only snapshot keeps every object but not its bytes, which is the
+// persist default. The object comes back empty, and its size says so.
 func TestSnapshotWithoutAssets(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
@@ -122,12 +122,16 @@ func TestSnapshotWithoutAssets(t *testing.T) {
 
 	head, err := dst.HeadObject(ctx, testBucket, "k")
 	require.NoError(t, err)
-	assert.Equal(t, int64(5), head.Size, "the size survives without the bytes")
+	assert.Zero(t, head.Size)
+
+	got, err := dst.GetObject(ctx, testBucket, "k")
+	require.NoError(t, err)
+	assert.Empty(t, got.Data)
 
 	list, err := dst.ListObjects(ctx, testBucket, driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, list.Objects, 1)
-	assert.Equal(t, int64(5), list.Objects[0].Size)
+	assert.Zero(t, list.Objects[0].Size)
 }
 
 func TestRestoreRejectsMalformedSnapshot(t *testing.T) {

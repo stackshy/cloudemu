@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
 var (
@@ -13,7 +15,8 @@ var (
 
 // Encoder collects what one Frozen writes.
 type Encoder struct {
-	state json.RawMessage
+	state  json.RawMessage
+	bodies BodyTable
 }
 
 // State marshals v as the service's state.
@@ -32,9 +35,20 @@ func (e *Encoder) State(v any) error {
 	return nil
 }
 
-// Encode runs f and returns the segment it wrote.
-func Encode(ctx context.Context, f Frozen) (Segment, error) {
-	var e Encoder
+// Body puts b's chunks in the snapshot's body table, unless they are there
+// already.
+func (e *Encoder) Body(b memstore.Body) {
+	for _, c := range b.Chunks() {
+		if _, ok := e.bodies[c.Digest()]; !ok {
+			e.bodies[c.Digest()] = c
+		}
+	}
+}
+
+// Encode runs f and returns the segment it wrote. The bodies of the segment go
+// to bodies, which every service of a snapshot shares.
+func Encode(ctx context.Context, f Frozen, bodies BodyTable) (Segment, error) {
+	e := Encoder{bodies: bodies}
 	if err := f.Encode(ctx, &e); err != nil {
 		return Segment{}, err
 	}
@@ -43,7 +57,7 @@ func Encode(ctx context.Context, f Frozen) (Segment, error) {
 		return Segment{}, errNoState
 	}
 
-	return Segment{State: e.state}, nil
+	return Segment{State: e.state, Bodies: bodies}, nil
 }
 
 // marshal encodes v. A RawMessage is JSON already, so it is not encoded again.

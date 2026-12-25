@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
@@ -127,7 +128,7 @@ func (m *Mock) CommitBlockList(
 			return nil, err
 		}
 	} else {
-		obj.Data = data
+		obj.Data = memstore.NewBody(data)
 	}
 
 	m.carryOverLease(ctr, blob, obj)
@@ -343,7 +344,7 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 
 	obj.mu.Lock()
 	snap := &blobObject{
-		Key: obj.Key, Data: append([]byte(nil), obj.Data...), Size: obj.Size,
+		Key: obj.Key, Data: obj.Data, Size: obj.Size,
 		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
 		Metadata: maps.Clone(obj.Metadata), BlobType: obj.BlobType, AccessTier: obj.AccessTier,
 		ContentEncoding: obj.ContentEncoding, ContentLanguage: obj.ContentLanguage,
@@ -369,7 +370,7 @@ func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot stri
 		return nil, cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
 	}
 
-	return &driver.Object{Info: objectInfo(snap), Data: append([]byte(nil), snap.Data...)}, nil
+	return &driver.Object{Info: objectInfo(snap), Data: snap.Data.Bytes()}, nil
 }
 
 // snapshotKey namespaces a snapshot by its blob so distinct blobs don't collide.
@@ -397,7 +398,7 @@ func (m *Mock) CreateAppendBlob(
 	}
 
 	obj := &blobObject{
-		Key: blob, Data: []byte{}, Size: 0, ContentType: contentType,
+		Key: blob, ContentType: contentType,
 		LastModified: m.opts.Clock.Now().UTC().Format(blobTimeFormat),
 		Metadata:     maps.Clone(metadata), BlobType: blobTypeAppend,
 	}
@@ -448,8 +449,8 @@ func (m *Mock) AppendBlockWithConditions(
 	}
 
 	offset = obj.Size
-	obj.Data = append(obj.Data, data...)
-	obj.Size = int64(len(obj.Data))
+	obj.Data = obj.Data.Append(data)
+	obj.Size = obj.Data.Len()
 	obj.appendBlocks++
 	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
 	obj.ETag = computeBlobETag(obj)
@@ -523,10 +524,15 @@ func (m *Mock) getBlobObject(container, blob string) (*blobObject, error) {
 
 // computeBlobETag derives an ETag from a blob's content and mutable system
 // state, so a metadata/property/append update yields a changed ETag (as real
-// Azure does) while a pure content write stays sha256(content)-derived.
+// Azure does). The content goes in as its chunk digests, which are kept, so a
+// page write to a large blob hashes the pages' chunk and not the whole blob.
 func computeBlobETag(obj *blobObject) string {
 	h := sha256.New()
-	h.Write(obj.Data)
+
+	for _, c := range obj.Data.Chunks() {
+		h.Write([]byte(c.Digest()))
+	}
+
 	fmt.Fprintf(h, "\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s",
 		obj.BlobType, obj.ContentType, obj.ContentEncoding,
 		obj.ContentLanguage, obj.ContentDisposition, obj.CacheControl)

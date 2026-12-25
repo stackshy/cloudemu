@@ -49,12 +49,11 @@ type bucketSnapshot struct {
 	Retention           []*retentionSnapshot          `json:"retention,omitempty"`
 }
 
-// objectSnapshot is a current object. Data is omitted in a metadata-only
-// (IncludeBodies=false) snapshot; Size is kept independently so Head and List
-// stay correct without it.
+// objectSnapshot is a current object. Body is nil when the StorageEngine holds
+// the bytes; Size is then the size of the object.
 type objectSnapshot struct {
 	Name         string            `json:"name"`
-	Data         []byte            `json:"data,omitempty"`
+	Body         *snapshot.BodyRef `json:"body,omitempty"`
 	Size         int64             `json:"size"`
 	ContentType  string            `json:"contentType,omitempty"`
 	ContentMD5   string            `json:"contentMd5,omitempty"`
@@ -71,7 +70,7 @@ type objectSnapshot struct {
 // fields mirror the unexported objectVersion, which json.Marshal cannot see.
 type versionSnapshot struct {
 	VersionID    string            `json:"versionId"`
-	Data         []byte            `json:"data,omitempty"`
+	Body         *snapshot.BodyRef `json:"body,omitempty"`
 	Size         int64             `json:"size"`
 	ContentType  string            `json:"contentType,omitempty"`
 	ContentMD5   string            `json:"contentMd5,omitempty"`
@@ -107,8 +106,8 @@ type retentionSnapshot struct {
 	ETag           string             `json:"etag,omitempty"`
 }
 
-// Snapshot captures every bucket's state as JSON. When IncludeBodies is false
-// the object and version bytes are omitted, mirroring the persist default that
+// Snapshot captures every bucket's state. When IncludeBodies is false the
+// object and version bytes are left out, mirroring the persist default that
 // keeps snapshot files small.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
@@ -116,14 +115,16 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 
 	snap := storageSnapshot{Buckets: make(map[string]*bucketSnapshot, m.buckets.Len())}
 
+	bodies := &snapshot.Bodies{Options: o}
+
 	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, o.IncludeBodies)
+		snap.Buckets[name] = snapshotBucket(bkt, bodies)
 	}
 
-	return snapshot.Encoded(snap)
+	return bodies.Frozen(snap), nil
 }
 
-func snapshotBucket(bkt *bucketData, includeAssets bool) *bucketSnapshot {
+func snapshotBucket(bkt *bucketData, bodies *snapshot.Bodies) *bucketSnapshot {
 	bs := &bucketSnapshot{
 		ID: bkt.ID, Name: bkt.Name, CompartmentID: bkt.CompartmentID, CreatedBy: bkt.CreatedBy,
 		TimeCreated: bkt.TimeCreated, ETag: bkt.ETag, PublicAccessType: bkt.PublicAccessType,
@@ -136,21 +137,21 @@ func snapshotBucket(bkt *bucketData, includeAssets bool) *bucketSnapshot {
 
 	for name, obj := range bkt.objects.All() {
 		bs.Objects[name] = &objectSnapshot{
-			Name: obj.Name, Data: assetBytes(obj.Data, includeAssets), Size: obj.Size,
+			Name: obj.Name, Body: bodyRef(bodies, obj.Data, obj.Size), Size: obj.Size,
 			ContentType: obj.ContentType, ContentMD5: obj.ContentMD5, MultipartMD5: obj.MultipartMD5, ETag: obj.ETag,
 			TimeCreated: obj.TimeCreated, TimeModified: obj.TimeModified,
 			Metadata: obj.Metadata, StorageTier: obj.StorageTier, VersionID: obj.VersionID,
 		}
 	}
 
-	snapshotVersions(bkt, bs, includeAssets)
+	snapshotVersions(bkt, bs, bodies)
 	snapshotPARs(bkt, bs)
 	snapshotRetention(bkt, bs)
 
 	return bs
 }
 
-func snapshotVersions(bkt *bucketData, bs *bucketSnapshot, includeAssets bool) {
+func snapshotVersions(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bodies) {
 	if len(bkt.versions) == 0 {
 		return
 	}
@@ -162,7 +163,7 @@ func snapshotVersions(bkt *bucketData, bs *bucketSnapshot, includeAssets bool) {
 
 		for _, v := range chain {
 			out = append(out, &versionSnapshot{
-				VersionID: v.versionID, Data: assetBytes(v.data, includeAssets), Size: v.size,
+				VersionID: v.versionID, Body: bodyRef(bodies, v.data, v.size), Size: v.size,
 				ContentType: v.contentType, ContentMD5: v.contentMD5, MultipartMD5: v.multipartMD5, ETag: v.etag,
 				TimeModified: v.timeModified, Metadata: v.metadata,
 				StorageTier: v.storageTier, DeleteMarker: v.deleteMarker,
@@ -221,14 +222,14 @@ func snapshotRetention(bkt *bucketData, bs *bucketSnapshot) {
 	}
 }
 
-// assetBytes returns data only when assets are included, so a metadata-only
-// snapshot omits object and version bodies.
-func assetBytes(data []byte, includeAssets bool) []byte {
-	if !includeAssets {
+// bodyRef returns the ref of an object's bytes, or nil when the StorageEngine
+// holds them.
+func bodyRef(bodies *snapshot.Bodies, data memstore.Body, size int64) *snapshot.BodyRef {
+	if data.Len() != size {
 		return nil
 	}
 
-	return data
+	return bodies.Ref(data)
 }
 
 // Restore rebuilds every bucket under its original name, with its objects,
@@ -243,13 +244,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	defer m.mu.Unlock()
 
 	for name, bs := range snap.Buckets {
-		m.buckets.Set(name, restoreBucket(bs, m.namespace))
+		bkt, err := restoreBucket(seg, bs, m.namespace)
+		if err != nil {
+			return fmt.Errorf("objectstorage: bucket %s: %w", name, err)
+		}
+
+		m.buckets.Set(name, bkt)
 	}
 
 	return nil
 }
 
-func restoreBucket(bs *bucketSnapshot, namespace string) *bucketData {
+func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string) (*bucketData, error) {
 	bkt := &bucketData{
 		ID: bs.ID, Name: bs.Name, Namespace: namespace, CompartmentID: bs.CompartmentID,
 		CreatedBy: bs.CreatedBy, TimeCreated: bs.TimeCreated, ETag: bs.ETag,
@@ -265,24 +271,58 @@ func restoreBucket(bs *bucketSnapshot, namespace string) *bucketData {
 	}
 
 	for name, os := range bs.Objects {
+		c, err := restoreContent(seg, os.Body, content{size: os.Size, md5: os.ContentMD5, multipartMD5: os.MultipartMD5})
+		if err != nil {
+			return nil, fmt.Errorf("object %s: %w", name, err)
+		}
+
 		bkt.objects.Set(name, &objectData{
-			Name: os.Name, Data: os.Data, Size: os.Size, ContentType: os.ContentType,
-			ContentMD5: os.ContentMD5, MultipartMD5: os.MultipartMD5, ETag: os.ETag, TimeCreated: os.TimeCreated,
+			Name: os.Name, Data: c.body, Size: c.size, ContentType: os.ContentType,
+			ContentMD5: c.md5, MultipartMD5: c.multipartMD5, ETag: os.ETag, TimeCreated: os.TimeCreated,
 			TimeModified: os.TimeModified, Metadata: os.Metadata,
 			StorageTier: os.StorageTier, VersionID: os.VersionID,
 		})
 	}
 
-	restoreVersions(bkt, bs)
+	if err := restoreVersions(seg, bkt, bs); err != nil {
+		return nil, err
+	}
+
 	restorePARs(bkt, bs)
 	restoreRetention(bkt, bs)
 
-	return bkt
+	return bkt, nil
 }
 
-func restoreVersions(bkt *bucketData, bs *bucketSnapshot) {
+// content is the bytes of a restored object with the values computed from them.
+type content struct {
+	body         memstore.Body
+	size         int64
+	md5          string
+	multipartMD5 string
+}
+
+// restoreContent returns saved with the bytes ref names. An object whose bytes
+// were left out of the snapshot comes back empty, with the MD5 of no bytes; one
+// whose bytes the StorageEngine holds keeps its size.
+func restoreContent(seg snapshot.Segment, ref *snapshot.BodyRef, saved content) (content, error) {
+	if ref == nil {
+		return saved, nil
+	}
+
+	body, omitted, err := seg.Body(*ref)
+	if omitted {
+		return content{md5: contentMD5(nil)}, nil
+	}
+
+	saved.body, saved.size = body, body.Len()
+
+	return saved, err
+}
+
+func restoreVersions(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) error {
 	if len(bs.Versions) == 0 {
-		return
+		return nil
 	}
 
 	bkt.versions = make(map[string][]*objectVersion, len(bs.Versions))
@@ -291,15 +331,22 @@ func restoreVersions(bkt *bucketData, bs *bucketSnapshot) {
 		out := make([]*objectVersion, 0, len(chain))
 
 		for _, v := range chain {
+			c, err := restoreContent(seg, v.Body, content{size: v.Size, md5: v.ContentMD5, multipartMD5: v.MultipartMD5})
+			if err != nil {
+				return fmt.Errorf("object %s version %s: %w", name, v.VersionID, err)
+			}
+
 			out = append(out, &objectVersion{
-				versionID: v.VersionID, data: v.Data, size: v.Size, contentType: v.ContentType,
-				contentMD5: v.ContentMD5, multipartMD5: v.MultipartMD5, etag: v.ETag, timeModified: v.TimeModified,
+				versionID: v.VersionID, data: c.body, size: c.size, contentType: v.ContentType,
+				contentMD5: c.md5, multipartMD5: c.multipartMD5, etag: v.ETag, timeModified: v.TimeModified,
 				metadata: v.Metadata, storageTier: v.StorageTier, deleteMarker: v.DeleteMarker,
 			})
 		}
 
 		bkt.versions[name] = out
 	}
+
+	return nil
 }
 
 func restorePARs(bkt *bucketData, bs *bucketSnapshot) {

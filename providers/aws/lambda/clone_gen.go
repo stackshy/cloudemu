@@ -40,10 +40,6 @@ func (x *layerData) Clone() *layerData {
 		c.permissions[k1] = v2
 	}
 	c.content = maps.Clone(c.content)
-	for k4, v5 := range c.content {
-		v5 = slices.Clone(v5)
-		c.content[k4] = v5
-	}
 
 	return &c
 }
