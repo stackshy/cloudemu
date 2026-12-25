@@ -33,10 +33,12 @@ const (
 	jsonNull           = "null"
 )
 
-// kmsKeyNamePattern is the resource name of a Cloud KMS key. A key version is
-// not a key name.
+// kmsKeyNamePattern is the resource name of a Cloud KMS key. The project is a
+// project ID, with the domain prefix older ones have, or a project number; the
+// 6 character minimum of an ID is not enforced, so short local IDs work. A key
+// version is not a key name.
 var kmsKeyNamePattern = regexp.MustCompile(
-	`^projects/[^/]+/locations/[a-zA-Z0-9_-]{1,63}/keyRings/[a-zA-Z0-9_-]{1,63}/cryptoKeys/[a-zA-Z0-9_-]{1,63}$`)
+	`^projects/(?:(?:[a-z0-9][a-z0-9.-]*:)?[a-z](?:[a-z0-9-]{0,28}[a-z0-9])?|[0-9]+)/locations/[a-zA-Z0-9_-]{1,63}/keyRings/[a-zA-Z0-9_-]{1,63}/cryptoKeys/[a-zA-Z0-9_-]{1,63}$`)
 
 // ValidateEncryptionGCS checks the encryption settings of a bucket request
 // before any of the request is applied.

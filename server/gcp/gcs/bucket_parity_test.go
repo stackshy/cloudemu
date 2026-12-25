@@ -272,6 +272,11 @@ func TestDefaultKMSKeyNameValidation(t *testing.T) {
 		"bad character":  `"projects/p/locations/us/keyRings/r/cryptoKeys/k k"`,
 		"long key id":    `"projects/p/locations/us/keyRings/r/cryptoKeys/` + strings.Repeat("k", 64) + `"`,
 		"not a string":   `123`,
+		"project space":  `"projects/bad project/locations/us/keyRings/r/cryptoKeys/k"`,
+		"project case":   `"projects/Proj/locations/us/keyRings/r/cryptoKeys/k"`,
+		"project hyphen": `"projects/proj-/locations/us/keyRings/r/cryptoKeys/k"`,
+		"project length": `"projects/` + strings.Repeat("p", 31) + `/locations/us/keyRings/r/cryptoKeys/k"`,
+		"empty domain":   `"projects/:proj/locations/us/keyRings/r/cryptoKeys/k"`,
 	} {
 		body := `{"labels":{"a":"b"},"encryption":{"defaultKmsKeyName":` + key + `}}`
 
@@ -287,18 +292,22 @@ func TestDefaultKMSKeyNameValidation(t *testing.T) {
 		t.Errorf("a rejected update changed the bucket: %s", body)
 	}
 
-	code, body, _ := rawStatus(t, http.MethodPost, url+"/storage/v1/b?project=p",
-		`{"name":"kms-insert","encryption":{"defaultKmsKeyName":"not-a-kms-key"}}`, nil)
-	if code != http.StatusBadRequest {
-		t.Errorf("insert: got %d %s, want 400", code, body)
-	}
+	for _, key := range []string{"not-a-kms-key", "projects/bad project/locations/us/keyRings/r/cryptoKeys/k"} {
+		code, body, _ := rawStatus(t, http.MethodPost, url+"/storage/v1/b?project=p",
+			`{"name":"kms-insert","encryption":{"defaultKmsKeyName":"`+key+`"}}`, nil)
+		if code != http.StatusBadRequest {
+			t.Errorf("insert %q: got %d %s, want 400", key, code, body)
+		}
 
-	if code, _, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/kms-insert", "", nil); code != http.StatusNotFound {
-		t.Errorf("a rejected insert left the bucket behind: %d", code)
+		if code, _, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/kms-insert", "", nil); code != http.StatusNotFound {
+			t.Errorf("a rejected insert left the bucket behind: %d", code)
+		}
 	}
 
 	for _, key := range []string{
 		testKMSKey,
+		"projects/123456789012/locations/us/keyRings/r/cryptoKeys/k",
+		"projects/my-project-1/locations/global/keyRings/r/cryptoKeys/k",
 		"projects/example.com:proj/locations/us-east1/keyRings/My_Ring-1/cryptoKeys/" + strings.Repeat("K", 63),
 	} {
 		attrs, err := b.Update(ctx, storage.BucketAttrsToUpdate{Encryption: &storage.BucketEncryption{DefaultKMSKeyName: key}})
