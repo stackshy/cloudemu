@@ -2390,8 +2390,8 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 	})
 }
 
-// GetBucketConfig returns a stored configuration document, or NotFound when the
-// sub-resource was never configured.
+// GetBucketConfig returns a stored configuration document, or
+// driver.ErrNoBucketConfig when the sub-resource was never configured.
 func (m *Mock) GetBucketConfig(_ context.Context, bucket, name string) ([]byte, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -2400,7 +2400,7 @@ func (m *Mock) GetBucketConfig(_ context.Context, bucket, name string) ([]byte, 
 
 	body, ok := bkt.config.Load().rawConfigs[name]
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "no %s configuration for bucket %q", name, bucket)
+		return nil, driver.ErrNoBucketConfig
 	}
 
 	out := make([]byte, len(body))

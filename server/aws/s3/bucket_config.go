@@ -2,11 +2,13 @@ package s3
 
 import (
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // subLocation is the ?location sub-resource key (GetBucketLocation).
@@ -193,8 +195,7 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 	// (CreateBucketConfiguration.LocationConstraint); us-east-1 is the empty
 	// constraint. It is derived from bucket state, never a stored document.
 	if sub == subLocation {
-		if !h.bucketExists(r.Context(), bucket) {
-			writeError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist")
+		if !h.requireBucket(w, r, bucket) {
 			return
 		}
 
@@ -208,19 +209,54 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 		return
 	}
 
-	if h.rawConfig != nil {
-		if body, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, sub); err == nil {
-			if sub == subLifecycle {
-				w.Header().Set(transitionDefaultMinimumObjectSizeHeader, h.lifecycleTransitionMinSize(r, bucket))
-			}
-
-			writeRawBucketConfig(w, sub, body)
-
-			return
+	if h.rawConfig == nil {
+		if h.requireBucket(w, r, bucket) {
+			writeConfigDefault(w, sub)
 		}
+
+		return
 	}
 
-	writeConfigDefault(w, sub)
+	body, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, sub)
+
+	switch {
+	case errors.Is(err, driver.ErrNoBucketConfig):
+		writeConfigDefault(w, sub)
+	case err != nil:
+		writeErr(w, err)
+	default:
+		if sub == subLifecycle {
+			w.Header().Set(transitionDefaultMinimumObjectSizeHeader, h.lifecycleTransitionMinSize(r, bucket))
+		}
+
+		writeRawBucketConfig(w, sub, body)
+	}
+}
+
+// requireBucket answers 404 NoSuchBucket and returns false when the bucket does
+// not exist.
+func (h *Handler) requireBucket(w http.ResponseWriter, r *http.Request, bucket string) bool {
+	if h.bucketExists(r.Context(), bucket) {
+		return true
+	}
+
+	writeError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist")
+
+	return false
+}
+
+// getBucketACL answers GetBucketAcl with the canned ACL.
+func (h *Handler) getBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
+	if h.requireBucket(w, r, bucket) {
+		writeCannedACL(w)
+	}
+}
+
+// putBucketACL accepts PutBucketAcl as a no-op.
+func (h *Handler) putBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
+	if h.requireBucket(w, r, bucket) {
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 // lifecycleTransitionMinSize returns the TransitionDefaultMinimumObjectSize

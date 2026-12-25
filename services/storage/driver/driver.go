@@ -1040,6 +1040,10 @@ type ObjectLockBucket interface {
 	) (deletedVersionID string, deleteMarker bool, err error)
 }
 
+// ErrNoBucketConfig means the bucket exists but has no document for the
+// sub-resource. Each S3 sub-resource answers it in its own way.
+var ErrNoBucketConfig = cerrors.New(cerrors.NotFound, "the bucket has no such configuration")
+
 // RawBucketConfig is an OPTIONAL capability (discovered by type assertion, like
 // VersionedBucket) a storage provider implements to persist and echo back opaque
 // bucket-configuration sub-resource documents (policy (JSON), cors, encryption,
@@ -1050,7 +1054,8 @@ type RawBucketConfig interface {
 	// PutBucketConfig stores document body under the sub-resource name (e.g.
 	// "policy", "cors") for bucket, replacing any previous document.
 	PutBucketConfig(ctx context.Context, bucket, name string, body []byte) error
-	// GetBucketConfig returns the stored document, or NotFound when none was set.
+	// GetBucketConfig returns the stored document, or ErrNoBucketConfig.
+	// A missing bucket is another NotFound error.
 	GetBucketConfig(ctx context.Context, bucket, name string) ([]byte, error)
 	// DeleteBucketConfig removes the stored document (idempotent).
 	DeleteBucketConfig(ctx context.Context, bucket, name string) error

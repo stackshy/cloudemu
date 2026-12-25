@@ -378,8 +378,8 @@ var dispatchTable = map[opID]opHandler{
 	opPutBucketNotification:  notificationOp((*Handler).putBucketNotification),
 	opNotificationNotAllowed: notificationOp(nil),
 
-	opGetBucketACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { writeCannedACL(w) },
-	opPutBucketACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { w.WriteHeader(http.StatusOK) },
+	opGetBucketACL: bucketOp((*Handler).getBucketACL),
+	opPutBucketACL: bucketOp((*Handler).putBucketACL),
 	opGetObjectACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { writeCannedACL(w) },
 	opPutObjectACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { w.WriteHeader(http.StatusOK) },
 

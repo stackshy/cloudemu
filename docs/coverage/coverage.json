@@ -22184,7 +22184,7 @@
           },
           {
             "name": "GetBucketConfig",
-            "doc": "GetBucketConfig returns the stored document, or NotFound when none was set."
+            "doc": "GetBucketConfig returns the stored document, or ErrNoBucketConfig."
           },
           {
             "name": "PutBucketConfig",
