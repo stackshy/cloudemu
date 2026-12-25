@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // Internal tags recording the id a source had when the image or disk was
@@ -64,7 +64,8 @@ func (h *Handler) sourceSnapshotID(ctx context.Context, project, ref string) str
 // sourceImageID returns the id of the image or image family ref names, or ""
 // when there is none.
 func (h *Handler) sourceImageID(ctx context.Context, project, ref string) string {
-	if owner := projectctx.FromPath(ref); gcecompute.IsPublicImageProject(owner) {
+	owner := projectctx.FromPath(ref)
+	if public, ok := h.compute.(computedriver.GCPPublicImageCatalog); ok && public.IsPublicImageProjectGCP(owner) {
 		return publicImageID(owner, lastSegment(canonicalSourceImage(ref)))
 	}
 

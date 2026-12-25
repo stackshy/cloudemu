@@ -29,3 +29,11 @@ type GCPLabelValidator interface {
 	// the error names it.
 	ValidateLabelsGCP(field string, labels map[string]string) error
 }
+
+// GCPPublicImageCatalog is an OPTIONAL, type-asserted capability implemented only
+// by the GCP compute provider. It tells the projects that publish Google's public
+// images, such as debian-cloud, from the caller's own.
+type GCPPublicImageCatalog interface {
+	// IsPublicImageProjectGCP reports whether project is a public image project.
+	IsPublicImageProjectGCP(project string) bool
+}

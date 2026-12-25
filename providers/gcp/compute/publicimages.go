@@ -80,6 +80,11 @@ func IsPublicImageProject(project string) bool {
 	return len(PublicImages(project)) > 0
 }
 
+// IsPublicImageProjectGCP is IsPublicImageProject for the wire layer.
+func (*Mock) IsPublicImageProjectGCP(project string) bool {
+	return IsPublicImageProject(project)
+}
+
 // PublicImages returns every catalog image in project.
 func PublicImages(project string) []PublicImage {
 	var out []PublicImage
