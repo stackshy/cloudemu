@@ -81,6 +81,7 @@ func (m *Mock) mutateSite(subscription, resourceGroup, name string, fn func(*Sit
 
 	fn(meta)
 	m.sites.Set(name, meta)
+	m.touchFunction(name)
 
 	return meta.clone(), nil
 }
