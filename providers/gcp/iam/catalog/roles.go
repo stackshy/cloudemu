@@ -28,6 +28,10 @@ const (
 
 	permissionFields = 4 // resource, support, basic roles, verbs
 	roleFields       = 5 // name, stage, title, description, grants
+
+	descFullAccess = "Full access to most Google Cloud resources."
+	descEditAccess = "Edit access to most Google Cloud resources."
+	descReadAccess = "Read access to most Google Cloud resources."
 )
 
 // permissionTable is the parsed permissions.txt.
@@ -44,12 +48,12 @@ type permissionTable struct {
 // permission rather than per role, so permissions.txt holds them.
 func basicRoles() []Role {
 	return []Role{
-		{Name: "roles/admin", Title: "Admin", Description: "Full access to most Google Cloud resources."},
-		{Name: "roles/writer", Title: "Writer", Description: "Edit access to most Google Cloud resources."},
-		{Name: "roles/reader", Title: "Reader", Description: "Read access to most Google Cloud resources."},
-		{Name: "roles/owner", Title: "Owner", Description: "Full access to most Google Cloud resources."},
-		{Name: "roles/editor", Title: "Editor", Description: "Edit access to most Google Cloud resources."},
-		{Name: "roles/viewer", Title: "Viewer", Description: "Read access to most Google Cloud resources."},
+		{Name: "roles/admin", Title: "Admin", Description: descFullAccess},
+		{Name: "roles/writer", Title: "Writer", Description: descEditAccess},
+		{Name: "roles/reader", Title: "Reader", Description: descReadAccess},
+		{Name: "roles/owner", Title: "Owner", Description: descFullAccess},
+		{Name: "roles/editor", Title: "Editor", Description: descEditAccess},
+		{Name: "roles/viewer", Title: "Viewer", Description: descReadAccess},
 	}
 }
 
