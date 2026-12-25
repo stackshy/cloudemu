@@ -85,13 +85,30 @@ func TestCertificatesRoundTrip(t *testing.T) {
 		t.Fatalf("create status = %d (%s), want 202\nbody: %s", status, ct, raw)
 	}
 
+	// The create answers with an operation in progress and no target: a poller
+	// that sees completed here never reads the certificate (#2039).
 	op := decodeCert(t, raw)
+	if op["status"] != "inProgress" {
+		t.Fatalf("create operation status = %v, want inProgress\nbody: %s", op["status"], raw)
+	}
+
+	if _, ok := op["target"]; ok {
+		t.Fatalf("create operation in progress has a target\nbody: %s", raw)
+	}
+
+	// Poll: the next read of the operation is completed.
+	status, _, raw = certRoundTrip(t, client, http.MethodGet, base+"/certificates/mycert/pending", "")
+	if status != http.StatusOK {
+		t.Fatalf("pending status = %d, want 200\nbody: %s", status, raw)
+	}
+
+	op = decodeCert(t, raw)
 	if op["status"] != "completed" {
-		t.Fatalf("create operation status = %v, want completed\nbody: %s", op["status"], raw)
+		t.Fatalf("polled operation status = %v, want completed\nbody: %s", op["status"], raw)
 	}
 
 	if tgt, _ := op["target"].(string); !strings.Contains(tgt, "/certificates/mycert/") {
-		t.Fatalf("create operation target = %v, want a /certificates/mycert/<version> URL", op["target"])
+		t.Fatalf("completed operation target = %v, want a /certificates/mycert/<version> URL", op["target"])
 	}
 
 	// Get current version.
@@ -212,8 +229,8 @@ func TestCertificatesNotMisroutedToStorage(t *testing.T) {
 		t.Fatalf("create response is a storage error, not a Key Vault response:\n%s", raw)
 	}
 
-	if op := decodeCert(t, raw); op["status"] != "completed" {
-		t.Fatalf("create operation status = %v, want completed\nbody: %s", op["status"], raw)
+	if op := decodeCert(t, raw); op["status"] != "inProgress" {
+		t.Fatalf("create operation status = %v, want inProgress\nbody: %s", op["status"], raw)
 	}
 
 	// GET /certificates must likewise reach Key Vault (200 list), not the

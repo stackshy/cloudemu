@@ -18,7 +18,7 @@
 //	GET    /certificates/{name}[/{version}]       : get current or specific version
 //	GET    /certificates/{name}/versions          : list versions
 //	GET    /certificates/{name}/policy            : get certificate policy
-//	GET    /certificates/{name}/pending           : get (completed) create operation
+//	GET    /certificates/{name}/pending           : get create operation (always completed)
 //	PATCH  /certificates/{name}/pending           : request cancellation (the operation is already complete)
 //	GET    /certificates                          : list certificates
 //	PUT    /certificates/issuers/{name}           : set issuer (also GET, PATCH, DELETE); GET /certificates/issuers lists
@@ -43,6 +43,12 @@ const (
 	pendingSeg         = "pending"
 	policySeg          = "policy"
 	importSeg          = "import"
+)
+
+// Statuses of a certificate operation.
+const (
+	certOpInProgress = "inProgress"
+	certOpCompleted  = "completed"
 )
 
 // CertsHandler serves the Key Vault certificates data-plane API against a
