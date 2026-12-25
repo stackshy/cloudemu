@@ -71,22 +71,16 @@ func TestServeRouter(t *testing.T) {
 		{Name: "aws/s3/unknown-subresource-create", Run: awsS3UnknownSubresourceCreate},
 		{Name: "aws/s3/unknown-subresource-get", Run: awsS3UnknownSubresourceGet},
 		{Name: "aws/s3/list-parameters", Run: awsS3ListParameters},
-		{Name: "aws/router/sqs-query", Gap: e2Gap(), Run: awsSQSQuery},
-		{Name: "aws/router/sqs-query-unsigned", Gap: e2Gap(), Run: awsSQSQueryUnsigned},
-		{Name: "aws/router/sqs-query-queue-url", Gap: e2Gap(), Run: awsSQSQueryQueueURL},
-		{Name: "aws/router/sqs-query-host", Gap: e2Gap(), Run: awsSQSQueryHost},
-		{Name: "aws/router/sqs-query-unknown-action", Gap: e2Gap(), Run: awsSQSQueryUnknownAction},
+		{Name: "aws/router/sqs-query", Run: awsSQSQuery},
+		{Name: "aws/router/sqs-query-unsigned", Run: awsSQSQueryUnsigned},
+		{Name: "aws/router/sqs-query-queue-url", Run: awsSQSQueryQueueURL},
+		{Name: "aws/router/sqs-query-host", Run: awsSQSQueryHost},
+		{Name: "aws/router/sqs-query-unknown-action", Run: awsSQSQueryUnknownAction},
 		{Name: "aws/router/sns-query", Run: awsSNSQuery},
 		{Name: "aws/router/iam-query", Run: awsIAMQuery},
 		{Name: "aws/router/sts-query", Run: awsSTSQuery},
 		{Name: "aws/router/ec2-query", Run: awsEC2Query},
 	})
-}
-
-// e2Gap marks the rows that fail while AWS query requests are routed by
-// their Action alone: EC2 claims them and answers InvalidAction.
-func e2Gap() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"E2"}, Symptom: "InvalidAction"}
 }
 
 // sigV4Header is an Authorization header with a SigV4 credential scope for

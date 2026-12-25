@@ -21,7 +21,6 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -158,25 +157,22 @@ func (r *queryReply) want(name string, want ...string) error {
 // parameters in, XML replies and ErrorResponse errors out, against the same
 // queues the JSON protocol serves.
 func TestQueryProtocol(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"E2"}, Symptom: "InvalidAction"}
-
 	cases := []struct {
 		name string
-		gap  *servetest.Gap
 		run  func(c *queryClient) error
 	}{
-		{"queues", gap, queryQueues},
-		{"messages", gap, queryMessages},
-		{"batches", gap, queryBatches},
-		{"permissions and move tasks", gap, queryPermissionsAndMoves},
-		{"errors", gap, queryErrors},
+		{"queues", queryQueues},
+		{"messages", queryMessages},
+		{"batches", queryBatches},
+		{"permissions and move tasks", queryPermissionsAndMoves},
+		{"errors", queryErrors},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := newQueryClient(t)
-
-			servetest.Expect(t, tc.gap, tc.name, func() error { return tc.run(c) })
+			if err := tc.run(newQueryClient(t)); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -350,17 +346,20 @@ func queryBatches(c *queryClient) error {
 		return fmt.Errorf("DeleteMessageBatch: %w", err)
 	}
 
-	if r, err = c.ok("DeleteMessageBatch", "QueueUrl", q,
-		"DeleteMessageBatchRequestEntry.1.Id", "bad", "DeleteMessageBatchRequestEntry.1.ReceiptHandle", "not-a-handle"); err != nil {
+	if r, err = c.ok("ChangeMessageVisibilityBatch", "QueueUrl", q,
+		"ChangeMessageVisibilityBatchRequestEntry.1.Id", "bad", "ChangeMessageVisibilityBatchRequestEntry.1.ReceiptHandle", "not-a-handle",
+		"ChangeMessageVisibilityBatchRequestEntry.1.VisibilityTimeout", "10"); err != nil {
 		return err
 	}
 
-	if err := r.want("SenderFault", "true"); err != nil {
-		return fmt.Errorf("DeleteMessageBatch with a bad handle: %w", err)
+	for name, want := range map[string]string{"Id": "bad", "Code": "ReceiptHandleIsInvalid", "SenderFault": "true"} {
+		if err := r.want(name, want); err != nil {
+			return fmt.Errorf("ChangeMessageVisibilityBatch with a bad handle: %w", err)
+		}
 	}
 
 	if !strings.Contains(string(r.body), "<BatchResultErrorEntry><Code>") {
-		return fmt.Errorf("%w: DeleteMessageBatch with a bad handle: %s", errQuery, r.body)
+		return fmt.Errorf("%w: ChangeMessageVisibilityBatch with a bad handle: %s", errQuery, r.body)
 	}
 
 	return nil

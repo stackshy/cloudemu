@@ -170,7 +170,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | D3 | open | - | WS3-39 | Parent rules differ per cloud |
 | D4 | open | - | WS3-41 | Azure api-version |
 | E1 | open | - | WS3-21 | Catch-all handlers |
-| E2 | open | - | WS3-22 | AWS query routed without the service |
+| E2 | fixed | - | CRIT-E2 | AWS query routed without the service |
 | F1 | open | - | WS3-14 | Error mapping copied per handler |
 | F2 | open | - | WS3-31 | AWS auth errors in one shape |
 | F3 | open | - | WS1-P10 | Providers speak HTTP (statuses in errors, net/http, outbound clients) |
@@ -207,6 +207,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 
 | Guard | Rule | File | Added by |
 |---|---|---|---|
+| `TestGuardAWSQueryRoutesByService` | an AWS query request (an `Action` parameter) reaches the handler of the service its SigV4 credential scope names, whatever its `Action`, and an unsigned one the handler of the API its `Version` names; a scope or `Version` of a query API no handler serves gets the not-implemented answer | `server/aws/query_router_test.go` | CRIT-E2 |
 | `TestGuardBucketSubresourcesNeverHitBucketCRUD` | no S3 bucket-level operation other than CreateBucket, DeleteBucket, ListObjects and ListObjectsV2 deletes an empty bucket, creates a missing one or answers a `ListBucketResult`. It reflects over every `*s3.Client` method named `DeleteBucket*`, `PutBucket*` or `GetBucket*`, or whose input names a bucket and no key, and sends each with a zero input and the bucket name, so a new SDK operation is covered without editing the test | `server/aws/s3/subresource_sdk_test.go` | WS4-27 |
 | `TestGuardCLIEnvHasNoRealCloudSettings` | `servetest.CLIEnv` builds a real CLI's environment from scratch: no `AWS_*`, `AZURE_*`, `ARM_*`, `GOOGLE_*`, `OCI_*` or `CLOUDSDK_*` value from the parent, and always a private `CLOUDSDK_CONFIG` | `internal/servetest/servetest_test.go` | W0-03 |
 | `TestGuardClock` | no `time.Now` (also as a function value), `time.Since`, `time.Until` or `config.RealClock{}` in `server/**` (except `serverkit`, `serveflags`, `admin`), `providers/**`, `services/**`, `features/**` and `internal/**` (except test support); in `config` only the default `RealClock{}` of `NewOptions`; in `server/**` no `config.NewOptions` outside a func named `assemble`. Ratchet `testdata/clock.txt`, keyed `path:Func` | `internal/archguard/clock_test.go` | W0-06 |
@@ -264,6 +265,7 @@ One line per rule, with the guards that enforce it.
 - State lives only in providers. Handlers, gates, the server layer and features hold no durable state: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`.
 - The Kubernetes data plane is `providers/kubernetes`, a provider like the others, with no exception for its state: `TestGuardStructure`, `TestGuardServerState`.
 - A shared concern is built once and every cloud plugs into it. A per-cloud copy is a violation: `TestGuardOneErrorMapperPerCodec`, `TestGuardStagesPerCloud`, `TestGuardOneServeLauncher`, `TestGuardWiringParityAWS` and its Azure, GCP and OCI siblings.
+- An AWS query request goes to the service it is signed for (or whose endpoint host, queue URL or `Version` it names), never to whichever handler claims its `Action`: `TestGuardAWSQueryRoutesByService`.
 - Providers, services, features and internal packages take time from `config.Clock`: `TestGuardClock`.
 - Goroutines start only through the lifecycle package, with a context and a `Close`: `TestGuardGoroutines`.
 - Providers speak no HTTP: no `net/http`, no HTTP status in errors, outbound calls only through `internal/outbound`: `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`.

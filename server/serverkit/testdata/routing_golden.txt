@@ -148,9 +148,9 @@ GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
 
 # E2: SQS speaks the AWS query protocol too. A form POST signed for sqs and an
 # unsigned one with SQS's API version both belong to SQS.
-POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&QueueName=q1&Version=2012-11-05 -> *ec2.Handler expected-after sqs
-POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&QueueName=q1&Version=2012-11-05 -> *ec2.Handler expected-after sqs
-POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=ListQueues&Version=2012-11-05 -> *ec2.Handler expected-after sqs
+POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&QueueName=q1&Version=2012-11-05 -> *sqs.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&QueueName=q1&Version=2012-11-05 -> *sqs.Handler
+POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=ListQueues&Version=2012-11-05 -> *sqs.Handler
 POST - / sigv4=sqs Content-Type:application/x-amz-json-1.0 X-Amz-Target:AmazonSQS.ListQueues body={} -> *sqs.Handler
 
 # SNS links handed to subscribers: unsigned, and the SubscribeURL carries no

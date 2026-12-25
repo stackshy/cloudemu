@@ -598,12 +598,13 @@ func NewFromProvider(p *awsprovider.Provider) *server.Server {
 //   - Keyspaces rpc-v2-cbor matches its own /service/KeyspacesService/ path;
 //     CloudWatch then matches any other Smithy-Protocol: rpc-v2-cbor request.
 //   - DynamoDB matches on X-Amz-Target header (JSON-RPC).
-//   - RDS matches form-encoded POSTs whose Action is one of the known RDS
-//     operations. It must register before EC2 because both speak the AWS
-//     query protocol on the same content type.
-//   - EC2 matches on Action= (form-encoded POST or query string). The EC2
-//     handler also serves VPC and Auto Scaling ops since real AWS uses the
-//     same query-protocol endpoint for all of them.
+//   - AWS query-protocol requests (an Action parameter) go to the service
+//     named by their SigV4 credential scope, endpoint host, SQS queue URL
+//     path or Version (see queryRouter), before any Matches runs. Only a
+//     query request that names no service falls back to the query handlers'
+//     action-based Matches: RDS first, EC2 last, since EC2 claims any Action.
+//     The EC2 handler also serves VPC and Auto Scaling ops since real AWS uses
+//     the same query-protocol endpoint for all of them.
 //   - Lambda matches on the /2015-03-31/functions path prefix and must
 //     register before S3 so its REST URLs aren't swallowed by the catch-all.
 //   - K8sAPI matches /k8s/{uid}/..., disjoint from every other AWS path;
@@ -645,6 +646,17 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	jsonRPC := map[server.Handler]bool{}
 	rpc := func(h server.Handler) server.Handler {
 		jsonRPC[h] = true
+
+		return h
+	}
+
+	// The query router sends a query request to the handler registered here
+	// for the API it names.
+	queryHandlers := map[string]server.Handler{}
+	query := func(h server.Handler, apis ...string) server.Handler {
+		for _, api := range apis {
+			queryHandlers[api] = h
+		}
 
 		return h
 	}
@@ -711,7 +723,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		ipamMetrics, _ := d.VPC.(netdriver.IPAMMetrics)
 		cw := cloudwatch.New(d.CloudWatch)
 		cw.SetIPAMMetrics(ipamMetrics)
-		srv.Register(cw)
+		srv.Register(query(cw, queryCloudWatch))
 	}
 
 	// DynamoDB, DynamoDB Streams and SQS route on X-Amz-Target but name their
@@ -726,11 +738,12 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 
 	// SQS shares the X-Amz-Target header with DynamoDB but uses a different
 	// prefix (AmazonSQS.* vs DynamoDB_20120810.*); their Matches predicates
-	// are mutually exclusive.
+	// are mutually exclusive. Its query protocol requests come through the
+	// query router.
 	if d.SQS != nil {
 		sqsHandler := sqs.New(d.SQS)
 		sqsHandler.SetIdentities(identities)
-		srv.Register(sqsHandler)
+		srv.Register(query(sqsHandler, querySQS))
 	}
 
 	// Resource Groups Tagging API: X-Amz-Target prefix
@@ -744,7 +757,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// RDS's Matches is action-specific, so a request bound for EC2 will fall
 	// through to the EC2 handler unchanged.
 	if d.RDS != nil {
-		srv.Register(rds.New(d.RDS))
+		srv.Register(query(rds.New(d.RDS), queryRDS))
 	}
 
 	// ElastiCache is another AWS query-protocol handler; register before the
@@ -752,13 +765,13 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// verbs it shares (CreateUser/DeleteUser with IAM, snapshots with EC2) are
 	// claimed only for requests signed for elasticache, so no shadowing occurs.
 	if d.ElastiCache != nil {
-		srv.Register(elasticache.New(d.ElastiCache))
+		srv.Register(query(elasticache.New(d.ElastiCache), queryElastiCache))
 	}
 
 	// IAM also speaks AWS query-protocol; its action set is disjoint from
 	// RDS, Redshift, and EC2. Registered before EC2 for the same reason.
 	if d.IAM != nil {
-		srv.Register(iam.New(d.IAM, d.AccountID))
+		srv.Register(query(iam.New(d.IAM, d.AccountID), queryIAM))
 	}
 
 	if d.ECR != nil {
@@ -1141,7 +1154,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// disjoint from RDS's (CreateDBInstance, …), from IAM's (CreateUser, …),
 	// and from EC2's (RunInstances, …), so no shadowing occurs.
 	if d.Redshift != nil {
-		srv.Register(redshift.New(d.Redshift))
+		srv.Register(query(redshift.New(d.Redshift), queryRedshift))
 	}
 
 	// ELBv2 also speaks AWS query-protocol; its action set (CreateLoadBalancer,
@@ -1149,7 +1162,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// RDS, IAM, Redshift, and EC2. It must register before the EC2 catch-all so
 	// the EC2 handler doesn't claim ELBv2 form bodies first.
 	if d.ELB != nil {
-		srv.Register(elbv2.New(d.ELB))
+		srv.Register(query(elbv2.New(d.ELB), queryELBv2))
 	}
 
 	// MemoryDB speaks AWS JSON 1.1 and matches on the "AmazonMemoryDB." target
@@ -1176,14 +1189,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// Subscribe, Publish, …) is disjoint from RDS, Redshift, IAM, and EC2, so
 	// no shadowing occurs. Registered before the EC2 catch-all.
 	if d.SNS != nil {
-		srv.Register(sns.New(d.SNS))
+		srv.Register(query(sns.New(d.SNS), querySNS))
 	}
 
 	// CloudFormation also speaks the AWS query protocol; its action set
 	// (CreateStack, DescribeStacks, …) is disjoint from RDS, Redshift, IAM, SNS,
 	// and EC2, so no shadowing occurs. Registered before the EC2 catch-all.
 	if d.CloudFormation != nil {
-		srv.Register(cloudformationsrv.New(d.CloudFormation))
+		srv.Register(query(cloudformationsrv.New(d.CloudFormation), queryCloudFormation))
 	}
 
 	// STS also speaks the AWS query protocol; its action set (GetCallerIdentity,
@@ -1218,7 +1231,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 			stsHandler.SetSessions(stsSessions)
 		}
 
-		srv.Register(stsHandler)
+		srv.Register(query(stsHandler, querySTS))
 	}
 
 	if d.EC2 != nil || d.VPC != nil {
@@ -1227,7 +1240,8 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		// and offering catalog). Its purchased reservations also implement
 		// cost.Commitments: union them with the Savings Plans source via
 		// cost.Combine for the CE reservation coverage/utilization consumer.
-		srv.Register(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithClock(d.Clock), ec2.WithRegion(d.Region)))
+		srv.Register(query(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithClock(d.Clock), ec2.WithRegion(d.Region)),
+			queryEC2, queryAutoScaling))
 	}
 
 	if d.Lambda != nil {
@@ -1386,6 +1400,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	}
 
 	srv.SetNotImplemented(writeUnknownOperation)
+	srv.SetRouter(newQueryRouter(queryHandlers).route)
 	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
 
 	return srv, authzSets{jsonRPC: jsonRPC, authnOnly: authnOnly}

@@ -162,9 +162,9 @@ func wantNotDenied(t *testing.T, status int, body string) {
 	}
 }
 
-// TestAuthzMatrixQuery covers the query protocol: the IAM action comes from the
-// handler that dispatch picks and the form Action it reads, never from the
-// SigV4 scope.
+// TestAuthzMatrixQuery covers the query protocol: dispatch picks the handler of
+// the service the SigV4 scope names, and the IAM action comes from that
+// handler and the form Action it reads.
 func TestAuthzMatrixQuery(t *testing.T) {
 	ts, cloud := matrixServer(t, nil)
 	dyn := userWithPolicy(t, cloud, "dynonly", allowDynamo)
@@ -180,9 +180,9 @@ func TestAuthzMatrixQuery(t *testing.T) {
 		wantDenied(t, status, body, xmlAccessDenied)
 	})
 
-	t.Run("GET ?Action=CreateUser is ec2:CreateUser", func(t *testing.T) {
+	t.Run("GET ?Action=CreateUser signed for iam is iam:CreateUser", func(t *testing.T) {
 		status, body := doSigned(t, ts, dyn, sreq{method: http.MethodGet, path: "/?" + createEvilUser, service: "iam"})
-		wantDenied(t, status, body, "ec2:CreateUser")
+		wantDenied(t, status, body, "iam:CreateUser")
 	})
 
 	t.Run("duplicate Action: the first value is authorized and run", func(t *testing.T) {
@@ -202,9 +202,9 @@ func TestAuthzMatrixQuery(t *testing.T) {
 		wantDenied(t, status, body, "iam:CreateUser")
 	})
 
-	t.Run("lower-case Action falls through to EC2", func(t *testing.T) {
+	t.Run("lower-case Action signed for iam stays with IAM", func(t *testing.T) {
 		status, body := doSigned(t, ts, lister, form("iam", "Action=createuser&Version=2010-05-08&UserName=evil"))
-		wantDenied(t, status, body, "ec2:createuser")
+		wantDenied(t, status, body, "iam:createuser")
 	})
 
 	t.Run("unparseable body", func(t *testing.T) {
@@ -224,10 +224,14 @@ func TestAuthzMatrixQuery(t *testing.T) {
 		wantDenied(t, status, body, "sns:ListTagsForResource")
 	})
 
-	t.Run("autoscaling DeletePolicy is served by IAM", func(t *testing.T) {
+	t.Run("autoscaling DeletePolicy is served by Auto Scaling", func(t *testing.T) {
+		iamu := userWithPolicy(t, cloud, "iamonly", allow("iam:*"))
+		status, body := doSigned(t, ts, iamu, form("autoscaling", "Action=DeletePolicy&PolicyName=p&AutoScalingGroupName=g"))
+		wantDenied(t, status, body, "autoscaling:DeletePolicy")
+
 		as := userWithPolicy(t, cloud, "asonly", allow("autoscaling:*"))
-		status, body := doSigned(t, ts, as, form("autoscaling", "Action=DeletePolicy&PolicyName=p&AutoScalingGroupName=g"))
-		wantDenied(t, status, body, "iam:DeletePolicy")
+		status, body = doSigned(t, ts, as, form("autoscaling", "Action=DeletePolicy&PolicyName=p&AutoScalingGroupName=g"))
+		wantNotDenied(t, status, body)
 	})
 
 	t.Run("autoscaling CreateAutoScalingGroup needs autoscaling", func(t *testing.T) {
@@ -242,14 +246,21 @@ func TestAuthzMatrixQuery(t *testing.T) {
 		}
 	})
 
-	t.Run("query-form SQS is ec2 and never reaches SQS", func(t *testing.T) {
-		sq := userWithPolicy(t, cloud, "sqsonly", allowSQS)
-		status, body := doSigned(t, ts, sq, form("sqs", "Action=CreateQueue&QueueName=q1"))
-		wantDenied(t, status, body, "ec2:CreateQueue")
+	t.Run("query-form SQS is sqs", func(t *testing.T) {
+		status, body := doSigned(t, ts, dyn, form("sqs", "Action=CreateQueue&QueueName=q1"))
+		wantDenied(t, status, body, "sqs:CreateQueue")
 
-		qs, _ := cloud.SQS.ListQueues(context.Background(), "")
-		if len(qs) != 0 {
-			t.Fatalf("queues %v, want none", qs)
+		if qs, _ := cloud.SQS.ListQueues(context.Background(), ""); len(qs) != 0 {
+			t.Fatalf("a denied request created queues %v", qs)
+		}
+
+		sq := userWithPolicy(t, cloud, "sqsonly", allowSQS)
+		if status, body = doSigned(t, ts, sq, form("sqs", "Action=CreateQueue&QueueName=q1")); status != http.StatusOK {
+			t.Fatalf("CreateQueue by an sqs user: %d %s", status, body)
+		}
+
+		if qs, _ := cloud.SQS.ListQueues(context.Background(), ""); len(qs) != 1 {
+			t.Fatalf("queues %v, want q1", qs)
 		}
 	})
 
