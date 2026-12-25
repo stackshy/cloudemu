@@ -58,7 +58,6 @@ const (
 	subnetNetworkTag    = "cloudemu:gcpSubnetNet"
 	autoSubnetTag       = "cloudemu:gcpAutoSubnet"
 	legacyNetTag        = "cloudemu:gcpLegacyNet"
-	createdAtTag        = "cloudemu:gcpCreatedAt" // pre-CreatedAt snapshots only
 	netDescTag          = "cloudemu:gcpNetDesc"
 	netRoutingModeTag   = "cloudemu:gcpNetRoutingMode"
 	netMtuTag           = "cloudemu:gcpNetMtu"
@@ -92,15 +91,9 @@ const (
 	defaultNetworkMTU  int32 = 1460
 )
 
-// nowRFC3339 returns the current time formatted the way GCP stamps
+// createdStamp is the provider's creation time in RFC3339, the way GCP stamps
 // creationTimestamp on every resource.
-// createdStamp is the provider's creation time in RFC3339. A record from an
-// older snapshot carries it in createdAtTag instead.
-func createdStamp(t time.Time, tags map[string]string) string {
-	if t.IsZero() {
-		return tags[createdAtTag]
-	}
-
+func createdStamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
@@ -1643,7 +1636,7 @@ func toNetworkResponse(info *netdriver.VPCInfo, rp gcprest.ResourcePath, host st
 		Name:                                  name,
 		Description:                           info.Tags[netDescTag],
 		AutoCreateSubnetworks:                 info.Tags[autoSubnetTag] == trueValue,
-		CreationTimestamp:                     createdStamp(info.CreatedAt, info.Tags),
+		CreationTimestamp:                     createdStamp(info.CreatedAt),
 		SelfLink:                              gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "networks", name),
 		NetworkFirewallPolicyEnforcementOrder: fwPolicyOrderOr(info.Tags[netFwOrderTag]),
 	}
@@ -1718,7 +1711,7 @@ func toSubnetworkResponse(info *netdriver.SubnetInfo, rp gcprest.ResourcePath, h
 		Description:           info.Tags[subnetDescTag],
 		Fingerprint:           subnetFingerprint(info),
 		Role:                  subnetRole(info.Tags),
-		CreationTimestamp:     createdStamp(info.CreatedAt, info.Tags),
+		CreationTimestamp:     createdStamp(info.CreatedAt),
 	}
 
 	if s := info.Tags[subnetSecondaryTag]; s != "" {
@@ -1785,7 +1778,7 @@ func toFirewallResponse(info *netdriver.SecurityGroupInfo, rp gcprest.ResourcePa
 		ID:                numericID(info.ID),
 		Name:              name,
 		Description:       info.Description,
-		CreationTimestamp: createdStamp(info.CreatedAt, info.Tags),
+		CreationTimestamp: createdStamp(info.CreatedAt),
 		SelfLink:          gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "firewalls", name),
 	}
 

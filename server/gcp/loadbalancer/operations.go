@@ -606,7 +606,7 @@ func toBackendServiceResponse(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourceP
 	resp.PortName = tg.Tags[bsPortNameTag]
 	resp.LoadBalancingScheme = tg.Tags[bsSchemeTag]
 	resp.SessionAffinity = tg.Tags[bsSessionAffinityTag]
-	resp.CreationTimestamp = createdStamp(tg.CreatedTime, tg.Tags, bsCreationTag)
+	resp.CreationTimestamp = createdStamp(tg.CreatedTime)
 	// Real GCP always returns a fingerprint and changes it on every mutation, so
 	// a patch carrying a stale one can be rejected.
 	resp.Fingerprint = generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)
@@ -682,7 +682,6 @@ const (
 	bsSchemeTag          = "cloudemu:gcpBsScheme"
 	bsSessionAffinityTag = "cloudemu:gcpBsSessionAffinity"
 	bsTimeoutSecTag      = "cloudemu:gcpBsTimeoutSec"
-	bsCreationTag        = "cloudemu:gcpBsCreationTimestamp" // pre-CreatedTime snapshots only
 	bsBackendsTag        = "cloudemu:gcpBsBackends"
 	bsConnDrainTag       = "cloudemu:gcpBsConnectionDraining"
 	bsCdnPolicyTag       = "cloudemu:gcpBsCdnPolicy"
@@ -774,7 +773,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 		LoadBalancingScheme: forwardingRuleScheme(lb),
 		Network:             lb.Tags[frNetworkTag],
 		Subnetwork:          lb.Tags[frSubnetworkTag],
-		CreationTimestamp:   createdStamp(lb.CreatedTime, lb.Tags, frCreationTag),
+		CreationTimestamp:   createdStamp(lb.CreatedTime),
 		SelfLink:            gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceForwardingRules, name),
 	}
 
@@ -1164,7 +1163,6 @@ const (
 	frSchemeTag      = providerlb.RuleSchemeTag
 	frIPAddressTag   = providerlb.RuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
-	frCreationTag    = "cloudemu:gcpFrCreationTimestamp" // pre-CreatedTime snapshots only
 	frTargetTag      = "cloudemu:gcpFrTarget"
 	frNetworkTag     = "cloudemu:gcpFrNetwork"
 	frSubnetworkTag  = providerlb.RuleSubnetworkTag
@@ -1177,13 +1175,8 @@ const (
 	frProjectTag = providerlb.RuleProjectTag
 )
 
-// createdStamp is the provider's creation time in RFC3339. A record from an
-// older snapshot carries it in legacyTag instead.
-func createdStamp(t time.Time, tags map[string]string, legacyTag string) string {
-	if t.IsZero() {
-		return tags[legacyTag]
-	}
-
+// createdStamp is the provider's creation time in RFC3339.
+func createdStamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 

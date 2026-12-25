@@ -410,15 +410,15 @@ func effectivePeering(info *dnsdriver.ZoneInfo, cfg *dnsdriver.ZoneConfig) *dnsd
 }
 
 // isReservedTag reports whether k is a cloudemu-internal zone tag (dnsName,
-// creationTime, description) rather than a user label.
+// description) rather than a user label.
 func isReservedTag(k string) bool {
-	return k == dnsNameTag || k == creationTimeTag || k == descriptionTag
+	return k == dnsNameTag || k == descriptionTag
 }
 
 // mergeZoneTags applies a patch/update request's mutable fields onto the zone's
 // existing tags: a named labels map replaces the user label set, a named
-// description replaces its reserved tag, and the dnsName/creationTime reserved
-// tags are always preserved.
+// description replaces its reserved tag, and the dnsName reserved tag is always
+// preserved.
 func mergeZoneTags(existing map[string]string, req *managedZoneJSON, named func(string) bool) map[string]string {
 	tags := make(map[string]string, len(existing)+len(req.Labels))
 	newLabels := named("labels")

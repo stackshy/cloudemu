@@ -193,7 +193,7 @@ func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequ
 	tags := backendServiceTags(req)
 
 	for _, keep := range []string{
-		bsCreationTag, bsNameTag, bsScopeTag, bsNetworkTag, bsSchemeTag, bsGenerationTag,
+		bsNameTag, bsScopeTag, bsNetworkTag, bsSchemeTag, bsGenerationTag,
 		bsSignedURLKeysTag, bsSecurityPolicyTag, bsEdgePolicyTag,
 	} {
 		if v := tg.Tags[keep]; v != "" {

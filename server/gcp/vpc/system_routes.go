@@ -117,7 +117,7 @@ func internetRoute(v *netdriver.VPCInfo, rp gcprest.ResourcePath, host string) s
 	netName := tagOr(v.Tags, netNameTag, v.ID)
 	name := systemRouteName(rp.Project + "/" + netName + "/internet")
 
-	doc := newSystemRouteDoc(name, createdStamp(v.CreatedAt, v.Tags), netName, rp, host)
+	doc := newSystemRouteDoc(name, createdStamp(v.CreatedAt), netName, rp, host)
 	doc.Description = "Default route to the Internet."
 	doc.DestRange = defaultInternetRange
 	doc.Priority = defaultRoutePriority
@@ -149,7 +149,7 @@ func subnetRoutes(s *netdriver.SubnetInfo, v *netdriver.VPCInfo, rp gcprest.Reso
 	for _, cidr := range ranges {
 		name := systemRouteName(rp.Project + "/" + s.AvailabilityZone + "/" + subName + "/" + cidr)
 
-		doc := newSystemRouteDoc(name, createdStamp(s.CreatedAt, s.Tags), netName, rp, host)
+		doc := newSystemRouteDoc(name, createdStamp(s.CreatedAt), netName, rp, host)
 		doc.Description = "Default local route to the subnetwork " + cidr + "."
 		doc.DestRange = cidr
 		doc.Priority = subnetRoutePriority

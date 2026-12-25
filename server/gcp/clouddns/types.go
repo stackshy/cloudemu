@@ -15,12 +15,10 @@ import (
 
 // Reserved tag keys the dns driver's ZoneInfo does not model, so they
 // round-trip through the zone's tags: the DNS suffix (dnsName) and the
-// human-readable description. creationTimeTag is where zones saved before
-// ZoneInfo.CreatedAt kept their RFC3339 creation time.
+// human-readable description.
 const (
-	dnsNameTag      = dnsdriver.GCPDNSNameTag
-	descriptionTag  = "cloudemu:gcpDescription"
-	creationTimeTag = "cloudemu:gcpCreationTime"
+	dnsNameTag     = dnsdriver.GCPDNSNameTag
+	descriptionTag = "cloudemu:gcpDescription"
 )
 
 // reservedTagCount is the number of reserved tags a zone create writes, used to
@@ -392,13 +390,8 @@ func numericID(id string) string {
 	return strconv.FormatUint(n, 10)
 }
 
-// zoneCreationTime is the provider's creation time of the zone. A zone from an
-// older snapshot carries it in the reserved tag instead.
+// zoneCreationTime is the provider's creation time of the zone.
 func zoneCreationTime(info *dnsdriver.ZoneInfo) string {
-	if info.CreatedAt.IsZero() {
-		return info.Tags[creationTimeTag]
-	}
-
 	return info.CreatedAt.UTC().Format(time.RFC3339)
 }
 
