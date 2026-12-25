@@ -240,9 +240,9 @@ func cloneChild(c *ChildResource) ChildResource {
 	return out
 }
 
-// childrenLocked returns the live service at sub/rg/name and its children,
-// creating the default settings for a service restored from a snapshot taken
-// before child resources existed. The caller holds m.mu for writing.
+// childrenLocked returns the live service at sub/rg/name and its children.
+// A service and its children are stored together, so a missing record of
+// either is a missing service. The caller holds m.mu.
 func (m *Mock) childrenLocked(sub, rg, name string) (*Service, *Children, error) {
 	k := serviceKey(sub, rg, name)
 
@@ -253,8 +253,7 @@ func (m *Mock) childrenLocked(sub, rg, name string) (*Service, *Children, error)
 
 	c, ok := m.children.Get(k)
 	if !ok {
-		c = defaultSettings(s)
-		m.children.Set(k, c)
+		return nil, nil, notFound(name)
 	}
 
 	return s, c, nil

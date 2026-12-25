@@ -48,30 +48,3 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 		t.Error("managed database of a purged instance survived")
 	}
 }
-
-// TestRestoreMigratesManagedInstanceScope covers a snapshot taken before
-// managed instances recorded their scope: restore derives it from the subnet,
-// so the restored instance still joins the resource-group cascade.
-func TestRestoreMigratesManagedInstanceScope(t *testing.T) {
-	ctx := context.Background()
-	src := newTestMock()
-
-	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", SubnetID: subnetIn("rg1")})
-	requireNoError(t, err)
-
-	data, err := src.Snapshot(ctx, true)
-	requireNoError(t, err)
-
-	dst := newTestMock()
-	requireNoError(t, dst.Restore(ctx, data))
-
-	mi, err := dst.GetManagedInstance(ctx, "legacy")
-	requireNoError(t, err)
-	assertEqual(t, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}, mi.Scope)
-
-	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "rg1"))
-
-	if _, err := dst.GetManagedInstance(ctx, "legacy"); err == nil {
-		t.Error("migrated instance survived its group's purge")
-	}
-}

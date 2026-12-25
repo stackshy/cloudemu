@@ -95,9 +95,9 @@ func (s *Service) RegionalGatewayURL() string {
 // materializeProperties rebuilds s.Properties as the full block Azure returns:
 // the caller's writable properties, Azure's defaults for the writable fields
 // the caller left unset, and the computed read-only fields. It runs on every
-// write (and on restore), so the Go library and the HTTP server hand back the
-// same resource. The restore flag is a request-only switch: it always
-// reads back false, as in Azure.
+// write, so the Go library and the HTTP server hand back the same resource.
+// The restore flag is a request-only switch: it always reads back false, as
+// in Azure.
 func (s *Service) materializeProperties() {
 	obj := map[string]any{}
 	if len(s.Properties) > 0 {

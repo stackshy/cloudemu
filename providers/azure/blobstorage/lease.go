@@ -753,7 +753,6 @@ func (m *Mock) DeleteLeasedContainer(ctx context.Context, container, headerLease
 	}
 
 	m.containers.Delete(container)
-	m.endLegacy(container)
 
 	return nil
 }

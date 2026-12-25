@@ -69,7 +69,7 @@ type ManagedCluster struct {
 	Name          string
 	ResourceGroup string
 	// Subscription is the subscription the cluster was created in. Empty on a
-	// cluster restored from an older snapshot.
+	// cluster a Go library caller created without one.
 	Subscription      string
 	Location          string
 	KubernetesVersion string

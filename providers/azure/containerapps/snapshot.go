@@ -19,13 +19,11 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type caSnapshot struct {
 	Environments json.RawMessage `json:"environments,omitempty"`
 	Apps         json.RawMessage `json:"apps,omitempty"`
-	// DaprComponents and Storages are the environments' children. A snapshot
-	// written before they existed has neither key.
+	// DaprComponents and Storages are the environments' children.
 	DaprComponents json.RawMessage `json:"daprComponents,omitempty"`
 	Storages       json.RawMessage `json:"storages,omitempty"`
-	// Jobs and Executions came later still.
-	Jobs       json.RawMessage `json:"jobs,omitempty"`
-	Executions json.RawMessage `json:"executions,omitempty"`
+	Jobs           json.RawMessage `json:"jobs,omitempty"`
+	Executions     json.RawMessage `json:"executions,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -69,9 +67,8 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	})
 }
 
-// Restore replaces the state with the snapshot. A kind of resource the snapshot
-// does not have, as in one from an older version, ends up empty. A snapshot that
-// does not decode leaves the state as it was.
+// Restore replaces the state with the snapshot. A store the snapshot leaves out
+// ends up empty. A snapshot that does not decode leaves the state as it was.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap caSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {

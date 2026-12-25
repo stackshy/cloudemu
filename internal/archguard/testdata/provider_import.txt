@@ -125,7 +125,6 @@ server/azure/monitor/diagnostic_settings.go:import providers/azure/insights	debt
 server/azure/monitor/handler.go:import providers/azure/insights	debt	H1	WS4-02c
 server/azure/monitor/metrics.go:import providers/azure/insights	debt	H1	WS4-02c
 server/azure/monitor/metrics_data.go:import providers/azure/monitor	debt	H1	WS4-02c
-server/azure/monitor/persist.go:import providers/azure/insights	debt	H1	WS4-02c
 server/azure/monitor/test_notifications.go:import providers/azure/insights	debt	H1	WS4-02c
 server/azure/monitor/types.go:import providers/azure/insights	debt	H1	WS4-02c
 server/azure/providers/handler.go:import providers/azure/rpregistration	debt	H1	WS4-02c

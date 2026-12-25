@@ -2,7 +2,6 @@ package loganalytics
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -47,34 +46,5 @@ func TestWorkspacesSameNameInTwoGroupsSurviveSnapshot(t *testing.T) {
 
 	if _, err := dst.GetLogGroupScoped(ctx, "s1", "rg2", "law"); err != nil {
 		t.Errorf("rg2 workspace gone after rg1 delete: %v", err)
-	}
-}
-
-// A snapshot taken before workspaces were keyed by scope stores them by name.
-func TestRestoreMigratesNameKeyedWorkspaces(t *testing.T) {
-	ctx := context.Background()
-
-	legacy := map[string]any{"groups": map[string]any{
-		"law": map[string]any{"info": driver.LogGroupInfo{
-			Name: "law", Scope: scope.Scope{ResourceGroup: "rg1"},
-		}},
-	}}
-
-	data, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	m := newTestMock()
-	if err := m.Restore(ctx, data); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := m.GetLogGroupScoped(ctx, m.opts.AccountID, "rg1", "law"); err != nil {
-		t.Errorf("scoped get after legacy restore: %v", err)
-	}
-
-	if _, err := m.GetLogGroup(ctx, "law"); err != nil {
-		t.Errorf("name-only get after legacy restore: %v", err)
 	}
 }

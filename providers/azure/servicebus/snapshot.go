@@ -121,7 +121,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.queues.Set(url, restored[url])
 	}
 
-	// Dead-letter links are derived, so older snapshots get them too.
+	// Dead-letter links are derived, not saved, so they are rebuilt here.
 	for _, qd := range restored {
 		m.linkDeadLetter(qd)
 	}

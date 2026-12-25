@@ -25,23 +25,14 @@ func allEnabled() changeableAttributes {
 }
 
 // toChangeableAttributes converts the driver's always-resolved
-// AzureChangeableAttributes into the wire shape. A nil field defaults to
-// enabled, matching a registry that predates changeableAttributes tracking.
+// AzureChangeableAttributes (no nil field) into the wire shape.
 func toChangeableAttributes(a crdriver.AzureChangeableAttributes) changeableAttributes {
 	return changeableAttributes{
-		DeleteEnabled: boolOrEnabled(a.DeleteEnabled),
-		WriteEnabled:  boolOrEnabled(a.WriteEnabled),
-		ListEnabled:   boolOrEnabled(a.ListEnabled),
-		ReadEnabled:   boolOrEnabled(a.ReadEnabled),
+		DeleteEnabled: *a.DeleteEnabled,
+		WriteEnabled:  *a.WriteEnabled,
+		ListEnabled:   *a.ListEnabled,
+		ReadEnabled:   *a.ReadEnabled,
 	}
-}
-
-func boolOrEnabled(p *bool) bool {
-	if p == nil {
-		return true
-	}
-
-	return *p
 }
 
 // changeableAttributesPatch is the PATCH request body for

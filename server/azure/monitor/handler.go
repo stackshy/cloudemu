@@ -215,7 +215,7 @@ func (h *Handler) save(
 
 	if err := h.applySideEffects(r, rp, res.Type, res.Properties); err != nil {
 		if hadPrev {
-			h.store.Import([]*insightsprov.Resource{prev}, nil)
+			h.store.PutBack(prev)
 		} else {
 			h.store.Delete(res.Subscription, res.ResourceGroup, res.Type, res.Name)
 		}

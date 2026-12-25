@@ -197,9 +197,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	m.rekeyKeyPairs()
-	m.rekeyScaleSets()
-
 	if err := m.restoreASGs(snap.ASGs); err != nil {
 		return err
 	}
@@ -216,8 +213,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 //nolint:dupl // inverse field map of snapshotInstances; mirrored lists are inherent.
 func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 	for id, s := range instances {
-		// Azure has no terminated state: a terminated row in an older snapshot
-		// is a VM that was deleted, so it is not restored.
+		// Azure has no terminated state: a terminated row (one the portable
+		// TerminateInstances left) is a VM that was deleted, so it is not
+		// restored.
 		if s.State == driver.StateTerminated {
 			continue
 		}

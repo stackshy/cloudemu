@@ -28,7 +28,7 @@ const (
 // TerminateInstances (disk deleteOption cascade, NIC detach, engine
 // deprovision) and is then dropped from the store, because Azure has no
 // terminated state: a deleted VM must not stay listed. A VM that is already
-// terminated (a row restored from an older snapshot) is simply dropped.
+// terminated (by the portable TerminateInstances) is simply dropped.
 func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error {
 	live := make([]string, 0, len(instanceIDs))
 
@@ -65,9 +65,10 @@ func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error 
 // NICs and settle their disks), scale sets, managed disks, snapshots, images
 // and SSH public keys. Membership is a case-insensitive match on the resource
 // group and the recorded subscription, so a same-named group in another
-// subscription keeps its resources. A record with no subscription (restored
-// from an older snapshot) matches on the group alone. A disk in another group
-// that was attached to a VM here keeps its own group and survives, detached.
+// subscription keeps its resources. A record with no subscription (created
+// through the portable API) matches on the group alone. A disk in another
+// group that was attached to a VM here keeps its own group and survives,
+// detached.
 func (m *Mock) PurgeComputeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
 	var errs []error
 

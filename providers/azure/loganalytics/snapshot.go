@@ -104,15 +104,13 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("loganalytics: parse snapshot: %w", err)
 	}
 
-	for _, gs := range snap.Groups {
+	for key, gs := range snap.Groups {
 		g, err := restoreGroup(gs)
 		if err != nil {
 			return err
 		}
 
-		// The key is rebuilt from the record's own scope, which also migrates
-		// snapshots taken when workspaces were keyed by name alone.
-		m.groups.Set(m.groupKey(g.info.Scope, g.info.Name), g)
+		m.groups.Set(key, g)
 	}
 
 	return m.restoreARM(&snap)

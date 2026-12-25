@@ -175,44 +175,6 @@ func TestManagementGroupAssignableScopeCoversAnyScope(t *testing.T) {
 	}
 }
 
-// TestLegacyDoubleSlashScopeSurvivesRestore restores a snapshot taken before
-// scopes were canonicalized, holding an assignment and a custom role written
-// through azurerm's "//subscriptions/..." path, and checks both stay
-// addressable: GET, scoped list and DELETE find the assignment.
-func TestLegacyDoubleSlashScopeSurvivesRestore(t *testing.T) {
-	const legacyID = "dddddddd-0000-0000-0000-0000000000dd"
-
-	legacy := `{"roleAssignments":{"` + legacyID + `":{"ID":"` + legacyID + `","RoleDefinitionID":"/providers/` +
-		`Microsoft.Authorization/roleDefinitions/` + builtInReaderGUID + `","PrincipalID":"` + semPrincipalA + `",` +
-		`"PrincipalType":"User","Scope":"//subscriptions/` + testSubscription + `/resourceGroups/rg1",` +
-		`"CreatedOn":"2025-01-01T00:00:00Z","UpdatedOn":"2025-01-01T00:00:00Z"}}}`
-
-	ts, drv := newEdgeServer(t)
-	if err := drv.Restore(context.Background(), []byte(legacy)); err != nil {
-		t.Fatal(err)
-	}
-
-	rgScope := testScope + "/resourceGroups/rg1"
-
-	got := edgeDo(t, ts, http.MethodGet, rgScope+edgeAuth+"roleAssignments/"+legacyID+edgeAPI, "")
-	if got.status != 200 || !strings.Contains(got.body, `"scope":"`+rgScope+`"`) {
-		t.Fatalf("GET: %d %s", got.status, got.body)
-	}
-
-	list := edgeDo(t, ts, http.MethodGet, rgScope+edgeAuth+"roleAssignments"+edgeAPI+"&$filter=atScope()", "")
-	if !strings.Contains(list.body, legacyID) {
-		t.Fatalf("scoped list misses the legacy assignment: %s", list.body)
-	}
-
-	if del := edgeDo(t, ts, http.MethodDelete, rgScope+edgeAuth+"roleAssignments/"+legacyID+edgeAPI, ""); del.status != 200 {
-		t.Fatalf("DELETE: %d %s", del.status, del.body)
-	}
-
-	if _, err := drv.GetRoleAssignment(context.Background(), legacyID); err == nil {
-		t.Fatal("assignment still stored after DELETE")
-	}
-}
-
 // TestHandlerPurgeResourceGroup drives the resource-group cascade hook.
 func TestHandlerPurgeResourceGroup(t *testing.T) {
 	drv := azureiam.New(config.NewOptions())

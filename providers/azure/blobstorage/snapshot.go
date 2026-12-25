@@ -26,9 +26,7 @@ type blobSnapshot struct {
 	AccountEncryption json.RawMessage               `json:"accountEncryption,omitempty"`
 	AccountSettings   json.RawMessage               `json:"accountSettings,omitempty"`
 	EncryptionScopes  json.RawMessage               `json:"encryptionScopes,omitempty"`
-	// Accounts is the storage-account store. A snapshot written before
-	// accounts were their own resource has no such key; Restore then migrates
-	// every attributed account (see migrateLegacyAccounts).
+	// Accounts is the storage-account store.
 	Accounts json.RawMessage `json:"accounts,omitempty"`
 }
 
@@ -215,39 +213,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.containers.Set(name, restoreContainer(cs))
 	}
 
-	if err := m.restoreAccountStores(&snap); err != nil {
-		return err
-	}
-
-	if len(snap.Accounts) == 0 {
-		m.migrateLegacyAccounts()
-	}
-
-	return nil
-}
-
-// migrateLegacyAccounts turns every attributed storage account of an older
-// snapshot into an account record. Older snapshots modeled an account as the
-// container of the same name and recorded no subscription, so the account gets
-// Subscription "" (it matches any caller) and the old container stays where it
-// is, as a default-namespace container, with no data loss. The account is
-// marked Legacy so deleting it also deletes that container. The reserved
-// default account name is never migrated.
-func (m *Mock) migrateLegacyAccounts() {
-	for name := range m.bucketAttrs.All() {
-		attrs, _ := m.bucketAttrs.Get(name)
-		if attrs.ResourceGroup == "" || isDefaultAccount(name) || m.accounts.Has(name) {
-			continue
-		}
-
-		ref := driver.StorageAccountRef{Name: name, ResourceGroup: attrs.ResourceGroup}
-		if ctr, ok := m.containers.Get(name); ok {
-			ref.CreatedAt = ctr.CreatedAt
-			ref.Legacy = true
-		}
-
-		m.accounts.Set(name, ref)
-	}
+	return m.restoreAccountStores(&snap)
 }
 
 func (m *Mock) restoreAccountStores(snap *blobSnapshot) error {

@@ -1,12 +1,8 @@
 package monitor_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
-
-	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/server/azure/monitor"
 )
 
 func TestSolutionLifecycle(t *testing.T) {
@@ -96,35 +92,5 @@ func TestAutoscaleCapacityRejected(t *testing.T) {
 
 	if code, got := doJSON(t, ts, http.MethodPut, url, body); code != http.StatusBadRequest {
 		t.Fatalf("PUT = %d %v, want 400", code, got)
-	}
-}
-
-// TestLegacyHandlerStateImports loads the blob the monitor and diagnostic
-// settings handlers wrote before the insights store kept their state.
-func TestLegacyHandlerStateImports(t *testing.T) {
-	p := cloudemu.NewAzure()
-
-	legacy := []map[string]any{{
-		"subscription": "sub-1", "resourceGroup": "rg-1", "kind": "actionGroups", "name": "ag1",
-		"location": "global", "properties": map[string]any{"groupShortName": "ag1"},
-	}}
-	raw, _ := json.Marshal(legacy)
-
-	if err := monitor.New(p.Monitor, p.Insights).ImportState(raw); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, ok := p.Insights.Get("sub-1", "rg-1", "actionGroups", "ag1"); !ok {
-		t.Fatal("legacy action group not imported")
-	}
-
-	diag := `[{"resourceUri":"subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1",` +
-		`"name":"d","properties":{"workspaceId":"w"}}]`
-	if err := monitor.NewDiagnosticSettingsHandler(p.Insights).ImportState(json.RawMessage(diag)); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, ok := p.Insights.GetDiagnosticSetting("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1", "d"); !ok {
-		t.Fatal("legacy diagnostic setting not imported")
 	}
 }

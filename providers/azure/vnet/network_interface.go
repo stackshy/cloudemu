@@ -271,8 +271,8 @@ func (m *Mock) resolveIPConfigs(configs []driver.AzureIPConfig, selfKey string) 
 // keepDynamicIPs gives each Dynamic ipConfiguration of an update the private
 // IP it already holds in the same subnet: Azure keeps a dynamic address for
 // the life of the configuration, so an update does not move it, and an
-// address held from before (one restored from an older snapshot, say) is kept
-// rather than checked against the current allocation rules.
+// address it already holds is kept rather than checked against the current
+// allocation rules.
 func keepDynamicIPs(requested, current []driver.AzureIPConfig) []driver.AzureIPConfig {
 	out := make([]driver.AzureIPConfig, len(requested))
 	copy(out, requested)

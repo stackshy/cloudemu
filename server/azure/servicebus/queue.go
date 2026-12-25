@@ -91,7 +91,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, sp sbPath,
 
 	if !existed {
 		rec = &queueRecord{Name: name, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
-		rec.DriverURL, rec.DLQURL, err = h.ensureEntityStores(r.Context(), cfg, maxDelivery)
+		rec.DriverURL, rec.DLQURL, err = h.createEntityStores(r.Context(), cfg, maxDelivery)
 	} else {
 		err = h.updateEntityStores(r.Context(), rec.DriverURL, rec.DLQURL, cfg, maxDelivery)
 	}

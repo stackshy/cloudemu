@@ -1376,7 +1376,6 @@ formatVersion: 6
 /providers/azure/services/blobstorage/accounts object
 /providers/azure/services/blobstorage/accounts/rtegsource object
 /providers/azure/services/blobstorage/accounts/rtegsource/CreatedAt string
-/providers/azure/services/blobstorage/accounts/rtegsource/Legacy bool
 /providers/azure/services/blobstorage/accounts/rtegsource/Name string
 /providers/azure/services/blobstorage/accounts/rtegsource/ResourceGroup string
 /providers/azure/services/blobstorage/accounts/rtegsource/Subscription string

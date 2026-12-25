@@ -427,7 +427,6 @@ func (m *Mock) DeleteBucket(_ context.Context, name string) error {
 	}
 
 	m.containers.Delete(name)
-	m.endLegacy(name)
 
 	return nil
 }

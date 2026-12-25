@@ -2039,8 +2039,7 @@
               "Name": "rtegsource",
               "Subscription": "00000000-0000-0000-0000-000000000000",
               "ResourceGroup": "rt-rg-eventgrid",
-              "CreatedAt": "2026-12-25T18:00:27Z",
-              "Legacy": false
+              "CreatedAt": "2026-12-25T18:00:27Z"
             }
           }
         },
@@ -2564,7 +2563,6 @@
             },
             "nextId": 4
           },
-          "azure/diagnosticsettings": [],
           "azure/eventgrid": {
             "systemTopics": [
               {
@@ -2736,7 +2734,6 @@
               }
             ]
           },
-          "azure/monitor": [],
           "azure/resourcegroup-operations": [
             {
               "key": "00000000-0000-0000-0000-000000000000/rt-rg-delete",

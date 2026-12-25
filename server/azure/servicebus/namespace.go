@@ -398,8 +398,8 @@ func toNamespaceResource(ns *namespaceState) namespaceResource {
 	}
 }
 
-// derefOr returns *p, or def when p is nil (a namespace restored from a
-// snapshot taken before the setting existed).
+// derefOr returns *p, or def when p is nil (premiumMessagingPartitions outside
+// the Premium tier).
 func derefOr[T any](p *T, def T) T {
 	if p == nil {
 		return def

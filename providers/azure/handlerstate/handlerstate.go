@@ -1,6 +1,6 @@
 // Package handlerstate persists the state that Azure wire handlers keep for
-// resource types with no portable driver behind them (Kusto clusters,
-// diagnostic settings, Event Grid system topics and domains). A handler
+// resource types with no portable driver behind them (Kusto clusters, Event
+// Grid system topics and domains). A handler
 // registers a Persister under a stable name; the store exports it into a
 // snapshot and hands the saved blob back on restore, whichever of the restore
 // and the registration comes first.

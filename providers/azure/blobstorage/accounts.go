@@ -18,8 +18,8 @@ var _ driver.AzureStorageAccountMover = (*Mock)(nil)
 
 // CreateStorageAccount registers a storage account. An account that already
 // exists in the same resource group is an update (created=false). A record with
-// no subscription (migrated from an older snapshot) matches any caller and is
-// stamped with the caller's subscription. Any other owner is reported as
+// no subscription (a Go library caller that sent none) matches any caller and
+// is stamped with the caller's subscription. Any other owner is reported as
 // *driver.AccountExistsError so the caller can choose the real error code.
 func (m *Mock) CreateStorageAccount(_ context.Context, a driver.StorageAccountRef) (bool, error) {
 	if a.Name == "" {
@@ -61,8 +61,8 @@ func (m *Mock) CreateStorageAccount(_ context.Context, a driver.StorageAccountRe
 }
 
 // subscriptionsCompatible reports whether two subscriptions may refer to the
-// same owner: an empty one (a migrated record, or a caller that sent none)
-// matches anything.
+// same owner: an empty one (a Go library caller that sent none) matches
+// anything.
 func subscriptionsCompatible(a, b string) bool {
 	return a == "" || b == "" || strings.EqualFold(a, b)
 }
@@ -96,28 +96,17 @@ func (m *Mock) ListStorageAccounts(_ context.Context) ([]driver.StorageAccountRe
 // properties, encryption and attributes. The match on container keys is
 // bounded by the trailing slash, so deleting "pg" never touches "pg2/...".
 // A default-namespace container that merely shares the account's name is not
-// the account's data and survives, unless the account was migrated from an
-// older snapshot (Legacy), where that container is where its data lives.
+// the account's data and survives.
 func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
 	m.accountMu.Lock()
 	defer m.accountMu.Unlock()
 
-	ref, ok := m.accounts.Get(name)
-	if !ok {
+	if !m.accounts.Has(name) {
 		return cerrors.Newf(cerrors.NotFound, "storage account %q not found", name)
 	}
 
 	for _, key := range m.accountContainerKeys(name) {
 		m.dropContainer(ctx, key)
-	}
-
-	// The legacy container is only the account's data while it is the same
-	// container the snapshot migrated; one deleted and recreated under the same
-	// name afterwards is the user's own and survives.
-	if ref.Legacy {
-		if ctr, ok := m.containers.Get(name); ok && ctr.CreatedAt == ref.CreatedAt {
-			m.dropContainer(ctx, name)
-		}
 	}
 
 	m.accountKeys.Delete(name)
@@ -133,8 +122,8 @@ func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
 
 // PurgeResourceGroup deletes every account recorded under the resource group,
 // backing the resource-group cascade delete. The group matches
-// case-insensitively; an account with no recorded subscription (migrated)
-// matches any subscription.
+// case-insensitively; an account with no recorded subscription (created by a
+// Go library caller that sent none) matches any subscription.
 func (m *Mock) PurgeResourceGroup(ctx context.Context, sub, rg string) error {
 	for _, a := range m.accounts.All() {
 		if !strings.EqualFold(a.ResourceGroup, rg) || !subscriptionsCompatible(a.Subscription, sub) {
@@ -184,26 +173,8 @@ func (m *Mock) ForceDeleteContainer(ctx context.Context, container string) error
 	}
 
 	m.dropContainer(ctx, container)
-	m.endLegacy(container)
 
 	return nil
-}
-
-// endLegacy clears the Legacy mark of the account whose migrated container was
-// just deleted: a container later created under the same name is the user's
-// own, not the account's data, and must survive deleting the account.
-func (m *Mock) endLegacy(container string) {
-	if strings.Contains(container, "/") {
-		return
-	}
-
-	m.accountMu.Lock()
-	defer m.accountMu.Unlock()
-
-	if ref, ok := m.accounts.Get(container); ok && ref.Legacy {
-		ref.Legacy = false
-		m.accounts.Set(container, ref)
-	}
 }
 
 // SetContainerEncryptionScope stores the container's ARM encryption scope

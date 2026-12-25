@@ -11,11 +11,9 @@ server/azure/azure.go:databricksDataPlane:azure/databricks/token	debt	A5	WS2-31	
 server/azure/azure.go:databricksDataPlane:azure/databricks/ucstorage	debt	A5	WS2-34	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/unitycatalog	debt	A5	WS2-34	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/wsfs	debt	A5	WS2-32	2
-server/azure/azure.go:handlers:azure/diagnosticsettings	debt	A1	WS1-P07b	2
 server/azure/azure.go:handlers:azure/eventgrid	debt	A1	WS2-45	2
 server/azure/azure.go:handlers:azure/eventhub	debt	A1	WS2-17	2
 server/azure/azure.go:handlers:azure/kusto	debt	A2	WS2-19	2
-server/azure/azure.go:handlers:azure/monitor	debt	A1	WS1-P07b	2
 server/azure/azure.go:handlers:azure/resourcegroup-operations	debt	C1	WS2-15	2
 server/azure/azure.go:handlers:azure/servicebus	debt	A1	WS2-44	2
 server/azure/azure.go:handlers:azure/synapse	debt	A1	WS2-18	2

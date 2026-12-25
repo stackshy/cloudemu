@@ -6,7 +6,6 @@ package storageaccount_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -399,55 +398,6 @@ func TestBlobContainersLifecycle(t *testing.T) {
 	_, err = cc.Get(ctx, "rg-other", "accta", "again", nil)
 	_, status = armErrorCode(t, err)
 	assert.Equal(t, http.StatusNotFound, status)
-}
-
-// TestLegacySnapshotKeepsWorking restores a snapshot written before accounts
-// were their own resource: the account is readable from any subscription, and
-// the legacy blob is still served through its old bare-host URL.
-func TestLegacySnapshotKeepsWorking(t *testing.T) {
-	ctx := context.Background()
-
-	// The pre-change format: the account is the same-named container, its
-	// attributes carry the resource group, and there is no "accounts" key.
-	old := cloudemu.NewAzure().BlobStorage
-	old.SetBucketAttributes("legacyacct", storagedriver.AccountAttributes{ResourceGroup: "r1"})
-	require.NoError(t, old.CreateBucket(ctx, "legacyacct"))
-	require.NoError(t, old.PutObject(ctx, "legacyacct", "c/blob.txt", []byte("legacy"), "text/plain", nil))
-
-	raw, err := old.Snapshot(ctx, true)
-	require.NoError(t, err)
-
-	var doc map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(raw, &doc))
-	delete(doc, "accounts")
-
-	legacy, err := json.Marshal(doc)
-	require.NoError(t, err)
-
-	fresh := cloudemu.NewAzure()
-	require.NoError(t, fresh.BlobStorage.Restore(ctx, legacy))
-
-	e := newNSEnvFor(t, fresh)
-	ensureRG(t, e.ts, "00000000-0000-0000-0000-0000000000ab", "r1")
-
-	got, err := e.accounts("00000000-0000-0000-0000-0000000000ab").GetProperties(ctx, "r1", "legacyacct", nil)
-	require.NoError(t, err)
-	assert.Contains(t, *got.ID, "/resourceGroups/r1/")
-
-	status, body := e.raw(http.MethodGet, "/legacyacct/c/blob.txt", "")
-	assert.Equal(t, http.StatusOK, status)
-	assert.Equal(t, "legacy", body)
-
-	// The old same-named container is where a migrated account's data lives,
-	// so deleting the account deletes it.
-	_, err = e.accounts("00000000-0000-0000-0000-0000000000ab").Delete(ctx, "r1", "legacyacct", nil)
-	require.NoError(t, err)
-
-	status, _ = e.raw(http.MethodGet, "/legacyacct/c/blob.txt", "")
-	assert.Equal(t, http.StatusNotFound, status)
-
-	_, err = fresh.BlobStorage.GetObject(ctx, "legacyacct", "c/blob.txt")
-	assert.Error(t, err)
 }
 
 // TestPathStyleBlobDataPlaneForARMAccount drives the azblob IP-endpoint style

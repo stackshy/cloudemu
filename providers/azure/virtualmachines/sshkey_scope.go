@@ -79,15 +79,3 @@ func (m *Mock) DeleteKeyPairScoped(_ context.Context, subscription, resourceGrou
 
 	return nil
 }
-
-// rekeyKeyPairs moves restored key pairs to their scoped keys, migrating
-// snapshots taken when key pairs were keyed by name alone.
-func (m *Mock) rekeyKeyPairs() {
-	for key, kp := range m.keyPairs.All() {
-		want := m.keyPairKey(kp.Tags[subTag], kp.Tags[rgTag], kp.Name)
-		if want != key {
-			m.keyPairs.Delete(key)
-			m.keyPairs.Set(want, kp)
-		}
-	}
-}

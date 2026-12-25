@@ -69,32 +69,3 @@ func TestSnapshotRoundTripACR(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, *manifestAttrs.DeleteEnabled, "manifest deleteEnabled=false must survive the round trip")
 }
-
-// TestSnapshotRestoreDefaultsMissingAttributesToEnabled proves a snapshot
-// taken before changeableAttributes existed (Attrs fields absent from the
-// JSON) restores every resource fully enabled rather than fully locked.
-func TestSnapshotRestoreDefaultsMissingAttributesToEnabled(t *testing.T) {
-	ctx := context.Background()
-	dst, _ := newTestMock()
-
-	legacy := `{"repos":{"app":{"info":{"name":"app","uri":"cloudemu.azurecr.io/app"},` +
-		`"images":{"sha256:legacy":{"detail":{"digest":"sha256:legacy","tags":["v1"]}}}}}}`
-
-	require.NoError(t, dst.Restore(ctx, []byte(legacy)))
-
-	repoAttrs, err := dst.GetRepositoryAttributes(ctx, "app")
-	require.NoError(t, err)
-	assert.True(t, *repoAttrs.DeleteEnabled)
-	assert.True(t, *repoAttrs.WriteEnabled)
-	assert.True(t, *repoAttrs.ListEnabled)
-	assert.True(t, *repoAttrs.ReadEnabled)
-
-	manifestAttrs, err := dst.GetManifestAttributes(ctx, "app", "sha256:legacy")
-	require.NoError(t, err)
-	assert.True(t, *manifestAttrs.DeleteEnabled)
-	assert.True(t, *manifestAttrs.WriteEnabled)
-
-	tagAttrs, err := dst.GetTagAttributes(ctx, "app", "v1")
-	require.NoError(t, err)
-	assert.True(t, *tagAttrs.DeleteEnabled)
-}

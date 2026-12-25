@@ -151,13 +151,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	if snap.RoleAssignments != nil {
-		// Snapshots taken before scopes were canonicalized can carry
-		// "//subscriptions/..." (azurerm's PUT path); fix them up so the
-		// assignments stay addressable.
-		for _, a := range snap.RoleAssignments {
-			a.Scope = CanonicalScope(a.Scope)
-		}
-
 		m.roleAssignments = snap.RoleAssignments
 	}
 

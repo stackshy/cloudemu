@@ -393,12 +393,9 @@ func taggedAs(tags map[string]string, nameTag string, sp *azurearm.ResourcePath)
 		inSubscription(tags, sp.Subscription)
 }
 
-// inSubscription reports whether a record's subscription tag matches. A record
-// with no tag (restored from an older snapshot) matches any subscription.
+// inSubscription reports whether a record's subscription tag matches.
 func inSubscription(tags map[string]string, subscription string) bool {
-	sub := tags[subTag]
-
-	return sub == "" || strings.EqualFold(sub, subscription)
+	return strings.EqualFold(tags[subTag], subscription)
 }
 
 func toVersionResponse(v *computedriver.AzureGalleryImageVersion, withStatus bool) versionResponse {

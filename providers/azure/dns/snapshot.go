@@ -80,8 +80,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	// Keep the higher value, so a snapshot without the field (or an older one)
-	// cannot move the sequence back.
+	// Keep the higher value, so loading an earlier snapshot cannot move the
+	// sequence back and hand out an etag a second time.
 	for {
 		cur := m.etagSeq.Load()
 		if cur >= snap.ETagSeq || m.etagSeq.CompareAndSwap(cur, snap.ETagSeq) {

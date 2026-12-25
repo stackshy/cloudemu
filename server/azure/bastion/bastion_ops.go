@@ -226,7 +226,7 @@ func assembleBastionProps(hostID string, host *bastiondriver.BastionHost) map[st
 	}
 
 	props[dnsNameKey] = host.DNSName
-	props[scaleUnitsKey] = scaleUnitsOrDefault(host.ScaleUnits)
+	props[scaleUnitsKey] = host.ScaleUnits
 
 	props[disableCopyPasteKey] = boolOrFalse(host.DisableCopyPaste)
 	props[enableTunnelingKey] = boolOrFalse(host.EnableTunneling)
@@ -242,17 +242,6 @@ func assembleBastionProps(hostID string, host *bastiondriver.BastionHost) map[st
 	props[provisioningStateKey] = provisioningStateSucceeded
 
 	return props
-}
-
-// scaleUnitsOrDefault guards against a zero count leaking from a direct driver
-// call or a legacy snapshot; the store defaults it, but a response must never
-// report 0.
-func scaleUnitsOrDefault(units int) int {
-	if units == 0 {
-		return defaultScaleUnits
-	}
-
-	return units
 }
 
 // ipConfigsJSON stamps each ipConfiguration's ARM id/etag and injects the

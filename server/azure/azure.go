@@ -925,9 +925,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, metricsHandler)
 
 		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
-		// Settings persist in the insights store; the handler stays registered
-		// so snapshots from before that still load.
-		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
 		hs = append(hs, diagSettings)
 
 		routed = append(routed, metricsHandler, diagSettings)
@@ -1106,7 +1103,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	if d.Monitor != nil {
 		monitorHandler := monitor.New(d.Monitor, d.Insights)
-		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
 		hs = append(hs, monitorHandler)
 
 		routed = append(routed, monitorHandler)

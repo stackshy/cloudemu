@@ -50,9 +50,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore rebuilds every service, child resource and soft-deleted service under
-// its original key. Each restored service's properties block is re-materialized,
-// so a snapshot written before the provider owned the computed fields comes
-// back with them.
+// its original key.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -84,10 +82,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		if err := l.load(l.raw); err != nil {
 			return fmt.Errorf("apimanagement: restore %s: %w", l.name, err)
 		}
-	}
-
-	for _, s := range m.services.All() {
-		s.materializeProperties()
 	}
 
 	return nil

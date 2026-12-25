@@ -191,29 +191,6 @@ func TestRoleAssignmentStoreLifecycle(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(err))
 }
 
-// TestRestoreCanonicalizesLegacyScopes restores a snapshot written before
-// scopes were canonicalized, when azurerm's "//subscriptions/..." PUT path was
-// stored as is: the assignment must come back under the canonical scope.
-func TestRestoreCanonicalizesLegacyScopes(t *testing.T) {
-	ctx := context.Background()
-
-	legacy := `{"roleAssignments":{"0f0f0f0f-0000-0000-0000-0000000000dd":{"ID":"0f0f0f0f-0000-0000-0000-0000000000dd",` +
-		`"RoleDefinitionID":"` + putTestRole + `","PrincipalID":"` + putTestUser + `","PrincipalType":"User",` +
-		`"Scope":"//subscriptions/s1/resourceGroups/rg1","CreatedOn":"2025-01-01T00:00:00Z","UpdatedOn":"2025-01-01T00:00:00Z"}}}`
-
-	m := newTestMock()
-	require.NoError(t, m.Restore(ctx, []byte(legacy)))
-
-	got, err := m.GetRoleAssignment(ctx, "0f0f0f0f-0000-0000-0000-0000000000dd")
-	require.NoError(t, err)
-	assert.Equal(t, putTestScope, got.Scope)
-
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
-
-	_, err = m.GetRoleAssignment(ctx, "0f0f0f0f-0000-0000-0000-0000000000dd")
-	assert.True(t, cerrors.IsNotFound(err), "legacy assignment reachable by the RG cascade")
-}
-
 func TestCanonicalScope(t *testing.T) {
 	assert.Equal(t, "/", CanonicalScope(""))
 	assert.Equal(t, "/", CanonicalScope("//"))

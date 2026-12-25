@@ -4,42 +4,23 @@ import (
 	"context"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-// ensureStore creates an entity's backing message store and returns its URL. A
-// store of that name can already exist when a snapshot taken before namespaces
-// were persisted is restored: the entity then takes over the store, with its
-// messages, and applies its own settings to it.
-func (h *Handler) ensureStore(ctx context.Context, cfg *mqdriver.QueueConfig) (string, error) {
+// createStore creates an entity's backing message store and returns its URL.
+func (h *Handler) createStore(ctx context.Context, cfg *mqdriver.QueueConfig) (string, error) {
 	info, err := h.mq.CreateQueue(ctx, *cfg)
-	if err == nil {
-		return info.URL, nil
-	}
-
-	if !cerrors.IsAlreadyExists(err) {
+	if err != nil {
 		return "", err
 	}
 
-	stores, listErr := h.mq.ListQueues(ctx, cfg.Name)
-	if listErr != nil {
-		return "", listErr
-	}
-
-	for i := range stores {
-		if stores[i].Name == cfg.Name {
-			return stores[i].URL, h.mq.SetQueueAttributes(ctx, stores[i].URL, storeSettings(cfg))
-		}
-	}
-
-	return "", err
+	return info.URL, nil
 }
 
-// ensureEntityStores provides the message store of a queue or subscription and
+// createEntityStores creates the message store of a queue or subscription and
 // that of its $DeadLetterQueue, which shares the entity's lock duration.
-func (h *Handler) ensureEntityStores(ctx context.Context, cfg *mqdriver.QueueConfig, maxDelivery int) (url, dlqURL string, err error) {
-	dlqURL, err = h.ensureStore(ctx, &mqdriver.QueueConfig{
+func (h *Handler) createEntityStores(ctx context.Context, cfg *mqdriver.QueueConfig, maxDelivery int) (url, dlqURL string, err error) {
+	dlqURL, err = h.createStore(ctx, &mqdriver.QueueConfig{
 		Name: cfg.Name + "/" + dlqSuffix, VisibilityTimeout: cfg.VisibilityTimeout,
 	})
 	if err != nil {
@@ -48,7 +29,7 @@ func (h *Handler) ensureEntityStores(ctx context.Context, cfg *mqdriver.QueueCon
 
 	cfg.DeadLetterQueue = &mqdriver.DeadLetterConfig{TargetQueueURL: dlqURL, MaxReceiveCount: maxDelivery}
 
-	url, err = h.ensureStore(ctx, cfg)
+	url, err = h.createStore(ctx, cfg)
 	if err != nil {
 		return "", "", err
 	}

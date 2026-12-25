@@ -219,7 +219,7 @@ func collectRecordedVersions(
 }
 
 // appendUnrecordedBaseBlobs adds any live base blob whose current version was
-// never recorded (e.g. written before versioning was enabled) so the listing is
+// never recorded (one put while versioning was off) so the listing is
 // complete.
 func appendUnrecordedBaseBlobs(
 	ctr *containerMeta, prefix string, seen map[string]struct{}, versions []driver.ObjectVersion,

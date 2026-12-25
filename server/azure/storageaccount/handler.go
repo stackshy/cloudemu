@@ -528,7 +528,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp *az
 
 	for i := range accounts {
 		a := &accounts[i]
-		if !subscriptionMatches(a.Subscription, rp.Subscription) {
+		if !strings.EqualFold(a.Subscription, rp.Subscription) {
 			continue
 		}
 
@@ -934,14 +934,7 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // inScope reports whether account a lives in the request's subscription and
 // resource group.
 func inScope(a *storagedriver.StorageAccountRef, rp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(a.ResourceGroup, rp.ResourceGroup) && subscriptionMatches(a.Subscription, rp.Subscription)
-}
-
-// subscriptionMatches reports whether an account recorded under recorded
-// belongs to the caller's subscription. An account with no recorded
-// subscription (migrated from an older snapshot) matches any caller.
-func subscriptionMatches(recorded, caller string) bool {
-	return recorded == "" || strings.EqualFold(recorded, caller)
+	return strings.EqualFold(a.ResourceGroup, rp.ResourceGroup) && strings.EqualFold(a.Subscription, rp.Subscription)
 }
 
 // writeCreateError maps a CreateStorageAccount failure to the real ARM error.

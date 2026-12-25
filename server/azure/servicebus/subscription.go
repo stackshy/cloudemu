@@ -83,7 +83,7 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, sp 
 
 	if !existed {
 		rec = &subscriptionRecord{Name: name, Rules: map[string]*ruleRecord{defaultRuleName: defaultRule()}, CreatedAt: now}
-		rec.DriverURL, rec.DLQURL, err = h.ensureEntityStores(r.Context(), cfg, maxDelivery)
+		rec.DriverURL, rec.DLQURL, err = h.createEntityStores(r.Context(), cfg, maxDelivery)
 	} else {
 		err = h.updateEntityStores(r.Context(), rec.DriverURL, rec.DLQURL, cfg, maxDelivery)
 	}

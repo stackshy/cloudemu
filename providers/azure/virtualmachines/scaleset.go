@@ -27,7 +27,7 @@ type ScaleSet struct {
 	Name string
 	ID   string
 	// Subscription is the subscription the scale set was created in. Empty for
-	// one created through the portable API or restored from an older snapshot.
+	// one created through the portable API.
 	Subscription string
 	Location     string
 	SKUName      string
@@ -227,17 +227,6 @@ func (m *Mock) findScaleSetKey(subscription, resourceGroup, name string) (string
 
 func matchesOrAny(recorded, want string) bool {
 	return want == "" || strings.EqualFold(recorded, want)
-}
-
-// rekeyScaleSets moves restored scale sets to their scoped keys, migrating
-// snapshots taken when scale sets were keyed by name alone.
-func (m *Mock) rekeyScaleSets() {
-	for key, s := range m.scaleSets.All() {
-		if want := scaleSetKey(s.Subscription, s.ResourceGroup, s.Name); want != key {
-			m.scaleSets.Delete(key)
-			m.scaleSets.Set(want, s)
-		}
-	}
 }
 
 // ListScaleSetVMs returns the materialized VMs of a scale set (ARM VMSS VMs

@@ -2283,7 +2283,7 @@ func (h *Handler) toPublicIPResponse(
 		Properties: publicIPRespProps{
 			ProvisioningState:        "Succeeded",
 			PublicIPAllocationMethod: info.AllocationMethod,
-			PublicIPAddressVersion:   orDefault(info.IPVersion, "IPv4"),
+			PublicIPAddressVersion:   info.IPVersion,
 			IPAddress:                info.PublicIP,
 			IdleTimeoutInMinutes:     info.IdleTimeoutMinutes,
 			ResourceGUID:             info.ResourceGUID,
@@ -2291,7 +2291,7 @@ func (h *Handler) toPublicIPResponse(
 	}
 
 	if info.SKU != "" {
-		out.SKU = &publicIPSKU{Name: info.SKU, Tier: orDefault(info.SKUTier, "Regional")}
+		out.SKU = &publicIPSKU{Name: info.SKU, Tier: info.SKUTier}
 	}
 
 	if info.DNSDomainNameLabel != "" {
@@ -2405,9 +2405,7 @@ func tagOr(m map[string]string, key, fallback string) string {
 	return fallback
 }
 
-// orDefault returns v, or fallback when v is empty. Used to surface the ARM
-// defaults (IPv4, Regional) a real GET always reports for a public IP whose
-// stored record predates the field being modeled.
+// orDefault returns v, or fallback when v is empty.
 func orDefault(v, fallback string) string {
 	if v == "" {
 		return fallback

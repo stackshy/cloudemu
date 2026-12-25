@@ -338,13 +338,9 @@ func resolveMaxMessageSize(ns *namespaceState, kb int64) (int64, error) {
 
 // httpMessageLimit is the largest message body in bytes an entity accepts over
 // HTTP: its configured maximum, capped at 1 MB because larger messages need
-// AMQP. An entity restored from an older snapshot has no stored size.
+// AMQP.
 // https://learn.microsoft.com/azure/service-bus-messaging/service-bus-quotas
 func httpMessageLimit(kb int64) int64 {
-	if kb == 0 {
-		kb = standardMaxMessageKB
-	}
-
 	return min(kb, premiumMinMessageKB) * bytesPerKB
 }
 

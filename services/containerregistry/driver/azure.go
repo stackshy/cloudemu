@@ -61,7 +61,7 @@ type AzureRegistry struct {
 	Name          string
 	ResourceGroup string
 	// Subscription is the subscription the registry was created in. Empty on a
-	// registry restored from an older snapshot.
+	// registry a Go library caller created without one.
 	Subscription      string
 	Location          string
 	SKUName           string

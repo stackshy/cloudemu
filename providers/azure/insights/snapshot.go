@@ -69,16 +69,3 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	return nil
 }
-
-// Import adds resources and diagnostic settings recovered from an older
-// snapshot format without replacing what is stored.
-func (m *Mock) Import(resources []*Resource, settings []*DiagnosticSetting) {
-	for _, r := range resources {
-		m.resources.Set(resourceKey(r.Subscription, r.ResourceGroup, r.Type, r.Name), r)
-	}
-
-	for _, ds := range settings {
-		ds.ResourceURI = NormalizeURI(ds.ResourceURI)
-		m.diagnostics.Set(diagKey(ds.ResourceURI, ds.Name), ds)
-	}
-}

@@ -91,8 +91,8 @@ func toPropertiesResponse(s *chaosstudio.Experiment) propertiesResponse {
 		Steps:             s.Steps,
 	}
 
-	// A resource restored from an older snapshot, or one created bare, may hold a
-	// nil array; emit a valid empty JSON array so the wire body always parses.
+	// One created bare holds a nil array; emit a valid empty JSON array so the
+	// wire body always parses.
 	if out.Selectors == nil {
 		out.Selectors = json.RawMessage("[]")
 	}

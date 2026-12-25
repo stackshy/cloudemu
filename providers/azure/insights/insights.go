@@ -107,6 +107,16 @@ func (m *Mock) Put(res *Resource, apiVersion string) (stored *Resource, created 
 	return res, !existed, nil
 }
 
+// PutBack stores res as it is, with no validation and no computed fields. The
+// handler puts the previous version back with it when the wiring of a write
+// fails.
+func (m *Mock) PutBack(res *Resource) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.resources.Set(resourceKey(res.Subscription, res.ResourceGroup, res.Type, res.Name), res)
+}
+
 // Delete removes a resource, reporting whether it existed.
 func (m *Mock) Delete(sub, rg, typ, name string) bool {
 	m.mu.Lock()

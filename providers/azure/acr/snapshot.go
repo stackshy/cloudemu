@@ -35,9 +35,8 @@ type repoDataSnapshot struct {
 	Policy        *driver.LifecyclePolicy       `json:"policy,omitempty"`
 	ScanOnPush    bool                          `json:"scanOnPush,omitempty"`
 	TagMutability string                        `json:"tagMutability,omitempty"`
-	// Attrs is the repository's changeableAttributes. A nil pointer (a
-	// snapshot taken before this field existed) restores to fully enabled.
-	Attrs *changeableAttrsSnapshot `json:"attrs,omitempty"`
+	// Attrs is the repository's changeableAttributes.
+	Attrs changeableAttrsSnapshot `json:"attrs"`
 	// TagAttrs holds each PATCHed tag's changeableAttributes, keyed by tag
 	// name. A tag absent here restores to fully enabled.
 	TagAttrs map[string]changeableAttrsSnapshot `json:"tagAttrs,omitempty"`
@@ -47,9 +46,8 @@ type repoDataSnapshot struct {
 type imageDataSnapshot struct {
 	Detail driver.ImageDetail `json:"detail"`
 	Layers []driver.LayerInfo `json:"layers,omitempty"`
-	// Attrs is the manifest's changeableAttributes. A nil pointer (a snapshot
-	// taken before this field existed) restores to fully enabled.
-	Attrs *changeableAttrsSnapshot `json:"attrs,omitempty"`
+	// Attrs is the manifest's changeableAttributes.
+	Attrs changeableAttrsSnapshot `json:"attrs"`
 }
 
 // changeableAttrsSnapshot is the exported, JSON-serializable form of
@@ -77,17 +75,6 @@ func (s changeableAttrsSnapshot) toInternal() changeableAttrs {
 		listEnabled:   s.ListEnabled,
 		readEnabled:   s.ReadEnabled,
 	}
-}
-
-// attrsOrDefault resolves a possibly-absent snapshot pointer to fully enabled,
-// so restoring a snapshot taken before changeableAttributes existed does not
-// spuriously lock every resource.
-func attrsOrDefault(s *changeableAttrsSnapshot) changeableAttrs {
-	if s == nil {
-		return defaultChangeableAttrs()
-	}
-
-	return s.toInternal()
 }
 
 // registryDataSnapshot is the exported form of registryData.
@@ -126,15 +113,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 func snapshotRepo(rd *repoData) (*repoDataSnapshot, error) {
-	attrs := rd.attrs.toSnapshot()
-
 	rs := &repoDataSnapshot{
 		Info:          rd.info,
 		Images:        make(map[string]*imageDataSnapshot, rd.images.Len()),
 		Policy:        rd.policy,
 		ScanOnPush:    rd.scanOnPush,
 		TagMutability: rd.tagMutability,
-		Attrs:         &attrs,
+		Attrs:         rd.attrs.toSnapshot(),
 	}
 
 	if len(rd.tagAttrs) > 0 {
@@ -145,8 +130,7 @@ func snapshotRepo(rd *repoData) (*repoDataSnapshot, error) {
 	}
 
 	for tag, img := range rd.images.All() {
-		imgAttrs := img.attrs.toSnapshot()
-		rs.Images[tag] = &imageDataSnapshot{Detail: img.detail, Layers: img.layers, Attrs: &imgAttrs}
+		rs.Images[tag] = &imageDataSnapshot{Detail: img.detail, Layers: img.layers, Attrs: img.attrs.toSnapshot()}
 	}
 
 	scans, err := rd.scans.Snapshot()
@@ -208,7 +192,7 @@ func restoreRepo(rs *repoDataSnapshot) (*repoData, error) {
 		policy:        rs.Policy,
 		scanOnPush:    rs.ScanOnPush,
 		tagMutability: rs.TagMutability,
-		attrs:         attrsOrDefault(rs.Attrs),
+		attrs:         rs.Attrs.toInternal(),
 	}
 
 	if len(rs.TagAttrs) > 0 {
@@ -219,7 +203,7 @@ func restoreRepo(rs *repoDataSnapshot) (*repoData, error) {
 	}
 
 	for tag, is := range rs.Images {
-		rd.images.Set(tag, &imageData{detail: is.Detail, layers: is.Layers, attrs: attrsOrDefault(is.Attrs)})
+		rd.images.Set(tag, &imageData{detail: is.Detail, layers: is.Layers, attrs: is.Attrs.toInternal()})
 	}
 
 	if len(rs.Scans) > 0 {

@@ -350,8 +350,7 @@ func TestChildResources(t *testing.T) {
 }
 
 // TestSnapshotRoundTripsChildrenAndDeleted: a snapshot carries the child
-// resources and the soft-deleted services, and a restore re-materializes a
-// service written before the provider owned the computed fields.
+// resources and the soft-deleted services.
 func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 	m, _ := newMock()
 	ctx := context.Background()
@@ -384,28 +383,7 @@ func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 		t.Errorf("soft-deleted service lost across snapshot: %v", err)
 	}
 
-	legacy := `{"services":{"/subscriptions/sub/resourcegroups/rg/providers/microsoft.apimanagement/service/old":{"subscription":"sub","resourceGroup":"rg","name":"old","location":"eastus",` +
-		`"skuName":"Developer","skuCapacity":1,"properties":{"publisherEmail":"a@b","publisherName":"n"},` +
-		`"provisioningState":"Succeeded","etag":"e","createdAt":"2026-01-01T00:00:00Z"}}}`
-
 	l, _ := newMock()
-	if err := l.Restore(ctx, json.RawMessage(legacy)); err != nil {
-		t.Fatal(err)
-	}
-
-	s, err := l.GetService(ctx, "sub", "rg", "old")
-	if err != nil || props(t, &s)["gatewayRegionalUrl"] == nil {
-		t.Errorf("legacy snapshot not re-materialized: %s %v", s.Properties, err)
-	}
-
-	if apis, err := l.ListAPIs(ctx, "sub", "rg", "old"); err != nil || len(apis) != 0 {
-		t.Errorf("a legacy service gets default settings, not sample APIs: %v %v", apis, err)
-	}
-
-	if _, err := l.GetPortalSetting(ctx, "sub", "rg", "old", "signup"); err != nil {
-		t.Errorf("a legacy service gets default portal settings: %v", err)
-	}
-
 	if err := l.Restore(ctx, nil); err != nil {
 		t.Errorf("empty restore: %v", err)
 	}
