@@ -39,6 +39,7 @@ func getFw(t *testing.T, ctx context.Context, c *gcpcompute.FirewallsClient, nam
 func TestSDKFirewallPatchAndUpdateMutableFields(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -113,6 +114,7 @@ func TestSDKFirewallPatchAndUpdateMutableFields(t *testing.T) {
 func TestSDKFirewallPatchKeepsInsertDescription(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 

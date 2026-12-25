@@ -86,6 +86,7 @@ const (
 
 	defaultFirewallDirection = "INGRESS"
 	defaultFirewallPriority  = 1000
+	defaultFirewallNetwork   = "global/networks/default"
 
 	// A modern (non-legacy) GCP network always reads back a routing mode and an
 	// MTU: a network created without them defaults to REGIONAL dynamic routing
@@ -1152,11 +1153,14 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	applyFirewallDefaults(&req)
 
+	if req.Network == "" {
+		req.Network = defaultFirewallNetwork
+	}
+
 	// Firewalls map onto driver SecurityGroups; the driver requires a VPC ID.
-	// A supplied network must exist. Real GCP rejects a firewall insert that
-	// references an unknown network. Propagate the resolve error (404) rather
-	// than fabricating a phantom VPC that would then leak into networks.list.
-	vpcID, err := h.firewallVPC(r.Context(), req.Network)
+	// Real GCP defaults an omitted network to global/networks/default and
+	// rejects an unknown network with 404 rather than fabricating a VPC.
+	vpcID, err := resolveNetwork(r.Context(), h.net, req.Network)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -1188,28 +1192,6 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		"firewalls", req.Name, numericID(sg.ID), "insert")
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
-}
-
-// firewallVPC resolves the network a firewall attaches to. With no network
-// supplied GCP defaults to the project's network, so any existing one is used,
-// or the default is created.
-func (h *Handler) firewallVPC(ctx context.Context, ref string) (string, error) {
-	vpcID, err := resolveNetwork(ctx, h.net, ref)
-	if err != nil || vpcID != "" {
-		return vpcID, err
-	}
-
-	vpcs, _ := h.net.DescribeVPCs(ctx, nil)
-	if len(vpcs) > 0 {
-		return vpcs[0].ID, nil
-	}
-
-	v, err := h.net.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
-	if err != nil {
-		return "", err
-	}
-
-	return v.ID, nil
 }
 
 //nolint:gocritic // rp is a request-scoped value

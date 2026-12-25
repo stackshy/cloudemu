@@ -79,6 +79,7 @@ func TestSDKDuplicateSubnetworkConflict(t *testing.T) {
 func TestSDKDuplicateFirewallConflict(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -209,6 +210,7 @@ func TestSDKSubnetworkPatch(t *testing.T) {
 func TestSDKFirewallPatch(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -264,6 +266,7 @@ func TestSDKFirewallPatch(t *testing.T) {
 func TestSDKFirewallEgressAdvancedFields(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -344,6 +347,7 @@ func TestSDKFirewallEgressAdvancedFields(t *testing.T) {
 func TestSDKFirewallExplicitPriorityZero(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
