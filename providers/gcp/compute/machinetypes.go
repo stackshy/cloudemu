@@ -154,8 +154,8 @@ var machineFamilies = []machineFamily{ //nolint:gochecknoglobals // static looku
 	{"c4n-highcpu-*", []machineShape{{2, 4}, {4, 8}, {8, 16}, {16, 32}, {24, 48}, {48, 96}, {96, 192}, {192, 384}}},
 	{"c4n-standard-*", []machineShape{{2, 7}, {4, 15}, {8, 30}, {16, 60}, {24, 90}, {48, 180}, {96, 360}, {192, 720}}},
 	{"c4n-highmem-*", []machineShape{{2, 15}, {4, 31}, {8, 62}, {16, 124}, {24, 186}, {48, 372}, {96, 744}, {192, 1488}}},
-	{"c4n-standard-*-lssd", []machineShape{{4, 15}, {8, 30}, {16, 60}, {24, 90}, {48, 180}, {96, 360}}},
-	{"c4n-highmem-*-lssd", []machineShape{{4, 31}, {8, 62}, {16, 124}, {24, 186}, {48, 372}, {96, 744}}},
+	{"c4n-standard-*-lssd", []machineShape{{4, 15}, {8, 30}, {16, 60}, {24, 90}, {48, 180}, {96, 360}, {192, 720}}},
+	{"c4n-highmem-*-lssd", []machineShape{{4, 31}, {8, 62}, {16, 124}, {24, 186}, {48, 372}, {96, 744}, {192, 1488}}},
 
 	// Compute-optimized series: cloud.google.com/compute/docs/compute-optimized-machines.
 	{"h4d-standard-*", []machineShape{{192, 720}}},
@@ -257,7 +257,10 @@ var machineFamilies = []machineFamily{ //nolint:gochecknoglobals // static looku
 // customMachineTypeRe matches custom types, whose name carries the vCPU count
 // (or the shared-core size) and the memory in MB.
 var customMachineTypeRe = regexp.MustCompile(
-	`^(?:(?:e2|n1|n2|n2d|n4|n4a|n4d|g2)-)?custom-(micro|small|medium|[0-9]+)-([0-9]+)(?:-ext)?$`)
+	`^(?:(?:e2|n1|n2|n2d|n4|n4a|n4d|g2)-)?custom-(micro|small|medium|[1-9][0-9]*)-([1-9][0-9]*)(?:-ext)?$`)
+
+// customNameRe matches a name that asks for a custom type, well-formed or not.
+var customNameRe = regexp.MustCompile(`^(?:[a-z0-9]+-)?custom-`)
 
 // predefinedMachineTypes is machineFamilies expanded to one entry per type and
 // sorted by name.
@@ -326,6 +329,12 @@ func KnownMachineType(name string) bool {
 	_, ok := LookupMachineType(name)
 
 	return ok
+}
+
+// IsCustomMachineTypeName reports whether name asks for a custom machine type,
+// even one whose series, vCPU count or memory is invalid.
+func IsCustomMachineTypeName(name string) bool {
+	return customNameRe.MatchString(name)
 }
 
 func parseCustomMachineType(name string) (MachineType, bool) {

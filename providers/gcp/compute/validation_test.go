@@ -20,6 +20,7 @@ func TestKnownMachineType(t *testing.T) {
 
 	for _, name := range []string{"", "nope-99", "n9-standard-1", "n1-standard", "t2.micro", "c2-standard-5", "a2-highgpu-3g",
 		"n2-custom-4", "n2-custom-99999999999999999999-1024", "n2-standard-*",
+		"custom-0-1024", "n2-custom-4-0", "e2-custom-micro-0",
 	} {
 		if KnownMachineType(name) {
 			t.Errorf("%s accepted", name)
@@ -48,6 +49,8 @@ func TestLookupMachineType(t *testing.T) {
 		{"n1-standard-1", "1 vCPU, 3.75 GB RAM", 1, 3840},
 		{"c4d-standard-384-lssd-metal", "384 vCPUs, 1536 GB RAM", 384, 1572864},
 		{"m1-megamem-96", "96 vCPUs, 1433.6 GB RAM", 96, 1468006},
+		{"c4n-standard-192-lssd", "192 vCPUs, 720 GB RAM", 192, 737280},
+		{"c4n-highmem-192-lssd", "192 vCPUs, 1488 GB RAM", 192, 1523712},
 		{"ct4p-hightpu-4t", "240 vCPUs", 240, 0},
 		{"n2-custom-4-8192-ext", "Custom (4 vCPUs, 8192 MiB)", 4, 8192},
 		{"e2-custom-micro-1024", "Custom (2 vCPUs, 1024 MiB)", 2, 1024},

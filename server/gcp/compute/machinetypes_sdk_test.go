@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -202,7 +203,7 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 	}
 
 	// A name with a valid shape that Google does not offer is unknown to both.
-	for i, name := range []string{"nope-99", "c2-standard-5", "a2-highgpu-3g", "n2-custom-4"} {
+	for i, name := range []string{"nope-99", "c2-standard-5", "a2-highgpu-3g"} {
 		if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
 			Project: testProject, Zone: testZone, MachineType: name,
 		}); !isNotFound(err) {
@@ -221,8 +222,59 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 	}
 }
 
+// TestSDKMachineTypesInvalidCustom covers custom types whose size is not one: no
+// machineTypes.get resolves them, and an instance cannot be given one.
+func TestSDKMachineTypesInvalidCustom(t *testing.T) {
+	ts := newMachineTypesTestServer(t)
+	instances := newSDKInstancesClient(t, ts)
+	machineTypes := newSDKMachineTypesClient(t, ts)
+	ctx := context.Background()
+
+	mustInsert(t, instances, testZone, &computepb.Instance{
+		Name:        ptrStr("mt-stopped"),
+		MachineType: ptrStr("zones/" + testZone + "/machineTypes/n2-custom-4-8192"),
+	})
+
+	stopOp, err := instances.Stop(ctx, &computepb.StopInstanceRequest{Project: testProject, Zone: testZone, Instance: "mt-stopped"})
+	if err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	mustWait(t, ctx, stopOp)
+
+	for i, name := range []string{"custom-0-1024", "n2-custom-4-0", "e2-custom-micro-0", "n2-custom-4"} {
+		machineType := ptrStr("zones/" + testZone + "/machineTypes/" + name)
+
+		if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
+			Project: testProject, Zone: testZone, MachineType: name,
+		}); !isNotFound(err) {
+			t.Errorf("MachineTypes.Get(%s): err=%v, want 404", name, err)
+		}
+
+		_, err := instances.Insert(ctx, &computepb.InsertInstanceRequest{
+			Project: testProject, Zone: testZone,
+			InstanceResource: &computepb.Instance{Name: ptrStr("mt-zero-" + strconv.Itoa(i)), MachineType: machineType},
+		})
+		if !hasHTTPCode(err, http.StatusBadRequest) || !strings.Contains(err.Error(), "'"+name+"'") {
+			t.Errorf("Instances.Insert(%s): err=%v, want 400 naming it", name, err)
+		}
+
+		_, err = instances.SetMachineType(ctx, &computepb.SetMachineTypeInstanceRequest{
+			Project: testProject, Zone: testZone, Instance: "mt-stopped",
+			InstancesSetMachineTypeRequestResource: &computepb.InstancesSetMachineTypeRequest{MachineType: machineType},
+		})
+		if !hasHTTPCode(err, http.StatusBadRequest) || !strings.Contains(err.Error(), "'"+name+"'") {
+			t.Errorf("Instances.SetMachineType(%s): err=%v, want 400 naming it", name, err)
+		}
+	}
+}
+
 func isNotFound(err error) bool {
+	return hasHTTPCode(err, http.StatusNotFound)
+}
+
+func hasHTTPCode(err error, code int) bool {
 	var gerr *googleapi.Error
 
-	return errors.As(err, &gerr) && gerr.Code == http.StatusNotFound
+	return errors.As(err, &gerr) && gerr.Code == code
 }
