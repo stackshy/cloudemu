@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -173,6 +174,7 @@ func accountEndpoint(subdomain, kind string) string {
 func cloneAccount(a *driver.Account) *driver.Account {
 	out := *a
 	out.Tags = copyMap(a.Tags)
+	out.Identity = a.Identity.Clone()
 
 	return &out
 }
@@ -202,6 +204,10 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		updated.SKUName = csOrDefaultSKU(cfg.SKUName)
 		updated.Tags = copyMap(cfg.Tags)
 
+		if cfg.Identity != nil {
+			updated.Identity = azureidentity.Resolve(cfg.Identity, updated.ID)
+		}
+
 		if cfg.CustomDomain != "" && cfg.CustomDomain != updated.CustomDomain {
 			updated.CustomDomain = cfg.CustomDomain
 			updated.Endpoint = accountEndpoint(accountSubdomain(updated.CustomDomain, updated.Name), updated.Kind)
@@ -212,8 +218,9 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		return cloneAccount(&updated), nil
 	}
 
+	id := idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, csProvider, "accounts", cfg.Name)
 	acct := &driver.Account{
-		ID:                idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, csProvider, "accounts", cfg.Name),
+		ID:                id,
 		Name:              cfg.Name,
 		ResourceGroup:     cfg.ResourceGroup,
 		Location:          cfg.Location,
@@ -223,6 +230,7 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		CustomDomain:      cfg.CustomDomain,
 		ProvisioningState: driver.StateSucceeded,
 		Tags:              copyMap(cfg.Tags),
+		Identity:          azureidentity.Resolve(cfg.Identity, id),
 		CreatedAt:         m.now(),
 	}
 	m.accounts.Set(k, acct)
@@ -276,6 +284,10 @@ func (m *Mock) UpdateAccount(
 
 	if upd.SKUName != nil {
 		updated.SKUName = csOrDefaultSKU(*upd.SKUName)
+	}
+
+	if upd.Identity != nil {
+		updated.Identity = azureidentity.Resolve(upd.Identity, updated.ID)
 	}
 
 	if upd.CustomDomain != nil && *upd.CustomDomain != updated.CustomDomain {
