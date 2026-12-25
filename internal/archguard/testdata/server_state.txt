@@ -136,7 +136,6 @@ server/azure/eventhub.Handler.mu	debt	A1	WS2-17
 server/azure/eventhub.Handler.namespaces	debt	A1	WS2-17
 server/azure/eventhub/handler.go:New:memstore.New	debt	A1	WS2-17
 server/azure/iam.Handler.defMu	lock	G1	G1-def-server-rules
-server/azure/iam.denyAssignmentStore.mu	debt	A1	WS2-04
 server/azure/kusto.Handler.clusters	debt	A2	WS2-19
 server/azure/kusto.Handler.mu	debt	A2	WS2-19
 server/azure/kusto.dataStore.mu	debt	A2	WS2-19

@@ -100,20 +100,17 @@ type Handler struct {
 	// and the write are one step.
 	defMu sync.Mutex
 
-	iam             Driver
-	denyAssignments *denyAssignmentStore
-	builtins        map[string]roleDefinitionProperties
+	iam      Driver
+	builtins map[string]roleDefinitionProperties
 }
 
 // New returns a handler backed by drv for both role definitions and role
-// assignments, with an empty deny-assignment store and the well-known
-// built-in role definitions seeded so RoleAssignments can reference them by
-// their fixed GUIDs.
+// assignments, with the well-known built-in role definitions seeded so
+// RoleAssignments can reference them by their fixed GUIDs.
 func New(drv Driver) *Handler {
 	return &Handler{
-		iam:             drv,
-		denyAssignments: newDenyAssignmentStore(),
-		builtins:        builtInRoleDefinitions(),
+		iam:      drv,
+		builtins: builtInRoleDefinitions(),
 	}
 }
 
@@ -163,7 +160,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case roleAssignmentsSuffix:
 		h.serveRoleAssignments(w, r, scope, id)
 	case denyAssignmentsSuffix:
-		h.serveDenyAssignments(w, r, scope, id)
+		serveDenyAssignments(w, r, id)
 	case classicAdministratorsSuffix:
 		serveClassicAdministrators(w, r, id)
 	case permissionsSuffix:
