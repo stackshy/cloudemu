@@ -3,6 +3,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
@@ -21,8 +23,13 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	"github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
+	rxtypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
@@ -38,8 +45,18 @@ func awsRows() []servetest.Case {
 		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead},
+		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Gap: a2AWSLost(a2ReadLost)},
+		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Gap: a2AWSLost(a2ReadLost)},
+		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Gap: a2AWSLost(a2ReadLost)},
+		{
+			Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction,
+			Gap: a2AWSLost(`check after [a-z-]+: .*layer CodeSize 1024, want [0-9]+`),
+		},
 	}
 }
+
+// a2ReadLost is the symptom of a resource gone after the round trip.
+const a2ReadLost = `read after [a-z-]+: servetest: not found`
 
 const (
 	s3RowBucket = "rt-s3-bucket"
@@ -545,4 +562,258 @@ func md5Hex(s string) string {
 	sum := md5.Sum([]byte(s)) //nolint:gosec // SQS's own body checksum, not a security use
 
 	return hex.EncodeToString(sum[:])
+}
+
+// a2AWSLost marks an AWS row whose store the wire handler keeps outside every
+// provider snapshot.
+func a2AWSLost(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"A2"}, Symptom: symptom}
+}
+
+func riCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsEC2(e.Inst)
+
+	offs, err := c.DescribeReservedInstancesOfferings(ctx, &ec2.DescribeReservedInstancesOfferingsInput{})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(offs.ReservedInstancesOfferings) == 0 {
+		return nil, fmt.Errorf("%w: no reserved instance offerings", errMismatch)
+	}
+
+	out, err := c.PurchaseReservedInstancesOffering(ctx, &ec2.PurchaseReservedInstancesOfferingInput{
+		InstanceCount: aws.Int32(2), ReservedInstancesOfferingId: offs.ReservedInstancesOfferings[0].ReservedInstancesOfferingId,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": aws.ToString(out.ReservedInstancesId)}, nil
+}
+
+func riRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	out, err := awsEC2(e.Inst).DescribeReservedInstances(ctx, &ec2.DescribeReservedInstancesInput{
+		ReservedInstancesIds: []string{r["id"]},
+	})
+	if err != nil {
+		return nil, notFound(err, "InvalidReservedInstancesId.NotFound", "InvalidParameterValue")
+	}
+
+	if len(out.ReservedInstances) == 0 {
+		return nil, fmt.Errorf("%w: reserved instance %s", servetest.ErrNotFound, r["id"])
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "ri", out.ReservedInstances[0])
+}
+
+const spRowOffering = "sp-offering-compute-1yr-no"
+
+func spCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	out, err := awsSavingsPlans(e.Inst, awsRegion).CreateSavingsPlan(ctx, &savingsplans.CreateSavingsPlanInput{
+		SavingsPlanOfferingId: aws.String(spRowOffering), Commitment: aws.String("1.5"),
+		Tags: map[string]string{"env": "rt"},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": aws.ToString(out.SavingsPlanId)}, nil
+}
+
+func spRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	return spReadIn(ctx, e, r, awsRegion)
+}
+
+func spReadIn(ctx context.Context, e *servetest.Env, r servetest.Ref, region string) (servetest.Observed, error) {
+	out, err := awsSavingsPlans(e.Inst, region).DescribeSavingsPlans(ctx, &savingsplans.DescribeSavingsPlansInput{
+		SavingsPlanIds: []string{r["id"]},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(out.SavingsPlans) == 0 {
+		return nil, fmt.Errorf("%w: savings plan %s in %s", servetest.ErrNotFound, r["id"], region)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "plan", out.SavingsPlans[0])
+}
+
+// spCheckOtherRegion reads the plan through another region: Savings Plans
+// are account-wide, not regional.
+func spCheckOtherRegion(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	home, err := spReadIn(ctx, e, r, awsRegion)
+	if err != nil {
+		return err
+	}
+
+	other, err := spReadIn(ctx, e, r, "eu-west-1")
+	if err != nil {
+		return err
+	}
+
+	if home["plan.savingsPlanArn"] != other["plan.savingsPlanArn"] {
+		return fmt.Errorf("%w: plan ARN %s in eu-west-1, %s in %s", errMismatch,
+			other["plan.savingsPlanArn"], home["plan.savingsPlanArn"], awsRegion)
+	}
+
+	return nil
+}
+
+func rxCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	idx, err := c.CreateIndex(ctx, &resourceexplorer2.CreateIndexInput{Tags: map[string]string{"env": "rt"}})
+	if err != nil {
+		return nil, err
+	}
+
+	view, err := c.CreateView(ctx, &resourceexplorer2.CreateViewInput{
+		ViewName:           aws.String("rt-view"),
+		IncludedProperties: []rxtypes.IncludedProperty{{Name: aws.String("tags")}},
+		Filters:            &rxtypes.SearchFilter{FilterString: aws.String("service:s3")},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	viewARN := aws.ToString(view.View.ViewArn)
+	if _, err := c.AssociateDefaultView(ctx, &resourceexplorer2.AssociateDefaultViewInput{ViewArn: aws.String(viewARN)}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": viewARN}, nil
+}
+
+func rxRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	view, err := c.GetView(ctx, &resourceexplorer2.GetViewInput{ViewArn: aws.String(r["view"])})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "view", view.View); err != nil {
+		return nil, err
+	}
+
+	idx, err := c.GetIndex(ctx, &resourceexplorer2.GetIndexInput{})
+	if err != nil {
+		return nil, fmt.Errorf("index: %w", err)
+	}
+
+	obs["index.arn"] = aws.ToString(idx.Arn)
+	obs["index.type"] = string(idx.Type)
+	obs["index.state"] = string(idx.State)
+	obs["index.createdAt"] = aws.ToTime(idx.CreatedAt).UTC().String()
+
+	def, err := c.GetDefaultView(ctx, &resourceexplorer2.GetDefaultViewInput{})
+	if err != nil {
+		return nil, fmt.Errorf("default view: %w", err)
+	}
+
+	obs["defaultView"] = aws.ToString(def.ViewArn)
+
+	return obs, nil
+}
+
+const (
+	layerRowName = "rt-layer"
+	layerRowFunc = "rt-layer-fn"
+)
+
+// zipOf builds a deployment package holding one file.
+func zipOf(name, body string) ([]byte, error) {
+	var buf bytes.Buffer
+
+	zw := zip.NewWriter(&buf)
+
+	w, err := zw.Create(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := w.Write([]byte(body)); err != nil {
+		return nil, err
+	}
+
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+
+	return buf.Bytes(), nil
+}
+
+func layerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	content, err := zipOf("python/helper.py", "def greet():\n    return 'kept across the round trip'\n")
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := awsLambda(e.Inst).PublishLayerVersion(ctx, &lambda.PublishLayerVersionInput{
+		LayerName: aws.String(layerRowName), Content: &lambdatypes.LayerVersionContentInput{ZipFile: content},
+		CompatibleRuntimes: []lambdatypes.Runtime{lambdatypes.RuntimePython312},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{
+		"arn": aws.ToString(out.LayerVersionArn), "version": strconv.FormatInt(out.Version, 10),
+		"size": strconv.Itoa(len(content)),
+	}, nil
+}
+
+func layerRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	v, err := strconv.ParseInt(r["version"], 10, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := awsLambda(e.Inst).GetLayerVersion(ctx, &lambda.GetLayerVersionInput{
+		LayerName: aws.String(layerRowName), VersionNumber: aws.Int64(v),
+	})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "layer", out, "ResultMetadata")
+}
+
+// layerCheckNewFunction creates a function that imports the layer after the
+// round trip: its Layers entry must report the layer's real size, which only
+// the layer's saved bytes give.
+func layerCheckNewFunction(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	code, err := zipOf("index.py", "def handler(event, context):\n    return 'ok'\n")
+	if err != nil {
+		return err
+	}
+
+	out, err := awsLambda(e.Inst).CreateFunction(ctx, &lambda.CreateFunctionInput{
+		FunctionName: aws.String(layerRowFunc), Runtime: lambdatypes.RuntimePython312, Handler: aws.String("index.handler"),
+		Role:   aws.String("arn:aws:iam::000000000000:role/rt-lambda"),
+		Code:   &lambdatypes.FunctionCode{ZipFile: code},
+		Layers: []string{r["arn"]},
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(out.Layers) != 1 {
+		return fmt.Errorf("%w: function layers %d, want 1", errMismatch, len(out.Layers))
+	}
+
+	if got := strconv.FormatInt(out.Layers[0].CodeSize, 10); got != r["size"] {
+		return fmt.Errorf("%w: layer CodeSize %s, want %s", errMismatch, got, r["size"])
+	}
+
+	return nil
 }

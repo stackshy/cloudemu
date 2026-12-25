@@ -26,7 +26,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	"github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -73,6 +76,20 @@ func awsDynamoDB(inst *servetest.Instance) *dynamodb.Client {
 
 func awsSQS(inst *servetest.Instance) *sqs.Client {
 	return sqs.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+func awsLambda(inst *servetest.Instance) *lambda.Client {
+	return lambda.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+func awsResourceExplorer(inst *servetest.Instance) *resourceexplorer2.Client {
+	return resourceexplorer2.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+// awsSavingsPlans signs with region, so a row can read the account-wide plans
+// through more than one region.
+func awsSavingsPlans(inst *servetest.Instance, region string) *savingsplans.Client {
+	return savingsplans.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], region, "test", "test", ""))
 }
 
 func awsEKS(inst *servetest.Instance) *awseks.Client {

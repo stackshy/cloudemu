@@ -39,7 +39,6 @@ aws@<region>/keyspaces T1
 aws@<region>/kinesis T1
 aws@<region>/kinesisvideo T1
 aws@<region>/kms T1
-aws@<region>/lambda T1
 aws@<region>/location T1
 aws@<region>/memorydb T1
 aws@<region>/mq T1
