@@ -34,7 +34,7 @@ type Cluster struct {
 	ActiveServicesCount               int
 	Tags                              []Tag
 	Settings                          []Setting
-	Configuration                     json.RawMessage
+	Configuration                     json.RawMessage `json:",omitempty"`
 	CapacityProviders                 []string
 	DefaultCapacityProviderStrategy   []CapacityProviderStrategyItem
 }
@@ -178,8 +178,8 @@ type ContainerDefinition struct {
 	LogConfiguration       *LogConfiguration
 	Ulimits                []Ulimit
 	ResourceRequirements   []ResourceRequirement
-	LinuxParameters        json.RawMessage
-	FirelensConfiguration  json.RawMessage
+	LinuxParameters        json.RawMessage `json:",omitempty"`
+	FirelensConfiguration  json.RawMessage `json:",omitempty"`
 	StopTimeout            int
 	StartTimeout           int
 	User                   string
@@ -199,8 +199,8 @@ type HostVolumeProperties struct {
 type Volume struct {
 	Name                      string
 	Host                      *HostVolumeProperties
-	EFSVolumeConfiguration    json.RawMessage
-	DockerVolumeConfiguration json.RawMessage
+	EFSVolumeConfiguration    json.RawMessage `json:",omitempty"`
+	DockerVolumeConfiguration json.RawMessage `json:",omitempty"`
 }
 
 // EphemeralStorage is the amount of ephemeral storage (in GiB) for a Fargate task.
@@ -377,7 +377,7 @@ type CapacityProvider struct {
 	UpdateStatus             string
 	UpdateStatusReason       string
 	AutoScalingGroupProvider *AutoScalingGroupProvider
-	ManagedInstancesProvider json.RawMessage
+	ManagedInstancesProvider json.RawMessage `json:",omitempty"`
 	Tags                     []Tag
 }
 

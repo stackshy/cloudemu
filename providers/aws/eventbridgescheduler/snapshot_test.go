@@ -51,3 +51,30 @@ func TestSnapshotEmpty(t *testing.T) {
 		t.Fatalf("restore empty snapshot: %v", err)
 	}
 }
+
+// TestSnapshotKeepsUnsetStartDate proves a schedule without a start or end date
+// still has none after a restore, instead of the JSON value null.
+func TestSnapshotKeepsUnsetStartDate(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+
+	want, err := src.CreateSchedule(ctx, scheduleInput("s1", ""))
+	requireNoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	dst := newMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	got, err := dst.GetSchedule(ctx, "", "s1")
+	requireNoError(t, err)
+
+	if got.StartDate != nil || got.EndDate != nil {
+		t.Fatalf("restored dates = %q, %q, want none", got.StartDate, got.EndDate)
+	}
+
+	if string(got.Target) != string(want.Target) || string(got.FlexibleTimeWindow) != string(want.FlexibleTimeWindow) {
+		t.Fatalf("restored target = %s, window = %s", got.Target, got.FlexibleTimeWindow)
+	}
+}
