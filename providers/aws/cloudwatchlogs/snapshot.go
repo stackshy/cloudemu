@@ -104,7 +104,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 	gs := &logGroupSnapshot{Info: g.info, KmsKeyID: g.kmsKeyID, LogGroupClass: g.class}
 
-	if gp := g.dataProtection.Load(); gp != nil {
+	if gp := g.dataProtection; gp != nil {
 		gs.DataProtection = &dataProtectionSnapshot{Document: gp.document, LastUpdatedTime: gp.updated}
 	}
 
@@ -125,11 +125,9 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 		gs.Streams = make(map[string]*logStreamSnapshot, g.streams.Len())
 
 		for sName, s := range g.streams.All() {
-			s.mu.RLock()
 			gs.Streams[sName] = &logStreamSnapshot{
 				Info: s.info, Events: append([]driver.LogEvent(nil), s.events...), Uploads: s.uploads,
 			}
-			s.mu.RUnlock()
 		}
 	}
 
@@ -211,7 +209,7 @@ func restoreGroup(gs *logGroupSnapshot) (*logGroup, error) {
 			return nil, fmt.Errorf("cloudwatchlogs: restore data protection policy: %w", err)
 		}
 
-		g.dataProtection.Store(&groupPolicy{document: dp.Document, updated: dp.LastUpdatedTime, policy: p})
+		g.dataProtection = &groupPolicy{document: dp.Document, updated: dp.LastUpdatedTime, policy: p}
 	}
 
 	return g, nil

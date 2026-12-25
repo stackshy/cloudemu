@@ -53,26 +53,28 @@ func (m *Mock) DeleteStack(ctx context.Context, in *cfn.DeleteStackInput) error 
 
 	m.settle(ctx)
 
-	sd, _, ok := m.findStack(in.StackName)
-	if !ok || sd.status() == cfn.StatusDeleteComplete {
-		return nil
+	found, err := m.activeStack(in.StackName)
+	if err != nil {
+		return nil //nolint:nilerr // deleting an absent stack is a successful no-op
 	}
 
-	if retry, err := sd.checkToken(in.ClientRequestToken, actionDeleteStack); err != nil || retry {
-		return err
+	sd := m.ref(found)
+
+	if retry, terr := found.checkToken(in.ClientRequestToken, actionDeleteStack); terr != nil || retry {
+		return terr
 	}
 
 	// The start of a delete and the last phase of an asynchronous operation
 	// run one at a time, so a delete never lands inside a phase that is
 	// still finishing.
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+	unlock := sd.lockOp()
+	defer unlock()
 
-	if noop, err := deleteGate(sd); noop || err != nil {
-		return err
+	if noop, gerr := deleteGate(sd.read()); noop || gerr != nil {
+		return gerr
 	}
 
-	wasFailed, err := checkDeletable(sd, in)
+	wasFailed, err := checkDeletable(sd.read(), in)
 	if err != nil {
 		return err
 	}
@@ -80,7 +82,7 @@ func (m *Mock) DeleteStack(ctx context.Context, in *cfn.DeleteStackInput) error 
 	m.cancelCreate(sd)
 
 	m.exportMu.Lock()
-	reason := m.exportInUse(sd)
+	reason := m.exportInUse(sd.read())
 	m.startDelete(sd, in.DeletionMode, in.ClientRequestToken)
 	m.exportMu.Unlock()
 
@@ -103,16 +105,13 @@ func (m *Mock) DeleteStack(ctx context.Context, in *cfn.DeleteStackInput) error 
 // at the running operation, not the status, so a stack is never stranded
 // in a status nothing will move it out of.
 func deleteGate(sd *stackData) (noop bool, err error) {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	st := sd.stack.Status
-	running := sd.pending != nil || sd.busy
+	running := sd.pending != nil
 
 	switch {
 	case st == cfn.StatusDeleteComplete || running && st == cfn.StatusDeleteInProgress:
 		return true, nil
-	case running && (st != cfn.StatusCreateInProgress || sd.busy):
+	case running && st != cfn.StatusCreateInProgress:
 		return false, cerrors.Newf(cerrors.InvalidArgument, msgDeleteInProgress, sd.stack.ID, st)
 	}
 
@@ -123,18 +122,21 @@ func deleteGate(sd *stackData) (noop bool, err error) {
 // the delete starts. The create's events that have not arrived are dropped
 // and the resources it was still creating fail with the AWS reason for a
 // stopped creation. The teardown then deletes every resource the create made.
-func (m *Mock) cancelCreate(sd *stackData) {
-	sd.mu.Lock()
+func (m *Mock) cancelCreate(sd *stackRef) {
+	var op *pendingOp
 
-	op := sd.pending
-	if op == nil || op.Kind != opCreate || sd.stack.Status != cfn.StatusCreateInProgress {
-		sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		if cur.pending == nil || cur.pending.Kind != opCreate || cur.stack.Status != cfn.StatusCreateInProgress {
+			return
+		}
+
+		op, cur.pending = cur.pending, nil
+		cur.dropUnarrivedEvents(m.clock.Now())
+	})
+
+	if op == nil {
 		return
 	}
-
-	sd.pending = nil
-	sd.dropUnarrivedEvents(m.clock.Now())
-	sd.mu.Unlock()
 
 	m.markCancelled(sd)
 	sd.finishChangeSet(op.ChangeSetID, false)
@@ -143,9 +145,6 @@ func (m *Mock) cancelCreate(sd *stackData) {
 // checkDeletable refuses a protected stack, and RetainResources on a stack
 // that is not DELETE_FAILED. It reports whether the stack is DELETE_FAILED.
 func checkDeletable(sd *stackData, in *cfn.DeleteStackInput) (bool, error) {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if sd.stack.EnableTerminationProtection {
 		return false, cerrors.Newf(cerrors.InvalidArgument, msgTerminationProtected, sd.stack.Name)
 	}
@@ -160,16 +159,16 @@ func checkDeletable(sd *stackData, in *cfn.DeleteStackInput) (bool, error) {
 
 // startDelete moves the stack to DELETE_IN_PROGRESS, which also withdraws
 // its exports. The caller holds exportMu.
-func (m *Mock) startDelete(sd *stackData, mode, token string) {
+func (m *Mock) startDelete(sd *stackRef, mode, token string) {
 	if mode == "" {
 		mode = cfn.DeletionModeStandard
 	}
 
-	sd.mu.Lock()
-	sd.stack.DeletionMode = mode
-	sd.recordToken(token, actionDeleteStack)
-	m.startCursor(sd)
-	sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		cur.stack.DeletionMode = mode
+		cur.recordToken(token, actionDeleteStack)
+		m.startCursor(cur)
+	})
 
 	m.emitStackEvent(sd, cfn.StatusDeleteInProgress, reasonUserInitiated)
 }
@@ -179,17 +178,14 @@ func (m *Mock) startDelete(sd *stackData, mode, token string) {
 func (m *Mock) UpdateTerminationProtection(ctx context.Context, in *cfn.UpdateTerminationProtectionInput) (string, error) {
 	m.settle(ctx)
 
-	sd, err := m.activeStack(in.StackName)
+	sd, err := m.activeRef(in.StackName)
 	if err != nil {
 		return "", err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	sd.edit(func(cur *stackData) { cur.stack.EnableTerminationProtection = in.Enable })
 
-	sd.stack.EnableTerminationProtection = in.Enable
-
-	return sd.stack.ID, nil
+	return sd.id, nil
 }
 
 // checkStackLimit refuses a new stack once the account holds StackLimit
@@ -198,7 +194,7 @@ func (m *Mock) checkStackLimit() error {
 	n := 0
 
 	for _, sd := range m.stacks.All() {
-		if sd.status() != cfn.StatusDeleteComplete {
+		if sd.stack.Status != cfn.StatusDeleteComplete {
 			n++
 		}
 	}

@@ -329,31 +329,6 @@ func cloneSlice[T any](s []T) []T {
 	return append([]T(nil), s...)
 }
 
-// cloneInstance / cloneCluster copy the map + slice fields so a value returned
-// by a Describe call never aliases the store.
-//
-//nolint:gocritic // takes a value on purpose: it returns an independent copy.
-func cloneInstance(in rdsdriver.Instance) rdsdriver.Instance {
-	in.Tags = copyTags(in.Tags)
-	in.VPCSecurityGroups = cloneSlice(in.VPCSecurityGroups)
-	in.ReadReplicaTargets = cloneSlice(in.ReadReplicaTargets)
-	in.PendingModifiedValues = clonePendingModifiedValues(in.PendingModifiedValues)
-
-	return in
-}
-
-//nolint:gocritic // takes a value on purpose: it returns an independent copy.
-func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
-	c.Tags = copyTags(c.Tags)
-	c.Members = cloneSlice(c.Members)
-	c.VPCSecurityGroups = cloneSlice(c.VPCSecurityGroups)
-	c.AvailabilityZones = cloneSlice(c.AvailabilityZones)
-	c.AssociatedRoles = cloneSlice(c.AssociatedRoles)
-	c.PendingModifiedValues = cloneClusterPendingModifiedValues(c.PendingModifiedValues)
-
-	return c
-}
-
 func copyTags(src map[string]string) map[string]string {
 	if src == nil {
 		return nil
@@ -744,7 +719,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 		//nolint:gocritic // map values are large structs but we need a flat slice for the API.
 		for _, v := range all {
-			c := cloneInstance(v)
+			c := v.Clone()
 			c.State = m.settleInstanceState(c.ID, c.State)
 			out = append(out, c)
 		}
@@ -760,7 +735,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 			return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
 		}
 
-		c := cloneInstance(inst)
+		c := inst.Clone()
 		c.State = m.settleInstanceState(c.ID, c.State)
 		out = append(out, c)
 	}
@@ -876,10 +851,13 @@ func (m *Mock) ModifyInstance(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	inst, ok := m.instances.Get(id)
+	stored, ok := m.instances.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
 	}
+
+	// Edit a private copy: the stored value is shared with readers.
+	inst := stored.Clone()
 
 	if err := m.validateModifyInstanceLocked(id, &inst, &input); err != nil {
 		return nil, err
@@ -904,7 +882,7 @@ func (m *Mock) ModifyInstance(
 
 		m.syncInstancePendingMaintLocked(renamed, input.PreferredMaintenanceWindow != "")
 		m.recordModifyEvents(ctx, &before, renamed, &input)
-		out := cloneInstance(*renamed)
+		out := renamed.Clone()
 
 		return &out, nil
 	}
@@ -913,7 +891,7 @@ func (m *Mock) ModifyInstance(
 	m.syncInstancePendingMaintLocked(&inst, input.PreferredMaintenanceWindow != "")
 	m.recordModifyEvents(ctx, &before, &inst, &input)
 
-	out := cloneInstance(inst)
+	out := inst.Clone()
 
 	return &out, nil
 }
@@ -1407,7 +1385,7 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 
 		//nolint:gocritic // map values are large structs but we need a flat slice for the API.
 		for _, v := range all {
-			out = append(out, cloneCluster(v))
+			out = append(out, v.Clone())
 		}
 
 		return out, nil
@@ -1421,7 +1399,7 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 			return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", id)
 		}
 
-		out = append(out, cloneCluster(cluster))
+		out = append(out, cluster.Clone())
 	}
 
 	return out, nil
@@ -1460,10 +1438,13 @@ func (m *Mock) ModifyCluster(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
+	stored, ok := m.clusters.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", id)
 	}
+
+	// Edit a private copy: the stored value is shared with readers.
+	cluster := stored.Clone()
 
 	oldVersion := cluster.EngineVersion
 
@@ -1505,7 +1486,7 @@ func (m *Mock) ModifyCluster(
 
 	m.clusters.Set(id, cluster)
 
-	out := cloneCluster(cluster)
+	out := cluster.Clone()
 
 	return &out, nil
 }

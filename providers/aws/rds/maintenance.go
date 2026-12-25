@@ -532,41 +532,6 @@ func mergeClusterPendingModifiedValues(
 	return &p
 }
 
-func clonePendingModifiedValues(p *rdsdriver.PendingModifiedValues) *rdsdriver.PendingModifiedValues {
-	if p == nil {
-		return nil
-	}
-
-	cp := *p
-
-	if p.MultiAZ != nil {
-		v := *p.MultiAZ
-		cp.MultiAZ = &v
-	}
-
-	if p.BackupRetentionPeriod != nil {
-		v := *p.BackupRetentionPeriod
-		cp.BackupRetentionPeriod = &v
-	}
-
-	return &cp
-}
-
-func cloneClusterPendingModifiedValues(p *rdsdriver.ClusterPendingModifiedValues) *rdsdriver.ClusterPendingModifiedValues {
-	if p == nil {
-		return nil
-	}
-
-	cp := *p
-
-	if p.IAMDatabaseAuthenticationEnabled != nil {
-		v := *p.IAMDatabaseAuthenticationEnabled
-		cp.IAMDatabaseAuthenticationEnabled = &v
-	}
-
-	return &cp
-}
-
 func (m *Mock) schedulePendingModLocked(
 	arn, id, kind, window string, windowChanged bool,
 ) {

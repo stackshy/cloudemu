@@ -128,7 +128,13 @@ func (m *Mock) tagTargetLocked(arn string) (*tagTarget, error) {
 		return &tagTarget{
 			resourceType: "", resourceID: key,
 			get: func() map[string]string { return g.Tags },
-			set: func(t map[string]string) { g.Tags = t },
+			set: func(t map[string]string) {
+				_, _ = m.groups.Mutate(key, func(cur **groupRecord) error {
+					(*cur).Tags = t
+
+					return nil
+				})
+			},
 		}, nil
 	default:
 		return nil, validation("invalid resource ARN: %q", arn)

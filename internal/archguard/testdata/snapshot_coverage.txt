@@ -1,7 +1,7 @@
 providers/aws/acm.Mock.requestTokens	transient	-	client-token retry window, per process
 providers/aws/acm.certData.settle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/apigateway.Mock.authCache	transient	-	authorizer result cache with a TTL
 providers/aws/apigateway.Mock.templates	transient	-	compiled template cache
-providers/aws/apigateway.apiExt.authCache	transient	-	authorizer result cache with a TTL
 providers/aws/apigateway.regionExt.buckets	transient	-	throttle token buckets
 providers/aws/apigatewayv2.Mock.region	static	-	set from options at construction
 providers/aws/apprunner.Mock.settling	transient	-	settle window; a restored resource reports its settled state
@@ -19,7 +19,6 @@ providers/aws/cloudformation.Mock.accountID	static	-	set from options at constru
 providers/aws/cloudformation.Mock.region	static	-	set from options at construction
 providers/aws/cloudformation.Mock.settleWindow	static	-	set from options at construction
 providers/aws/cloudformation.pendingOp.plan	transient	-	in-flight stack operation
-providers/aws/cloudformation.stackData.busy	transient	-	in-flight stack operation
 providers/aws/cloudformation.stackData.cursor	transient	-	in-flight stack operation event clock
 providers/aws/cloudfront.Mock.distSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/cloudfront.Mock.invSettle	transient	-	settle window; a restored resource reports its settled state
@@ -147,7 +146,6 @@ providers/aws/sns.httpState.signer	transient	-	per-process signing key; the cert
 providers/aws/sqs.Mock.policyEval	callback	-	policy evaluator wired by the factory
 providers/aws/ssm.Mock.catalog	static	-	AWS-owned documents embedded in the binary
 providers/aws/ssm.docVersion.meta	derived	-	restoreDocuments parses the saved content
-providers/aws/ssm.paramData.deleted	transient	-	marks an expiring parameter being removed
 providers/aws/ssm.policy.at	derived	-	restorePolicies parses the saved text
 providers/aws/ssm.policy.offset	derived	-	restorePolicies parses the saved text
 providers/aws/ssm.policy.period	derived	-	restorePolicies parses the saved text

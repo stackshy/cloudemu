@@ -198,3 +198,14 @@ func copyStrings(in []string) []string {
 
 	return append([]string(nil), in...)
 }
+
+// edit runs fn on a clone of the value stored under k in s and stores the
+// clone when fn succeeds. A value deleted meanwhile is EntityNotFound.
+func edit[V any](s *memstore.Store[*V], k string, fn func(*V) error) error {
+	found, err := s.Mutate(k, func(p **V) error { return fn(*p) })
+	if !found {
+		return entityNotFound("Entity not found: %s", k)
+	}
+
+	return err
+}

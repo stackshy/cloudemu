@@ -638,7 +638,7 @@ func (m *Mock) ModifyReplicationGroupUserGroups(
 		return nil, err
 	}
 
-	rg = cloneReplicationGroup(&rg)
+	rg = rg.Clone()
 	add, remove = lowerAll(add), lowerAll(remove)
 
 	if uerr := m.requireUserGroups(add, rg.Engine, rg.TransitEncryptionEnabled); uerr != nil {
@@ -661,7 +661,7 @@ func (m *Mock) ModifyReplicationGroupUserGroups(
 
 	m.replicationGroups.Set(id, rg)
 
-	out := cloneReplicationGroup(&rg)
+	out := rg.Clone()
 	out.Status = m.settleRGStatus(id, out.Status)
 
 	return &out, nil

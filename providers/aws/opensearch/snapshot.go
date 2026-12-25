@@ -70,11 +70,9 @@ func (m *Mock) snapshotDomains() map[string]*domainSnapshot {
 	out := make(map[string]*domainSnapshot, m.domains.Len())
 
 	for name, dd := range m.domains.All() {
-		dd.mu.RLock()
 		out[name] = &domainSnapshot{
 			Status: dd.status, Config: dd.config, Tags: dd.tags, DataSrcs: dd.dataSrcs,
 		}
-		dd.mu.RUnlock()
 	}
 
 	return out

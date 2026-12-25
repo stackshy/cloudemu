@@ -3,6 +3,7 @@ package redshift
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -263,22 +264,22 @@ func (m *Mock) renameClusterLocked(cluster *rdbdriver.Cluster, newID string) {
 
 	subs := m.eventSubs.All()
 	for name := range subs {
-		sub := subs[name]
-		if sub.SourceType != sourceCluster {
+		if sub := subs[name]; sub.SourceType != sourceCluster || !slices.Contains(sub.SourceIDs, oldID) {
 			continue
 		}
 
-		changed := false
-
-		for i, src := range sub.SourceIDs {
-			if src == oldID {
-				sub.SourceIDs[i] = newID
-				changed = true
+		m.eventSubs.Update(name, func(cur EventSubscription) EventSubscription {
+			ids := make([]string, len(cur.SourceIDs))
+			for i, src := range cur.SourceIDs {
+				ids[i] = src
+				if src == oldID {
+					ids[i] = newID
+				}
 			}
-		}
 
-		if changed {
-			m.eventSubs.Set(name, sub)
-		}
+			cur.SourceIDs = ids
+
+			return cur
+		})
 	}
 }

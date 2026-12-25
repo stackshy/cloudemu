@@ -95,9 +95,6 @@ func (m *Mock) GetPublicKey(_ context.Context, in driver.GetPublicKeyInput) (*dr
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
 	}
@@ -146,9 +143,6 @@ func (m *Mock) DeriveSharedSecret(
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
@@ -272,9 +266,6 @@ func (m *Mock) Sign(_ context.Context, in driver.SignInput) (*driver.SignOutput,
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
 	}
@@ -326,9 +317,6 @@ func (m *Mock) Verify(_ context.Context, in driver.VerifyInput) (*driver.VerifyO
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
 	}
@@ -379,9 +367,6 @@ func (m *Mock) GenerateMac(_ context.Context, in driver.GenerateMacInput) (*driv
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
 	}
@@ -406,9 +391,6 @@ func (m *Mock) VerifyMac(_ context.Context, in driver.VerifyMacInput) (*driver.V
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr

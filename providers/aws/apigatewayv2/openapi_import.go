@@ -115,27 +115,32 @@ func (m *Mock) ReimportAPI(ctx context.Context, apiID, body string, opts driver.
 
 	built, _ := scratch.getAPI(apiID)
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.ImportResult
 
-	next := ad.api
-	next.Name, next.Description, next.Version = def.title, def.description, def.version
-	next.CorsConfiguration = copyCors(def.cors)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		next := ad.api
+		next.Name, next.Description, next.Version = def.title, def.description, def.version
+		next.CorsConfiguration = copyCors(def.cors)
 
-	if err := validateAPIFields(&next); err != nil {
-		return nil, err
-	}
+		if err := validateAPIFields(&next); err != nil {
+			return err
+		}
 
-	// The new tree was built on a scratch copy, so readers see the old definition
-	// until this single swap and a failed reimport never touched the API.
-	ad.routes, ad.integrations, ad.authorizers = built.routes, built.integrations, built.authorizers
-	ad.routeResps, ad.integrationResps = built.routeResps, built.integrationResps
-	ad.api = next
-	m.autoDeploy(ad)
+		// The new tree was built on a scratch copy, so readers see the old definition
+		// until this single swap and a failed reimport never touched the API.
+		ad.routes, ad.integrations, ad.authorizers = built.routes, built.integrations, built.authorizers
+		ad.routeResps, ad.integrationResps = built.routeResps, built.integrationResps
+		ad.api = next
+		m.autoDeploy(ad)
 
-	out := copyAPI(&next)
+		out := copyAPI(&next)
 
-	return &driver.ImportResult{API: &out, Warnings: def.warnings, ImportInfo: def.info}, nil
+		result = &driver.ImportResult{API: &out, Warnings: def.warnings, ImportInfo: def.info}
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // scratchFor returns a private Mock holding an empty copy of ad's API and the
@@ -151,9 +156,7 @@ func (m *Mock) scratchFor(ad *apiData) *Mock {
 	}
 	m.acctMu.RUnlock()
 
-	ad.mu.RLock()
 	api := copyAPI(&ad.api)
-	ad.mu.RUnlock()
 
 	scratch.apis.Set(api.APIID, newAPIData(&api))
 

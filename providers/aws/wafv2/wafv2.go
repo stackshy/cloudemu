@@ -22,11 +22,13 @@ const maxTags = 200
 // Mock is an in-memory implementation of AWS WAFv2. Resources are keyed by the
 // composite (scope,id) so REGIONAL and CLOUDFRONT namespaces never collide.
 //
-// Lock order: an item lock (rule group, IP set, regex set) may be held while
-// briefly read-locking web ACLs (deleteGuarded checks references that way), so a
-// web ACL lock must never be held while taking any item lock. Anything that
-// reads items to compute capacity (webACLCapacity, checkRuleGroupFits) therefore
-// runs before the write lock is taken, never under it.
+// Stored items are never edited in place: writers go through editItem, which
+// edits a clone under the item store's lock. Lock order: an item store (rule
+// group, IP set, regex set) may be held while reading web ACLs (deleteGuarded
+// checks references that way), so the web ACL store must never be held while
+// reading any item store. Anything that reads items to compute capacity
+// (webACLCapacity, checkRuleGroupFits) therefore runs before the edit, never
+// inside it.
 type Mock struct {
 	webACLs  *memstore.Store[*webACLData]
 	ipSets   *memstore.Store[*ipSetData]
@@ -83,22 +85,45 @@ func validateName(name string) error {
 
 type webACLData struct {
 	acl driver.WebACL
-	mu  sync.RWMutex
 }
 
 type ipSetData struct {
 	set driver.IPSet
-	mu  sync.RWMutex
 }
 
 type ruleGroupData struct {
 	grp driver.RuleGroup
-	mu  sync.RWMutex
 }
 
 type regexSetData struct {
 	set driver.RegexPatternSet
-	mu  sync.RWMutex
+}
+
+// editItem runs fn on a clone of the item stored under k, under the store's
+// lock; the clone replaces the stored item when fn succeeds.
+func editItem[V any](s *memstore.Store[*V], k string, fn func(*V) error) error {
+	found, err := s.Mutate(k, func(p **V) error { return fn(*p) })
+	if !found {
+		return nonexistent("resource %q not found", k)
+	}
+
+	return err
+}
+
+func (m *Mock) editWebACL(wd *webACLData, fn func(*webACLData) error) error {
+	return editItem(m.webACLs, key(wd.acl.Scope, wd.acl.ID), fn)
+}
+
+func (m *Mock) editIPSet(sd *ipSetData, fn func(*ipSetData) error) error {
+	return editItem(m.ipSets, key(sd.set.Scope, sd.set.ID), fn)
+}
+
+func (m *Mock) editRuleGroup(gd *ruleGroupData, fn func(*ruleGroupData) error) error {
+	return editItem(m.ruleGrps, key(gd.grp.Scope, gd.grp.ID), fn)
+}
+
+func (m *Mock) editRegexSet(rd *regexSetData, fn func(*regexSetData) error) error {
+	return editItem(m.regexes, key(rd.set.Scope, rd.set.ID), fn)
 }
 
 // New creates a new WAFv2 mock with the given configuration options.
@@ -122,31 +147,37 @@ func key(scope, id string) string {
 }
 
 // deleteGuarded enforces the WAFv2 delete preconditions shared by every resource
-// type, holding mu across the whole check: the optimistic-lock token must match
-// (WAFOptimisticLockException otherwise), then the item must not be in use
-// (WAFAssociatedItemException otherwise). Only after both pass does it call del.
-// kind names the resource in error messages; storedToken points at the item's
-// current lock token (read under mu) and arn is its immutable ARN; inUse reports
-// whether the item is still associated with or referenced by another resource.
-func deleteGuarded(
-	mu *sync.RWMutex, id, kind, lockToken string,
-	storedToken *string, arn string,
-	inUse func(string) bool, del func(),
+// type in one step under the item store's lock: the optimistic-lock token must
+// match (WAFOptimisticLockException otherwise), then the item must not be in
+// use (WAFAssociatedItemException otherwise). Only after both pass is the item
+// removed. kind names the resource in error messages; fields returns the
+// item's current lock token and its ARN; inUse reports whether the item is
+// still associated with or referenced by another resource.
+func deleteGuarded[V any](
+	s *memstore.Store[*V], k, id, kind, lockToken string,
+	fields func(*V) (token, arn string), inUse func(string) bool,
 ) error {
-	mu.Lock()
-	defer mu.Unlock()
+	var err error
 
-	if *storedToken != lockToken {
-		return staleLock("stale lock token for %s %q", kind, id)
+	found := s.UpdateOrDelete(k, func(cur *V) (*V, bool) {
+		token, arn := fields(cur)
+
+		switch {
+		case token != lockToken:
+			err = staleLock("stale lock token for %s %q", kind, id)
+		case inUse(arn):
+			err = associated("%s %q is still in use by another resource", kind, id)
+		default:
+			return cur, false
+		}
+
+		return cur, true
+	})
+	if !found {
+		return nonexistent("%s %q not found", kind, id)
 	}
 
-	if inUse(arn) {
-		return associated("%s %q is still in use by another resource", kind, id)
-	}
-
-	del()
-
-	return nil
+	return err
 }
 
 // newLockToken returns a fresh optimistic-lock token.

@@ -209,9 +209,6 @@ func (m *Mock) DescribeKey(_ context.Context, keyID string) (*driver.KeyMetadata
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	out := m.keyMetadata(kd)
 
 	return &out, nil
@@ -223,9 +220,7 @@ func (m *Mock) ListKeys(_ context.Context) ([]driver.KeyMetadata, error) {
 	out := make([]driver.KeyMetadata, 0, len(all))
 
 	for _, kd := range all {
-		kd.mu.RLock()
 		out = append(out, m.keyMetadata(kd))
-		kd.mu.RUnlock()
 	}
 
 	return out, nil
@@ -334,17 +329,20 @@ func (m *Mock) CancelKeyDeletion(_ context.Context, keyID string) (*driver.KeyMe
 	return &out, nil
 }
 
-// mutateKey resolves a key and runs fn under its write lock.
+// mutateKey resolves a key and runs fn on a clone of it under the store's
+// lock; the clone replaces the stored key when fn succeeds.
 func (m *Mock) mutateKey(keyID string, fn func(*keyData) error) error {
-	kd, err := m.getKey(keyID)
+	id, err := m.resolveKeyID(keyID)
 	if err != nil {
 		return err
 	}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
+	found, err := m.keys.Mutate(id, func(kd **keyData) error { return fn(*kd) })
+	if !found {
+		return errors.Newf(errors.NotFound, "key %q not found", keyID)
+	}
 
-	return fn(kd)
+	return err
 }
 
 func copyTags(in map[string]string) map[string]string {

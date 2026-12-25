@@ -52,33 +52,38 @@ func (m *Mock) CreateAuthorizer(_ context.Context, apiID string, in *driver.Crea
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Authorizer
 
-	az := &driver.Authorizer{
-		AuthorizerID: genID(), Name: in.Name, AuthorizerType: in.AuthorizerType,
-		AuthorizerURI:                  in.AuthorizerURI,
-		AuthorizerCredentialsArn:       in.AuthorizerCredentialsArn,
-		IdentitySource:                 append([]string(nil), in.IdentitySource...),
-		IdentityValidationExpression:   in.IdentityValidationExpression,
-		AuthorizerResultTTLInSeconds:   copyIntPtr(in.AuthorizerResultTTLInSeconds),
-		JWTConfiguration:               copyJWT(in.JWTConfiguration),
-		AuthorizerPayloadFormatVersion: in.AuthorizerPayloadFormatVersion,
-		EnableSimpleResponses:          copyBoolPtr(in.EnableSimpleResponses),
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		az := &driver.Authorizer{
+			AuthorizerID: genID(), Name: in.Name, AuthorizerType: in.AuthorizerType,
+			AuthorizerURI:                  in.AuthorizerURI,
+			AuthorizerCredentialsArn:       in.AuthorizerCredentialsArn,
+			IdentitySource:                 append([]string(nil), in.IdentitySource...),
+			IdentityValidationExpression:   in.IdentityValidationExpression,
+			AuthorizerResultTTLInSeconds:   copyIntPtr(in.AuthorizerResultTTLInSeconds),
+			JWTConfiguration:               copyJWT(in.JWTConfiguration),
+			AuthorizerPayloadFormatVersion: in.AuthorizerPayloadFormatVersion,
+			EnableSimpleResponses:          copyBoolPtr(in.EnableSimpleResponses),
+		}
 
-	if err := validateAuthorizer(ad.api.ProtocolType, az); err != nil {
-		return nil, err
-	}
+		if err := validateAuthorizer(ad.api.ProtocolType, az); err != nil {
+			return err
+		}
 
-	applyAuthorizerDefaults(ad.api.ProtocolType, az)
+		applyAuthorizerDefaults(ad.api.ProtocolType, az)
 
-	ad.authorizers[az.AuthorizerID] = az
-	m.autoDeploy(ad)
+		ad.authorizers[az.AuthorizerID] = az
+		m.autoDeploy(ad)
 
-	out := copyAuthorizer(az)
+		out := copyAuthorizer(az)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // applyAuthorizerDefaults sets the result TTL API Gateway applies to an HTTP
@@ -97,9 +102,6 @@ func (m *Mock) GetAuthorizer(_ context.Context, apiID, authorizerID string) (*dr
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	az, ok := ad.authorizers[authorizerID]
 	if !ok {
@@ -126,54 +128,58 @@ func (m *Mock) UpdateAuthorizer(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Authorizer
 
-	az, ok := ad.authorizers[authorizerID]
-	if !ok {
-		return nil, authorizerNotFound(authorizerID)
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		az, ok := ad.authorizers[authorizerID]
+		if !ok {
+			return authorizerNotFound(authorizerID)
+		}
 
-	next := copyAuthorizer(az)
-	setString(&next.Name, in.Name)
-	setString(&next.AuthorizerType, in.AuthorizerType)
-	setString(&next.AuthorizerURI, in.AuthorizerURI)
-	setString(&next.AuthorizerCredentialsArn, in.AuthorizerCredentialsArn)
-	setString(&next.IdentityValidationExpression, in.IdentityValidationExpression)
-	setString(&next.AuthorizerPayloadFormatVersion, in.AuthorizerPayloadFormatVersion)
+		next := copyAuthorizer(az)
+		setString(&next.Name, in.Name)
+		setString(&next.AuthorizerType, in.AuthorizerType)
+		setString(&next.AuthorizerURI, in.AuthorizerURI)
+		setString(&next.AuthorizerCredentialsArn, in.AuthorizerCredentialsArn)
+		setString(&next.IdentityValidationExpression, in.IdentityValidationExpression)
+		setString(&next.AuthorizerPayloadFormatVersion, in.AuthorizerPayloadFormatVersion)
 
-	if in.IdentitySource != nil {
-		next.IdentitySource = append([]string(nil), in.IdentitySource...)
-	}
+		if in.IdentitySource != nil {
+			next.IdentitySource = append([]string(nil), in.IdentitySource...)
+		}
 
-	if in.AuthorizerResultTTLInSeconds != nil {
-		next.AuthorizerResultTTLInSeconds = copyIntPtr(in.AuthorizerResultTTLInSeconds)
-	}
+		if in.AuthorizerResultTTLInSeconds != nil {
+			next.AuthorizerResultTTLInSeconds = copyIntPtr(in.AuthorizerResultTTLInSeconds)
+		}
 
-	if in.JWTConfiguration != nil {
-		next.JWTConfiguration = copyJWT(in.JWTConfiguration)
-	}
+		if in.JWTConfiguration != nil {
+			next.JWTConfiguration = copyJWT(in.JWTConfiguration)
+		}
 
-	if in.EnableSimpleResponses != nil {
-		next.EnableSimpleResponses = copyBoolPtr(in.EnableSimpleResponses)
-	}
+		if in.EnableSimpleResponses != nil {
+			next.EnableSimpleResponses = copyBoolPtr(in.EnableSimpleResponses)
+		}
 
-	if err := validateAuthorizerUpdate(ad, az, &next); err != nil {
-		return nil, err
-	}
+		if err := validateAuthorizerUpdate(ad, az, &next); err != nil {
+			return err
+		}
 
-	*az = next
+		*az = next
 
-	m.autoDeploy(ad)
+		m.autoDeploy(ad)
 
-	out := copyAuthorizer(az)
+		out := copyAuthorizer(az)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // validateAuthorizerUpdate checks the authorizer an UpdateAuthorizer would
 // produce. Changing the type of an authorizer that routes use is a conflict.
-// ad must be held.
 func validateAuthorizerUpdate(ad *apiData, cur, next *driver.Authorizer) error {
 	if err := validateAuthorizer(ad.api.ProtocolType, next); err != nil {
 		return err
@@ -196,25 +202,23 @@ func (m *Mock) DeleteAuthorizer(_ context.Context, apiID, authorizerID string) e
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.authorizers[authorizerID]; !ok {
+			return authorizerNotFound(authorizerID)
+		}
 
-	if _, ok := ad.authorizers[authorizerID]; !ok {
-		return authorizerNotFound(authorizerID)
-	}
+		if authorizerInUse(ad, authorizerID) {
+			return cerrors.Newf(cerrors.AlreadyExists, "Authorizer %s is in use by a route and cannot be deleted", authorizerID)
+		}
 
-	if authorizerInUse(ad, authorizerID) {
-		return cerrors.Newf(cerrors.AlreadyExists, "Authorizer %s is in use by a route and cannot be deleted", authorizerID)
-	}
+		delete(ad.authorizers, authorizerID)
+		m.autoDeploy(ad)
 
-	delete(ad.authorizers, authorizerID)
-	m.autoDeploy(ad)
-
-	return nil
+		return nil
+	})
 }
 
-// authorizerInUse reports whether any route references the authorizer. ad must
-// be held.
+// authorizerInUse reports whether any route references the authorizer.
 func authorizerInUse(ad *apiData, authorizerID string) bool {
 	for _, rt := range ad.routes {
 		if rt.AuthorizerID == authorizerID {
@@ -362,7 +366,7 @@ func hasAnyPrefix(s string, prefixes []string) bool {
 
 // validateRouteAuthorizer checks the AuthorizerId a route references: JWT and
 // CUSTOM routes need an existing authorizer of the matching type, and any other
-// authorization type takes none. ad must be held.
+// authorization type takes none.
 func validateRouteAuthorizer(ad *apiData, authType, authorizerID string) error {
 	want := routeAuthorizerTypes[authType]
 

@@ -294,9 +294,6 @@ func (m *Mock) queryRecords(groups []string, from, to time.Time) (recs []insight
 }
 
 func (m *Mock) streamRecords(group string, s *logStream, from, to time.Time) (recs []insights.Record, bytes int64) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	seen := map[eventTimes]int{}
 
 	for i := range s.events {
@@ -401,9 +398,6 @@ func (m *Mock) findEvent(group, stream string, tsMillis, ingestNanos int64, ordi
 	if !ok {
 		return driver.LogEvent{}, false
 	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 
 	seen := 0
 

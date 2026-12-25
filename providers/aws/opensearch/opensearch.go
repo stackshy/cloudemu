@@ -37,19 +37,22 @@ const (
 	defaultEngine    = "OpenSearch_2.11"
 	// defaultMaxResults caps a page when the caller requests none.
 	defaultMaxResults = 100
+	// statusActive is the ACTIVE status of applications, data sources and
+	// package associations.
+	statusActive = "ACTIVE"
 )
 
 // domainNameRe is the OpenSearch domain-name rule: start with a lowercase
 // letter, then lowercase letters, digits, and hyphens.
 var domainNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]+$`)
 
-// domainData is the full server-side state of a domain plus its own lock.
+// domainData is the full server-side state of a domain. A stored domain is
+// never edited in place: writers go through editDomain, which edits a clone.
 type domainData struct {
 	status   driver.DomainStatus
 	config   driver.DomainConfig
 	tags     map[string]string
 	dataSrcs map[string]driver.DataSource
-	mu       sync.RWMutex
 }
 
 // Mock is an in-memory implementation of Amazon OpenSearch Service.
@@ -122,6 +125,19 @@ func (m *Mock) getDomain(name string) (*domainData, error) {
 	}
 
 	return dd, nil
+}
+
+// editDomain runs fn on a clone of dd's stored domain under the store's
+// lock; the clone replaces the stored domain when fn succeeds.
+func (m *Mock) editDomain(dd *domainData, fn func(*domainData) error) error {
+	name := dd.status.DomainName
+
+	found, err := m.domains.Mutate(name, func(p **domainData) error { return fn(*p) })
+	if !found {
+		return notFound("Domain not found: %s", name)
+	}
+
+	return err
 }
 
 // validateDomainName enforces OpenSearch's domain-name rules.

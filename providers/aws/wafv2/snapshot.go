@@ -14,8 +14,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // wafv2Snapshot is the full serialized state of the AWS WAFv2 mock. Every
 // memstore store holds an unexported *xxxData whose only stateful field is a
 // driver value (webACLData/ipSetData/ruleGroupData/regexSetData) or a
-// scope+raw-JSON pair (loggingConfigData), all behind a per-record mutex and
-// invisible to json.Marshal, so each store is promoted to an exported snapshot
+// scope+raw-JSON pair (loggingConfigData), all invisible to json.Marshal, so each store is promoted to an exported snapshot
 // form keyed by its composite "scope/id" (or, for logging, the ResourceArn), the
 // keys that keep the REGIONAL and CLOUDFRONT namespaces from colliding after a
 // restore. The three mutex-guarded side maps: assoc (protected-resource ARN ->
@@ -83,9 +82,7 @@ func (m *Mock) snapshotWebACLs() map[string]*webACLSnapshot {
 	out := make(map[string]*webACLSnapshot, m.webACLs.Len())
 
 	for k, d := range m.webACLs.All() {
-		d.mu.RLock()
 		out[k] = &webACLSnapshot{ACL: d.acl}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -99,9 +96,7 @@ func (m *Mock) snapshotIPSets() map[string]*ipSetSnapshot {
 	out := make(map[string]*ipSetSnapshot, m.ipSets.Len())
 
 	for k, d := range m.ipSets.All() {
-		d.mu.RLock()
 		out[k] = &ipSetSnapshot{Set: d.set}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -115,9 +110,7 @@ func (m *Mock) snapshotRuleGroups() map[string]*ruleGroupSnapshot {
 	out := make(map[string]*ruleGroupSnapshot, m.ruleGrps.Len())
 
 	for k, d := range m.ruleGrps.All() {
-		d.mu.RLock()
 		out[k] = &ruleGroupSnapshot{Grp: d.grp}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -131,9 +124,7 @@ func (m *Mock) snapshotRegexes() map[string]*regexSetSnapshot {
 	out := make(map[string]*regexSetSnapshot, m.regexes.Len())
 
 	for k, d := range m.regexes.All() {
-		d.mu.RLock()
 		out[k] = &regexSetSnapshot{Set: d.set}
-		d.mu.RUnlock()
 	}
 
 	return out

@@ -109,31 +109,40 @@ func (m *Mock) UpdateGuardrail(_ context.Context, identifier string, cfg driver.
 		return nil, errors.Newf(errors.NotFound, "guardrail %q not found", identifier)
 	}
 
-	rec.mu.Lock()
-	g := rec.draft
-	oldName := g.Name
+	oldName := rec.draft.Name
 
 	newName := orDefault(cfg.Name, oldName)
 	if newName != oldName && m.guardrails.Has(newName) {
-		rec.mu.Unlock()
-
 		return nil, errors.Newf(errors.AlreadyExists, "guardrail %q already exists", newName)
 	}
 
-	g.Name = newName
-	g.Description = cfg.Description
-	g.BlockedInputMessaging = orDefault(cfg.BlockedInputMessaging, g.BlockedInputMessaging)
-	g.BlockedOutputsMessaging = orDefault(cfg.BlockedOutputsMessaging, g.BlockedOutputsMessaging)
-	g.GuardrailPolicies = deepCopyGuardrailPolicies(cfg.GuardrailPolicies)
-	g.UpdatedAt = m.now()
-	result := cloneGuardrail(g)
-	rec.mu.Unlock()
+	var (
+		result  driver.Guardrail
+		updated *guardrailRecord
+	)
+
+	err := m.editGuardrail(oldName, func(cur *guardrailRecord) error {
+		g := cur.draft
+		g.Name = newName
+		g.Description = cfg.Description
+		g.BlockedInputMessaging = orDefault(cfg.BlockedInputMessaging, g.BlockedInputMessaging)
+		g.BlockedOutputsMessaging = orDefault(cfg.BlockedOutputsMessaging, g.BlockedOutputsMessaging)
+		g.GuardrailPolicies = deepCopyGuardrailPolicies(cfg.GuardrailPolicies)
+		g.UpdatedAt = m.now()
+		result = cloneGuardrail(g)
+		updated = cur
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	// Records are keyed by name; re-key when an update renames one so lookups
 	// by the new name keep working.
 	if newName != oldName {
 		m.guardrails.Delete(oldName)
-		m.guardrails.Set(newName, rec)
+		m.guardrails.Set(newName, updated)
 	}
 
 	return &result, nil
@@ -149,27 +158,22 @@ func (m *Mock) DeleteGuardrail(_ context.Context, identifier, version string) er
 	}
 
 	if version == "" {
-		rec.mu.RLock()
-		name := rec.draft.Name
-		rec.mu.RUnlock()
-
-		m.guardrails.Delete(name)
+		m.guardrails.Delete(rec.draft.Name)
 
 		return nil
 	}
 
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
+	return m.editGuardrail(rec.draft.Name, func(cur *guardrailRecord) error {
+		for i, v := range cur.versions {
+			if v.Version == version {
+				cur.versions = append(cur.versions[:i], cur.versions[i+1:]...)
 
-	for i, v := range rec.versions {
-		if v.Version == version {
-			rec.versions = append(rec.versions[:i], rec.versions[i+1:]...)
-
-			return nil
+				return nil
+			}
 		}
-	}
 
-	return errors.Newf(errors.NotFound, "guardrail %q version %q not found", identifier, version)
+		return errors.Newf(errors.NotFound, "guardrail %q version %q not found", identifier, version)
+	})
 }
 
 func (m *Mock) findGuardrailRecord(id string) *guardrailRecord {

@@ -29,23 +29,28 @@ func (m *Mock) CreateResolver(_ context.Context, in *driver.ResolverInput) (*dri
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Resolver
 
-	if cerr := checkResolver(ad, in); cerr != nil {
-		return nil, cerr
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if cerr := checkResolver(ad, in); cerr != nil {
+			return cerr
+		}
 
-	key := resolverKey(in.TypeName, in.FieldName)
-	if _, exists := ad.resolvers[key]; exists {
-		return nil, badRequest("a resolver for %s already exists", key)
-	}
+		key := resolverKey(in.TypeName, in.FieldName)
+		if _, exists := ad.resolvers[key]; exists {
+			return badRequest("a resolver for %s already exists", key)
+		}
 
-	r := m.newResolver(in)
-	ad.resolvers[key] = r
-	out := copyResolver(&r)
+		r := m.newResolver(in)
+		ad.resolvers[key] = r
+		out := copyResolver(&r)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetResolver returns one resolver.
@@ -54,9 +59,6 @@ func (m *Mock) GetResolver(_ context.Context, apiID, typeName, fieldName string)
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	r, ok := ad.resolvers[resolverKey(typeName, fieldName)]
 	if !ok {
@@ -75,23 +77,28 @@ func (m *Mock) UpdateResolver(_ context.Context, in *driver.ResolverInput) (*dri
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Resolver
 
-	key := resolverKey(in.TypeName, in.FieldName)
-	if _, ok := ad.resolvers[key]; !ok {
-		return nil, notFound("Resolver for %s not found", key)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		key := resolverKey(in.TypeName, in.FieldName)
+		if _, ok := ad.resolvers[key]; !ok {
+			return notFound("Resolver for %s not found", key)
+		}
 
-	if cerr := checkResolver(ad, in); cerr != nil {
-		return nil, cerr
-	}
+		if cerr := checkResolver(ad, in); cerr != nil {
+			return cerr
+		}
 
-	r := m.newResolver(in)
-	ad.resolvers[key] = r
-	out := copyResolver(&r)
+		r := m.newResolver(in)
+		ad.resolvers[key] = r
+		out := copyResolver(&r)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteResolver removes a resolver.
@@ -101,17 +108,16 @@ func (m *Mock) DeleteResolver(_ context.Context, apiID, typeName, fieldName stri
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		key := resolverKey(typeName, fieldName)
+		if _, ok := ad.resolvers[key]; !ok {
+			return notFound("Resolver for %s not found", key)
+		}
 
-	key := resolverKey(typeName, fieldName)
-	if _, ok := ad.resolvers[key]; !ok {
-		return notFound("Resolver for %s not found", key)
-	}
+		delete(ad.resolvers, key)
 
-	delete(ad.resolvers, key)
-
-	return nil
+		return nil
+	})
 }
 
 // ListResolvers returns a page of the resolvers on one type, ordered by field.
@@ -124,9 +130,6 @@ func (m *Mock) ListResolvers(_ context.Context, apiID, typeName string, page dri
 	if err != nil {
 		return nil, "", err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	if _, _, err = ad.lookupType(typeName); err != nil {
 		return nil, "", err
@@ -146,9 +149,6 @@ func (m *Mock) ListResolversByFunction(_ context.Context, apiID, functionID stri
 	if err != nil {
 		return nil, "", err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	if _, ok := ad.functions[functionID]; !ok {
 		return nil, "", notFound("Function %s not found", functionID)
@@ -211,7 +211,7 @@ func copyResolver(r *driver.Resolver) driver.Resolver {
 }
 
 // checkResolver validates a resolver against the API's schema and data
-// sources; the caller holds ad.mu.
+// sources.
 func checkResolver(ad *apiData, in *driver.ResolverInput) error {
 	if in.TypeName == "" || in.FieldName == "" {
 		return badRequest("typeName and fieldName are required")

@@ -27,9 +27,6 @@ func (sd *stackData) checkToken(token, action string) (retry bool, err error) {
 		return false, nil
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	used, ok := sd.tokens[token]
 	if !ok {
 		return false, nil
@@ -44,7 +41,7 @@ func (sd *stackData) checkToken(token, action string) (retry bool, err error) {
 }
 
 // recordToken records the token of an operation that starts. The events it
-// records carry the token. The caller holds sd.mu.
+// records carry the token. It runs inside an edit.
 func (sd *stackData) recordToken(token, action string) {
 	sd.opToken = token
 

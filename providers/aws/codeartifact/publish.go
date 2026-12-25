@@ -88,7 +88,12 @@ func (m *Mock) publish(in *driver.PublishInput) (*driver.PublishResult, []versio
 	}
 
 	key := refKey(&in.Ref)
-	p, existed := m.packages.Get(key)
+	stored, existed := m.packages.Get(key)
+
+	var p *packageRecord
+	if existed {
+		p = stored.Clone()
+	}
 
 	if reason := m.publishBlockedLocked(in.Ref.Domain, in.Ref.Repository, in.Ref.Format, in.Ref.Namespace, in.Ref.Package, p); reason != "" {
 		return nil, nil, conflict(driver.ResourceTypePackage, in.Ref.Package, "Publishing %s is not allowed: %s", in.Ref.Package, reason)

@@ -2,23 +2,20 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// workflowData is a workflow plus its own lock.
+// workflowData is a workflow.
 type workflowData struct {
 	workflow driver.Workflow
-	mu       sync.RWMutex
 }
 
-// workflowRunData is a single workflow run plus its own lock, keyed
+// workflowRunData is a single workflow run, keyed
 // "<workflowName>/<runID>".
 type workflowRunData struct {
 	run driver.WorkflowRun
-	mu  sync.RWMutex
 }
 
 // CreateWorkflow creates a workflow, atomically, returning its name.
@@ -61,9 +58,6 @@ func (m *Mock) GetWorkflow(_ context.Context, name string) (*driver.Workflow, er
 		return nil, err
 	}
 
-	wd.mu.RLock()
-	defer wd.mu.RUnlock()
-
 	out := copyWorkflow(wd.workflow)
 
 	return &out, nil
@@ -73,21 +67,26 @@ func (m *Mock) GetWorkflow(_ context.Context, name string) (*driver.Workflow, er
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateWorkflow(_ context.Context, name string, w driver.Workflow) (string, error) {
-	wd, err := m.getWorkflowData(name)
+	_, err := m.getWorkflowData(name)
 	if err != nil {
 		return "", err
 	}
 
-	wd.mu.Lock()
-	defer wd.mu.Unlock()
+	var out string
 
-	created := wd.workflow.CreatedOn
-	wd.workflow = copyWorkflow(w)
-	wd.workflow.Name = name
-	wd.workflow.CreatedOn = created
-	wd.workflow.LastModifiedOn = m.now()
+	err = edit(m.workflows, name, func(wd *workflowData) error {
+		created := wd.workflow.CreatedOn
+		wd.workflow = copyWorkflow(w)
+		wd.workflow.Name = name
+		wd.workflow.CreatedOn = created
+		wd.workflow.LastModifiedOn = m.now()
 
-	return name, nil
+		out = name
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteWorkflow removes a workflow and its runs, returning its name.
@@ -149,9 +148,7 @@ func (m *Mock) StartWorkflowRun(_ context.Context, name string) (string, error) 
 		return "", err
 	}
 
-	wd.mu.RLock()
 	props := copyTags(wd.workflow.DefaultRunProperties)
-	wd.mu.RUnlock()
 
 	now := m.now()
 	runID := idgen.GenerateID("wr_")
@@ -185,9 +182,6 @@ func (m *Mock) GetWorkflowRun(_ context.Context, name, runID string) (*driver.Wo
 		return nil, err
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := copyWorkflowRun(rd.run)
 
 	return &out, nil
@@ -217,9 +211,7 @@ func (m *Mock) GetWorkflowRuns(
 			continue
 		}
 
-		rd.mu.RLock()
 		all = append(all, copyWorkflowRun(rd.run))
-		rd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -248,22 +240,18 @@ func (m *Mock) GetWorkflowRunProperties(_ context.Context, name, runID string) (
 		return nil, err
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	return copyTags(rd.run.RunProperties), nil
 }
 
 // PutWorkflowRunProperties replaces a run's properties.
 func (m *Mock) PutWorkflowRunProperties(_ context.Context, name, runID string, props map[string]string) error {
-	rd, err := m.getWorkflowRunData(name, runID)
-	if err != nil {
+	if _, err := m.getWorkflowRunData(name, runID); err != nil {
 		return err
 	}
 
-	rd.mu.Lock()
-	rd.run.RunProperties = copyTags(props)
-	rd.mu.Unlock()
+	return edit(m.workflowRuns, nameKey(name, runID), func(rd *workflowRunData) error {
+		rd.run.RunProperties = copyTags(props)
 
-	return nil
+		return nil
+	})
 }

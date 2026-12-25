@@ -83,9 +83,7 @@ func (m *Mock) CreateReplicator(_ context.Context, body json.RawMessage) (*drive
 // The caller must hold createMu.
 func (m *Mock) replicatorNameTaken(name string) bool {
 	for _, rd := range m.replicators.SortedValues() {
-		rd.mu.RLock()
 		match := rd.replicator.ReplicatorName == name
-		rd.mu.RUnlock()
 
 		if match {
 			return true
@@ -143,9 +141,6 @@ func (m *Mock) DescribeReplicator(_ context.Context, arn string) (*driver.Replic
 		return nil, err
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := snapshotReplicator(rd.replicator)
 	setReplicatorVersion(&out, rd.version)
 
@@ -162,10 +157,8 @@ func (m *Mock) ListReplicators(
 	all := make([]driver.Replicator, 0, len(vals))
 
 	for _, rd := range vals {
-		rd.mu.RLock()
 		snap := snapshotReplicator(rd.replicator)
 		setReplicatorVersion(&snap, rd.version)
-		rd.mu.RUnlock()
 
 		if namePrefix != "" && !strings.HasPrefix(snap.ReplicatorName, namePrefix) {
 			continue
@@ -184,25 +177,27 @@ func (m *Mock) ListReplicators(
 
 // DeleteReplicator removes a replicator and returns its terminal state.
 func (m *Mock) DeleteReplicator(_ context.Context, arn, currentVersion string) (arnOut, state string, err error) {
-	rd, err := m.getReplicator(arn)
-	if err != nil {
+	if _, err = m.getReplicator(arn); err != nil {
 		return "", "", err
 	}
 
-	rd.mu.Lock()
-
 	// Honor the optimistic-concurrency version: a stale currentVersion is a 400.
-	if currentVersion != "" && rd.version != currentVersion {
-		rd.mu.Unlock()
+	var stale error
 
-		return "", "", badRequest("currentVersion %q does not match replicator version %q",
-			currentVersion, rd.version)
+	m.replicators.UpdateOrDelete(arn, func(cur *replicatorData) (*replicatorData, bool) {
+		if currentVersion != "" && cur.version != currentVersion {
+			stale = badRequest("currentVersion %q does not match replicator version %q",
+				currentVersion, cur.version)
+
+			return cur, true
+		}
+
+		return cur, false
+	})
+
+	if stale != nil {
+		return "", "", stale
 	}
-
-	rd.replicator.State = replicatorStateDeleting
-	rd.mu.Unlock()
-
-	m.replicators.Delete(arn)
 
 	return arn, replicatorStateDeleting, nil
 }
@@ -235,21 +230,26 @@ func (m *Mock) UpdateReplicationInfo(
 		}
 	}
 
-	rd.mu.Lock()
-	defer rd.mu.Unlock()
+	var result *driver.Replicator
 
-	if req.CurrentVersion != "" && req.CurrentVersion != rd.version {
-		return nil, badRequest(
-			"currentVersion %q does not match replicator version %q", req.CurrentVersion, rd.version)
-	}
+	err = m.editReplicator(rd, func(rd *replicatorData) error {
+		if req.CurrentVersion != "" && req.CurrentVersion != rd.version {
+			return badRequest(
+				"currentVersion %q does not match replicator version %q", req.CurrentVersion, rd.version)
+		}
 
-	applyReplicationUpdate(&rd.replicator, req)
-	rd.version = "KRP" + idgen.GenerateID("")
+		applyReplicationUpdate(&rd.replicator, req)
+		rd.version = "KRP" + idgen.GenerateID("")
 
-	out := snapshotReplicator(rd.replicator)
-	setReplicatorVersion(&out, rd.version)
+		out := snapshotReplicator(rd.replicator)
+		setReplicatorVersion(&out, rd.version)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // applyReplicationUpdate records the requested per-pair replication overrides

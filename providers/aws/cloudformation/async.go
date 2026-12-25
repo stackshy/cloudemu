@@ -66,6 +66,7 @@ type pendingOp struct {
 
 	// plan is the update's plan. It is lost in a snapshot, and a rollback
 	// then prepares the previous template again from Prior.
+	//clonegen:share
 	plan *updatePlan
 }
 
@@ -119,26 +120,25 @@ func replacements(stored []retainedResource) []replacement {
 // finish runs the last phase of an operation, at once or, under
 // AsyncSettle, once the settle window and the operation's events have
 // passed.
-func (m *Mock) finish(ctx context.Context, sd *stackData, op *pendingOp) {
+func (m *Mock) finish(ctx context.Context, sd *stackRef, op *pendingOp) {
 	if m.settleWindow <= 0 {
 		m.runPhase(ctx, sd, op)
 		return
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		ready := m.clock.Now().Add(m.settleWindow)
+		if cur.cursor.After(ready) {
+			ready = cur.cursor
+		}
 
-	ready := m.clock.Now().Add(m.settleWindow)
-	if sd.cursor.After(ready) {
-		ready = sd.cursor
-	}
-
-	op.ReadyAt = ready
-	sd.pending = op
-	sd.cursor = time.Time{}
+		op.ReadyAt = ready
+		cur.pending = op
+		cur.cursor = time.Time{}
+	})
 }
 
-func (m *Mock) complete(ctx context.Context, sd *stackData, op *pendingOp) {
+func (m *Mock) complete(ctx context.Context, sd *stackRef, op *pendingOp) {
 	switch op.Kind {
 	case opCreate:
 		m.completeCreate(ctx, sd, op)
@@ -183,7 +183,7 @@ func (m *Mock) settleAt(ctx context.Context, now time.Time) bool {
 	changed := false
 
 	for _, sd := range m.sortedStacks() {
-		if m.settleStack(ctx, sd, now) {
+		if m.settleStack(ctx, m.ref(sd), now) {
 			changed = true
 		}
 	}
@@ -191,20 +191,18 @@ func (m *Mock) settleAt(ctx context.Context, now time.Time) bool {
 	return changed
 }
 
-// settleStack runs the stack's pending phase once it is due. It holds
-// opMu and keeps the stack busy until the phase has returned, so an
-// operation that starts meanwhile, such as a DeleteStack, waits for it or
-// is refused instead of interleaving with it.
-func (m *Mock) settleStack(ctx context.Context, sd *stackData, now time.Time) bool {
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+// settleStack runs the stack's pending phase once it is due. It holds the
+// operation lock until the phase has returned, so an operation that starts
+// meanwhile, such as a DeleteStack, waits for it instead of interleaving
+// with it.
+func (m *Mock) settleStack(ctx context.Context, sd *stackRef, now time.Time) bool {
+	unlock := sd.lockOp()
+	defer unlock()
 
 	op := sd.takeDue(now)
 	if op == nil {
 		return false
 	}
-
-	defer sd.setBusy(false)
 
 	m.runPhase(ctx, sd, op)
 
@@ -214,7 +212,7 @@ func (m *Mock) settleStack(ctx context.Context, sd *stackData, now time.Time) bo
 // runPhase runs a last phase. A panic in it, such as from a provisioner,
 // is recovered and fails the stack, so it is never left in an
 // *_IN_PROGRESS status that nothing will finish.
-func (m *Mock) runPhase(ctx context.Context, sd *stackData, op *pendingOp) {
+func (m *Mock) runPhase(ctx context.Context, sd *stackRef, op *pendingOp) {
 	defer func() {
 		if r := recover(); r != nil {
 			m.failStranded(sd, fmt.Sprintf("%s: %v", reasonInternalFailure, r))
@@ -248,51 +246,37 @@ func strandedOutcome(status string) (string, bool) {
 
 // failStranded moves a stack whose operation stopped to its failure
 // status and records reason.
-func (m *Mock) failStranded(sd *stackData, reason string) {
-	sd.mu.Lock()
-	sd.pending = nil
-	next, ok := strandedOutcome(sd.stack.Status)
-	sd.mu.Unlock()
+func (m *Mock) failStranded(sd *stackRef, reason string) {
+	sd.edit(func(cur *stackData) { cur.pending = nil })
 
-	if ok {
+	if next, ok := strandedOutcome(sd.read().stack.Status); ok {
 		m.emitStackEvent(sd, next, reason)
 	}
 }
 
-func (sd *stackData) setBusy(busy bool) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.busy = busy
-}
-
 // takeDue removes and returns the stack's pending phase once it is due. The
-// stack stays busy until the caller clears it.
-func (sd *stackData) takeDue(now time.Time) *pendingOp {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	if sd.pending == nil || now.Before(sd.pending.ReadyAt) {
+// caller holds the operation lock.
+func (sd *stackRef) takeDue(now time.Time) *pendingOp {
+	op := sd.read().pending
+	if op == nil || now.Before(op.ReadyAt) {
 		return nil
 	}
 
-	op := sd.pending
-	sd.pending = nil
-	sd.busy = true
+	sd.edit(func(cur *stackData) { cur.pending = nil })
 
 	return op
 }
 
 // startCursor makes the events of the operation that starts arrive one
-// after another under AsyncSettle. The caller holds sd.mu.
+// after another under AsyncSettle. It runs inside an edit.
 func (m *Mock) startCursor(sd *stackData) {
 	if m.settleWindow > 0 {
 		sd.cursor = m.clock.Now()
 	}
 }
 
-// eventTime is the time the next event of the stack is stamped with. The
-// caller holds sd.mu.
+// eventTime is the time the next event of the stack is stamped with. It runs
+// inside an edit.
 func (m *Mock) eventTime(sd *stackData) time.Time {
 	now := m.clock.Now()
 	if sd.cursor.IsZero() {
@@ -314,9 +298,6 @@ func (m *Mock) eventTime(sd *stackData) time.Time {
 // status of its newest arrived event, and one with no arrived event is not
 // listed yet.
 func (sd *stackData) visibleResources(now time.Time) []cfn.StackResource {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	latest := map[string]*cfn.StackEvent{}
 	waiting := map[string]bool{}
 
@@ -361,18 +342,18 @@ func (sd *stackData) visibleResources(now time.Time) []cfn.StackResource {
 func (m *Mock) CancelUpdateStack(ctx context.Context, in *cfn.CancelUpdateStackInput) error {
 	m.settle(ctx)
 
-	sd, err := m.activeStack(in.StackName)
+	sd, err := m.activeRef(in.StackName)
 	if err != nil {
 		return err
 	}
 
-	retry, err := sd.checkToken(in.ClientRequestToken, actionCancelUpdateStack)
+	retry, err := sd.read().checkToken(in.ClientRequestToken, actionCancelUpdateStack)
 	if err != nil || retry {
 		return err
 	}
 
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+	unlock := sd.lockOp()
+	defer unlock()
 
 	op := m.takeCancellable(sd, in.ClientRequestToken)
 	if op == nil {
@@ -389,25 +370,24 @@ func (m *Mock) CancelUpdateStack(ctx context.Context, in *cfn.CancelUpdateStackI
 // takeCancellable takes the pending phase of an update in progress. The
 // update's events that have not arrived yet are dropped: the cancel stops
 // the update before them, and the rollback undoes what it did.
-func (m *Mock) takeCancellable(sd *stackData, token string) *pendingOp {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+func (m *Mock) takeCancellable(sd *stackRef, token string) *pendingOp {
+	var op *pendingOp
 
-	op := sd.pending
-	if op == nil || op.Kind != opUpdate || sd.stack.Status != cfn.StatusUpdateInProgress {
-		return nil
-	}
+	sd.edit(func(cur *stackData) {
+		if cur.pending == nil || cur.pending.Kind != opUpdate || cur.stack.Status != cfn.StatusUpdateInProgress {
+			return
+		}
 
-	sd.pending = nil
-	sd.recordToken(token, actionCancelUpdateStack)
-
-	sd.dropUnarrivedEvents(m.clock.Now())
+		op, cur.pending = cur.pending, nil
+		cur.recordToken(token, actionCancelUpdateStack)
+		cur.dropUnarrivedEvents(m.clock.Now())
+	})
 
 	return op
 }
 
 // dropUnarrivedEvents forgets the events stamped after now, the part of an
-// operation a cancel stopped before. The caller holds sd.mu.
+// operation a cancel stopped before. It runs inside an edit.
 func (sd *stackData) dropUnarrivedEvents(now time.Time) {
 	kept := sd.stack.Events[:0]
 
@@ -421,16 +401,15 @@ func (sd *stackData) dropUnarrivedEvents(now time.Time) {
 }
 
 // markCancelled fails the resources a cancel caught in progress.
-func (m *Mock) markCancelled(sd *stackData) {
-	sd.mu.RLock()
-
+func (m *Mock) markCancelled(sd *stackRef) {
 	var order []string
 
 	last := map[string]cfn.StackEvent{}
+	events := sd.read().stack.Events
 
-	for i := range sd.stack.Events {
-		e := &sd.stack.Events[i]
-		if e.ResourceType == stackResourceType && e.LogicalID == sd.stack.Name {
+	for i := range events {
+		e := &events[i]
+		if e.ResourceType == stackResourceType && e.LogicalID == sd.name {
 			continue
 		}
 
@@ -440,7 +419,6 @@ func (m *Mock) markCancelled(sd *stackData) {
 
 		last[e.LogicalID] = *e
 	}
-	sd.mu.RUnlock()
 
 	for _, id := range order {
 		e := last[id]

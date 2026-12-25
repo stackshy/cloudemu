@@ -46,7 +46,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap := secretsSnapshot{Secrets: make(map[string]*secretSnapshot)}
 
 	for name, sd := range m.secrets.All() {
-		sd.mu.RLock()
 		snap.Secrets[name] = &secretSnapshot{
 			Info:                 sd.info,
 			Versions:             sd.versions,
@@ -60,7 +59,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 			RotationConfiguredAt: sd.rotationConfiguredAt,
 			LastRotatedDate:      sd.lastRotatedDate,
 		}
-		sd.mu.RUnlock()
 	}
 
 	return json.Marshal(snap)

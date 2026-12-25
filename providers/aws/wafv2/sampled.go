@@ -92,9 +92,7 @@ func (m *Mock) GetSampledRequests(_ context.Context, in driver.GetSampledRequest
 		return nil, nonexistent("web ACL %q not found", in.WebACLARN)
 	}
 
-	wd.mu.RLock()
 	acl := copyWebACL(&wd.acl)
-	wd.mu.RUnlock()
 
 	if acl.Scope != in.Scope {
 		return nil, invalidParameter("web ACL scope %s does not match Scope %s", acl.Scope, in.Scope)

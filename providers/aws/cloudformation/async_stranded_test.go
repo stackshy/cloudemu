@@ -36,10 +36,9 @@ func TestInProgressStatusWithoutOperationDoesNotBlockDelete(t *testing.T) {
 	fc.Advance(settled)
 	m.Tick(context.Background(), fc.Now())
 
-	sd := m.mustData(t, "s")
-	sd.mu.Lock()
-	sd.stack.Status = cfn.StatusUpdateCompleteCleanupInProgress
-	sd.mu.Unlock()
+	m.ref(m.mustData(t, "s")).edit(func(cur *stackData) {
+		cur.stack.Status = cfn.StatusUpdateCompleteCleanupInProgress
+	})
 
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 }
@@ -53,8 +52,7 @@ func TestSnapshotWaitsForARunningPhase(t *testing.T) {
 	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a")})
 	requireNoError(t, err)
 
-	sd := m.mustData(t, "s")
-	sd.opMu.Lock()
+	unlock := m.ref(m.mustData(t, "s")).lockOp()
 
 	done := make(chan struct{})
 
@@ -66,11 +64,11 @@ func TestSnapshotWaitsForARunningPhase(t *testing.T) {
 
 	select {
 	case <-done:
-		t.Fatal("Snapshot ran while the stack's phase held opMu")
+		t.Fatal("Snapshot ran while the stack's phase held its lock")
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	sd.opMu.Unlock()
+	unlock()
 	<-done
 }
 

@@ -1347,6 +1347,8 @@ jobs:
           go test -race -count=1 ./features/intercept
           echo "PR: concurrent writers on the migrated AWS stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn
+          echo "PR: concurrent writers on the migrated AWS analytics, security and management stores (A10)"
+          go test -race -count=1 -run TestConcurrent ./providers/aws/glue ./providers/aws/athena ./providers/aws/emr ./providers/aws/redshift ./providers/aws/kafka ./providers/aws/appflow ./providers/aws/iam ./providers/aws/kms ./providers/aws/secretsmanager ./providers/aws/cognito ./providers/aws/cloudtrail ./providers/aws/ssm ./providers/aws/cloudformation ./providers/aws/configservice ./providers/aws/acm ./providers/aws/cloudwatchlogs ./providers/aws/kendra ./providers/aws/rds ./providers/aws/opensearch ./providers/aws/wafv2 ./providers/aws/elasticache ./providers/aws/codeartifact ./providers/aws/cloudwatch ./providers/aws/guardduty ./providers/aws/appsync ./providers/aws/apigatewayv2 ./providers/aws/apigateway
           go test -race -count=1 ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
           go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestProviderClosedOnResetAndRestore' ./server/serverkit
       # PRs only restore; development pushes and the nightly run save a fresh

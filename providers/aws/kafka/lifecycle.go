@@ -33,15 +33,13 @@ func (m *Mock) settleUntil(d time.Duration) time.Time {
 	return m.now().Add(dur)
 }
 
-// clusterStateLocked returns the cluster's externally visible state now. The
-// caller holds cd.mu (read or write).
+// clusterStateLocked returns the cluster's externally visible state now.
 func (m *Mock) clusterStateLocked(cd *clusterData) string {
 	return clusterStateAt(cd, m.now())
 }
 
 // clusterStateAt returns the cluster's externally visible state at t: CREATING
-// while its create window is open, otherwise the stored state. The caller holds
-// cd.mu (read or write).
+// while its create window is open, otherwise the stored state.
 func clusterStateAt(cd *clusterData, t time.Time) string {
 	if cd.cluster.State == driver.ClusterStateActive && t.Before(cd.readyAt) {
 		return driver.ClusterStateCreating
@@ -51,7 +49,7 @@ func clusterStateAt(cd *clusterData, t time.Time) string {
 }
 
 // observedClusterLocked returns a deep copy of the stored cluster carrying its
-// visible state. The caller holds cd.mu (read or write).
+// visible state.
 func (m *Mock) observedClusterLocked(cd *clusterData) driver.Cluster {
 	out := snapshotCluster(cd.cluster)
 	out.State = m.clusterStateLocked(cd)
@@ -63,8 +61,7 @@ func (m *Mock) observedClusterLocked(cd *clusterData) driver.Cluster {
 // updates, and topic, SCRAM secret and cluster policy writes. Real MSK accepts
 // no API operations on a cluster that is CREATING or DELETING
 // (https://docs.aws.amazon.com/msk/latest/developerguide/msk-cluster-states.html).
-// Without AsyncSettle a cluster is always ACTIVE, so this never fires. The
-// caller holds cd.mu.
+// Without AsyncSettle a cluster is always ACTIVE, so this never fires.
 func (m *Mock) requireActive(cd *clusterData) error {
 	if st := m.clusterStateLocked(cd); st != driver.ClusterStateActive {
 		return badRequest("cluster %s is in %s state; this operation requires ACTIVE",
@@ -78,9 +75,6 @@ func (m *Mock) requireActive(cd *clusterData) error {
 // elapsed at t, i.e. real MSK would no longer return it. A DELETING cluster with
 // no window (deleted without AsyncSettle) counts as elapsed.
 func goneAt(cd *clusterData, t time.Time) bool {
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	return cd.cluster.State == driver.ClusterStateDeleting && !t.Before(cd.deleteAt)
 }
 
@@ -103,15 +97,15 @@ func (m *Mock) reapIfGoneAt(arn string, cd *clusterData, t time.Time) bool {
 
 	// Re-check under reapMu: a concurrent reader may have removed it already.
 	cur, ok := m.clusters.Get(arn)
-	if !ok || cur != cd {
+	if !ok {
 		return true
 	}
 
-	cd.mu.RLock()
-	name := cd.cluster.ClusterName
-	cd.mu.RUnlock()
+	if !goneAt(cur, t) {
+		return false
+	}
 
-	m.removeCluster(arn, name)
+	m.removeCluster(arn, cur.cluster.ClusterName)
 
 	return true
 }
@@ -145,8 +139,7 @@ func (m *Mock) reapName(name string) {
 }
 
 // observedVpcConnectionLocked returns a copy of the stored VPC connection
-// carrying its visible state: CREATING while its create window is open. The
-// caller holds vd.mu (read or write).
+// carrying its visible state: CREATING while its create window is open.
 func (m *Mock) observedVpcConnectionLocked(vd *vpcConnData) driver.VpcConnection {
 	out := snapshotVpcConnection(vd.vpc)
 	if out.State == vpcConnStateAvailable && m.now().Before(vd.readyAt) {

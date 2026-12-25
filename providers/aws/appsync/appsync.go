@@ -9,7 +9,6 @@ package appsync
 import (
 	"encoding/json"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -22,8 +21,9 @@ import (
 // Compile-time check that Mock implements driver.AppSync.
 var _ driver.AppSync = (*Mock)(nil)
 
-// apiData is the full server-side state of one GraphQL API plus its own lock.
-// The nested data-source and API-key maps are guarded by mu.
+// apiData is the full server-side state of one GraphQL API. It is never
+// edited in place: writers go through editAPI, which edits a clone under the
+// store's lock.
 type apiData struct {
 	api      driver.GraphqlAPI
 	dataSrcs map[string]driver.DataSource
@@ -36,7 +36,27 @@ type apiData struct {
 	resolvers    map[string]driver.Resolver
 	functions    map[string]driver.Function
 	cache        *driver.APICache
-	mu           sync.RWMutex
+}
+
+// editAPI runs fn on a clone of the stored API under the store's lock and
+// stores the clone when fn succeeds.
+func (m *Mock) editAPI(ad *apiData, fn func(*apiData) error) error {
+	found, err := m.apis.Mutate(ad.api.APIID, func(p **apiData) error { return fn(*p) })
+	if !found {
+		return notFound("GraphQL API %s not found", ad.api.APIID)
+	}
+
+	return err
+}
+
+// editDomain is editAPI for a custom domain name.
+func (m *Mock) editDomain(dd *domainData, fn func(*domainData) error) error {
+	found, err := m.domains.Mutate(dd.cfg.DomainName, func(p **domainData) error { return fn(*p) })
+	if !found {
+		return notFound("The domain name %s was not found", dd.cfg.DomainName)
+	}
+
+	return err
 }
 
 // Mock is an in-memory implementation of the AWS AppSync control plane.

@@ -76,19 +76,22 @@ func (m *Mock) acceptAdmin(detectorID, adminAccountID, invitationID string) (jso
 		return nil, badRequest("administrator account id is required")
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	if err := m.editDetector(dd, func(dd *detectorData) error {
+		inv, ok := dd.invites[adminAccountID]
+		if !ok || (invitationID != "" && inv.invitationID != invitationID) {
+			return badRequest("no pending invitation from account %s", adminAccountID)
+		}
 
-	inv, ok := dd.invites[adminAccountID]
-	if !ok || (invitationID != "" && inv.invitationID != invitationID) {
-		return nil, badRequest("no pending invitation from account %s", adminAccountID)
-	}
+		dd.admin = &adminLink{
+			accountID: adminAccountID, invitationID: inv.invitationID,
+			invitedAt: inv.invitedAt, status: relEnabled,
+		}
+		delete(dd.invites, adminAccountID)
 
-	dd.admin = &adminLink{
-		accountID: adminAccountID, invitationID: inv.invitationID,
-		invitedAt: inv.invitedAt, status: relEnabled,
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	delete(dd.invites, adminAccountID)
 
 	return json.Marshal(map[string]any{})
 }
@@ -110,9 +113,6 @@ func (m *Mock) getAdminLink(detectorID, wireKey string) (json.RawMessage, error)
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	if dd.admin == nil {
 		return json.Marshal(map[string]any{})
@@ -146,9 +146,11 @@ func (m *Mock) clearAdminLink(detectorID string) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	dd.mu.Lock()
-	dd.admin = nil
-	dd.mu.Unlock()
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		dd.admin = nil
+
+		return nil
+	})
 
 	return json.Marshal(map[string]any{})
 }
@@ -238,13 +240,15 @@ func (m *Mock) dropInvitation(inviter string) bool {
 			continue
 		}
 
-		dd.mu.Lock()
-		if _, has := dd.invites[inviter]; has {
-			delete(dd.invites, inviter)
+		_ = m.editDetector(dd, func(cur *detectorData) error {
+			if _, has := cur.invites[inviter]; has {
+				delete(cur.invites, inviter)
 
-			removed = true
-		}
-		dd.mu.Unlock()
+				removed = true
+			}
+
+			return nil
+		})
 	}
 
 	return removed
@@ -261,11 +265,9 @@ func (m *Mock) collectInvitations() map[string]invitationData {
 			continue
 		}
 
-		dd.mu.RLock()
 		for inviter, inv := range dd.invites {
 			out[inviter] = inv
 		}
-		dd.mu.RUnlock()
 	}
 
 	return out

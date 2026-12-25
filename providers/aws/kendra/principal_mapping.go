@@ -118,21 +118,25 @@ func (m *Mock) PutPrincipalMapping(_ context.Context, in *driver.PutPrincipalMap
 		return err
 	}
 
+	put := func(p *principalMapping) error {
+		if len(p.Summaries) == 0 || ordering >= p.Summaries[0].OrderingID {
+			p.GroupMembers = copyRaw(in.GroupMembers)
+		}
+
+		recordAction(p, &driver.OrderingSummary{
+			OrderingID: ordering, Status: driver.MappingSucceeded, ReceivedAt: now, LastUpdatedAt: now,
+		})
+
+		return nil
+	}
+
 	key := mappingKey(in.IndexID, in.DataSourceID, in.GroupID)
-	p, _ := m.mappings.Get(key)
 
-	if p.GroupID == "" {
-		p = principalMapping{IndexID: in.IndexID, DataSourceID: in.DataSourceID, GroupID: in.GroupID}
+	if found, _ := m.mappings.Mutate(key, put); !found {
+		p := principalMapping{IndexID: in.IndexID, DataSourceID: in.DataSourceID, GroupID: in.GroupID}
+		_ = put(&p)
+		m.mappings.Set(key, p)
 	}
-
-	if len(p.Summaries) == 0 || ordering >= p.Summaries[0].OrderingID {
-		p.GroupMembers = copyRaw(in.GroupMembers)
-	}
-
-	recordAction(&p, &driver.OrderingSummary{
-		OrderingID: ordering, Status: driver.MappingSucceeded, ReceivedAt: now, LastUpdatedAt: now,
-	})
-	m.mappings.Set(key, p)
 
 	return nil
 }
@@ -159,21 +163,17 @@ func (m *Mock) DeletePrincipalMapping(_ context.Context, in *driver.DeletePrinci
 		return err
 	}
 
-	key := mappingKey(in.IndexID, in.DataSourceID, in.GroupID)
+	_, _ = m.mappings.Mutate(mappingKey(in.IndexID, in.DataSourceID, in.GroupID), func(p *principalMapping) error {
+		if ordering >= p.Summaries[0].OrderingID {
+			p.GroupMembers = nil
+		}
 
-	p, ok := m.mappings.Get(key)
-	if !ok {
+		recordAction(p, &driver.OrderingSummary{
+			OrderingID: ordering, Status: driver.MappingDeleted, ReceivedAt: now, LastUpdatedAt: now,
+		})
+
 		return nil
-	}
-
-	if ordering >= p.Summaries[0].OrderingID {
-		p.GroupMembers = nil
-	}
-
-	recordAction(&p, &driver.OrderingSummary{
-		OrderingID: ordering, Status: driver.MappingDeleted, ReceivedAt: now, LastUpdatedAt: now,
 	})
-	m.mappings.Set(key, p)
 
 	return nil
 }

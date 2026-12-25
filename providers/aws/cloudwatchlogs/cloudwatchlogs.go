@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -29,24 +28,29 @@ var (
 	_ driver.AWSLogging = (*Mock)(nil)
 )
 
+// logStream is one stored stream. It is never edited in place: writers go
+// through the group's streams.Mutate.
 type logStream struct {
-	info   driver.LogStreamInfo
-	events []driver.LogEvent
+	info driver.LogStreamInfo
+	// events is kept in timestamp order. An in-order batch is appended past
+	// the length every published copy sees, so clones share the array; an
+	// out-of-order batch builds a new array.
+	events []driver.LogEvent //clonegen:share
 	// uploads counts accepted PutLogEvents calls; it seeds the (deprecated,
 	// ignored-on-input) nextSequenceToken so the token changes per upload.
 	uploads uint64
-	mu      sync.RWMutex
 }
 
 type logGroup struct {
 	info          driver.LogGroupInfo
 	kmsKeyID      string
 	class         string
-	streams       *memstore.Store[*logStream]
-	metricFilters *memstore.Store[*driver.MetricFilterInfo]
-	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo]
+	streams       *memstore.Store[*logStream]                     //clonegen:share
+	metricFilters *memstore.Store[*driver.MetricFilterInfo]       //clonegen:share
+	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo] //clonegen:share
 	// dataProtection is the group's data protection policy, nil when unset.
-	dataProtection atomic.Pointer[groupPolicy]
+	// A policy is replaced whole, never edited.
+	dataProtection *groupPolicy //clonegen:share
 }
 
 // LambdaInvoker asynchronously invokes a Lambda function by ARN with a
@@ -234,9 +238,7 @@ func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogS
 	streams := make([]driver.LogStreamInfo, 0, len(all))
 
 	for _, s := range all {
-		s.mu.RLock()
 		streams = append(streams, s.info)
-		s.mu.RUnlock()
 	}
 
 	return streams, nil
@@ -316,9 +318,6 @@ func (*Mock) filterEvents(
 	input *driver.LogQueryInput,
 	unmask bool,
 ) []driver.LogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.LogEvent
 
 	for i := range s.events {
@@ -433,9 +432,6 @@ func (*Mock) matchEvents(
 	pattern *filterpattern.Pattern,
 	unmask bool,
 ) []driver.FilteredLogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.FilteredLogEvent
 
 	for i := range s.events {
@@ -490,24 +486,29 @@ func (m *Mock) DeleteMetricFilter(
 // ARM CreateOrUpdate-on-existing semantics (retention and tags come from
 // the request; identity and CreatedAt are preserved).
 func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
-	g, ok := m.groups.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "log group %q not found", cfg.Name)
-	}
+	var result driver.LogGroupInfo
 
-	if cfg.RetentionDays != 0 {
-		g.info.RetentionDays = cfg.RetentionDays
-	}
-	if cfg.Tags != nil {
-		g.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		g.info.Scope = cfg.Scope
-	}
+	err := m.editGroup(cfg.Name, func(g *logGroup) error {
+		if cfg.RetentionDays != 0 {
+			g.info.RetentionDays = cfg.RetentionDays
+		}
 
-	m.groups.Set(cfg.Name, g)
+		if cfg.Tags != nil {
+			g.info.Tags = maps.Clone(cfg.Tags)
+		}
 
-	result := g.info
+		if !cfg.Scope.IsZero() {
+			g.info.Scope = cfg.Scope
+		}
+
+		result = g.info
+		result.Tags = maps.Clone(g.info.Tags)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &result, nil
 }

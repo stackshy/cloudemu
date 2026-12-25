@@ -76,27 +76,27 @@ type updatePlan struct {
 func (m *Mock) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.Stack, error) {
 	m.settle(ctx)
 
-	sd, err := m.activeStack(in.StackName)
+	sd, err := m.activeRef(in.StackName)
 	if err != nil {
 		return nil, err
 	}
 
-	if retry, terr := sd.checkToken(in.ClientRequestToken, actionUpdateStack); terr != nil || retry {
+	if retry, terr := sd.read().checkToken(in.ClientRequestToken, actionUpdateStack); terr != nil || retry {
 		if terr != nil {
 			return nil, terr
 		}
 
-		out := sd.snapshotStack()
+		out := sd.read().snapshotStack()
 
 		return &out, nil
 	}
 
-	// The whole apply holds opMu, so a delete, a snapshot or a settling
-	// phase of the stack never runs in the middle of it.
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+	// Held for the whole apply, so a delete, a snapshot or a settling phase
+	// of the stack never runs in the middle of it.
+	unlock := sd.lockOp()
+	defer unlock()
 
-	if uerr := checkUpdatable(sd); uerr != nil {
+	if uerr := checkUpdatable(sd.read()); uerr != nil {
 		return nil, uerr
 	}
 
@@ -105,7 +105,7 @@ func (m *Mock) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.
 		return nil, err
 	}
 
-	if m.noChanges(sd, plan, in) {
+	if m.noChanges(sd.read(), plan, in) {
 		return nil, cerrors.New(cerrors.InvalidArgument, msgNoUpdates)
 	}
 
@@ -123,7 +123,7 @@ func (m *Mock) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.
 	sd.setRollbackFlags(in.DisableRollback, in.RetainExceptOnCreate)
 	m.runUpdate(ctx, sd, in, plan, &pendingOp{OnFailure: onFailure})
 
-	out := sd.snapshotStack()
+	out := sd.read().snapshotStack()
 
 	return &out, nil
 }
@@ -132,7 +132,7 @@ func (m *Mock) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.
 // UPDATE_IN_PROGRESS. The update ends in op's last phase. Under
 // AsyncSettle the cleanup phase waits for it too, so a cancel can still
 // put the old resources of replacements back.
-func (m *Mock) runUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStackInput, plan *updatePlan, op *pendingOp) {
+func (m *Mock) runUpdate(ctx context.Context, sd *stackRef, in *cfn.UpdateStackInput, plan *updatePlan, op *pendingOp) {
 	m.applyStackMeta(sd, in, plan)
 
 	forward := convergeOpts{
@@ -145,7 +145,7 @@ func (m *Mock) runUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStack
 		replaced []replacement
 	)
 
-	imports, f := m.bindImports(sd, plan.newT, plan.newRes, sd.importList())
+	imports, f := m.bindImports(sd, plan.newT, plan.newRes, sd.read().imports)
 	if f != nil {
 		failures = []applyFailure{*f}
 	} else {
@@ -171,7 +171,7 @@ func (m *Mock) runUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStack
 // replacements are deleted only in the cleanup phase of a successful
 // update. A failure that is not rolled back keeps them, and the next
 // successful update cleans them up.
-func (m *Mock) completeUpdate(ctx context.Context, sd *stackData, op *pendingOp) {
+func (m *Mock) completeUpdate(ctx context.Context, sd *stackRef, op *pendingOp) {
 	if op.Failure == "" {
 		if op.HeldCleanup {
 			m.cleanupUpdate(ctx, sd, op)
@@ -200,14 +200,14 @@ func (m *Mock) completeUpdate(ctx context.Context, sd *stackData, op *pendingOp)
 // cleanupUpdate runs the cleanup phase an asynchronous update held back:
 // it deletes the old resources of replacements, then the resources the
 // template dropped.
-func (m *Mock) cleanupUpdate(ctx context.Context, sd *stackData, op *pendingOp) {
+func (m *Mock) cleanupUpdate(ctx context.Context, sd *stackRef, op *pendingOp) {
 	var t *cfn.Template
 
 	if op.plan != nil {
 		t = op.plan.newT
 	} else {
-		cur := sd.priorState()
-		if prepared, _, err := m.preparedTemplate(sd, &cur); err == nil {
+		cur := sd.read().priorState()
+		if prepared, _, err := m.preparedTemplate(sd.read(), &cur); err == nil {
 			t = prepared
 		}
 	}
@@ -216,7 +216,7 @@ func (m *Mock) cleanupUpdate(ctx context.Context, sd *stackData, op *pendingOp) 
 		// Without the template no resource can be told to be dropped, so
 		// only the replaced ones are cleaned up.
 		t = &cfn.Template{Resources: map[string]cfn.ResourceDef{}}
-		for id, typ := range m.resourceTypes(sd) {
+		for id, typ := range m.resourceTypes(sd.read()) {
 			t.Resources[id] = cfn.ResourceDef{Type: typ}
 		}
 	}
@@ -228,9 +228,6 @@ func (m *Mock) cleanupUpdate(ctx context.Context, sd *stackData, op *pendingOp) 
 // checkUpdatable rejects an update of a stack in a state that does not allow
 // one, such as ROLLBACK_COMPLETE or UPDATE_ROLLBACK_FAILED.
 func checkUpdatable(sd *stackData) error {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if updatableStatus(sd.stack.Status) {
 		return nil
 	}
@@ -241,36 +238,30 @@ func checkUpdatable(sd *stackData) error {
 // beginOperation moves the stack to status, recording a "User Initiated"
 // event, if its current status passes allowed. The check and the move are
 // one step, so two concurrent operations cannot both start.
-func (m *Mock) beginOperation(sd *stackData, allowed func(string) bool, status, token, action string) error {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+func (m *Mock) beginOperation(sd *stackRef, allowed func(string) bool, status, token, action string) error {
+	return sd.tryEdit(func(cur *stackData) error {
+		if !allowed(cur.stack.Status) || cur.pending != nil {
+			return cerrors.Newf(cerrors.InvalidArgument, msgStackCannotUpdate, cur.stack.ID, cur.stack.Status)
+		}
 
-	if !allowed(sd.stack.Status) || sd.pending != nil || sd.busy {
-		return cerrors.Newf(cerrors.InvalidArgument, msgStackCannotUpdate, sd.stack.ID, sd.stack.Status)
-	}
+		cur.recordToken(token, action)
+		m.startCursor(cur)
 
-	sd.recordToken(token, action)
-	m.startCursor(sd)
+		cur.stack.Status = status
+		cur.stack.StatusReason = reasonUserInitiated
+		cur.stack.Events = append(cur.stack.Events,
+			m.event(cur, cur.stack.Name, cur.stack.ID, stackResourceType, status, reasonUserInitiated))
 
-	sd.stack.Status = status
-	sd.stack.StatusReason = reasonUserInitiated
-	sd.stack.Events = append(sd.stack.Events,
-		m.event(sd, sd.stack.Name, sd.stack.ID, stackResourceType, status, reasonUserInitiated))
-
-	return nil
+		return nil
+	})
 }
 
 // planUpdate parses and checks the new template and applies the conditions of
 // both templates. It changes no stack state.
-func (m *Mock) planUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStackInput) (*updatePlan, error) {
-	prior := sd.priorState()
+func (m *Mock) planUpdate(ctx context.Context, sd *stackRef, in *cfn.UpdateStackInput) (*updatePlan, error) {
+	prior := sd.read().priorState()
 
-	body, err := m.updateTemplateBody(ctx, in, prior.templateBody)
-	if err != nil {
-		return nil, err
-	}
-
-	newT, err := cfn.ParseTemplate(body)
+	body, newT, err := m.updateTemplate(ctx, in, prior.templateBody)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +278,7 @@ func (m *Mock) planUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStac
 
 	p := &updatePlan{body: body, params: params, description: newT.Description, prior: prior}
 
-	if p.policy, p.newPolicy, err = m.updatePolicies(ctx, sd, in); err != nil {
+	if p.policy, p.newPolicy, err = m.updatePolicies(ctx, sd.read(), in); err != nil {
 		return nil, err
 	}
 
@@ -296,9 +287,7 @@ func (m *Mock) planUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStac
 		p.notificationARNs = p.prior.notificationARNs
 	}
 
-	name, id := sd.identity()
-
-	p.newRes = m.newResolver(name, id, paramValues, p.notificationARNs)
+	p.newRes = m.newResolver(sd.name, sd.id, paramValues, p.notificationARNs)
 	if p.newT, err = p.newRes.Prepare(newT); err != nil {
 		return nil, err
 	}
@@ -307,21 +296,26 @@ func (m *Mock) planUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStac
 		return nil, cerr
 	}
 
-	if terr := checkTypesKept(sd, p.newT); terr != nil {
+	if terr := checkTypesKept(sd.read(), p.newT); terr != nil {
 		return nil, terr
 	}
 
-	if p.oldT, p.oldRes, err = m.preparedTemplate(sd, &prior); err != nil {
-		return nil, err
+	return p, m.planPrior(sd, p)
+}
+
+// planPrior adds what the stack holds now to an update's plan.
+func (m *Mock) planPrior(sd *stackRef, p *updatePlan) (err error) {
+	if p.oldT, p.oldRes, err = m.preparedTemplate(sd.read(), &p.prior); err != nil {
+		return err
 	}
 
-	seedResolver(sd, p.oldT, p.oldRes)
+	seedResolver(sd.read(), p.oldT, p.oldRes)
 
-	if st := sd.status(); st == cfn.StatusUpdateFailed || st == cfn.StatusCreateFailed {
-		p.oldT = appliedTemplate(sd, p.oldT, p.oldRes)
+	if st := sd.read().stack.Status; st == cfn.StatusUpdateFailed || st == cfn.StatusCreateFailed {
+		p.oldT = appliedTemplate(sd.read(), p.oldT, p.oldRes)
 	}
 
-	return p, nil
+	return nil
 }
 
 // appliedTemplate returns what a stack left UPDATE_FAILED or CREATE_FAILED
@@ -334,13 +328,10 @@ func appliedTemplate(sd *stackData, t *cfn.Template, res *cfn.Resolver) *cfn.Tem
 	out := *t
 	out.Resources = make(map[string]cfn.ResourceDef, len(t.Resources))
 
-	sd.mu.RLock()
-
 	ids := make([]string, 0, len(sd.resolved))
 	for id := range sd.resolved {
 		ids = append(ids, id)
 	}
-	sd.mu.RUnlock()
 
 	for _, id := range ids {
 		live, ok := sd.live(id)
@@ -362,19 +353,11 @@ func appliedTemplate(sd *stackData, t *cfn.Template, res *cfn.Resolver) *cfn.Tem
 }
 
 // setRollbackFlags records how the operation that starts handles a failure.
-func (sd *stackData) setRollbackFlags(disableRollback, retainExceptOnCreate bool) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stack.DisableRollback = disableRollback
-	sd.stack.RetainExceptOnCreate = retainExceptOnCreate
-}
-
-func (sd *stackData) retainExceptOnCreate() bool {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
-	return sd.stack.RetainExceptOnCreate
+func (sd *stackRef) setRollbackFlags(disableRollback, retainExceptOnCreate bool) {
+	sd.edit(func(cur *stackData) {
+		cur.stack.DisableRollback = disableRollback
+		cur.stack.RetainExceptOnCreate = retainExceptOnCreate
+	})
 }
 
 // checkTypesKept rejects a template that gives a live logical ID a new type.
@@ -396,18 +379,27 @@ func checkTypesKept(sd *stackData, t *cfn.Template) error {
 	return cerrors.Newf(cerrors.InvalidArgument, msgTypeChanged, strings.Join(changed, ", "))
 }
 
-// updateTemplateBody returns the template an update names: the request's body
-// or URL, or the current one for UsePreviousTemplate.
-func (m *Mock) updateTemplateBody(ctx context.Context, in *cfn.UpdateStackInput, current string) (string, error) {
-	if !in.UsePreviousTemplate {
-		return m.templateBody(ctx, in.TemplateBody, in.TemplateURL)
+// updateTemplate returns the template an update names, as text and parsed:
+// the request's body or URL, or the current one for UsePreviousTemplate.
+func (m *Mock) updateTemplate(ctx context.Context, in *cfn.UpdateStackInput, current string) (string, *cfn.Template, error) {
+	body := current
+
+	if in.UsePreviousTemplate {
+		if in.TemplateBody != "" || in.TemplateURL != "" {
+			return "", nil, cerrors.New(cerrors.InvalidArgument, msgPreviousAndBody)
+		}
+	} else {
+		fetched, err := m.templateBody(ctx, in.TemplateBody, in.TemplateURL)
+		if err != nil {
+			return "", nil, err
+		}
+
+		body = fetched
 	}
 
-	if in.TemplateBody != "" || in.TemplateURL != "" {
-		return "", cerrors.New(cerrors.InvalidArgument, msgPreviousAndBody)
-	}
+	t, err := cfn.ParseTemplate(body)
 
-	return current, nil
+	return body, t, err
 }
 
 // preparedTemplate parses the stack's stored template and applies its
@@ -418,8 +410,7 @@ func (m *Mock) preparedTemplate(sd *stackData, st *priorState) (*cfn.Template, *
 		return nil, nil, err
 	}
 
-	name, id := sd.identity()
-	res := m.newResolver(name, id, paramValuesFrom(st.params), st.notificationARNs)
+	res := m.newResolver(sd.stack.Name, sd.stack.ID, paramValuesFrom(st.params), st.notificationARNs)
 
 	prepared, err := res.Prepare(t)
 	if err != nil {
@@ -439,7 +430,7 @@ func (*Mock) noChanges(sd *stackData, p *updatePlan, in *cfn.UpdateStackInput) b
 
 	seedResolver(sd, p.newT, p.newRes)
 
-	if len(p.newRes.Resources) != len(p.newT.Resources) || sd.liveCount() != len(p.newT.Resources) {
+	if len(p.newRes.Resources) != len(p.newT.Resources) || len(sd.resolved) != len(p.newT.Resources) {
 		return false
 	}
 
@@ -475,17 +466,7 @@ func sameTags(sd *stackData, tags map[string]string) bool {
 		return true
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	return maps.Equal(tags, sd.stack.Tags)
-}
-
-func (sd *stackData) liveCount() int {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
-	return len(sd.resolved)
 }
 
 // previousValues replaces each UsePreviousValue parameter with the value the
@@ -537,7 +518,7 @@ func (m *Mock) updatePolicies(ctx context.Context, sd *stackData, in *cfn.Update
 
 // startRollback begins rolling a failed or stopped update back. The
 // rollback itself is the next phase.
-func (m *Mock) startRollback(ctx context.Context, sd *stackData, op *pendingOp, reason string) {
+func (m *Mock) startRollback(ctx context.Context, sd *stackRef, op *pendingOp, reason string) {
 	m.emitStackEvent(sd, cfn.StatusUpdateRollbackInProgress, reason)
 	m.finish(ctx, sd, &pendingOp{
 		Kind: opRollback, Failure: reason, Prior: op.Prior, Replaced: op.Replaced, plan: op.plan,
@@ -546,7 +527,7 @@ func (m *Mock) startRollback(ctx context.Context, sd *stackData, op *pendingOp, 
 
 // doRollback brings the stack back to its previous template, restoring
 // what the update changed or deleted and deleting what it created.
-func (m *Mock) doRollback(ctx context.Context, sd *stackData, op *pendingOp) {
+func (m *Mock) doRollback(ctx context.Context, sd *stackRef, op *pendingOp) {
 	m.restoreReplaced(ctx, sd, replacements(op.Replaced))
 
 	prior := op.Prior.state()
@@ -557,7 +538,7 @@ func (m *Mock) doRollback(ctx context.Context, sd *stackData, op *pendingOp) {
 		return
 	}
 
-	t, res, err := m.preparedTemplate(sd, &prior)
+	t, res, err := m.preparedTemplate(sd.read(), &prior)
 	if err != nil {
 		m.emitStackEvent(sd, cfn.StatusUpdateRollbackFailed, cerrors.Message(err))
 		return
@@ -571,7 +552,7 @@ func (m *Mock) doRollback(ctx context.Context, sd *stackData, op *pendingOp) {
 // resources recorded for ContinueUpdateRollback. Otherwise it ends
 // UPDATE_ROLLBACK_COMPLETE and keeps reason as its status reason.
 func (m *Mock) finishRollback(
-	ctx context.Context, sd *stackData, t *cfn.Template, res *cfn.Resolver, skip map[string]bool, reason string,
+	ctx context.Context, sd *stackRef, t *cfn.Template, res *cfn.Resolver, skip map[string]bool, reason string,
 ) {
 	failures, _ := m.converge(ctx, sd, t, res, convergeOpts{
 		skip: skip, cleanupStatus: cfn.StatusUpdateRollbackCompleteCleanupInProgress, rollback: true,
@@ -601,11 +582,10 @@ func (m *Mock) finishRollback(
 		failureSummary(failures)+" "+cerrors.Message(failures[0].err))
 }
 
-func (sd *stackData) setRollbackFailed(ids []string) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.rollbackFailed = ids
+func (sd *stackRef) setRollbackFailed(ids []string) {
+	sd.edit(func(cur *stackData) {
+		cur.rollbackFailed = ids
+	})
 }
 
 // ContinueUpdateRollback retries the rollback of a stack in
@@ -614,25 +594,25 @@ func (sd *stackData) setRollbackFailed(ids []string) {
 func (m *Mock) ContinueUpdateRollback(ctx context.Context, in *cfn.ContinueUpdateRollbackInput) error {
 	m.settle(ctx)
 
-	sd, err := m.activeStack(in.StackName)
+	sd, err := m.activeRef(in.StackName)
 	if err != nil {
 		return err
 	}
 
-	if retry, terr := sd.checkToken(in.ClientRequestToken, actionContinueUpdateRollback); terr != nil || retry {
+	if retry, terr := sd.read().checkToken(in.ClientRequestToken, actionContinueUpdateRollback); terr != nil || retry {
 		return terr
 	}
 
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+	unlock := sd.lockOp()
+	defer unlock()
 
-	if _, err = sd.skipSet(in.ResourcesToSkip); err != nil {
+	if _, err = sd.read().skipSet(in.ResourcesToSkip); err != nil {
 		return err
 	}
 
-	st := sd.priorState()
+	st := sd.read().priorState()
 
-	t, _, err := m.preparedTemplate(sd, &st)
+	t, _, err := m.preparedTemplate(sd.read(), &st)
 	if err != nil {
 		return err
 	}
@@ -654,10 +634,10 @@ func (m *Mock) ContinueUpdateRollback(ctx context.Context, in *cfn.ContinueUpdat
 
 // completeContinue retries the rollback, leaving the skipped resources as
 // they are.
-func (m *Mock) completeContinue(ctx context.Context, sd *stackData, op *pendingOp) {
-	st := sd.priorState()
+func (m *Mock) completeContinue(ctx context.Context, sd *stackRef, op *pendingOp) {
+	st := sd.read().priorState()
 
-	t, res, err := m.preparedTemplate(sd, &st)
+	t, res, err := m.preparedTemplate(sd.read(), &st)
 	if err != nil {
 		m.emitStackEvent(sd, cfn.StatusUpdateRollbackFailed, cerrors.Message(err))
 		return
@@ -668,9 +648,6 @@ func (m *Mock) completeContinue(ctx context.Context, sd *stackData, op *pendingO
 
 // skipSet checks ResourcesToSkip against the resources whose rollback failed.
 func (sd *stackData) skipSet(ids []string) (map[string]bool, error) {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if sd.stack.Status != cfn.StatusUpdateRollbackFailed {
 		return nil, cerrors.New(cerrors.InvalidArgument, msgContinueBadStatus)
 	}
@@ -691,13 +668,13 @@ func (sd *stackData) skipSet(ids []string) (map[string]bool, error) {
 // markSkipped records a failed resource the rollback leaves as it is. Its
 // type comes from the template the rollback restores. A resource that is no
 // longer live keeps the last physical id it had.
-func (m *Mock) markSkipped(sd *stackData, t *cfn.Template, id string) {
+func (m *Mock) markSkipped(sd *stackRef, t *cfn.Template, id string) {
 	rtype := t.Resources[id].Type
 	if rtype == "" {
-		rtype = sd.rowType(id)
+		rtype = sd.read().rowType(id)
 	}
 
-	physicalID := sd.lastPhysicalID(id)
+	physicalID := sd.read().lastPhysicalID(id)
 
 	m.upsertResource(sd, &cfn.StackResource{
 		LogicalID: id, PhysicalID: physicalID, Type: rtype,
@@ -709,9 +686,6 @@ func (m *Mock) markSkipped(sd *stackData, t *cfn.Template, id string) {
 // lastPhysicalID returns the live physical id of a resource, or else the
 // newest one its events recorded.
 func (sd *stackData) lastPhysicalID(id string) string {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if rr, ok := sd.resolved[id]; ok {
 		return rr.RefValue
 	}
@@ -727,9 +701,6 @@ func (sd *stackData) lastPhysicalID(id string) string {
 
 // rowType returns the type on a resource's stack row, or "" without one.
 func (sd *stackData) rowType(id string) string {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	for i := range sd.stack.Resources {
 		if sd.stack.Resources[i].LogicalID == id {
 			return sd.stack.Resources[i].Type
@@ -742,17 +713,17 @@ func (sd *stackData) rowType(id string) string {
 // finishDelete tears down a stack in DELETE_IN_PROGRESS, drops its change
 // sets and marks it DELETE_COMPLETE. When a resource fails to delete the
 // stack ends DELETE_FAILED with that resource still in it.
-func (m *Mock) finishDelete(ctx context.Context, sd *stackData, o teardownOpts) {
+func (m *Mock) finishDelete(ctx context.Context, sd *stackRef, o teardownOpts) {
 	if failures := m.teardown(ctx, sd, o); len(failures) > 0 {
 		m.emitStackEvent(sd, cfn.StatusDeleteFailed, failureSummary(failures))
 		return
 	}
 
-	sd.mu.Lock()
-	sd.stack.DeletionTime = m.clock.Now()
-	sd.rollbackFailed = nil
-	sd.changeSets = nil
-	sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		cur.stack.DeletionTime = m.clock.Now()
+		cur.rollbackFailed = nil
+		cur.changeSets = nil
+	})
 
 	m.emitStackEvent(sd, cfn.StatusDeleteComplete, "")
 }

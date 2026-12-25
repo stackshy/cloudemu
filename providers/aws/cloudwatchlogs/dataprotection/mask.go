@@ -48,11 +48,35 @@ var (
 )
 
 // detector finds one kind of sensitive data. group selects the submatch to
-// mask (0 is the whole match); valid, when set, confirms a candidate.
+// mask (0 is the whole match); check, when set, confirms a candidate. A
+// detector is part of a stored policy, so it holds data, not a func.
 type detector struct {
 	re    *regexp.Regexp
 	group int
-	valid func(string) bool
+	check candidateCheck
+}
+
+// candidateCheck names the extra test a detector's match must pass.
+type candidateCheck int
+
+const (
+	checkNone candidateCheck = iota
+	checkLuhn
+	checkIPv6
+)
+
+// ok reports whether candidate s passes the check.
+func (c candidateCheck) ok(s string) bool {
+	switch c {
+	case checkNone:
+	case checkLuhn:
+		return luhn(s)
+	case checkIPv6:
+		ip := net.ParseIP(s)
+		return ip != nil && ip.To4() == nil && strings.ContainsAny(s, "0123456789abcdefABCDEF")
+	}
+
+	return true
 }
 
 func isManagedName(name string) bool {
@@ -66,7 +90,7 @@ func managedDetector(name string) (detector, bool) {
 	case managedSecretKey:
 		return detector{re: secretKeyRE, group: 1}, true
 	case managedCreditCard:
-		return detector{re: creditCardRE, valid: luhn}, true
+		return detector{re: creditCardRE, check: checkLuhn}, true
 	case managedIP:
 		return detector{re: ipv4RE}, true
 	case managedOpenSSHKey:
@@ -87,10 +111,7 @@ func managedDetector(name string) (detector, bool) {
 // ipv6Detector backs IpAddress alongside ipv4RE: the candidate must parse as
 // an IPv6 address.
 func ipv6Detector() detector {
-	return detector{re: ipv6RE, valid: func(s string) bool {
-		ip := net.ParseIP(s)
-		return ip != nil && ip.To4() == nil && strings.ContainsAny(s, "0123456789abcdefABCDEF")
-	}}
+	return detector{re: ipv6RE, check: checkIPv6}
 }
 
 func (p *Policy) appendIPv6() {
@@ -185,7 +206,7 @@ func (d *detector) find(msg string, spans []span) []span {
 			continue
 		}
 
-		if d.valid != nil && !d.valid(msg[start:end]) {
+		if !d.check.ok(msg[start:end]) {
 			continue
 		}
 

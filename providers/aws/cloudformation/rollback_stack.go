@@ -17,33 +17,31 @@ const msgRollbackBadStatus = "Stack:%s is in %s state and can not be rolled back
 func (m *Mock) RollbackStack(ctx context.Context, in *cfn.RollbackStackInput) (string, error) {
 	m.settle(ctx)
 
-	sd, err := m.activeStack(in.StackName)
+	sd, err := m.activeRef(in.StackName)
 	if err != nil {
 		return "", err
 	}
 
-	_, id := sd.identity()
-
-	retry, err := sd.checkToken(in.ClientRequestToken, actionRollbackStack)
+	retry, err := sd.read().checkToken(in.ClientRequestToken, actionRollbackStack)
 	if err != nil || retry {
-		return id, err
+		return sd.id, err
 	}
 
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+	unlock := sd.lockOp()
+	defer unlock()
 
 	op := &pendingOp{Kind: opRollbackCreate}
 	next := cfn.StatusRollbackInProgress
 
-	st := sd.status()
+	st := sd.read().stack.Status
 
 	switch st {
 	case cfn.StatusCreateFailed:
 	case cfn.StatusUpdateFailed:
-		op = &pendingOp{Kind: opRollback, Prior: sd.stableState()}
+		op = &pendingOp{Kind: opRollback, Prior: sd.read().stableState()}
 		next = cfn.StatusUpdateRollbackInProgress
 	default:
-		return "", cerrors.Newf(cerrors.InvalidArgument, msgRollbackBadStatus, id, st)
+		return "", cerrors.Newf(cerrors.InvalidArgument, msgRollbackBadStatus, sd.id, st)
 	}
 
 	unchanged := func(s string) bool { return s == st }
@@ -52,9 +50,9 @@ func (m *Mock) RollbackStack(ctx context.Context, in *cfn.RollbackStackInput) (s
 		return "", berr
 	}
 
-	sd.mu.Lock()
-	sd.stack.RetainExceptOnCreate = in.RetainExceptOnCreate
-	sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		cur.stack.RetainExceptOnCreate = in.RetainExceptOnCreate
+	})
 
 	if op.Kind == opRollback {
 		op.Replaced = sd.takeAllRetained()
@@ -62,11 +60,11 @@ func (m *Mock) RollbackStack(ctx context.Context, in *cfn.RollbackStackInput) (s
 
 	m.finish(ctx, sd, op)
 
-	return id, nil
+	return sd.id, nil
 }
 
 // completeRollbackCreate deletes what a failed create made.
-func (m *Mock) completeRollbackCreate(ctx context.Context, sd *stackData) {
+func (m *Mock) completeRollbackCreate(ctx context.Context, sd *stackRef) {
 	if tf := m.teardown(ctx, sd, teardownOpts{rollbackOfCreate: true}); len(tf) > 0 {
 		m.emitStackEvent(sd, cfn.StatusRollbackFailed, failureSummary(tf))
 		return
@@ -78,39 +76,32 @@ func (m *Mock) completeRollbackCreate(ctx context.Context, sd *stackData) {
 // stableState returns the stack's state before the first of the failed
 // updates that left it UPDATE_FAILED.
 func (sd *stackData) stableState() *storedPrior {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	return sd.stable
 }
 
 // keepStable records the state before the first of a run of failed updates
 // that were not rolled back.
-func (sd *stackData) keepStable(p *storedPrior) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	if sd.stable == nil {
-		sd.stable = p
-	}
+func (sd *stackRef) keepStable(p *storedPrior) {
+	sd.edit(func(cur *stackData) {
+		if cur.stable == nil {
+			cur.stable = p
+		}
+	})
 }
 
 // clearStable forgets the stable state once the stack reaches a new one.
-func (sd *stackData) clearStable() {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stable = nil
+func (sd *stackRef) clearStable() {
+	sd.edit(func(cur *stackData) {
+		cur.stable = nil
+	})
 }
 
 // takeAllRetained removes and returns every retained old resource, which a
 // rollback puts back in place.
-func (sd *stackData) takeAllRetained() []retainedResource {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+func (sd *stackRef) takeAllRetained() []retainedResource {
+	var out []retainedResource
 
-	out := sd.retained
-	sd.retained = nil
+	sd.edit(func(cur *stackData) { out, cur.retained = cur.retained, nil })
 
 	return out
 }

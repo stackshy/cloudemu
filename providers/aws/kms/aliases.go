@@ -68,13 +68,16 @@ func (m *Mock) UpdateAlias(_ context.Context, aliasName, targetKeyID string) err
 		return errors.Newf(errors.NotFound, "key %q not found", targetKeyID)
 	}
 
-	a, ok := m.aliases.Get(aliasName)
-	if !ok {
+	found := m.aliases.Update(aliasName, func(a *aliasData) *aliasData {
+		next := *a
+		next.targetKeyID = id
+		next.updated = m.now()
+
+		return &next
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "alias %q not found", aliasName)
 	}
-
-	a.targetKeyID = id
-	a.updated = m.now()
 
 	return nil
 }
@@ -171,9 +174,6 @@ func (m *Mock) ListResourceTags(_ context.Context, keyID string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	return copyTags(kd.tags), nil
 }

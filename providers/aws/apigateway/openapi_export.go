@@ -33,9 +33,7 @@ func (m *Mock) GetExport(_ context.Context, in *driver.GetExportInput) (*driver.
 		return nil, err
 	}
 
-	ad.mu.RLock()
 	doc, err := m.exportDocument(ad, in)
-	ad.mu.RUnlock()
 
 	if err != nil {
 		return nil, err
@@ -58,8 +56,7 @@ func (m *Mock) GetExport(_ context.Context, in *driver.GetExportInput) (*driver.
 	return &driver.Export{ContentType: contentTypeJSON, Body: b}, nil
 }
 
-// exportDocument builds the document from the stage's deployed tree. ad.mu is
-// held for reading.
+// exportDocument builds the document from the stage's deployed tree.
 func (m *Mock) exportDocument(ad *apiData, in *driver.GetExportInput) (map[string]any, error) {
 	st, ok := ad.stages[in.StageName]
 	if !ok {

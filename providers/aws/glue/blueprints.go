@@ -2,23 +2,20 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// blueprintData is a blueprint plus its own lock.
+// blueprintData is a blueprint.
 type blueprintData struct {
 	blueprint driver.Blueprint
-	mu        sync.RWMutex
 }
 
-// blueprintRunData is a single blueprint run plus its own lock, keyed
+// blueprintRunData is a single blueprint run, keyed
 // "<blueprintName>/<runID>".
 type blueprintRunData struct {
 	run driver.BlueprintRun
-	mu  sync.RWMutex
 }
 
 // CreateBlueprint creates a blueprint, atomically, returning its name.
@@ -62,9 +59,6 @@ func (m *Mock) GetBlueprint(_ context.Context, name string) (*driver.Blueprint, 
 		return nil, err
 	}
 
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	out := bd.blueprint
 
 	return &out, nil
@@ -74,22 +68,27 @@ func (m *Mock) GetBlueprint(_ context.Context, name string) (*driver.Blueprint, 
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateBlueprint(_ context.Context, name string, b driver.Blueprint) (string, error) {
-	bd, err := m.getBlueprintData(name)
+	_, err := m.getBlueprintData(name)
 	if err != nil {
 		return "", err
 	}
 
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+	var out string
 
-	created := bd.blueprint.CreatedOn
-	bd.blueprint = b
-	bd.blueprint.Name = name
-	bd.blueprint.CreatedOn = created
-	bd.blueprint.LastModifiedOn = m.now()
-	bd.blueprint.Status = driver.SchemaStatusAvailable
+	err = edit(m.blueprints, name, func(bd *blueprintData) error {
+		created := bd.blueprint.CreatedOn
+		bd.blueprint = b
+		bd.blueprint.Name = name
+		bd.blueprint.CreatedOn = created
+		bd.blueprint.LastModifiedOn = m.now()
+		bd.blueprint.Status = driver.SchemaStatusAvailable
 
-	return name, nil
+		out = name
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteBlueprint removes a blueprint, returning its name.
@@ -167,9 +166,6 @@ func (m *Mock) GetBlueprintRun(_ context.Context, name, runID string) (*driver.B
 		return nil, entityNotFound("BlueprintRun not found: %s", runID)
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := rd.run
 
 	return &out, nil
@@ -197,9 +193,7 @@ func (m *Mock) GetBlueprintRuns(
 			continue
 		}
 
-		rd.mu.RLock()
 		all = append(all, rd.run)
-		rd.mu.RUnlock()
 	}
 
 	return paginate(all, page)

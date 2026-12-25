@@ -190,8 +190,7 @@ func isDocumented(props string) bool {
 	return true
 }
 
-// partAt returns the part stored at a canonical location, if any. The caller
-// holds ad.mu.
+// partAt returns the part stored at a canonical location, if any.
 func (ad *apiData) partAt(loc *driver.DocumentationPartLocation) *driver.DocumentationPart {
 	for _, p := range ad.docParts {
 		if p.Location == *loc {
@@ -220,19 +219,24 @@ func (m *Mock) CreateDocumentationPart(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.DocumentationPart
 
-	if ad.partAt(&loc) != nil {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, msgDocPartExists, describeLocation(&loc))
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if ad.partAt(&loc) != nil {
+			return cerrors.Newf(cerrors.AlreadyExists, msgDocPartExists, describeLocation(&loc))
+		}
 
-	p := &driver.DocumentationPart{ID: genShortID(), Location: loc, Properties: in.Properties}
-	ad.docParts[p.ID] = p
+		p := &driver.DocumentationPart{ID: genShortID(), Location: loc, Properties: in.Properties}
+		ad.docParts[p.ID] = p
 
-	out := *p
+		out := *p
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetDocumentationPart returns one part.
@@ -241,9 +245,6 @@ func (m *Mock) GetDocumentationPart(_ context.Context, restAPIID, partID string)
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	p, ok := ad.docParts[partID]
 	if !ok {
@@ -269,8 +270,6 @@ func (m *Mock) GetDocumentationParts(
 		return nil, err
 	}
 
-	ad.mu.RLock()
-
 	all := make([]driver.DocumentationPart, 0, len(ad.docParts))
 
 	for _, p := range ad.docParts {
@@ -278,8 +277,6 @@ func (m *Mock) GetDocumentationParts(
 			all = append(all, *p)
 		}
 	}
-
-	ad.mu.RUnlock()
 
 	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
 
@@ -339,32 +336,37 @@ func (m *Mock) UpdateDocumentationPart(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.DocumentationPart
 
-	p, ok := ad.docParts[partID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgDocPartNotFound)
-	}
-
-	props := p.Properties
-
-	for _, op := range ops {
-		if op.Path != pathProperties || op.Op != opReplace {
-			return nil, invalidPatchPath(op, pathProperties)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		p, ok := ad.docParts[partID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgDocPartNotFound)
 		}
 
-		if err := validateProperties(op.Value, "updateDocumentationPartInput.properties"); err != nil {
-			return nil, err
+		props := p.Properties
+
+		for _, op := range ops {
+			if op.Path != pathProperties || op.Op != opReplace {
+				return invalidPatchPath(op, pathProperties)
+			}
+
+			if err := validateProperties(op.Value, "updateDocumentationPartInput.properties"); err != nil {
+				return err
+			}
+
+			props = op.Value
 		}
 
-		props = op.Value
-	}
+		p.Properties = props
+		out := *p
 
-	p.Properties = props
-	out := *p
+		result = &out
 
-	return &out, nil
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteDocumentationPart removes a part. Published documentation versions
@@ -375,14 +377,13 @@ func (m *Mock) DeleteDocumentationPart(_ context.Context, restAPIID, partID stri
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.docParts[partID]; !ok {
+			return cerrors.New(cerrors.NotFound, msgDocPartNotFound)
+		}
 
-	if _, ok := ad.docParts[partID]; !ok {
-		return cerrors.New(cerrors.NotFound, msgDocPartNotFound)
-	}
+		delete(ad.docParts, partID)
 
-	delete(ad.docParts, partID)
-
-	return nil
+		return nil
+	})
 }

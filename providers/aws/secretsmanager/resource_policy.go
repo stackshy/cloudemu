@@ -17,18 +17,23 @@ func (m *Mock) PutResourcePolicy(_ context.Context, name, policy string) (*drive
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out *driver.SecretInfo
 
-	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
-	}
+	err := m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
 
-	sd.resourcePolicy = policy
-	m.touch(sd)
-	info := sd.info
+		cur.resourcePolicy = policy
+		m.touch(cur)
+		info := cur.info
 
-	return &info, nil
+		out = &info
+
+		return nil
+	})
+
+	return out, err
 }
 
 // GetResourcePolicy returns the secret's metadata and its resource policy JSON
@@ -39,9 +44,6 @@ func (m *Mock) GetResourcePolicy(_ context.Context, name string) (*driver.Secret
 	if !ok {
 		return nil, "", errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	info := sd.info
 
@@ -56,16 +58,21 @@ func (m *Mock) DeleteResourcePolicy(_ context.Context, name string) (*driver.Sec
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out *driver.SecretInfo
 
-	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
-	}
+	err := m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
 
-	sd.resourcePolicy = ""
-	m.touch(sd)
-	info := sd.info
+		cur.resourcePolicy = ""
+		m.touch(cur)
+		info := cur.info
 
-	return &info, nil
+		out = &info
+
+		return nil
+	})
+
+	return out, err
 }

@@ -38,7 +38,7 @@ type bedrockSnapshot struct {
 
 // guardrailSnapshot mirrors guardrailRecord, promoting its unexported working
 // copy, version history, and next-version counter to exported fields so they
-// survive JSON. The per-record mutex is deliberately excluded.
+// survive JSON.
 type guardrailSnapshot struct {
 	Draft    *driver.Guardrail   `json:"draft,omitempty"`
 	Versions []*driver.Guardrail `json:"versions,omitempty"`
@@ -70,9 +70,7 @@ func (m *Mock) snapshotGuardrails() map[string]*guardrailSnapshot {
 	out := make(map[string]*guardrailSnapshot, m.guardrails.Len())
 
 	for name, rec := range m.guardrails.All() {
-		rec.mu.RLock()
 		out[name] = &guardrailSnapshot{Draft: rec.draft, Versions: rec.versions, NextVer: rec.nextVer}
-		rec.mu.RUnlock()
 	}
 
 	return out

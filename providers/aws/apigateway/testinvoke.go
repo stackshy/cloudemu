@@ -47,9 +47,6 @@ func (m *Mock) TestInvokeMethod(ctx context.Context, in *driver.TestInvokeMethod
 
 // liveRoute builds a route from the live resource tree for a test invocation.
 func (m *Mock) liveRoute(ad *apiData, in *driver.TestInvokeMethodInput) (*resolvedRoute, error) {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	res, ok := ad.resources[in.ResourceID]
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
@@ -139,15 +136,12 @@ func (m *Mock) TestInvokeAuthorizer(
 		return nil, err
 	}
 
-	ad.mu.RLock()
 	az, ok := ad.authorizers[in.AuthorizerID]
 
 	var azCopy driver.Authorizer
 	if ok {
 		azCopy = copyAuthorizer(az)
 	}
-
-	ad.mu.RUnlock()
 
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)

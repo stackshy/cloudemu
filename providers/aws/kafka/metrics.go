@@ -61,8 +61,8 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // publishes the AWS/Kafka metrics that are due for every ACTIVE provisioned
 // cluster. It reports whether it removed or published anything. Every state
 // check uses now, not the options clock. Library mode never calls it, so tests
-// drive it with a FakeClock. Each cluster is sampled under its own lock and
-// everything is published after all locks are released.
+// drive it with a FakeClock. Each cluster is sampled in its own edit and
+// everything is published after all edits are done.
 func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	arns := m.clusters.Keys()
 	sort.Strings(arns)
@@ -97,11 +97,21 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 
 // dueMetrics samples cd's metrics if they are due at now and records the sample
 // time. A cluster that is not ACTIVE, or is serverless, reports nothing.
-// Callers must not hold cd.mu.
-func (*Mock) dueMetrics(cd *clusterData, now time.Time) []mondriver.MetricDatum {
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+func (m *Mock) dueMetrics(stored *clusterData, now time.Time) []mondriver.MetricDatum {
+	var out []mondriver.MetricDatum
 
+	_ = m.editCluster(stored, func(cd *clusterData) error {
+		out = sampleMetrics(cd, now)
+
+		return nil
+	})
+
+	return out
+}
+
+// sampleMetrics samples cd's metrics if they are due at now and records the
+// sample time on cd.
+func sampleMetrics(cd *clusterData, now time.Time) []mondriver.MetricDatum {
 	if cd.cluster.ClusterType != driver.ClusterTypeProvisioned ||
 		clusterStateAt(cd, now) != driver.ClusterStateActive {
 		return nil

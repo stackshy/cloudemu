@@ -63,9 +63,9 @@ func mutableSnapshot(c *driver.Cluster) *driver.MutableClusterInfo {
 }
 
 // recordOperation appends a COMPLETED operation record of the given type to the
-// cluster and indexes it globally by its ARN. The caller MUST already hold
-// cd.mu for writing; recording is part of the same atomic mutation so a
-// concurrent reader never sees the new cluster state without its operation.
+// cluster and indexes it globally by its ARN. The caller runs it inside the
+// cluster's edit, so a reader never sees the new cluster state without its
+// operation.
 func (m *Mock) recordOperation(
 	cd *clusterData, opType string, source, target *driver.MutableClusterInfo,
 ) driver.ClusterOperation {
@@ -80,7 +80,7 @@ func (m *Mock) recordOperation(
 	}
 
 	cd.operations = append(cd.operations, op)
-	m.operations.Set(op.OperationARN, cd)
+	m.operations.Set(op.OperationARN, op)
 
 	return op
 }
@@ -114,39 +114,44 @@ func (m *Mock) mutateClusterErr(
 		return nil, err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var result *driver.ClusterOperation
 
-	if err := m.requireActive(cd); err != nil {
-		return nil, err
-	}
-
-	if currentVersion != "" && cd.cluster.CurrentVersion != currentVersion {
-		return nil, badRequest(
-			"currentVersion %q does not match cluster version %q",
-			currentVersion, cd.cluster.CurrentVersion)
-	}
-
-	// Snapshot the mutable attributes before and after fn so the recorded
-	// operation carries the source/target delta real MSK reports.
-	source := mutableSnapshot(&cd.cluster)
-
-	// fn validates against the current state and mutates under the same write
-	// lock, so a rejected request leaves the cluster and its version untouched.
-	if fn != nil {
-		if err := fn(&cd.cluster); err != nil {
-			return nil, err
+	editErr := m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
 		}
-	}
 
-	cd.cluster.CurrentVersion = bumpVersion()
+		if currentVersion != "" && cd.cluster.CurrentVersion != currentVersion {
+			return badRequest(
+				"currentVersion %q does not match cluster version %q",
+				currentVersion, cd.cluster.CurrentVersion)
+		}
 
-	target := mutableSnapshot(&cd.cluster)
+		// Snapshot the mutable attributes before and after fn so the recorded
+		// operation carries the source/target delta real MSK reports.
+		source := mutableSnapshot(&cd.cluster)
 
-	op := m.recordOperation(cd, opType, source, target)
-	out := copyOperation(op)
+		// fn validates against the current state and mutates under the same write
+		// lock, so a rejected request leaves the cluster and its version untouched.
+		if fn != nil {
+			if err := fn(&cd.cluster); err != nil {
+				return err
+			}
+		}
 
-	return &out, nil
+		cd.cluster.CurrentVersion = bumpVersion()
+
+		target := mutableSnapshot(&cd.cluster)
+
+		op := m.recordOperation(cd, opType, source, target)
+		out := copyOperation(op)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // bumpVersion mints a fresh optimistic-concurrency version token so a subsequent
@@ -182,14 +187,11 @@ func (m *Mock) listOperations(
 		return nil, "", err
 	}
 
-	cd.mu.RLock()
 	all := make([]driver.ClusterOperation, len(cd.operations))
 
 	for i := range cd.operations {
 		all[i] = copyOperation(cd.operations[i])
 	}
-
-	cd.mu.RUnlock()
 
 	start, end, nextTok, err := m.paginate(len(all), page)
 	if err != nil {
@@ -210,21 +212,12 @@ func (m *Mock) DescribeClusterOperationV2(_ context.Context, opARN string) (*dri
 }
 
 func (m *Mock) describeOperation(opARN string) (*driver.ClusterOperation, error) {
-	cd, ok := m.operations.Get(opARN)
+	op, ok := m.operations.Get(opARN)
 	if !ok {
 		return nil, notFound("cluster operation not found: %s", opARN)
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
+	out := copyOperation(op)
 
-	for i := range cd.operations {
-		if cd.operations[i].OperationARN == opARN {
-			out := copyOperation(cd.operations[i])
-
-			return &out, nil
-		}
-	}
-
-	return nil, notFound("cluster operation not found: %s", opARN)
+	return &out, nil
 }

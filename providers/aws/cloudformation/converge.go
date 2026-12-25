@@ -83,9 +83,9 @@ const (
 // before cleanup and returns its replacements, so the rollback can put the
 // old resources back untouched.
 func (m *Mock) converge(
-	ctx context.Context, sd *stackData, t *cfn.Template, res *cfn.Resolver, o convergeOpts,
+	ctx context.Context, sd *stackRef, t *cfn.Template, res *cfn.Resolver, o convergeOpts,
 ) ([]applyFailure, []replacement) {
-	seedResolver(sd, t, res)
+	seedResolver(sd.read(), t, res)
 
 	order, err := cfn.OrderResources(t)
 	if err != nil {
@@ -125,7 +125,7 @@ func (m *Mock) converge(
 // applyAll applies each resource of t in order. A forward pass stops at the
 // first failure.
 func (m *Mock) applyAll(
-	ctx context.Context, sd *stackData, t *cfn.Template, res *cfn.Resolver, order []string, o convergeOpts,
+	ctx context.Context, sd *stackRef, t *cfn.Template, res *cfn.Resolver, order []string, o convergeOpts,
 ) ([]applyFailure, []replacement) {
 	var (
 		failures []applyFailure
@@ -158,7 +158,7 @@ func (m *Mock) applyAll(
 // setOutputs resolves and stores the template outputs. With checkExports
 // set, an export another stack owns, or a change to an export another stack
 // imports, fails instead.
-func (m *Mock) setOutputs(sd *stackData, res *cfn.Resolver, t *cfn.Template, checkExports bool) []applyFailure {
+func (m *Mock) setOutputs(sd *stackRef, res *cfn.Resolver, t *cfn.Template, checkExports bool) []applyFailure {
 	outputs, err := resolveOutputs(res, t)
 	if err != nil {
 		return []applyFailure{{verb: verbUpdate, err: err}}
@@ -168,14 +168,14 @@ func (m *Mock) setOutputs(sd *stackData, res *cfn.Resolver, t *cfn.Template, che
 	defer m.exportMu.Unlock()
 
 	if checkExports {
-		if cerr := m.checkExports(sd, outputs); cerr != nil {
+		if cerr := m.checkExports(sd.read(), outputs); cerr != nil {
 			return []applyFailure{{verb: verbUpdate, err: cerr}}
 		}
 	}
 
-	sd.mu.Lock()
-	sd.stack.Outputs = outputs
-	sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		cur.stack.Outputs = outputs
+	})
 
 	return nil
 }
@@ -195,12 +195,12 @@ func seedResolver(sd *stackData, t *cfn.Template, res *cfn.Resolver) {
 // applyOne brings one resource to its definition in the target template.
 // A change the stack policy does not allow fails the resource untouched.
 func (m *Mock) applyOne(
-	ctx context.Context, sd *stackData, res *cfn.Resolver, id string, rdef *cfn.ResourceDef,
+	ctx context.Context, sd *stackRef, res *cfn.Resolver, id string, rdef *cfn.ResourceDef,
 	policy *cfn.StackPolicy, replaced *[]replacement,
 ) *applyFailure {
-	live, exists := sd.live(id)
+	live, exists := sd.read().live(id)
 	if !exists {
-		return m.createOne(ctx, sd, res, id, *rdef, createEvents())
+		return m.createOne(ctx, sd, res, id, rdef, createEvents())
 	}
 
 	props, err := resolveProps(res, rdef.Properties)
@@ -214,7 +214,7 @@ func (m *Mock) applyOne(
 			return f
 		}
 
-		return m.replaceOne(ctx, sd, res, id, *rdef, &live, replaced)
+		return m.replaceOne(ctx, sd, res, id, rdef, &live, replaced)
 	}
 
 	switch cfn.PlanResourceUpdate(prov, live.props, props) {
@@ -225,7 +225,7 @@ func (m *Mock) applyOne(
 			return f
 		}
 
-		return m.updateOne(ctx, sd, res, id, *rdef, &live, props)
+		return m.updateOne(ctx, sd, res, id, rdef, &live, props)
 	case cfn.UpdateReplace:
 		if f := m.policyDenies(sd, policy, cfn.StackPolicyReplace, id, &live); f != nil {
 			return f
@@ -235,7 +235,7 @@ func (m *Mock) applyOne(
 			return m.updateFailed(sd, id, &live, cerrors.Newf(cerrors.InvalidArgument, msgCustomNameFmt, name))
 		}
 
-		return m.replaceOne(ctx, sd, res, id, *rdef, &live, replaced)
+		return m.replaceOne(ctx, sd, res, id, rdef, &live, replaced)
 	}
 
 	return nil
@@ -256,7 +256,7 @@ func customNameKept(prov cfn.Provisioner, previous, next map[string]any) (string
 }
 
 // updateFailed records a failed update of a live resource.
-func (m *Mock) updateFailed(sd *stackData, id string, live *liveResource, err error) *applyFailure {
+func (m *Mock) updateFailed(sd *stackRef, id string, live *liveResource, err error) *applyFailure {
 	m.emitResourceEvent(sd, id, live.resolved.RefValue, live.typ, cfn.ResourceUpdateInProgress, "")
 	m.emitResourceEvent(sd, id, live.resolved.RefValue, live.typ, cfn.ResourceUpdateFailed, cerrors.Message(err))
 
@@ -266,7 +266,7 @@ func (m *Mock) updateFailed(sd *stackData, id string, live *liveResource, err er
 // replaceOne creates a new physical resource for id. The old one is left in
 // place and queued for the cleanup phase.
 func (m *Mock) replaceOne(
-	ctx context.Context, sd *stackData, res *cfn.Resolver, id string, rdef cfn.ResourceDef,
+	ctx context.Context, sd *stackRef, res *cfn.Resolver, id string, rdef *cfn.ResourceDef,
 	live *liveResource, replaced *[]replacement,
 ) *applyFailure {
 	m.emitResourceEvent(sd, id, live.resolved.RefValue, live.typ, cfn.ResourceUpdateInProgress, reasonReplacing)
@@ -305,7 +305,7 @@ func replaceEvents() resourceEvents {
 // createOne resolves one resource's properties and creates it through the
 // registered provisioner, recording the resource, its mapping, and its events.
 func (m *Mock) createOne(
-	ctx context.Context, sd *stackData, res *cfn.Resolver, id string, rdef cfn.ResourceDef, ev resourceEvents,
+	ctx context.Context, sd *stackRef, res *cfn.Resolver, id string, rdef *cfn.ResourceDef, ev resourceEvents,
 ) *applyFailure {
 	if ev.inProgress != "" {
 		m.emitResourceEvent(sd, id, "", rdef.Type, ev.inProgress, "")
@@ -338,7 +338,7 @@ func (m *Mock) createOne(
 
 // recordCreated records a resource a provisioner just created.
 func (m *Mock) recordCreated(
-	sd *stackData, res *cfn.Resolver, id, rtype string, out *cfn.ProvisionedResource, props map[string]any, status string,
+	sd *stackRef, res *cfn.Resolver, id, rtype string, out *cfn.ProvisionedResource, props map[string]any, status string,
 ) {
 	deleteID := out.DeleteID
 	if deleteID == "" {
@@ -359,7 +359,7 @@ func (m *Mock) recordCreated(
 // cleanup either way. handled is false when no retained resource has the
 // name.
 func (m *Mock) reclaimRetained(
-	ctx context.Context, sd *stackData, res *cfn.Resolver, id string, rdef cfn.ResourceDef,
+	ctx context.Context, sd *stackRef, res *cfn.Resolver, id string, rdef *cfn.ResourceDef,
 	live *liveResource, replaced *[]replacement,
 ) (f *applyFailure, handled bool) {
 	prov := m.registry[rdef.Type]
@@ -403,7 +403,7 @@ func (m *Mock) reclaimRetained(
 
 // updateOne changes a live resource in place. The physical id stays the same.
 func (m *Mock) updateOne(
-	ctx context.Context, sd *stackData, res *cfn.Resolver, id string, rdef cfn.ResourceDef,
+	ctx context.Context, sd *stackRef, res *cfn.Resolver, id string, rdef *cfn.ResourceDef,
 	live *liveResource, props map[string]any,
 ) *applyFailure {
 	physicalID := live.resolved.RefValue
@@ -445,20 +445,19 @@ func (m *Mock) resourceRequest(res *cfn.Resolver, id, rtype string, props map[st
 
 // record stores a resource's mapping and applied properties.
 func (*Mock) record(
-	sd *stackData, res *cfn.Resolver, id string, rr cfn.ResolvedResource, props map[string]any, deleteID string,
+	sd *stackRef, res *cfn.Resolver, id string, rr cfn.ResolvedResource, props map[string]any, deleteID string,
 ) {
 	res.Resources[id] = rr
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		cur.resolved = with(cur.resolved, id, rr)
+		cur.deleteIDs = with(cur.deleteIDs, id, deleteID)
+		cur.props = with(cur.props, id, props)
 
-	sd.resolved[id] = rr
-	sd.deleteIDs[id] = deleteID
-	sd.props[id] = props
-
-	if !slices.Contains(sd.provisionOrder, id) {
-		sd.provisionOrder = append(sd.provisionOrder, id)
-	}
+		if !slices.Contains(cur.provisionOrder, id) {
+			cur.provisionOrder = append(cur.provisionOrder, id)
+		}
+	})
 }
 
 // cleanup deletes the old resources of replacements, then, newest first,
@@ -468,15 +467,13 @@ func (*Mock) record(
 // DeletionPolicy decides whether a dropped one is deleted or only removed
 // from the stack.
 func (m *Mock) cleanup(
-	ctx context.Context, sd *stackData, t *cfn.Template, o *convergeOpts, replaced []replacement,
+	ctx context.Context, sd *stackRef, t *cfn.Template, o *convergeOpts, replaced []replacement,
 ) {
 	m.dropAllReplaced(ctx, sd, replaced)
 
-	flag := sd.retainExceptOnCreate()
+	flag := sd.read().stack.RetainExceptOnCreate
 
-	sd.mu.RLock()
-	order := append([]string(nil), sd.provisionOrder...)
-	sd.mu.RUnlock()
+	order := append([]string(nil), sd.read().provisionOrder...)
 
 	for i := len(order) - 1; i >= 0; i-- {
 		id := order[i]
@@ -484,12 +481,12 @@ func (m *Mock) cleanup(
 			continue
 		}
 
-		live, ok := sd.live(id)
+		live, ok := sd.read().live(id)
 		if !ok {
 			continue
 		}
 
-		if cfn.KeepsOnDelete(sd.policy(id).Deletion, o.rollback, flag) {
+		if cfn.KeepsOnDelete(sd.read().policy(id).Deletion, o.rollback, flag) {
 			m.skipDelete(sd, id, &live)
 			continue
 		}
@@ -502,7 +499,7 @@ func (m *Mock) cleanup(
 // Each stays recorded as retained until its delete succeeds, so one that a
 // failed or interrupted cleanup did not get to is deleted by a later update
 // or by DeleteStack instead of being orphaned.
-func (m *Mock) dropAllReplaced(ctx context.Context, sd *stackData, replaced []replacement) {
+func (m *Mock) dropAllReplaced(ctx context.Context, sd *stackRef, replaced []replacement) {
 	sd.trackRetained(replaced)
 
 	for i := len(replaced) - 1; i >= 0; i-- {
@@ -514,7 +511,7 @@ func (m *Mock) dropAllReplaced(ctx context.Context, sd *stackData, replaced []re
 
 // dropReplaced deletes the old resource of a replacement, or with
 // UpdateReplacePolicy Retain leaves it in place outside the stack.
-func (m *Mock) dropReplaced(ctx context.Context, sd *stackData, r *replacement) error {
+func (m *Mock) dropReplaced(ctx context.Context, sd *stackRef, r *replacement) error {
 	if r.policy == cfn.PolicyValueRetain {
 		m.emitResourceEvent(sd, r.id, r.old.resolved.RefValue, r.old.typ, cfn.ResourceDeleteSkipped, "")
 		return nil
@@ -524,7 +521,7 @@ func (m *Mock) dropReplaced(ctx context.Context, sd *stackData, r *replacement) 
 }
 
 // skipDelete removes a resource from the stack without deleting it.
-func (m *Mock) skipDelete(sd *stackData, id string, live *liveResource) {
+func (m *Mock) skipDelete(sd *stackRef, id string, live *liveResource) {
 	m.emitResourceEvent(sd, id, live.resolved.RefValue, live.typ, cfn.ResourceDeleteSkipped, "")
 	m.forget(sd, id)
 }
@@ -546,26 +543,24 @@ type teardownOpts struct {
 // DeletionPolicy or RetainResources keeps is removed from the stack without
 // being deleted. It returns the resources that failed to delete, which stay
 // in the stack as DELETE_FAILED.
-func (m *Mock) teardown(ctx context.Context, sd *stackData, o teardownOpts) []applyFailure {
+func (m *Mock) teardown(ctx context.Context, sd *stackRef, o teardownOpts) []applyFailure {
 	defer func() { m.dropAllReplaced(ctx, sd, sd.pendingRetained()) }()
 
-	sd.mu.RLock()
-	order := append([]string(nil), sd.provisionOrder...)
-	sd.mu.RUnlock()
+	order := append([]string(nil), sd.read().provisionOrder...)
 
-	flag := sd.retainExceptOnCreate()
+	flag := sd.read().stack.RetainExceptOnCreate
 
 	var failures []applyFailure
 
 	for i := len(order) - 1; i >= 0; i-- {
 		id := order[i]
 
-		live, ok := sd.live(id)
+		live, ok := sd.read().live(id)
 		if !ok {
 			continue
 		}
 
-		if o.retain[id] || cfn.KeepsOnDelete(sd.policy(id).Deletion, o.rollbackOfCreate, flag) {
+		if o.retain[id] || cfn.KeepsOnDelete(sd.read().policy(id).Deletion, o.rollbackOfCreate, flag) {
 			m.skipDelete(sd, id, &live)
 			continue
 		}
@@ -593,7 +588,7 @@ func (m *Mock) teardown(ctx context.Context, sd *stackData, o teardownOpts) []ap
 }
 
 // deleteOne deletes one live resource and drops its bookkeeping.
-func (m *Mock) deleteOne(ctx context.Context, sd *stackData, id string, live *liveResource) error {
+func (m *Mock) deleteOne(ctx context.Context, sd *stackRef, id string, live *liveResource) error {
 	if err := m.deletePhysical(ctx, sd, id, live); err != nil {
 		return err
 	}
@@ -606,7 +601,7 @@ func (m *Mock) deleteOne(ctx context.Context, sd *stackData, id string, live *li
 // deletePhysical deletes the physical resource live describes and records
 // its events. It leaves the stack's bookkeeping alone. A resource that is
 // already gone counts as deleted, as in CloudFormation.
-func (m *Mock) deletePhysical(ctx context.Context, sd *stackData, id string, live *liveResource) error {
+func (m *Mock) deletePhysical(ctx context.Context, sd *stackRef, id string, live *liveResource) error {
 	prov, ok := m.registry[live.typ]
 	if !ok {
 		return nil
@@ -628,21 +623,21 @@ func (m *Mock) deletePhysical(ctx context.Context, sd *stackData, id string, liv
 // restoreReplaced undoes a replacement after a failed update: it deletes the
 // new physical resource and points the stack back at the old one, which was
 // never touched.
-func (m *Mock) restoreReplaced(ctx context.Context, sd *stackData, replaced []replacement) {
+func (m *Mock) restoreReplaced(ctx context.Context, sd *stackRef, replaced []replacement) {
 	for i := len(replaced) - 1; i >= 0; i-- {
 		r := &replaced[i]
 
-		if cur, ok := sd.live(r.id); ok && r.reclaimed {
+		if cur, ok := sd.read().live(r.id); ok && r.reclaimed {
 			sd.retain([]replacement{{id: r.id, old: cur}})
 		} else if ok {
 			_ = m.deletePhysical(ctx, sd, r.id, &cur)
 		}
 
-		sd.mu.Lock()
-		sd.resolved[r.id] = r.old.resolved
-		sd.deleteIDs[r.id] = r.old.deleteID
-		sd.props[r.id] = r.old.props
-		sd.mu.Unlock()
+		sd.edit(func(cur *stackData) {
+			cur.resolved = with(cur.resolved, r.id, r.old.resolved)
+			cur.deleteIDs = with(cur.deleteIDs, r.id, r.old.deleteID)
+			cur.props = with(cur.props, r.id, r.old.props)
+		})
 
 		m.upsertResource(sd, &cfn.StackResource{
 			LogicalID: r.id, PhysicalID: r.old.resolved.RefValue, Type: r.old.typ,
@@ -652,24 +647,20 @@ func (m *Mock) restoreReplaced(ctx context.Context, sd *stackData, replaced []re
 }
 
 // forget drops one resource's row and bookkeeping.
-func (m *Mock) forget(sd *stackData, id string) {
+func (m *Mock) forget(sd *stackRef, id string) {
 	m.removeResource(sd, id)
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	delete(sd.resolved, id)
-	delete(sd.deleteIDs, id)
-	delete(sd.props, id)
-	delete(sd.policies, id)
-	sd.provisionOrder = slices.DeleteFunc(sd.provisionOrder, func(s string) bool { return s == id })
+	sd.edit(func(cur *stackData) {
+		cur.resolved = without(cur.resolved, id)
+		cur.deleteIDs = without(cur.deleteIDs, id)
+		cur.props = without(cur.props, id)
+		delete(cur.policies, id)
+		cur.provisionOrder = slices.DeleteFunc(cur.provisionOrder, func(s string) bool { return s == id })
+	})
 }
 
 // live returns the recorded state of a provisioned resource.
 func (sd *stackData) live(id string) (liveResource, bool) {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	rr, ok := sd.resolved[id]
 	if !ok {
 		return liveResource{}, false

@@ -251,9 +251,6 @@ func (m *Mock) DescribeDomain(_ context.Context, name string) (*driver.DomainSta
 		return nil, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	out := snapshotStatus(dd.status)
 
 	return &out, nil
@@ -270,9 +267,7 @@ func (m *Mock) DescribeDomains(_ context.Context, names []string) ([]driver.Doma
 			continue
 		}
 
-		dd.mu.RLock()
 		out = append(out, snapshotStatus(dd.status))
-		dd.mu.RUnlock()
 	}
 
 	return out, nil
@@ -284,9 +279,6 @@ func (m *Mock) DescribeDomainConfig(_ context.Context, name string) (*driver.Dom
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	out := snapshotConfig(dd.config)
 
@@ -302,23 +294,32 @@ func (m *Mock) UpdateDomainConfig(_ context.Context, in driver.UpdateDomainConfi
 		return nil, false, err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var (
+		cfg     *driver.DomainConfig
+		changed bool
+	)
 
-	next := snapshotConfig(dd.config)
-	applyConfigPatch(&next, in)
-	next.UpdatedAt = m.now()
+	err = m.editDomain(dd, func(dd *domainData) error {
+		next := snapshotConfig(dd.config)
+		applyConfigPatch(&next, in)
+		next.UpdatedAt = m.now()
 
-	if in.DryRun {
-		return &next, false, nil
-	}
+		if in.DryRun {
+			cfg, changed = &next, false
 
-	dd.config = snapshotConfig(next)
-	reflectConfigOnStatus(&dd.status, &dd.config)
+			return nil
+		}
 
-	out := snapshotConfig(dd.config)
+		dd.config = snapshotConfig(next)
+		reflectConfigOnStatus(&dd.status, &dd.config)
 
-	return &out, true, nil
+		out := snapshotConfig(dd.config)
+		cfg, changed = &out, true
+
+		return nil
+	})
+
+	return cfg, changed, err
 }
 
 // applyConfigPatch applies only the non-nil/present fields of an update to
@@ -453,20 +454,18 @@ func reflectConfigOnStatus(s *driver.DomainStatus, cfg *driver.DomainConfig) {
 	s.RawOptions = copyRaw(cfg.RawOptions)
 }
 
-// DeleteDomain removes a domain under the write lock and returns its final
-// (Deleted) status. Package associations referencing it are released.
+// DeleteDomain removes a domain and returns its final (Deleted) status.
+// Package associations referencing it are released.
 func (m *Mock) DeleteDomain(_ context.Context, name string) (*driver.DomainStatus, error) {
 	dd, err := m.getDomain(name)
 	if err != nil {
 		return nil, err
 	}
 
-	dd.mu.Lock()
-	dd.status.Deleted = true
-	dd.status.Processing = true
-	dd.status.DomainProcessingStatus = driver.ProcessingDeleting
 	final := snapshotStatus(dd.status)
-	dd.mu.Unlock()
+	final.Deleted = true
+	final.Processing = true
+	final.DomainProcessingStatus = driver.ProcessingDeleting
 
 	m.domains.Delete(name)
 	m.releaseDomainAssociations(name)
@@ -530,9 +529,7 @@ func (m *Mock) ListDomainNames(_ context.Context, engineType string) ([]driver.D
 			continue
 		}
 
-		dd.mu.RLock()
 		et := engineTypeOf(dd.status.EngineVersion)
-		dd.mu.RUnlock()
 
 		if engineType != "" && engineType != et {
 			continue
@@ -610,9 +607,7 @@ func (m *Mock) DescribeDomainNodes(_ context.Context, name string) ([]map[string
 		return nil, err
 	}
 
-	dd.mu.RLock()
 	instanceType := dd.status.ClusterConfig.InstanceType
-	dd.mu.RUnlock()
 
 	if instanceType == "" {
 		instanceType = "t3.small.search"

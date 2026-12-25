@@ -21,14 +21,23 @@ func (m *Mock) PutEventSelectors(
 		return "", nil, nil, err
 	}
 
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	var (
+		arn  string
+		sels []driver.EventSelector
+		advs []driver.AdvancedEventSelector
+	)
 
-	td.selors = normalizeEventSelectors(copyEventSelectors(sel))
-	td.advSel = copyAdvSelectors(adv)
-	td.trail.HasCustomEventSelectors = len(sel) > 0 || len(adv) > 0
+	err = m.editTrail(td, func(td *trailData) error {
+		td.selors = normalizeEventSelectors(copyEventSelectors(sel))
+		td.advSel = copyAdvSelectors(adv)
+		td.trail.HasCustomEventSelectors = len(sel) > 0 || len(adv) > 0
 
-	return td.trail.TrailARN, copyEventSelectors(td.selors), copyAdvSelectors(td.advSel), nil
+		arn, sels, advs = td.trail.TrailARN, copyEventSelectors(td.selors), copyAdvSelectors(td.advSel)
+
+		return nil
+	})
+
+	return arn, sels, advs, err
 }
 
 // normalizeEventSelectors applies CloudTrail's basic-selector field defaults:
@@ -73,9 +82,6 @@ func (m *Mock) GetEventSelectors(
 		return "", nil, nil, err
 	}
 
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	// A trail with no explicit selectors reports CloudTrail's implicit default:
 	// one basic selector logging all management events.
 	if len(td.selors) == 0 && len(td.advSel) == 0 {
@@ -97,12 +103,18 @@ func (m *Mock) PutInsightSelectors(
 			return "", "", nil, err
 		}
 
-		ed.mu.Lock()
-		defer ed.mu.Unlock()
+		arn := ed.eds.ARN
 
-		ed.insights = copyInsightSelectors(sel)
+		err = m.editEDS(ed, func(ed *edsData) error {
+			ed.insights = copyInsightSelectors(sel)
 
-		return "", ed.eds.ARN, copyInsightSelectors(ed.insights), nil
+			return nil
+		})
+		if err != nil {
+			return "", "", nil, err
+		}
+
+		return "", arn, copyInsightSelectors(sel), nil
 	}
 
 	td, err := m.resolveTrail(trailName)
@@ -110,13 +122,19 @@ func (m *Mock) PutInsightSelectors(
 		return "", "", nil, err
 	}
 
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	arn := td.trail.TrailARN
 
-	td.insights = copyInsightSelectors(sel)
-	td.trail.HasInsightSelectors = len(sel) > 0
+	err = m.editTrail(td, func(td *trailData) error {
+		td.insights = copyInsightSelectors(sel)
+		td.trail.HasInsightSelectors = len(sel) > 0
 
-	return td.trail.TrailARN, "", copyInsightSelectors(td.insights), nil
+		return nil
+	})
+	if err != nil {
+		return "", "", nil, err
+	}
+
+	return arn, "", copyInsightSelectors(sel), nil
 }
 
 // GetInsightSelectors returns insight selectors for a trail or event data store.
@@ -131,9 +149,6 @@ func (m *Mock) GetInsightSelectors(
 			return "", "", nil, err
 		}
 
-		ed.mu.RLock()
-		defer ed.mu.RUnlock()
-
 		return "", ed.eds.ARN, copyInsightSelectors(ed.insights), nil
 	}
 
@@ -141,9 +156,6 @@ func (m *Mock) GetInsightSelectors(
 	if err != nil {
 		return "", "", nil, err
 	}
-
-	td.mu.RLock()
-	defer td.mu.RUnlock()
 
 	return td.trail.TrailARN, "", copyInsightSelectors(td.insights), nil
 }

@@ -60,10 +60,18 @@ type paramData struct {
 	versions    []*version
 	latest      int64
 	tags        map[string]string
-	// deleted is set, under mu, when a policy expired the parameter. A write
-	// that got this record before the deletion then retries as a create.
-	deleted bool
-	mu      sync.RWMutex
+}
+
+// editParam runs fn on a clone of pd's stored parameter under the store's
+// lock; the clone replaces the stored parameter when fn succeeds. A stored
+// parameter is never edited in place.
+func (m *Mock) editParam(pd *paramData, fn func(*paramData) error) error {
+	found, err := m.params.Mutate(pd.name, func(p **paramData) error { return fn(*p) })
+	if !found {
+		return errors.Newf(errors.NotFound, "parameter %q not found", pd.name)
+	}
+
+	return err
 }
 
 // KMSCrypto is the KMS seam SSM uses to encrypt SecureString values. Encrypt
@@ -553,61 +561,100 @@ func (m *Mock) putParameter(ctx context.Context, cfg driver.PutConfig) (int64, s
 // Overwrite path). Overwrite without the flag is rejected, and changing the
 // type is rejected via resolveOverwriteType. Fields the request leaves out
 // (Description, KeyId, DataType) keep their stored values, as Terraform relies
-// on when it sends only what changed.
+// on when it sends only what changed. The value is sealed with KMS before the
+// store is locked; a write that lands in between makes the plan stale, and the
+// overwrite is worked out again from the new version.
 func (m *Mock) overwriteParameter(
 	ctx context.Context, existing *paramData, cfg *driver.PutConfig, sent []*policy, now string,
 ) (ver int64, assignedTier string, err error) {
-	existing.mu.Lock()
-	defer existing.mu.Unlock()
+	for {
+		plan, err := m.planOverwrite(ctx, existing, cfg, sent)
+		if err != nil {
+			return 0, "", err
+		}
 
-	if existing.deleted {
-		return 0, "", errExpiredDuringWrite
+		stale := false
+
+		found, editErr := m.params.Mutate(existing.name, func(p **paramData) error {
+			if (*p).latest != plan.base {
+				stale = true
+
+				return errStaleOverwrite
+			}
+
+			plan.apply(*p, cfg, now)
+
+			return nil
+		})
+		if !found {
+			// A policy expired the parameter after it was read.
+			return 0, "", errExpiredDuringWrite
+		}
+
+		if !stale {
+			if editErr != nil {
+				return 0, "", editErr
+			}
+
+			return plan.base + 1, plan.tier, nil
+		}
+
+		if existing, found = m.params.Get(existing.name); !found {
+			return 0, "", errExpiredDuringWrite
+		}
 	}
+}
 
+// errStaleOverwrite aborts an overwrite whose plan was worked out from an
+// older version. It never leaves overwriteParameter.
+var errStaleOverwrite = stderrors.New("parameter changed while its value was sealed")
+
+// overwritePlan is the version an overwrite appends, worked out from the
+// stored version base.
+type overwritePlan struct {
+	base     int64
+	value    string
+	typ      string
+	dataType string
+	keyID    string
+	tier     string
+	policies []*policy
+}
+
+// planOverwrite validates an overwrite of existing and seals its value.
+// existing is a shared read: it is only read.
+func (m *Mock) planOverwrite(
+	ctx context.Context, existing *paramData, cfg *driver.PutConfig, sent []*policy,
+) (*overwritePlan, error) {
 	if !cfg.Overwrite {
-		return 0, "", errors.Newf(errors.AlreadyExists,
+		return nil, errors.Newf(errors.AlreadyExists,
 			"parameter %q already exists; set Overwrite to update it", cfg.Name)
 	}
 
 	newType, err := resolveOverwriteType(existing, cfg.Type)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 
-	policies := sent
-	cur, hasCur := existing.versionByNumber(existing.latest)
-
-	// Kept policies are copied, so older versions keep their own status.
-	if cfg.Policies == nil && hasCur {
-		policies = clonePolicies(cur.policies)
-	}
+	policies, prevKeyID, dataType := keptAttrs(existing, cfg, sent)
 
 	tier, err := resolveOverwriteTier(existing, cfg.Tier, cfg.Value, len(policies) > 0)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 
 	if sizeErr := validateValueSize(tier, cfg.Value); sizeErr != nil {
-		return 0, "", sizeErr
-	}
-
-	prevKeyID, dataType := "", defaultDataType
-	if hasCur {
-		prevKeyID, dataType = cur.keyID, cur.dataType
-	}
-
-	if cfg.DataType != "" {
-		dataType = cfg.DataType
+		return nil, sizeErr
 	}
 
 	keyID, err := resolveOverwriteKeyID(newType, cfg.KeyID, prevKeyID)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 
 	storedValue, err := m.sealValue(ctx, newType, keyID, cfg.Value)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 
 	// The parameter changed, so a kept NoChangeNotification starts over.
@@ -615,25 +662,52 @@ func (m *Mock) overwriteParameter(
 		resetNoChange(policies)
 	}
 
-	next := existing.latest + 1
-	existing.versions = append(existing.versions, &version{
-		value:          storedValue,
-		typ:            newType,
-		dataType:       dataType,
-		version:        next,
-		lastModified:   now,
-		keyID:          keyID,
-		allowedPattern: cfg.AllowedPattern,
-		policies:       policies,
-	})
-	existing.latest = next
-	existing.tier = tier
+	return &overwritePlan{
+		base: existing.latest, value: storedValue, typ: newType, dataType: dataType,
+		keyID: keyID, tier: tier, policies: policies,
+	}, nil
+}
 
-	if cfg.Description != "" || cfg.DescriptionSet {
-		existing.description = cfg.Description
+// keptAttrs returns what an overwrite takes from the current version unless
+// the request sets it: the policies, the KMS key and the data type. Kept
+// policies are copied, so older versions keep their own status.
+func keptAttrs(existing *paramData, cfg *driver.PutConfig, sent []*policy) (policies []*policy, prevKeyID, dataType string) {
+	policies, dataType = sent, defaultDataType
+
+	if cur, ok := existing.versionByNumber(existing.latest); ok {
+		if cfg.Policies == nil {
+			policies = clonePolicies(cur.policies)
+		}
+
+		prevKeyID, dataType = cur.keyID, cur.dataType
 	}
 
-	return next, tier, nil
+	if cfg.DataType != "" {
+		dataType = cfg.DataType
+	}
+
+	return policies, prevKeyID, dataType
+}
+
+// apply appends the planned version to pd, a clone being edited.
+func (o *overwritePlan) apply(pd *paramData, cfg *driver.PutConfig, now string) {
+	next := o.base + 1
+	pd.versions = append(pd.versions, &version{
+		value:          o.value,
+		typ:            o.typ,
+		dataType:       o.dataType,
+		version:        next,
+		lastModified:   now,
+		keyID:          o.keyID,
+		allowedPattern: cfg.AllowedPattern,
+		policies:       o.policies,
+	})
+	pd.latest = next
+	pd.tier = o.tier
+
+	if cfg.Description != "" || cfg.DescriptionSet {
+		pd.description = cfg.Description
+	}
 }
 
 // createParameter stores a brand-new parameter (version 1) with its tags.
@@ -703,7 +777,7 @@ func resolveSelector(name string) (base, selector string) {
 }
 
 // pick returns the version matching the selector (empty = latest, numeric =
-// version, otherwise a label). Callers must hold pd.mu.
+// version, otherwise a label).
 func (pd *paramData) pick(selector string) (*version, bool) {
 	if selector == "" {
 		return pd.versionByNumber(pd.latest)
@@ -787,9 +861,6 @@ func (m *Mock) GetParameter(ctx context.Context, name string, withDecryption boo
 		return nil, errors.Newf(errors.NotFound, "parameter %q not found", base)
 	}
 
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
-
 	v, ok := pd.pick(selector)
 	if !ok {
 		// Parameter exists but this version/label doesn't — distinct from the
@@ -831,18 +902,14 @@ func (m *Mock) GetParameters(
 			continue
 		}
 
-		pd.mu.RLock()
 		v, ok := pd.pick(selector)
 		if !ok {
-			pd.mu.RUnlock()
-
 			invalid = append(invalid, name)
 
 			continue
 		}
 
 		p, err := m.toParameter(ctx, pd, v, selector, withDecryption)
-		pd.mu.RUnlock()
 
 		if err != nil {
 			return nil, nil, err
@@ -914,9 +981,6 @@ func (m *Mock) pathParameter(
 	if !in.Recursive && strings.Contains(strings.TrimPrefix(pd.name, prefix), "/") {
 		return driver.Parameter{}, false, nil
 	}
-
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
 
 	v, ok := pd.versionByNumber(pd.latest)
 	if !ok || !matchesByPathFilters(v, in.ParameterFilters) {
@@ -995,7 +1059,6 @@ func (m *Mock) DescribeParameters(ctx context.Context) ([]driver.ParameterMetada
 	out := make([]driver.ParameterMetadata, 0, len(all))
 
 	for _, pd := range all {
-		pd.mu.RLock()
 		if v, ok := pd.versionByNumber(pd.latest); ok {
 			out = append(out, driver.ParameterMetadata{
 				Name:             pd.name,
@@ -1012,7 +1075,6 @@ func (m *Mock) DescribeParameters(ctx context.Context) ([]driver.ParameterMetada
 				Policies:         toDriverPolicies(v.policies),
 			})
 		}
-		pd.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -1030,9 +1092,6 @@ func (m *Mock) GetParameterHistory(ctx context.Context, name string, withDecrypt
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "parameter %q not found", name)
 	}
-
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
 
 	lastModifiedUser := idgen.AWSARN("iam", "", m.opts.AccountID, "user/cloudemu")
 
@@ -1079,7 +1138,13 @@ func (m *Mock) LabelParameterVersion(
 		return 0, nil, errors.Newf(errors.NotFound, "parameter %q not found", name)
 	}
 
-	labeled, invalid, err = labelVersion(pd, ver, labels)
+	err = m.editParam(pd, func(pd *paramData) error {
+		var lerr error
+
+		labeled, invalid, lerr = labelVersion(pd, ver, labels)
+
+		return lerr
+	})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -1091,11 +1156,8 @@ func (m *Mock) LabelParameterVersion(
 	return labeled, invalid, nil
 }
 
-// labelVersion is LabelParameterVersion's locked core.
+// labelVersion is LabelParameterVersion's core. pd is a clone.
 func labelVersion(pd *paramData, ver int64, labels []string) (labeled int64, invalid []string, err error) {
-	pd.mu.Lock()
-	defer pd.mu.Unlock()
-
 	if ver == 0 {
 		ver = pd.latest
 	}

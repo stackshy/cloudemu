@@ -48,14 +48,13 @@ type LambdaInvoker interface {
 	InvokeSync(ctx context.Context, functionARN string, payload []byte) (output []byte, functionError string, err error)
 }
 
-// apiData is one REST API plus its full tree, guarded by its own lock. Every
-// resource/method/integration/deployment/stage lives here so a single lock
-// makes each control-plane op atomic and never exposes a half-written tree.
+// apiData is one REST API plus its full tree. Every resource, method,
+// integration, deployment and stage lives here, so a single edit makes each
+// control-plane op atomic and never exposes a half-written tree.
 // trees holds, per deployment id, the resource tree captured when that
 // deployment was created. A stage serves its deployment's tree, never the live
 // resources, so edits stay invisible until the API is redeployed.
 type apiData struct {
-	mu          sync.RWMutex
 	api         driver.RestAPI
 	resources   map[string]*driver.Resource
 	deployments map[string]*driver.Deployment
@@ -71,6 +70,10 @@ type Mock struct {
 	apis *memstore.Store[*apiData]
 	opts *config.Options
 
+	// authCache holds live authorizer decisions, keyed by API id, authorizer
+	// id and identity sources.
+	authCache *memstore.Store[authDecision]
+
 	// lambda is the AWS_PROXY/AWS invoke seam; nil until SetLambdaInvoker wires
 	// the Lambda backend. InvokeRoute is nil-safe when it is unset (returns a
 	// 502, matching a Lambda integration whose backend is unreachable).
@@ -85,8 +88,7 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 
 	// regionMu guards the region-scoped resources that live outside any REST
-	// API: client certificates and the account settings. Lock order is regionMu
-	// before any apiData.mu, so a certificate delete can scan stages safely.
+	// API: client certificates and the account settings.
 	regionMu sync.RWMutex
 	certs    map[string]*driver.ClientCertificate
 	account  driver.Account
@@ -109,7 +111,7 @@ const templateCacheBytes = 64 << 20
 // New creates a new API Gateway mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		apis: memstore.New[*apiData](), opts: opts,
+		apis: memstore.New[*apiData](), opts: opts, authCache: memstore.New[authDecision](),
 		certs: map[string]*driver.ClientCertificate{}, account: defaultAccount(), regionExt: newRegionExt(),
 		templates: vtl.NewCache(templateCacheBytes), httpClient: defaultHTTPClient(),
 	}
@@ -137,6 +139,17 @@ func randomID(n int) string {
 }
 
 // getAPI returns the stored API data for id, or a NotFound error.
+// editAPI runs fn on a clone of the stored API under the store's lock and
+// stores the clone when fn succeeds.
+func (m *Mock) editAPI(ad *apiData, fn func(*apiData) error) error {
+	found, err := m.apis.Mutate(ad.api.ID, func(p **apiData) error { return fn(*p) })
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "Invalid REST API identifier specified %s", ad.api.ID)
+	}
+
+	return err
+}
+
 func (m *Mock) getAPI(id string) (*apiData, error) {
 	ad, ok := m.apis.Get(id)
 	if !ok {
@@ -194,9 +207,7 @@ func (m *Mock) GetRestAPIs(_ context.Context) ([]driver.RestAPI, error) {
 	out := make([]driver.RestAPI, 0, len(all))
 
 	for _, ad := range all {
-		ad.mu.RLock()
 		out = append(out, copyAPI(&ad.api))
-		ad.mu.RUnlock()
 	}
 
 	// Deterministic order: oldest first, ties broken by id (the backing map
@@ -218,9 +229,6 @@ func (m *Mock) GetRestAPI(_ context.Context, id string) (*driver.RestAPI, error)
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := copyAPI(&ad.api)
 

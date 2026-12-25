@@ -17,9 +17,7 @@ func copyRegexSet(s *driver.RegexPatternSet) driver.RegexPatternSet {
 
 func (m *Mock) regexSetByName(scope, name string) bool {
 	for _, sd := range m.regexes.All() {
-		sd.mu.RLock()
 		match := sd.set.Scope == scope && sd.set.Name == name
-		sd.mu.RUnlock()
 
 		if match {
 			return true
@@ -89,9 +87,6 @@ func (m *Mock) GetRegexPatternSet(_ context.Context, ref driver.Ref) (*driver.Re
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := copyRegexSet(&sd.set)
 
 	return &out, nil
@@ -106,30 +101,33 @@ func (m *Mock) UpdateRegexPatternSet(_ context.Context, in driver.UpdateRegexPat
 		return "", err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out string
 
-	if sd.set.LockToken != in.LockToken {
-		return "", staleLock("stale lock token for regex pattern set %q", in.ID)
-	}
+	err = m.editRegexSet(sd, func(sd *regexSetData) error {
+		if sd.set.LockToken != in.LockToken {
+			return staleLock("stale lock token for regex pattern set %q", in.ID)
+		}
 
-	sd.set.Description = in.Description
-	sd.set.RegularExpressionList = in.RegularExpressionList
-	sd.set.LockToken = newLockToken()
+		sd.set.Description = in.Description
+		sd.set.RegularExpressionList = in.RegularExpressionList
+		sd.set.LockToken = newLockToken()
 
-	return sd.set.LockToken, nil
+		out = sd.set.LockToken
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteRegexPatternSet removes a regex pattern set, enforcing the lock token.
 func (m *Mock) DeleteRegexPatternSet(_ context.Context, ref driver.Ref, lockToken string) error {
-	sd, err := m.getRegexSetData(ref)
-	if err != nil {
+	if _, err := m.getRegexSetData(ref); err != nil {
 		return err
 	}
 
-	return deleteGuarded(&sd.mu, ref.ID, "regex pattern set", lockToken,
-		&sd.set.LockToken, sd.set.ARN, m.itemReferencedByWebACL,
-		func() { m.regexes.Delete(key(ref.Scope, ref.ID)) })
+	return deleteGuarded(m.regexes, key(ref.Scope, ref.ID), ref.ID, "regex pattern set", lockToken,
+		func(cur *regexSetData) (token, arn string) { return cur.set.LockToken, cur.set.ARN }, m.itemReferencedByWebACL)
 }
 
 // ListRegexPatternSets returns all regex pattern sets in a scope.
@@ -138,11 +136,9 @@ func (m *Mock) ListRegexPatternSets(_ context.Context, scope string) ([]driver.R
 	out := make([]driver.RegexPatternSet, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if sd.set.Scope == scope {
 			out = append(out, copyRegexSet(&sd.set))
 		}
-		sd.mu.RUnlock()
 	}
 
 	return out, nil

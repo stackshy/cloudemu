@@ -20,41 +20,57 @@ func (m *Mock) UpdateSecret(ctx context.Context, name, description string, value
 		return nil, "", errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
 	if !sd.deletedAt.IsZero() {
 		return nil, "", errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
-	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
-
-	if description != "" {
-		sd.info.Description = description
-	}
-
-	var versionID string
+	// KMS runs before the edit, outside the store's lock.
+	var (
+		stored    []byte
+		versionID string
+	)
 
 	if value != nil {
-		stored, err := m.encrypt(ctx, sd.info.KMSKeyID, value)
-		if err != nil {
+		var err error
+		if stored, err = m.encrypt(ctx, sd.info.KMSKeyID, value); err != nil {
 			return nil, "", err
 		}
 
 		versionID = idgen.UUID()
-		sd.versions = append(sd.versions, driver.SecretVersion{
-			VersionID: versionID,
-			Value:     stored,
-			CreatedAt: now,
-		})
-		sd.promoteToCurrent(versionID)
 	}
 
-	sd.info.UpdatedAt = now
+	var info driver.SecretInfo
 
-	result := sd.info
+	err := m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
 
-	return &result, versionID, nil
+		now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
+
+		if description != "" {
+			cur.info.Description = description
+		}
+
+		if value != nil {
+			cur.versions = append(cur.versions, driver.SecretVersion{
+				VersionID: versionID,
+				Value:     stored,
+				CreatedAt: now,
+			})
+			cur.promoteToCurrent(versionID)
+		}
+
+		cur.info.UpdatedAt = now
+		info = cur.info
+
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+
+	return &info, versionID, nil
 }
 
 // TagSecret adds or overwrites tags on a secret (SecretsManager TagResource).
@@ -64,20 +80,19 @@ func (m *Mock) TagSecret(_ context.Context, name string, tags map[string]string)
 		return errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.editSecret(sd, func(cur *secretData) error {
+		if cur.info.Tags == nil {
+			cur.info.Tags = make(map[string]string, len(tags))
+		}
 
-	if sd.info.Tags == nil {
-		sd.info.Tags = make(map[string]string, len(tags))
-	}
+		for k, v := range tags {
+			cur.info.Tags[k] = v
+		}
 
-	for k, v := range tags {
-		sd.info.Tags[k] = v
-	}
+		m.touch(cur)
 
-	m.touch(sd)
-
-	return nil
+		return nil
+	})
 }
 
 // UntagSecret removes tags by key from a secret (SecretsManager UntagResource).
@@ -87,22 +102,21 @@ func (m *Mock) UntagSecret(_ context.Context, name string, keys []string) error 
 		return errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.editSecret(sd, func(cur *secretData) error {
+		for _, k := range keys {
+			delete(cur.info.Tags, k)
+		}
 
-	for _, k := range keys {
-		delete(sd.info.Tags, k)
-	}
+		m.touch(cur)
 
-	m.touch(sd)
-
-	return nil
+		return nil
+	})
 }
 
 // touch stamps LastChangedDate. Real Secrets Manager reports it as the last
 // date and time the secret "was modified in any way", so every mutation of the
 // secret (tags, resource policy, rotation settings, deletion state) advances
-// it. The caller holds sd.mu.
+// it.
 func (m *Mock) touch(sd *secretData) {
 	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
@@ -41,36 +39,48 @@ type stackSnapshot struct {
 
 // Snapshot captures every stack's state under its own name so a restore
 // preserves stack ids, resource mappings, outputs, and events. Each stack
-// is read under its opMu, so a phase still running is captured before or
-// after it, never halfway.
+// is read under its operation lock, so a phase still running is captured
+// before or after it, never halfway.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap := mockSnapshot{Stacks: map[string]*stackSnapshot{}}
 
-	for name, sd := range m.stacks.All() {
-		sd.opMu.Lock()
-		sd.mu.RLock()
-		snap.Stacks[name] = &stackSnapshot{
-			Stack:          cloneStack(&sd.stack),
-			ProvisionOrder: append([]string(nil), sd.provisionOrder...),
-			Resolved:       cloneResolved(sd.resolved),
-			DeleteIDs:      cloneStringMap(sd.deleteIDs),
-			Props:          cloneProps(sd.props),
-			RollbackFailed: append([]string(nil), sd.rollbackFailed...),
-			ChangeSets:     cloneChangeSets(sd.changeSets),
-			Retained:       slices.Clone(sd.retained),
-			Imports:        append([]string(nil), sd.imports...),
-			Policies:       maps.Clone(sd.policies),
-			StackPolicy:    sd.stackPolicy,
-			Pending:        clonePending(sd.pending),
-			Tokens:         maps.Clone(sd.tokens),
-			OpToken:        sd.opToken,
-			Stable:         sd.stable,
+	for name, seen := range m.stacks.All() {
+		unlock := m.ref(seen).lockOp()
+		sd, ok := m.stacks.Get(name)
+
+		unlock()
+
+		if ok {
+			snap.Stacks[name] = sd.toSnapshot()
 		}
-		sd.mu.RUnlock()
-		sd.opMu.Unlock()
 	}
 
 	return json.Marshal(snap)
+}
+
+func (sd *stackData) toSnapshot() *stackSnapshot {
+	ss := &stackSnapshot{
+		Stack:          sd.stack,
+		ProvisionOrder: sd.provisionOrder,
+		Resolved:       sd.resolved,
+		DeleteIDs:      sd.deleteIDs,
+		Props:          sd.props,
+		RollbackFailed: sd.rollbackFailed,
+		Retained:       sd.retained,
+		Imports:        sd.imports,
+		Policies:       sd.policies,
+		StackPolicy:    sd.stackPolicy,
+		Pending:        sd.pending,
+		Tokens:         sd.tokens,
+		OpToken:        sd.opToken,
+		Stable:         sd.stable,
+	}
+
+	for _, rec := range sd.changeSets {
+		ss.ChangeSets = append(ss.ChangeSets, *rec)
+	}
+
+	return ss
 }
 
 // Restore rebuilds the mock's stacks under their original names and identities.
@@ -118,75 +128,4 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	return nil
-}
-
-// cloneStack copies a stack with fresh slices and maps, so a snapshot
-// encoded after the locks are released never reads state an operation
-// is filtering in place.
-func cloneStack(s *cfn.Stack) cfn.Stack {
-	out := *s
-	out.Parameters = slices.Clone(s.Parameters)
-	out.Outputs = slices.Clone(s.Outputs)
-	out.Resources = slices.Clone(s.Resources)
-	out.Events = slices.Clone(s.Events)
-	out.Capabilities = slices.Clone(s.Capabilities)
-	out.NotificationARNs = slices.Clone(s.NotificationARNs)
-	out.Tags = maps.Clone(s.Tags)
-
-	return out
-}
-
-// clonePending copies the pending phase for a snapshot, with fresh slices.
-func clonePending(op *pendingOp) *pendingOp {
-	if op == nil {
-		return nil
-	}
-
-	out := *op
-	out.Replaced = slices.Clone(op.Replaced)
-	out.Imports = slices.Clone(op.Imports)
-	out.Skip = slices.Clone(op.Skip)
-	out.Retain = slices.Clone(op.Retain)
-
-	return &out
-}
-
-// cloneChangeSets copies the stored change sets. Their slices and maps are
-// never mutated in place, so sharing them is safe.
-func cloneChangeSets(in []*changeSetRecord) []changeSetRecord {
-	out := make([]changeSetRecord, len(in))
-	for i, rec := range in {
-		out[i] = *rec
-	}
-
-	return out
-}
-
-func cloneResolved(in map[string]cfn.ResolvedResource) map[string]cfn.ResolvedResource {
-	out := make(map[string]cfn.ResolvedResource, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
-}
-
-func cloneStringMap(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
-}
-
-// cloneProps copies the outer map. The property trees are never mutated in
-// place, so sharing them is safe.
-func cloneProps(in map[string]map[string]any) map[string]map[string]any {
-	out := make(map[string]map[string]any, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
 }

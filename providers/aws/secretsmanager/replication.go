@@ -117,7 +117,7 @@ func replicaIndex(replicas []driver.SecretReplicationStatus, region string) int 
 }
 
 // primaryRegion is the secret's home Region: the stored PrimaryRegion, else
-// the Region in its ARN, else this mock's Region. Callers must hold sd.mu.
+// the Region in its ARN, else this mock's Region.
 func (m *Mock) primaryRegion(sd *secretData) string {
 	if sd.info.PrimaryRegion != "" {
 		return sd.info.PrimaryRegion
@@ -140,24 +140,36 @@ func arnRegion(arn, fallback string) string {
 	return parts[regionField]
 }
 
-// activeSecret returns the named secret locked for writing, or the NotFound /
-// marked-for-deletion error real Secrets Manager reports. On success the
-// caller must unlock sd.mu.
+// activeSecret returns the named secret, or the NotFound /
+// marked-for-deletion error real Secrets Manager reports.
 func (m *Mock) activeSecret(name string) (*secretData, error) {
 	sd, ok := m.secrets.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-
 	if !sd.deletedAt.IsZero() {
-		sd.mu.Unlock()
-
 		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
 	return sd, nil
+}
+
+// editActive runs fn on a clone of the named secret, unless the secret is
+// missing or marked for deletion.
+func (m *Mock) editActive(name string, fn func(*secretData) error) error {
+	sd, err := m.activeSecret(name)
+	if err != nil {
+		return err
+	}
+
+	return m.editSecret(sd, func(sd *secretData) error {
+		if !sd.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
+
+		return fn(sd)
+	})
 }
 
 // ReplicateSecretToRegions adds replica Regions to a primary secret and returns
@@ -168,22 +180,24 @@ func (m *Mock) activeSecret(name string) (*secretData, error) {
 func (m *Mock) ReplicateSecretToRegions(
 	_ context.Context, name string, regions []driver.SecretReplicaRegion, _ bool,
 ) (*driver.SecretInfo, error) {
-	sd, err := m.activeSecret(name)
+	var info driver.SecretInfo
+
+	err := m.editActive(name, func(sd *secretData) error {
+		replicas, err := addReplicas(sd.info.ReplicationStatus, regions, m.primaryRegion(sd))
+		if err != nil {
+			return err
+		}
+
+		sd.info.ReplicationStatus = replicas
+		sd.info.PrimaryRegion = m.primaryRegion(sd)
+		sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
+		info = sd.info
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer sd.mu.Unlock()
-
-	replicas, err := addReplicas(sd.info.ReplicationStatus, regions, m.primaryRegion(sd))
-	if err != nil {
-		return nil, err
-	}
-
-	sd.info.ReplicationStatus = replicas
-	sd.info.PrimaryRegion = m.primaryRegion(sd)
-	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-
-	info := sd.info
 
 	return &info, nil
 }
@@ -197,33 +211,34 @@ func (m *Mock) RemoveRegionsFromReplication(
 		return nil, errors.New(errors.InvalidArgument, "RemoveReplicaRegions must contain at least one Region")
 	}
 
-	sd, err := m.activeSecret(name)
+	var info driver.SecretInfo
+
+	err := m.editActive(name, func(sd *secretData) error {
+		remaining := make([]driver.SecretReplicationStatus, len(sd.info.ReplicationStatus))
+		copy(remaining, sd.info.ReplicationStatus)
+
+		for _, region := range regions {
+			i := replicaIndex(remaining, region)
+			if i < 0 {
+				return errors.Newf(errors.InvalidArgument, "The secret is not replicated to Region %s", region)
+			}
+
+			remaining = append(remaining[:i], remaining[i+1:]...)
+		}
+
+		if len(remaining) == 0 {
+			remaining = nil
+		}
+
+		sd.info.ReplicationStatus = remaining
+		sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
+		info = sd.info
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer sd.mu.Unlock()
-
-	remaining := make([]driver.SecretReplicationStatus, len(sd.info.ReplicationStatus))
-	copy(remaining, sd.info.ReplicationStatus)
-
-	for _, region := range regions {
-		i := replicaIndex(remaining, region)
-		if i < 0 {
-			return nil, errors.Newf(errors.InvalidArgument,
-				"The secret is not replicated to Region %s", region)
-		}
-
-		remaining = append(remaining[:i], remaining[i+1:]...)
-	}
-
-	if len(remaining) == 0 {
-		remaining = nil
-	}
-
-	sd.info.ReplicationStatus = remaining
-	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-
-	info := sd.info
 
 	return &info, nil
 }
@@ -239,7 +254,6 @@ func (m *Mock) StopReplicationToReplica(_ context.Context, name string) (*driver
 	if err != nil {
 		return nil, err
 	}
-	defer sd.mu.Unlock()
 
 	return nil, errors.Newf(errors.FailedPrecondition,
 		"Secret %s is not a replica secret in Region %s, so replication can't be stopped. "+
@@ -248,8 +262,8 @@ func (m *Mock) StopReplicationToReplica(_ context.Context, name string) (*driver
 
 // retrieveVersion decrypts a copy of v for a GetSecretValue-style read and, on
 // success, stamps the secret's LastAccessedDate. AWS reports LastAccessedDate
-// at date resolution (truncated to midnight UTC). Callers must hold sd.mu for
-// writing.
+// at date resolution (truncated to midnight UTC). The decrypt runs outside
+// the store's lock.
 func (m *Mock) retrieveVersion(
 	ctx context.Context, sd *secretData, v *driver.SecretVersion,
 ) (*driver.SecretVersion, error) {
@@ -258,8 +272,16 @@ func (m *Mock) retrieveVersion(
 		return nil, err
 	}
 
-	day := m.opts.Clock.Now().UTC().Truncate(24 * time.Hour) //nolint:mnd // one day
-	sd.info.LastAccessedDate = day.Format(time.RFC3339)
+	day := m.opts.Clock.Now().UTC().Truncate(24 * time.Hour).Format(time.RFC3339) //nolint:mnd // one day
+
+	err = m.editSecret(sd, func(cur *secretData) error {
+		cur.info.LastAccessedDate = day
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return out, nil
 }

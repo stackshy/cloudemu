@@ -127,6 +127,7 @@ func lifecycleRows() []lifecycleRow {
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
+		{Name: "aws-security-management", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
@@ -839,6 +840,7 @@ func importIgnore() map[string][]string {
 		"aws_kinesis_stream":               {"enforce_consumer_deletion"},
 		"aws_kms_key":                      {"bypass_policy_lockout_safety_check", "deletion_window_in_days"},
 		"aws_lambda_function":              {"filename", "publish", "source_code_hash"},
+		"aws_redshift_cluster":             {"apply_immediately", "final_snapshot_identifier", "master_password", "skip_final_snapshot"},
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
 		"google_sql_database_instance":     {"deletion_protection"},

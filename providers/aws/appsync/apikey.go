@@ -46,9 +46,11 @@ func (m *Mock) CreateAPIKey(_ context.Context, in *driver.CreateAPIKeyInput) (*d
 		Deletes:     deletes,
 	}
 
-	ad.mu.Lock()
-	ad.apiKeys[key.ID] = key
-	ad.mu.Unlock()
+	_ = m.editAPI(ad, func(ad *apiData) error {
+		ad.apiKeys[key.ID] = key
+
+		return nil
+	})
 
 	return &key, nil
 }
@@ -65,9 +67,7 @@ func (m *Mock) ListAPIKeys(_ context.Context, apiID string, page driver.Page) ([
 		return nil, "", err
 	}
 
-	ad.mu.RLock()
 	all := sortedAPIKeys(ad.apiKeys)
-	ad.mu.RUnlock()
 
 	start, end, next := paginate(len(all), page)
 
@@ -82,31 +82,36 @@ func (m *Mock) UpdateAPIKey(_ context.Context, in *driver.UpdateAPIKeyInput) (*d
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var out *driver.APIKey
 
-	key, ok := ad.apiKeys[in.ID]
-	if !ok {
-		return nil, notFound("API key %s not found", in.ID)
-	}
-
-	if in.Description != nil {
-		key.Description = *in.Description
-	}
-
-	if in.Expires != 0 {
-		expires, deletes, cerr := m.computeExpiry(in.Expires)
-		if cerr != nil {
-			return nil, cerr
+	err = m.editAPI(ad, func(ad *apiData) error {
+		key, ok := ad.apiKeys[in.ID]
+		if !ok {
+			return notFound("API key %s not found", in.ID)
 		}
 
-		key.Expires = expires
-		key.Deletes = deletes
-	}
+		if in.Description != nil {
+			key.Description = *in.Description
+		}
 
-	ad.apiKeys[in.ID] = key
+		if in.Expires != 0 {
+			expires, deletes, cerr := m.computeExpiry(in.Expires)
+			if cerr != nil {
+				return cerr
+			}
 
-	return &key, nil
+			key.Expires = expires
+			key.Deletes = deletes
+		}
+
+		ad.apiKeys[in.ID] = key
+
+		out = &key
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteAPIKey removes a key from an API.
@@ -116,16 +121,15 @@ func (m *Mock) DeleteAPIKey(_ context.Context, apiID, id string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.apiKeys[id]; !ok {
+			return notFound("API key %s not found", id)
+		}
 
-	if _, ok := ad.apiKeys[id]; !ok {
-		return notFound("API key %s not found", id)
-	}
+		delete(ad.apiKeys, id)
 
-	delete(ad.apiKeys, id)
-
-	return nil
+		return nil
+	})
 }
 
 // newAPIKeyID mints a da2 API-key id: "da2-" plus 26 lowercase alphanumeric

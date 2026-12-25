@@ -96,18 +96,23 @@ func (m *Mock) PutGatewayResponse(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.GatewayResponse
 
-	gr := &driver.GatewayResponse{
-		ResponseType: responseType, StatusCode: in.StatusCode,
-		ResponseParameters: copyStrMap(in.ResponseParameters), ResponseTemplates: copyStrMap(in.ResponseTemplates),
-	}
-	ad.gwResponses[responseType] = gr
+	err = m.editAPI(ad, func(ad *apiData) error {
+		gr := &driver.GatewayResponse{
+			ResponseType: responseType, StatusCode: in.StatusCode,
+			ResponseParameters: copyStrMap(in.ResponseParameters), ResponseTemplates: copyStrMap(in.ResponseTemplates),
+		}
+		ad.gwResponses[responseType] = gr
 
-	out := copyGatewayResponse(gr)
+		out := copyGatewayResponse(gr)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 func validStatus(s string) bool {
@@ -137,9 +142,6 @@ func (m *Mock) GetGatewayResponse(_ context.Context, restAPIID, responseType str
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := effectiveGatewayResponse(ad, responseType)
 
@@ -171,14 +173,10 @@ func (m *Mock) GetGatewayResponses(
 
 	sort.Strings(types)
 
-	ad.mu.RLock()
-
 	all := make([]driver.GatewayResponse, 0, len(types))
 	for _, t := range types {
 		all = append(all, effectiveGatewayResponse(ad, t))
 	}
-
-	ad.mu.RUnlock()
 
 	items, next, err := pageOf(all, page)
 	if err != nil {
@@ -202,22 +200,27 @@ func (m *Mock) UpdateGatewayResponse(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.GatewayResponse
 
-	upd := effectiveGatewayResponse(ad, responseType)
-	upd.DefaultResponse = false
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		upd := effectiveGatewayResponse(ad, responseType)
+		upd.DefaultResponse = false
 
-	for _, op := range ops {
-		if err := applyGatewayResponsePatch(&upd, op); err != nil {
-			return nil, err
+		for _, op := range ops {
+			if err := applyGatewayResponsePatch(&upd, op); err != nil {
+				return err
+			}
 		}
-	}
 
-	ad.gwResponses[responseType] = &upd
-	out := copyGatewayResponse(&upd)
+		ad.gwResponses[responseType] = &upd
+		out := copyGatewayResponse(&upd)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 func applyGatewayResponsePatch(gr *driver.GatewayResponse, op driver.PatchOperation) error {
@@ -269,16 +272,15 @@ func (m *Mock) DeleteGatewayResponse(_ context.Context, restAPIID, responseType 
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.gwResponses[responseType]; !ok {
+			return cerrors.New(cerrors.NotFound, msgGatewayResponseNotFound)
+		}
 
-	if _, ok := ad.gwResponses[responseType]; !ok {
-		return cerrors.New(cerrors.NotFound, msgGatewayResponseNotFound)
-	}
+		delete(ad.gwResponses, responseType)
 
-	delete(ad.gwResponses, responseType)
-
-	return nil
+		return nil
+	})
 }
 
 func copyGatewayResponse(gr *driver.GatewayResponse) driver.GatewayResponse {

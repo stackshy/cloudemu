@@ -1,4 +1,3 @@
-providers/aws/apigatewayv2/stages.go:Mock.UpdateStage	debt	I2	WS4-12
 providers/aws/apprunner/operations.go:Mock.transition	debt	I2	WS4-12
 providers/aws/apprunner/service.go:Mock.CreateService	debt	I2	WS4-12	2
 providers/aws/eks/eks.go:Mock.CreateCluster	debt	I2	WS4-12

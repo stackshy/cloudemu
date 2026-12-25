@@ -49,7 +49,7 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 			continue
 		}
 
-		if n := m.evaluateLocked(a, now); n != nil {
+		if n := m.evaluateStoredLocked(a, now); n != nil {
 			notices = append(notices, n)
 			changed = append(changed, a.Name)
 		}
@@ -85,7 +85,7 @@ func (m *Mock) evaluateMetricAlarms(ctx context.Context, keys map[metricKey]bool
 			continue
 		}
 
-		if n := m.evaluateLocked(a, now); n != nil {
+		if n := m.evaluateStoredLocked(a, now); n != nil {
 			notices = append(notices, n)
 			changed = append(changed, a.Name)
 		}
@@ -147,6 +147,16 @@ func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alarmNotice {
 	}
 
 	return m.transitionLocked(alarm, out.State, out.Reason, evaluationReasonData(filtered, &params, at), now)
+}
+
+// evaluateStoredLocked evaluates a stored alarm on a private copy and stores
+// the copy. The caller holds alarmMu.
+func (m *Mock) evaluateStoredLocked(a *alarmData, now time.Time) *alarmNotice {
+	next := a.Clone()
+	n := m.evaluateLocked(next, now)
+	m.alarms.Set(next.Name, next)
+
+	return n
 }
 
 // evaluationReasonData is the stateReasonData of a metric-driven transition.

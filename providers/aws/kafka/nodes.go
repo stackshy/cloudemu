@@ -20,9 +20,7 @@ func (m *Mock) ListNodes(
 		return nil, "", err
 	}
 
-	cd.mu.RLock()
 	c := snapshotCluster(cd.cluster)
-	cd.mu.RUnlock()
 
 	all := m.synthNodes(&c)
 

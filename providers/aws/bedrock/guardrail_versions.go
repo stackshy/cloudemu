@@ -3,7 +3,6 @@ package bedrock
 import (
 	"context"
 	"strconv"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/bedrock/driver"
@@ -11,21 +10,16 @@ import (
 
 // guardrailRecord holds a guardrail's mutable working copy (the "DRAFT"
 // version) alongside its immutable, numbered version snapshots. Records are
-// stored in m.guardrails keyed by the guardrail name.
-//
-// mu guards draft, versions and nextVer. memstore only serializes access to
-// its map, not to the record it points at, so every reader and mutator of a
-// *guardrailRecord must hold mu. The record therefore contains a sync.RWMutex
-// and MUST NOT be copied by value. Always pass and store it as a pointer.
+// stored in m.guardrails keyed by the guardrail name. A stored record is
+// never edited in place: writers go through editGuardrail, which edits a
+// clone under the store's lock.
 type guardrailRecord struct {
-	mu       sync.RWMutex
 	draft    *driver.Guardrail
 	versions []*driver.Guardrail // numbered snapshots ("1", "2", ...) in creation order
 	nextVer  int                 // monotonic next version number; never reused after delete
 }
 
-// version returns the snapshot for the given numbered version, or nil. Callers
-// must hold rec.mu (read or write); it performs no locking of its own.
+// version returns the snapshot for the given numbered version, or nil.
 func (rec *guardrailRecord) version(v string) *driver.Guardrail {
 	for _, g := range rec.versions {
 		if g.Version == v {
@@ -38,18 +32,12 @@ func (rec *guardrailRecord) version(v string) *driver.Guardrail {
 
 // draftSnapshot returns a deep, aliasing-free copy of the DRAFT working copy.
 func (rec *guardrailRecord) draftSnapshot() driver.Guardrail {
-	rec.mu.RLock()
-	defer rec.mu.RUnlock()
-
 	return cloneGuardrail(rec.draft)
 }
 
 // versionSnapshot returns a deep copy of the given numbered version and true,
 // or the zero value and false if no such version exists.
 func (rec *guardrailRecord) versionSnapshot(v string) (driver.Guardrail, bool) {
-	rec.mu.RLock()
-	defer rec.mu.RUnlock()
-
 	g := rec.version(v)
 	if g == nil {
 		return driver.Guardrail{}, false
@@ -60,9 +48,6 @@ func (rec *guardrailRecord) versionSnapshot(v string) (driver.Guardrail, bool) {
 
 // allSnapshots returns deep copies of the DRAFT plus every numbered version.
 func (rec *guardrailRecord) allSnapshots() []driver.Guardrail {
-	rec.mu.RLock()
-	defer rec.mu.RUnlock()
-
 	out := make([]driver.Guardrail, 0, len(rec.versions)+1)
 	out = append(out, cloneGuardrail(rec.draft))
 
@@ -87,31 +72,48 @@ func cloneGuardrail(g *driver.Guardrail) driver.Guardrail {
 func (m *Mock) CreateGuardrailVersion(
 	_ context.Context, identifier, description string,
 ) (guardrailID, version string, err error) {
+	err = m.editGuardrail(identifier, func(rec *guardrailRecord) error {
+		version = strconv.Itoa(rec.nextVer)
+		rec.nextVer++
+
+		// Deep-copy the draft so the snapshot is independent of later draft
+		// edits.
+		snapshot := cloneGuardrail(rec.draft)
+		snapshot.Version = version
+
+		if description != "" {
+			snapshot.Description = description
+		}
+
+		now := m.now()
+		snapshot.CreatedAt = now
+		snapshot.UpdatedAt = now
+
+		rec.versions = append(rec.versions, &snapshot)
+		guardrailID = snapshot.ID
+
+		return nil
+	})
+	if err != nil {
+		return "", "", err
+	}
+
+	return guardrailID, version, nil
+}
+
+// editGuardrail runs fn on a clone of the guardrail named or identified by
+// identifier, under the store's lock; the clone replaces the stored record
+// when fn succeeds.
+func (m *Mock) editGuardrail(identifier string, fn func(*guardrailRecord) error) error {
 	rec := m.findGuardrailRecord(identifier)
 	if rec == nil {
-		return "", "", errors.Newf(errors.NotFound, "guardrail %q not found", identifier)
+		return errors.Newf(errors.NotFound, "guardrail %q not found", identifier)
 	}
 
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-
-	ver := strconv.Itoa(rec.nextVer)
-	rec.nextVer++
-
-	// Deep-copy the draft so the snapshot is immutable against later draft
-	// edits (UpdateGuardrail mutates the same *draft in place).
-	snapshot := cloneGuardrail(rec.draft)
-	snapshot.Version = ver
-
-	if description != "" {
-		snapshot.Description = description
+	found, err := m.guardrails.Mutate(rec.draft.Name, func(p **guardrailRecord) error { return fn(*p) })
+	if !found {
+		return errors.Newf(errors.NotFound, "guardrail %q not found", identifier)
 	}
 
-	now := m.now()
-	snapshot.CreatedAt = now
-	snapshot.UpdatedAt = now
-
-	rec.versions = append(rec.versions, &snapshot)
-
-	return snapshot.ID, ver, nil
+	return err
 }

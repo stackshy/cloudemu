@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -189,6 +190,17 @@ func (m *Mock) restoreStores(snap *cwSnapshot) error {
 
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("cloudwatch: restore store: %w", err)
+		}
+	}
+
+	// Alarms restored from an older snapshot have no query id yet.
+	for name, a := range m.alarms.All() {
+		if a.MetricQueryID == "" {
+			_, _ = m.alarms.Mutate(name, func(p **alarmData) error {
+				(*p).MetricQueryID = idgen.UUID()
+
+				return nil
+			})
 		}
 	}
 

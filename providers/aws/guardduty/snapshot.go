@@ -144,9 +144,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Detectors = make(map[string]*detectorSnapshot, m.detectors.Len())
 
 		for id, dd := range m.detectors.All() {
-			dd.mu.RLock()
 			snap.Detectors[id] = snapshotDetector(dd)
-			dd.mu.RUnlock()
 		}
 	}
 

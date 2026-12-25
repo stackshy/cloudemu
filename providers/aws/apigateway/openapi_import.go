@@ -157,13 +157,13 @@ func (m *Mock) PutRestAPI(ctx context.Context, restAPIID string, in *driver.PutR
 	}
 
 	if runErr := imp.run(); runErr != nil {
-		restoreAPIContent(ad, before)
+		m.restoreAPIContent(restAPIID, before)
 
 		return nil, runErr
 	}
 
 	if in.FailOnWarnings && len(imp.warnings) > 0 {
-		restoreAPIContent(ad, before)
+		m.restoreAPIContent(restAPIID, before)
 
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "Warnings found during import: %s", strings.Join(imp.warnings, "; "))
 	}
@@ -179,40 +179,39 @@ func (m *Mock) PutRestAPI(ctx context.Context, restAPIID string, in *driver.PutR
 // restoreAPIContent puts back the content an import replaces (the API record,
 // resources, documentation, authorizers, models, validators and gateway
 // responses). Deployments and stages are never touched by an import.
-func restoreAPIContent(ad *apiData, as *apiSnapshot) {
+func (m *Mock) restoreAPIContent(apiID string, as *apiSnapshot) {
 	restored := restoreAPI(as)
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	_, _ = m.apis.Mutate(apiID, func(p **apiData) error {
+		ad := *p
+		ad.api = restored.api
+		ad.resources = restored.resources
+		ad.docParts = restored.docParts
+		ad.docVersions = restored.docVersions
+		ad.apiExt = restored.apiExt
 
-	ad.api = restored.api
-	ad.resources = restored.resources
-	ad.docParts = restored.docParts
-	ad.docVersions = restored.docVersions
-	ad.apiExt = restored.apiExt
+		return nil
+	})
 }
 
 // clearAPIContent removes everything an overwrite import replaces, keeping the
 // root resource, deployments and stages.
 func (m *Mock) clearAPIContent(apiID string) {
-	ad, err := m.getAPI(apiID)
-	if err != nil {
-		return
-	}
+	_, _ = m.apis.Mutate(apiID, func(p **apiData) error {
+		ad := *p
+		root := ad.api.RootResourceID
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	root := ad.api.RootResourceID
-
-	for id := range ad.resources {
-		if id != root {
-			delete(ad.resources, id)
+		for id := range ad.resources {
+			if id != root {
+				delete(ad.resources, id)
+			}
 		}
-	}
 
-	ad.resources[root].Methods = map[string]*driver.Method{}
-	ad.apiExt = newAPIExt()
+		ad.resources[root].Methods = map[string]*driver.Method{}
+		ad.apiExt = newAPIExt()
+
+		return nil
+	})
 }
 
 func (i *importer) warn(format string, args ...any) {

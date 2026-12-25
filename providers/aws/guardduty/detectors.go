@@ -153,9 +153,6 @@ func (m *Mock) GetDetector(_ context.Context, detectorID string) (*driver.Detect
 		return nil, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	out := copyDetector(dd.detector)
 
 	return &out, nil
@@ -175,32 +172,31 @@ func (m *Mock) UpdateDetector(_ context.Context, in driver.UpdateDetectorInput) 
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
-
-	if in.Enable != nil {
-		if *in.Enable {
-			dd.detector.Status = driver.DetectorStatusEnabled
-		} else {
-			dd.detector.Status = driver.DetectorStatusDisabled
+	return m.editDetector(dd, func(dd *detectorData) error {
+		if in.Enable != nil {
+			if *in.Enable {
+				dd.detector.Status = driver.DetectorStatusEnabled
+			} else {
+				dd.detector.Status = driver.DetectorStatusDisabled
+			}
 		}
-	}
 
-	if in.FindingPublishingFrequency != nil {
-		dd.detector.FindingPublishingFrequency = *in.FindingPublishingFrequency
-	}
+		if in.FindingPublishingFrequency != nil {
+			dd.detector.FindingPublishingFrequency = *in.FindingPublishingFrequency
+		}
 
-	if in.Features != nil {
-		dd.detector.Features = copyRawSlice(in.Features)
-	}
+		if in.Features != nil {
+			dd.detector.Features = copyRawSlice(in.Features)
+		}
 
-	if in.DataSources != nil {
-		dd.detector.DataSources = copyRaw(in.DataSources)
-	}
+		if in.DataSources != nil {
+			dd.detector.DataSources = copyRaw(in.DataSources)
+		}
 
-	dd.detector.UpdatedAt = m.now()
+		dd.detector.UpdatedAt = m.now()
 
-	return nil
+		return nil
+	})
 }
 
 // DeleteDetector removes a detector and every child resource it owns. The
@@ -213,21 +209,23 @@ func (m *Mock) DeleteDetector(_ context.Context, detectorID string) error {
 		return err
 	}
 
-	dd.mu.Lock()
-	// Drop all child resources under the lock, then remove the detector itself.
-	// Because the maps live on detectorData and are cleared before the store
-	// delete, a racing child-create either ran before (its entry is cleared) or
-	// after (its getDetector fails), never leaving an orphan.
-	dd.ipSets = map[string]driver.IPSet{}
-	dd.threatIS = map[string]driver.ThreatIntelSet{}
-	dd.threatES = map[string]driver.ThreatEntitySet{}
-	dd.trustES = map[string]driver.TrustedEntitySet{}
-	dd.filters = map[string]driver.Filter{}
-	dd.members = map[string]memberData{}
-	dd.invites = map[string]invitationData{}
-	dd.publishDests = map[string]destData{}
-	dd.findings = map[string]findingData{}
-	dd.mu.Unlock()
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		// Drop all child resources under the lock, then remove the detector itself.
+		// Because the maps live on detectorData and are cleared before the store
+		// delete, a racing child-create either ran before (its entry is cleared) or
+		// after (its getDetector fails), never leaving an orphan.
+		dd.ipSets = map[string]driver.IPSet{}
+		dd.threatIS = map[string]driver.ThreatIntelSet{}
+		dd.threatES = map[string]driver.ThreatEntitySet{}
+		dd.trustES = map[string]driver.TrustedEntitySet{}
+		dd.filters = map[string]driver.Filter{}
+		dd.members = map[string]memberData{}
+		dd.invites = map[string]invitationData{}
+		dd.publishDests = map[string]destData{}
+		dd.findings = map[string]findingData{}
+
+		return nil
+	})
 
 	m.detectors.Delete(detectorID)
 

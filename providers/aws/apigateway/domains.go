@@ -269,9 +269,6 @@ func (m *Mock) checkMappingTarget(restAPIID, stage string) error {
 		return nil
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	if _, ok := ad.stages[stage]; !ok {
 		return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stage)
 	}

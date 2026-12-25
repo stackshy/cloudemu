@@ -18,14 +18,12 @@ func listPage[V, T any](
 		return nil, "", err
 	}
 
-	ad.mu.RLock()
 	src := pick(ad)
 	all := make([]T, 0, len(src))
 
 	for _, v := range src {
 		all = append(all, render(v))
 	}
-	ad.mu.RUnlock()
 
 	return pageOf(all, less, in)
 }

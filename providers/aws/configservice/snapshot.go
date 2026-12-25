@@ -90,9 +90,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Recorders = make(map[string]*recorderSnapshot, m.recorders.Len())
 
 		for k, rd := range m.recorders.All() {
-			rd.mu.RLock()
 			snap.Recorders[k] = &recorderSnapshot{Rec: rd.rec}
-			rd.mu.RUnlock()
 		}
 	}
 
@@ -100,9 +98,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Channels = make(map[string]*channelSnapshot, m.channels.Len())
 
 		for k, cd := range m.channels.All() {
-			cd.mu.RLock()
 			snap.Channels[k] = &channelSnapshot{Ch: cd.ch}
-			cd.mu.RUnlock()
 		}
 	}
 
@@ -110,9 +106,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Rules = make(map[string]*ruleSnapshot, m.rules.Len())
 
 		for k, rd := range m.rules.All() {
-			rd.mu.RLock()
 			snap.Rules[k] = &ruleSnapshot{Rule: rd.rule, Evals: rd.evals, ResultToken: rd.resultToken}
-			rd.mu.RUnlock()
 		}
 	}
 }
@@ -122,9 +116,7 @@ func (m *Mock) snapshotPromotedB(snap *configSnapshot) {
 		snap.Packs = make(map[string]driver.ConformancePack, m.packs.Len())
 
 		for k, pd := range m.packs.All() {
-			pd.mu.RLock()
 			snap.Packs[k] = pd.pack
-			pd.mu.RUnlock()
 		}
 	}
 
@@ -132,9 +124,7 @@ func (m *Mock) snapshotPromotedB(snap *configSnapshot) {
 		snap.Aggregators = make(map[string]driver.ConfigurationAggregator, m.aggregators.Len())
 
 		for k, ad := range m.aggregators.All() {
-			ad.mu.RLock()
 			snap.Aggregators[k] = ad.agg
-			ad.mu.RUnlock()
 		}
 	}
 

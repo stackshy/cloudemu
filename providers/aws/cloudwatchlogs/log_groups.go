@@ -106,7 +106,7 @@ func (g *logGroup) awsView() driver.AWSLogGroup {
 	}
 
 	out := driver.AWSLogGroup{LogGroupInfo: info, KmsKeyID: g.kmsKeyID, LogGroupClass: class}
-	if g.dataProtection.Load() != nil {
+	if g.dataProtection != nil {
 		out.DataProtectionStatus = driver.DataProtectionStatusActivated
 	}
 

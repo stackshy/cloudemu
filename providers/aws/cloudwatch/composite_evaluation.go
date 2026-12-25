@@ -358,9 +358,12 @@ func (m *Mock) expireSuppressionLocked(now time.Time) []*alarmNotice {
 			continue
 		}
 
-		if n := m.releaseActionsLocked(c, now); n != nil {
+		next := c.Clone()
+		if n := m.releaseActionsLocked(next, now); n != nil {
 			notices = append(notices, n)
 		}
+
+		m.compositeAlarms.Set(next.Name, next)
 	}
 
 	return notices
@@ -385,20 +388,29 @@ func (m *Mock) settleLocked(changed []string, now time.Time) []*alarmNotice {
 		for _, c := range m.compositeAlarms.SortedValues() {
 			budget--
 
-			if c.ActionsSuppressor != "" && alarmNameFromRef(c.ActionsSuppressor) == name {
-				if n := m.suppressorChangedLocked(c, now); n != nil {
+			suppressor := c.ActionsSuppressor != "" && alarmNameFromRef(c.ActionsSuppressor) == name
+			child := hasChild(c, name)
+
+			if !suppressor && !child {
+				continue
+			}
+
+			next := c.Clone()
+
+			if suppressor {
+				if n := m.suppressorChangedLocked(next, now); n != nil {
 					notices = append(notices, n)
 				}
 			}
 
-			if !hasChild(c, name) {
-				continue
+			if child {
+				if n := m.evaluateCompositeLocked(next, compositeTrigger{child: name}, now); n != nil {
+					notices = append(notices, n)
+					changed = append(changed, next.Name)
+				}
 			}
 
-			if n := m.evaluateCompositeLocked(c, compositeTrigger{child: name}, now); n != nil {
-				notices = append(notices, n)
-				changed = append(changed, c.Name)
-			}
+			m.compositeAlarms.Set(next.Name, next)
 		}
 	}
 

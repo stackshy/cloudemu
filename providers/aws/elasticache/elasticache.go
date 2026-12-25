@@ -62,9 +62,11 @@ type cacheItem struct {
 	HasTTL    bool
 }
 
+// cacheData is one stored cache cluster. It is never edited in place:
+// writers go through editCache. items locks itself and is shared by clones.
 type cacheData struct {
 	info  driver.CacheInfo
-	items *memstore.Store[cacheItem]
+	items *memstore.Store[cacheItem] //clonegen:share
 }
 
 // Defaults applied when a caller omits them, shared by cache clusters and
@@ -502,6 +504,24 @@ func (m *Mock) mutableCache(name string) (*cacheData, error) {
 	return nil, cacheNotFound(name)
 }
 
+// editCache runs fn on a clone of the named cache cluster's info under the
+// store's lock, stores the clone and returns the new info.
+func (m *Mock) editCache(name string, fn func(*driver.CacheInfo)) (driver.CacheInfo, error) {
+	var out driver.CacheInfo
+
+	found, _ := m.caches.Mutate(name, func(p **cacheData) error {
+		fn(&(*p).info)
+		out = (*p).info
+
+		return nil
+	})
+	if !found {
+		return out, cacheNotFound(name)
+	}
+
+	return out, nil
+}
+
 // ModifyCache updates the mutable fields (node type, engine version, node
 // count) of an existing cache cluster (ElastiCache ModifyCacheCluster). Empty or
 // zero fields leave the corresponding attribute unchanged. A NumCacheNodes
@@ -538,11 +558,21 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 		return nil, err
 	}
 
-	applyCacheModify(&cd.info, &cfg)
+	nodesChanged := len(change.added)+len(change.removed) > 0
 
-	if len(change.added)+len(change.removed) > 0 {
-		cd.info.CacheNodeIDs = change.next
-		m.recordNodeCountChange(cfg.Name, m.clusterAZ(cd.info.ARN), &change)
+	info, err := m.editCache(cfg.Name, func(info *driver.CacheInfo) {
+		applyCacheModify(info, &cfg)
+
+		if nodesChanged {
+			info.CacheNodeIDs = change.next
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if nodesChanged {
+		m.recordNodeCountChange(cfg.Name, m.clusterAZ(info.ARN), &change)
 	}
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
@@ -551,8 +581,8 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 	m.cacheSettle.Begin(cfg.Name, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cd.info
-	result.Tags = cloneTags(cd.info.Tags)
+	result := info
+	result.Tags = cloneTags(info.Tags)
 	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
 
 	return &result, nil
@@ -836,28 +866,32 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.mutableCache(cfg.Name)
-	if err != nil {
+	if _, err := m.mutableCache(cfg.Name); err != nil {
 		return nil, err
 	}
 
-	if cfg.NodeType != "" {
-		cd.info.NodeType = cfg.NodeType
-	}
+	info, err := m.editCache(cfg.Name, func(info *driver.CacheInfo) {
+		if cfg.NodeType != "" {
+			info.NodeType = cfg.NodeType
+		}
 
-	if cfg.Tags != nil {
-		cd.info.Tags = maps.Clone(cfg.Tags)
-	}
+		if cfg.Tags != nil {
+			info.Tags = maps.Clone(cfg.Tags)
+		}
 
-	if !cfg.Scope.IsZero() {
-		cd.info.Scope = cfg.Scope
+		if !cfg.Scope.IsZero() {
+			info.Scope = cfg.Scope
+		}
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	m.cacheSettle.Begin(cfg.Name, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cd.info
-	result.Tags = cloneTags(cd.info.Tags)
+	result := info
+	result.Tags = cloneTags(info.Tags)
 	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
 
 	return &result, nil

@@ -2,15 +2,13 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// secConfigData is a security configuration plus its own lock.
+// secConfigData is a security configuration.
 type secConfigData struct {
 	sc driver.SecurityConfiguration
-	mu sync.RWMutex
 }
 
 // CreateSecurityConfiguration creates a security configuration, atomically.
@@ -39,9 +37,6 @@ func (m *Mock) GetSecurityConfiguration(_ context.Context, name string) (*driver
 	if !ok {
 		return nil, entityNotFound("SecurityConfiguration not found: %s", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	out := copySecConfig(sd.sc)
 
@@ -72,9 +67,7 @@ func (m *Mock) GetSecurityConfigurations(
 			continue
 		}
 
-		sd.mu.RLock()
 		all = append(all, copySecConfig(sd.sc))
-		sd.mu.RUnlock()
 	}
 
 	return paginate(all, page)

@@ -46,15 +46,12 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	domains := make(map[string]*domainSnapshot, m.domains.Len())
 
 	for name, dd := range m.domains.All() {
-		dd.mu.RLock()
 		domains[name] = &domainSnapshot{Config: dd.cfg, Association: dd.assoc}
-		dd.mu.RUnlock()
 	}
 
 	out := make(map[string]*apiSnapshot, m.apis.Len())
 
 	for apiID, ad := range m.apis.All() {
-		ad.mu.RLock()
 		out[apiID] = &apiSnapshot{
 			API:      ad.api,
 			DataSrcs: ad.dataSrcs,
@@ -67,7 +64,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 			Functions:    ad.functions,
 			Cache:        ad.cache,
 		}
-		ad.mu.RUnlock()
 	}
 
 	b, err := json.Marshal(appsyncSnapshot{APIs: out, Domains: domains})

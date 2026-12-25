@@ -25,14 +25,14 @@ const (
 func (m *Mock) availableGroup(id string) (cachedriver.ReplicationGroup, error) {
 	rg, err := m.mutableReplicationGroup(id)
 	if err != nil {
-		return rg, err
+		return cachedriver.ReplicationGroup{}, err
 	}
 
 	if st := m.settleRGStatus(id, rg.Status); st != statusAvailable {
-		return rg, rgInvalidState(id, st)
+		return cachedriver.ReplicationGroup{}, rgInvalidState(id, st)
 	}
 
-	return cloneReplicationGroup(&rg), nil
+	return rg.Clone(), nil
 }
 
 // commitGroupChange stores a modified group and starts its modifying window,
@@ -42,7 +42,7 @@ func (m *Mock) commitGroupChange(rg *cachedriver.ReplicationGroup) *cachedriver.
 	m.replicationGroups.Set(rg.ID, *rg)
 	m.rgSettle.Begin(rg.ID, statusModifying, m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	out := cloneReplicationGroup(rg)
+	out := rg.Clone()
 	out.Status = m.settleRGStatus(rg.ID, out.Status)
 
 	return &out

@@ -111,12 +111,14 @@ func (m *Mock) CreateSampleFindings(_ context.Context, detectorID string, body j
 
 	now := m.now()
 
-	dd.mu.Lock()
-	for _, ft := range types {
-		fd := m.newSampleFinding(detectorID, ft, now)
-		dd.findings[fd.id] = fd
-	}
-	dd.mu.Unlock()
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		for _, ft := range types {
+			fd := m.newSampleFinding(detectorID, ft, now)
+			dd.findings[fd.id] = fd
+		}
+
+		return nil
+	})
 
 	return json.Marshal(map[string]any{})
 }
@@ -170,7 +172,6 @@ func (m *Mock) GetFindings(_ context.Context, detectorID string, body json.RawMe
 		return nil, uerr
 	}
 
-	dd.mu.RLock()
 	found := make([]findingData, 0, len(req.FindingIDs))
 
 	for _, id := range req.FindingIDs {
@@ -178,7 +179,6 @@ func (m *Mock) GetFindings(_ context.Context, detectorID string, body json.RawMe
 			found = append(found, fd)
 		}
 	}
-	dd.mu.RUnlock()
 
 	sortFindings(found, req.SortCriteria)
 
@@ -234,9 +234,6 @@ func (m *Mock) ListFindings(_ context.Context, detectorID string, body json.RawM
 // matchingFindings snapshots the detector's findings that satisfy crit under the
 // read lock, returning value copies safe to sort and read outside the lock.
 func (*Mock) matchingFindings(dd *detectorData, crit []criterion) []findingData {
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	out := make([]findingData, 0, len(dd.findings))
 
 	for id := range dd.findings {
@@ -277,15 +274,17 @@ func (m *Mock) setArchived(detectorID string, body json.RawMessage, archived boo
 
 	now := m.now()
 
-	dd.mu.Lock()
-	for _, id := range req.FindingIDs {
-		if fd, ok := dd.findings[id]; ok {
-			fd.archived = archived
-			fd.updatedAt = now
-			dd.findings[id] = fd
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		for _, id := range req.FindingIDs {
+			if fd, ok := dd.findings[id]; ok {
+				fd.archived = archived
+				fd.updatedAt = now
+				dd.findings[id] = fd
+			}
 		}
-	}
-	dd.mu.Unlock()
+
+		return nil
+	})
 
 	return json.Marshal(map[string]any{})
 }
@@ -318,16 +317,18 @@ func (m *Mock) UpdateFindingsFeedback(_ context.Context, detectorID string, body
 
 	now := m.now()
 
-	dd.mu.Lock()
-	for _, id := range req.FindingIDs {
-		if fd, ok := dd.findings[id]; ok {
-			fd.feedback = req.Feedback
-			fd.comment = req.Comments
-			fd.updatedAt = now
-			dd.findings[id] = fd
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		for _, id := range req.FindingIDs {
+			if fd, ok := dd.findings[id]; ok {
+				fd.feedback = req.Feedback
+				fd.comment = req.Comments
+				fd.updatedAt = now
+				dd.findings[id] = fd
+			}
 		}
-	}
-	dd.mu.Unlock()
+
+		return nil
+	})
 
 	return json.Marshal(map[string]any{})
 }

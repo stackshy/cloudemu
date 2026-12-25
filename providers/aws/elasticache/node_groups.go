@@ -382,17 +382,6 @@ func syncShape(rg *cachedriver.ReplicationGroup) {
 	rg.NumCacheNodes = len(rg.MemberClusters)
 }
 
-func cloneNodeGroups(in []cachedriver.NodeGroup) []cachedriver.NodeGroup {
-	out := make([]cachedriver.NodeGroup, len(in))
-
-	for i := range in {
-		out[i] = in[i]
-		out[i].Members = slices.Clone(in[i].Members)
-	}
-
-	return out
-}
-
 func findNodeGroup(rg *cachedriver.ReplicationGroup, id string) int {
 	return slices.IndexFunc(rg.NodeGroups, func(g cachedriver.NodeGroup) bool { return g.ID == id })
 }

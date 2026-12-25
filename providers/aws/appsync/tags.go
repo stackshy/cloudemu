@@ -36,18 +36,17 @@ func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[strin
 			return err
 		}
 
-		dd.mu.Lock()
-		defer dd.mu.Unlock()
+		return m.editDomain(dd, func(dd *domainData) error {
+			if dd.cfg.Tags == nil {
+				dd.cfg.Tags = map[string]string{}
+			}
 
-		if dd.cfg.Tags == nil {
-			dd.cfg.Tags = map[string]string{}
-		}
+			for k, v := range tags {
+				dd.cfg.Tags[k] = v
+			}
 
-		for k, v := range tags {
-			dd.cfg.Tags[k] = v
-		}
-
-		return nil
+			return nil
+		})
 	}
 
 	ad, err := m.resolveTaggable(resourceArn)
@@ -55,18 +54,17 @@ func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[strin
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if ad.api.Tags == nil {
+			ad.api.Tags = map[string]string{}
+		}
 
-	if ad.api.Tags == nil {
-		ad.api.Tags = map[string]string{}
-	}
+		for k, v := range tags {
+			ad.api.Tags[k] = v
+		}
 
-	for k, v := range tags {
-		ad.api.Tags[k] = v
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // UntagResource removes tags by key from a resource.
@@ -76,14 +74,13 @@ func (m *Mock) UntagResource(_ context.Context, resourceArn string, tagKeys []st
 			return err
 		}
 
-		dd.mu.Lock()
-		defer dd.mu.Unlock()
+		return m.editDomain(dd, func(dd *domainData) error {
+			for _, k := range tagKeys {
+				delete(dd.cfg.Tags, k)
+			}
 
-		for _, k := range tagKeys {
-			delete(dd.cfg.Tags, k)
-		}
-
-		return nil
+			return nil
+		})
 	}
 
 	ad, err := m.resolveTaggable(resourceArn)
@@ -91,14 +88,13 @@ func (m *Mock) UntagResource(_ context.Context, resourceArn string, tagKeys []st
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		for _, k := range tagKeys {
+			delete(ad.api.Tags, k)
+		}
 
-	for _, k := range tagKeys {
-		delete(ad.api.Tags, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // ListTagsForResource returns a copy of a resource's tags.
@@ -108,9 +104,6 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceArn string) (map[s
 			return nil, err
 		}
 
-		dd.mu.RLock()
-		defer dd.mu.RUnlock()
-
 		return copyTags(dd.cfg.Tags), nil
 	}
 
@@ -118,9 +111,6 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceArn string) (map[s
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	return copyTags(ad.api.Tags), nil
 }

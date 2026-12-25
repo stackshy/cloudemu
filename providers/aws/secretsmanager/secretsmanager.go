@@ -6,7 +6,6 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -55,7 +54,20 @@ type secretData struct {
 	// version (zero when the secret has never been rotated, including when
 	// rotation was only configured with RotateImmediately=false).
 	lastRotatedDate time.Time
-	mu              sync.RWMutex
+}
+
+// editSecret runs fn on a clone of sd's stored secret under the store's lock;
+// the clone replaces the stored secret when fn succeeds. A stored secret is
+// never edited in place.
+func (m *Mock) editSecret(sd *secretData, fn func(*secretData) error) error {
+	name := sd.info.Name
+
+	found, err := m.secrets.Mutate(name, func(p **secretData) error { return fn(*p) })
+	if !found {
+		return errors.Newf(errors.NotFound, "secret %q not found", name)
+	}
+
+	return err
 }
 
 // DeleteSecret recovery-window bounds, matching the real service.
@@ -310,7 +322,6 @@ func (m *Mock) seedInitialVersion(
 func (m *Mock) createSecretConflict(
 	ctx context.Context, existing *secretData, cfg driver.SecretConfig, value []byte, //nolint:gocritic // hugeParam
 ) (*driver.SecretInfo, error) {
-	existing.mu.Lock()
 	scheduledForDeletion := !existing.deletedAt.IsZero()
 
 	// A retry of this same CreateSecret call, the same ClientRequestToken
@@ -321,14 +332,9 @@ func (m *Mock) createSecretConflict(
 	// failure on retry).
 	if !scheduledForDeletion && cfg.ClientRequestToken != "" {
 		if ver, found := existing.versionByID(cfg.ClientRequestToken); found {
-			info, err := m.idempotentCreateSecret(ctx, existing, ver, value)
-			existing.mu.Unlock()
-
-			return info, err
+			return m.idempotentCreateSecret(ctx, existing, ver, value)
 		}
 	}
-
-	existing.mu.Unlock()
 
 	if scheduledForDeletion {
 		return nil, errors.New(errors.FailedPrecondition, msgCreateScheduledForDeletion)
@@ -342,7 +348,7 @@ func (m *Mock) createSecretConflict(
 // name (i.e. a retried CreateSecret): with identical content it returns the
 // existing secret unchanged (idempotent no-op); with different content the
 // existing version can't be modified in place, so it reports the same
-// AlreadyExists a plain name collision would. Callers must hold existing.mu.
+// AlreadyExists a plain name collision would.
 func (m *Mock) idempotentCreateSecret(
 	ctx context.Context, existing *secretData, ver *driver.SecretVersion, value []byte,
 ) (*driver.SecretInfo, error) {
@@ -401,44 +407,48 @@ func (m *Mock) DeleteSecretWithOptions(
 
 	now := m.opts.Clock.Now().UTC()
 
-	// The replica check and the delete happen under one write lock, so a
-	// concurrent ReplicateSecretToRegions (which also takes sd.mu and refuses a
-	// secret marked for deletion) can't slip in between them.
-	sd.mu.Lock()
+	// The replica check and the delete happen in one edit of the stored
+	// secret, so a concurrent ReplicateSecretToRegions (which refuses a secret
+	// marked for deletion) can't slip in between them.
+	var info driver.SecretInfo
 
-	// Real Secrets Manager refuses to delete a primary secret that still has
-	// replicas: they must be removed with RemoveRegionsFromReplication first
-	// (https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_DeleteSecret.html).
-	if len(sd.info.ReplicationStatus) > 0 {
-		sd.mu.Unlock()
+	err := m.editSecret(sd, func(cur *secretData) error {
+		// Real Secrets Manager refuses to delete a primary secret that still
+		// has replicas: they must be removed with RemoveRegionsFromReplication
+		// first
+		// (https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_DeleteSecret.html).
+		if len(cur.info.ReplicationStatus) > 0 {
+			return errors.New(errors.FailedPrecondition,
+				"You can't delete a primary secret that is replicated to other Regions. "+
+					"Remove the replicas with RemoveRegionsFromReplication first.")
+		}
 
-		return nil, "", errors.New(errors.FailedPrecondition,
-			"You can't delete a primary secret that is replicated to other Regions. "+
-				"Remove the replicas with RemoveRegionsFromReplication first.")
+		if !force && !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
+
+		// A forced delete marks the secret deleted before the store removal
+		// below, so any call that reads it in between sees it as gone.
+		cur.deletedAt = now
+
+		if !force {
+			cur.recoveryWindow = window
+			m.touch(cur)
+		}
+
+		info = cur.info
+
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
 	}
 
 	if force {
-		// Mark the secret deleted before releasing the lock so any call that
-		// grabs it before the store removal below sees it as gone.
-		sd.deletedAt = now
-		info := sd.info
-		sd.mu.Unlock()
-
 		m.secrets.Delete(name)
 
 		return &info, now.Format(time.RFC3339), nil
 	}
-
-	defer sd.mu.Unlock()
-
-	if !sd.deletedAt.IsZero() {
-		return nil, "", errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
-	}
-
-	sd.deletedAt = now
-	sd.recoveryWindow = window
-	m.touch(sd)
-	info := sd.info
 
 	return &info, now.AddDate(0, 0, window).Format(time.RFC3339), nil
 }
@@ -449,9 +459,6 @@ func (m *Mock) GetSecret(_ context.Context, name string) (*driver.SecretInfo, er
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	if !sd.deletedAt.IsZero() {
 		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
@@ -476,11 +483,9 @@ func (m *Mock) ListSecretsWithOptions(_ context.Context, includePlannedDeletion 
 	secrets := make([]driver.SecretInfo, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if includePlannedDeletion || sd.deletedAt.IsZero() {
 			secrets = append(secrets, sd.info)
 		}
-		sd.mu.RUnlock()
 	}
 
 	return secrets, nil
@@ -510,9 +515,6 @@ func (m *Mock) PutSecretValueStaged(
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
 	if !sd.deletedAt.IsZero() {
 		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
@@ -523,6 +525,7 @@ func (m *Mock) PutSecretValueStaged(
 		}
 	}
 
+	// KMS runs before the edit, outside the store's lock.
 	stored, err := m.encrypt(ctx, sd.info.KMSKeyID, value)
 	if err != nil {
 		return nil, err
@@ -533,18 +536,37 @@ func (m *Mock) PutSecretValueStaged(
 		versionID = idgen.UUID()
 	}
 
-	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	sd.versions = append(sd.versions, driver.SecretVersion{
-		VersionID: versionID,
-		Value:     stored,
-		CreatedAt: now,
+	var result *driver.SecretVersion
+
+	err = m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
+
+		if _, dup := cur.versionByID(versionID); dup {
+			return errors.Newf(errors.AlreadyExists,
+				"a version with ClientRequestToken %q already exists with different content", versionID)
+		}
+
+		now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
+		cur.versions = append(cur.versions, driver.SecretVersion{
+			VersionID: versionID,
+			Value:     stored,
+			CreatedAt: now,
+		})
+		cur.applyStages(versionID, versionStages)
+		cur.info.UpdatedAt = now
+
+		v, _ := cur.versionByID(versionID)
+		result = copyVersion(v)
+
+		return nil
 	})
-	sd.applyStages(versionID, versionStages)
-	sd.info.UpdatedAt = now
+	if err != nil {
+		return nil, err
+	}
 
-	result, _ := sd.versionByID(versionID)
-
-	return copyVersion(result), nil
+	return result, nil
 }
 
 // reusedTokenVersion enforces ClientRequestToken idempotency: same token + same
@@ -576,9 +598,6 @@ func (m *Mock) GetSecretValue(ctx context.Context, name, versionID string) (*dri
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
 	if !sd.deletedAt.IsZero() {
 		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
@@ -599,9 +618,6 @@ func (m *Mock) ListSecretVersions(_ context.Context, name string) ([]driver.Secr
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	if !sd.deletedAt.IsZero() {
 		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)

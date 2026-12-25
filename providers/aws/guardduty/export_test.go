@@ -21,12 +21,14 @@ func (m *Mock) AddPendingInvitationForTest(detectorID, inviter string) (string, 
 	invitationID := idgen.GenerateID("")
 	now := m.now()
 
-	dd.mu.Lock()
-	dd.invites[inviter] = invitationData{
-		inviterAccountID: inviter, invitationID: invitationID,
-		invitedAt: now, status: relInvited,
-	}
-	dd.mu.Unlock()
+	err = m.editDetector(dd, func(dd *detectorData) error {
+		dd.invites[inviter] = invitationData{
+			inviterAccountID: inviter, invitationID: invitationID,
+			invitedAt: now, status: relInvited,
+		}
 
-	return invitationID, nil
+		return nil
+	})
+
+	return invitationID, err
 }

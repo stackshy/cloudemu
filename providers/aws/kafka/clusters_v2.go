@@ -125,9 +125,7 @@ func (m *Mock) insertCluster(cluster driver.Cluster) (*driver.Cluster, error) {
 	m.clusters.Set(cluster.ClusterARN, cd)
 	m.clusterNames.Set(cluster.ClusterName, cluster.ClusterARN)
 
-	cd.mu.RLock()
 	out := m.observedClusterLocked(cd)
-	cd.mu.RUnlock()
 
 	return &out, nil
 }

@@ -64,7 +64,7 @@ func (m *Mock) customKeyStoreConnected(id string) bool {
 // keyUnavailable reports whether a key is in the Unavailable state: it lives in
 // a custom key store that is not CONNECTED. A PendingDeletion key keeps that
 // state while its store is disconnected, so its deletion can still be
-// canceled. Caller holds kd.mu.
+// canceled.
 func (m *Mock) keyUnavailable(kd *keyData) bool {
 	return kd.meta.CustomKeyStoreID != "" && kd.meta.KeyState != driver.StatePendingDeletion &&
 		!m.customKeyStoreConnected(kd.meta.CustomKeyStoreID)
@@ -73,7 +73,7 @@ func (m *Mock) keyUnavailable(kd *keyData) bool {
 // keyMetadata returns the key's metadata as KMS reports it. The stored state
 // is kept as is (EnableKey/DisableKey on an Unavailable key take effect once
 // the store reconnects); only the reported state is Unavailable while the
-// key's store is not connected. Caller holds kd.mu.
+// key's store is not connected.
 func (m *Mock) keyMetadata(kd *keyData) driver.KeyMetadata {
 	out := kd.meta
 
@@ -152,9 +152,7 @@ func (m *Mock) customKeyStoreForNewKey(in *driver.CreateKeyInput, origin, spec, 
 	}
 
 	for _, kd := range m.keys.All() {
-		kd.mu.RLock()
 		inUse := kd.meta.CustomKeyStoreID == store.CustomKeyStoreID && kd.meta.XksKeyID == in.XksKeyID && !m.keyGone(kd)
-		kd.mu.RUnlock()
 
 		if inUse {
 			return nil, driver.NewAPIError(driver.ExXksKeyAlreadyInUse, errors.AlreadyExists,
@@ -644,9 +642,7 @@ func (m *Mock) DeleteCustomKeyStore(_ context.Context, id string) error {
 	}
 
 	for _, kd := range m.keys.All() {
-		kd.mu.RLock()
 		holds := kd.meta.CustomKeyStoreID == id && !m.keyGone(kd)
-		kd.mu.RUnlock()
 
 		if holds {
 			return driver.NewAPIError(driver.ExCustomKeyStoreHasCMKs, errors.FailedPrecondition,

@@ -58,9 +58,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 // snapshotAPI deep-copies one API's tree under its lock so the marshal that
 // follows never races a concurrent mutation.
 func snapshotAPI(ad *apiData) *apiSnapshot {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	as := &apiSnapshot{
 		API:          copyAPI(&ad.api),
 		Routes:       make(map[string]*driver.Route, len(ad.routes)),

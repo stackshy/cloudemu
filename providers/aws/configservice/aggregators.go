@@ -27,14 +27,18 @@ func (m *Mock) PutConfigurationAggregator(
 	agg.Tags = copyTags(agg.Tags)
 
 	if existing, ok := m.aggregators.Get(agg.Name); ok {
-		existing.mu.Lock()
-		agg.Arn = existing.agg.Arn
-		agg.CreationTime = existing.agg.CreationTime
-		existing.agg = agg
-		out := copyAggregator(&existing.agg)
-		existing.mu.Unlock()
+		var out driver.ConfigurationAggregator
 
-		return out, nil
+		err := m.editAgg(existing, func(cur *aggData) error {
+			agg.Arn = cur.agg.Arn
+			agg.CreationTime = cur.agg.CreationTime
+			cur.agg = agg
+			out = copyAggregator(&cur.agg)
+
+			return nil
+		})
+
+		return out, err
 	}
 
 	agg.Arn = m.arn("config-aggregator/" + agg.Name)
@@ -79,9 +83,7 @@ func (m *Mock) allAggregators() []driver.ConfigurationAggregator {
 			continue
 		}
 
-		ad.mu.RLock()
 		out = append(out, copyAggregator(&ad.agg))
-		ad.mu.RUnlock()
 	}
 
 	return out
@@ -121,9 +123,7 @@ func (m *Mock) DescribeConfigurationAggregatorSourcesStatus(
 	}
 
 	ad, _ := m.aggregators.Get(name)
-	ad.mu.RLock()
 	out := copyAggregator(&ad.agg)
-	ad.mu.RUnlock()
 
 	return paginate([]driver.ConfigurationAggregator{out}, page)
 }

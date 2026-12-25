@@ -26,7 +26,7 @@ type deploymentRecord struct {
 }
 
 // newDeployment freezes the API's current routes and integrations into a new
-// deployment and stores it. ad must be held for writing.
+// deployment and stores it.
 func (m *Mock) newDeployment(ad *apiData, description string, auto bool) *deploymentRecord {
 	rec := &deploymentRecord{
 		Deployment: driver.Deployment{
@@ -58,7 +58,7 @@ func (m *Mock) newDeployment(ad *apiData, description string, auto bool) *deploy
 	return rec
 }
 
-// pointStage moves a stage onto a deployment. ad must be held for writing.
+// pointStage moves a stage onto a deployment.
 func (m *Mock) pointStage(st *driver.Stage, deploymentID string) {
 	st.DeploymentID = deploymentID
 	st.LastDeploymentStatusMessage = fmt.Sprintf("Successfully deployed stage with deployment ID '%s'", deploymentID)
@@ -67,7 +67,7 @@ func (m *Mock) pointStage(st *driver.Stage, deploymentID string) {
 
 // autoDeploy gives every autoDeploy stage a fresh deployment after the API's
 // routes or integrations change. An API with no routes cannot be deployed, so
-// its stages keep what they have. ad must be held for writing.
+// its stages keep what they have.
 func (m *Mock) autoDeploy(ad *apiData) {
 	for _, st := range ad.stages {
 		if st.AutoDeploy {
@@ -76,8 +76,7 @@ func (m *Mock) autoDeploy(ad *apiData) {
 	}
 }
 
-// deployStage creates an automatic deployment for one stage. ad must be held
-// for writing.
+// deployStage creates an automatic deployment for one stage.
 func (m *Mock) deployStage(ad *apiData, st *driver.Stage) {
 	if len(ad.routes) == 0 {
 		return
@@ -101,31 +100,36 @@ func (m *Mock) CreateDeployment(
 		return nil, badRequest("Description must be at most %d characters", maxDescriptionLen)
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Deployment
 
-	var st *driver.Stage
+	err = m.editAPI(ad, func(ad *apiData) error {
+		var st *driver.Stage
 
-	if in.StageName != "" {
-		var ok bool
-		if st, ok = ad.stages[in.StageName]; !ok {
-			return nil, cerrors.New(cerrors.NotFound, "Invalid stage identifier specified")
+		if in.StageName != "" {
+			var ok bool
+			if st, ok = ad.stages[in.StageName]; !ok {
+				return cerrors.New(cerrors.NotFound, "Invalid stage identifier specified")
+			}
 		}
-	}
 
-	if len(ad.routes) == 0 {
-		return nil, badRequest(noRoutesMessage)
-	}
+		if len(ad.routes) == 0 {
+			return badRequest(noRoutesMessage)
+		}
 
-	rec := m.newDeployment(ad, in.Description, false)
+		rec := m.newDeployment(ad, in.Description, false)
 
-	if st != nil {
-		m.pointStage(st, rec.Deployment.DeploymentID)
-	}
+		if st != nil {
+			m.pointStage(st, rec.Deployment.DeploymentID)
+		}
 
-	out := rec.Deployment
+		out := rec.Deployment
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetDeployment returns a single Deployment.
@@ -134,9 +138,6 @@ func (m *Mock) GetDeployment(_ context.Context, apiID, deploymentID string) (*dr
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	rec, err := findDeployment(ad, deploymentID)
 	if err != nil {
@@ -174,25 +175,30 @@ func (m *Mock) UpdateDeployment(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Deployment
 
-	rec, err := findDeployment(ad, deploymentID)
-	if err != nil {
-		return nil, err
-	}
-
-	if in.Description != nil {
-		if len(*in.Description) > maxDescriptionLen {
-			return nil, badRequest("Description must be at most %d characters", maxDescriptionLen)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		rec, err := findDeployment(ad, deploymentID)
+		if err != nil {
+			return err
 		}
 
-		rec.Deployment.Description = *in.Description
-	}
+		if in.Description != nil {
+			if len(*in.Description) > maxDescriptionLen {
+				return badRequest("Description must be at most %d characters", maxDescriptionLen)
+			}
 
-	out := rec.Deployment
+			rec.Deployment.Description = *in.Description
+		}
 
-	return &out, nil
+		out := rec.Deployment
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteDeployment removes a Deployment no stage points at.
@@ -202,26 +208,24 @@ func (m *Mock) DeleteDeployment(_ context.Context, apiID, deploymentID string) e
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	if _, err := findDeployment(ad, deploymentID); err != nil {
-		return err
-	}
-
-	for _, st := range ad.stages {
-		if st.DeploymentID == deploymentID {
-			return badRequest("Active stages pointing to this deployment must be moved or deleted")
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, err := findDeployment(ad, deploymentID); err != nil {
+			return err
 		}
-	}
 
-	delete(ad.deployments, deploymentID)
+		for _, st := range ad.stages {
+			if st.DeploymentID == deploymentID {
+				return badRequest("Active stages pointing to this deployment must be moved or deleted")
+			}
+		}
 
-	return nil
+		delete(ad.deployments, deploymentID)
+
+		return nil
+	})
 }
 
-// findDeployment returns the stored deployment or a NotFound error. ad must
-// be held.
+// findDeployment returns the stored deployment or a NotFound error.
 func findDeployment(ad *apiData, deploymentID string) (*deploymentRecord, error) {
 	rec, ok := ad.deployments[deploymentID]
 	if !ok {

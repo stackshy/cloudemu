@@ -14,13 +14,12 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // glueSnapshot is the full serialized state of the Glue mock. Every store wraps
-// its driver record in an unexported *xData holding a per-record mutex that
-// json.Marshal cannot see, so the exported driver value (or, for tables and
+// its driver record in an unexported *xData that json.Marshal cannot see, so the exported driver value (or, for tables and
 // schemas, a small promotion struct that also carries their version history) is
 // lifted out of each wrapper keyed by its resource id. The composite keys are
 // opaque strings and survive unchanged. The tag/policy/encryption side-maps are
-// captured under their locks; the scope locks, the per-record mutexes, and the
-// wired *config.Options are intentionally not serialized.
+// captured under their locks; the scope locks and the wired *config.Options
+// are intentionally not serialized.
 type glueSnapshot struct {
 	Databases     map[string]driver.Database              `json:"databases,omitempty"`
 	Tables        map[string]tableDataSnapshot            `json:"tables,omitempty"`
@@ -74,8 +73,8 @@ type schemaDataSnapshot struct {
 	Versions []driver.SchemaVersion `json:"versions,omitempty"`
 }
 
-// snapshotWrapped promotes a store of mutex-guarded *D wrappers to a plain
-// map[id]V, reading each record through get (which locks the record's mutex).
+// snapshotWrapped promotes a store of *D wrappers to a plain map[id]V,
+// reading each record through get.
 func snapshotWrapped[D, V any](s *memstore.Store[*D], get func(*D) V) map[string]V {
 	if s.Len() == 0 {
 		return nil

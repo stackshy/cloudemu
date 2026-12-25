@@ -542,10 +542,10 @@ func TestCreateCacheParameterGroupConcurrentDuplicate(t *testing.T) {
 	assertOneWinner(t, successes, codes, FaultCacheParameterGroupAlreadyExists)
 }
 
-// TestModifyVsResetParameterGroupRace interleaves modifies, resets and reads of
+// TestConcurrentModifyVsResetParameterGroup interleaves modifies, resets and reads of
 // one parameter group. Under -race it proves the overrides map is never
 // written while a reader holds it.
-func TestModifyVsResetParameterGroupRace(t *testing.T) {
+func TestConcurrentModifyVsResetParameterGroup(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 

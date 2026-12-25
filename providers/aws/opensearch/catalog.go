@@ -46,9 +46,7 @@ func (m *Mock) GetCompatibleVersions(_ context.Context, domainName string) (map[
 			return nil, err
 		}
 
-		dd.mu.RLock()
 		src := dd.status.EngineVersion
-		dd.mu.RUnlock()
 
 		return map[string][]string{src: newerThan(all, src)}, nil
 	}

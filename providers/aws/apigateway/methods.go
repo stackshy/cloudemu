@@ -16,57 +16,62 @@ func (m *Mock) PutMethod(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Method
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	if err := validateMethodRequestParams(in.RequestParameters); err != nil {
-		return nil, err
-	}
+		if err := validateMethodRequestParams(in.RequestParameters); err != nil {
+			return err
+		}
 
-	method := normalizeMethod(httpMethod)
-	if !validHTTPMethod(method) {
-		return nil, cerrors.New(cerrors.InvalidArgument, msgInvalidHTTPMethod)
-	}
+		method := normalizeMethod(httpMethod)
+		if !validHTTPMethod(method) {
+			return cerrors.New(cerrors.InvalidArgument, msgInvalidHTTPMethod)
+		}
 
-	if _, exists := res.Methods[method]; exists {
-		return nil, cerrors.New(cerrors.AlreadyExists, msgMethodExists)
-	}
+		if _, exists := res.Methods[method]; exists {
+			return cerrors.New(cerrors.AlreadyExists, msgMethodExists)
+		}
 
-	authType := orDefault(in.AuthorizationType, "NONE")
-	if !validAuthorizationType(authType) {
-		return nil, cerrors.New(cerrors.InvalidArgument, msgAuthorizationType)
-	}
+		authType := orDefault(in.AuthorizationType, "NONE")
+		if !validAuthorizationType(authType) {
+			return cerrors.New(cerrors.InvalidArgument, msgAuthorizationType)
+		}
 
-	if err := checkMethodRefs(ad, authType, &in); err != nil {
-		return nil, err
-	}
+		if err := checkMethodRefs(ad, authType, &in); err != nil {
+			return err
+		}
 
-	mth := &driver.Method{
-		HTTPMethod:          method,
-		AuthorizationType:   authType,
-		APIKeyRequired:      in.APIKeyRequired,
-		OperationName:       in.OperationName,
-		RequestParameters:   copyBoolMap(in.RequestParameters),
-		RequestModels:       copyStrMap(in.RequestModels),
-		AuthorizerID:        in.AuthorizerID,
-		RequestValidatorID:  in.RequestValidatorID,
-		AuthorizationScopes: copyStrSlice(in.AuthorizationScopes),
-	}
-	res.Methods[method] = mth
+		mth := &driver.Method{
+			HTTPMethod:          method,
+			AuthorizationType:   authType,
+			APIKeyRequired:      in.APIKeyRequired,
+			OperationName:       in.OperationName,
+			RequestParameters:   copyBoolMap(in.RequestParameters),
+			RequestModels:       copyStrMap(in.RequestModels),
+			AuthorizerID:        in.AuthorizerID,
+			RequestValidatorID:  in.RequestValidatorID,
+			AuthorizationScopes: copyStrSlice(in.AuthorizationScopes),
+		}
+		res.Methods[method] = mth
 
-	out := copyMethod(mth)
+		out := copyMethod(mth)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // checkMethodRefs validates the authorizer, request validator and models a
 // method names: they must exist in the API, and a CUSTOM or COGNITO_USER_POOLS
-// method needs an authorizer of the matching kind. The caller holds ad.mu.
+// method needs an authorizer of the matching kind.
 func checkMethodRefs(ad *apiData, authType string, in *driver.PutMethodInput) error {
 	if authType == authTypeCustom || authType == authTypeCognito {
 		az, ok := ad.authorizers[in.AuthorizerID]
@@ -95,8 +100,7 @@ func checkModelRefs(ad *apiData, models map[string]string) error {
 }
 
 // checkConnection validates an integration's connection: INTERNET (the default)
-// or a VPC_LINK that exists. Lock order: the caller holds regionMu (read) and then
-// ad.mu, the same order every region-scoped writer uses, so this takes no lock.
+// or a VPC_LINK that exists. The caller holds regionMu (read), so this takes no lock.
 func (m *Mock) checkConnection(ig *driver.Integration) error {
 	switch ig.ConnectionType {
 	case connectionInternet:
@@ -130,22 +134,21 @@ func (m *Mock) DeleteMethod(_ context.Context, restAPIID, resourceID, httpMethod
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+		method := normalizeMethod(httpMethod)
+		if _, ok := res.Methods[method]; !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	method := normalizeMethod(httpMethod)
-	if _, ok := res.Methods[method]; !ok {
-		return cerrors.New(cerrors.NotFound, msgMethodNotFound)
-	}
+		delete(res.Methods, method)
 
-	delete(res.Methods, method)
-
-	return nil
+		return nil
+	})
 }
 
 // PutIntegration wires a method to a backend integration (AWS_PROXY/AWS to a
@@ -162,54 +165,59 @@ func (m *Mock) PutIntegration(
 		return nil, err
 	}
 
-	// regionMu before ad.mu: the VPC link lookup below reads region state.
+	// The VPC link lookup below reads region state.
 	m.regionMu.RLock()
 	defer m.regionMu.RUnlock()
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Integration
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	method := normalizeMethod(httpMethod)
+		method := normalizeMethod(httpMethod)
 
-	mth, ok := res.Methods[method]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgMethodNotFound)
-	}
+		mth, ok := res.Methods[method]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	ig := &driver.Integration{
-		Type:                  in.Type,
-		IntegrationHTTPMethod: in.IntegrationHTTPMethod,
-		URI:                   in.URI,
-		PassthroughBehavior:   orDefault(in.PassthroughBehavior, driver.PassthroughWhenNoMatch),
-		TimeoutInMillis:       orDefaultInt(in.TimeoutInMillis, defaultIntegrationTimeoutMillis),
-		Credentials:           in.Credentials,
-		RequestParameters:     copyStrMap(in.RequestParameters),
-		RequestTemplates:      copyStrMap(in.RequestTemplates),
-		ContentHandling:       in.ContentHandling,
-		CacheNamespace:        orDefault(in.CacheNamespace, resourceID),
-		CacheKeyParameters:    append([]string(nil), in.CacheKeyParameters...),
-		ConnectionType:        orDefault(in.ConnectionType, connectionInternet),
-		ConnectionID:          in.ConnectionID,
-	}
+		ig := &driver.Integration{
+			Type:                  in.Type,
+			IntegrationHTTPMethod: in.IntegrationHTTPMethod,
+			URI:                   in.URI,
+			PassthroughBehavior:   orDefault(in.PassthroughBehavior, driver.PassthroughWhenNoMatch),
+			TimeoutInMillis:       orDefaultInt(in.TimeoutInMillis, defaultIntegrationTimeoutMillis),
+			Credentials:           in.Credentials,
+			RequestParameters:     copyStrMap(in.RequestParameters),
+			RequestTemplates:      copyStrMap(in.RequestTemplates),
+			ContentHandling:       in.ContentHandling,
+			CacheNamespace:        orDefault(in.CacheNamespace, resourceID),
+			CacheKeyParameters:    append([]string(nil), in.CacheKeyParameters...),
+			ConnectionType:        orDefault(in.ConnectionType, connectionInternet),
+			ConnectionID:          in.ConnectionID,
+		}
 
-	if err := m.checkConnection(ig); err != nil {
-		return nil, err
-	}
+		if err := m.checkConnection(ig); err != nil {
+			return err
+		}
 
-	if err := validateIntegrationSettings(ig, mth.RequestParameters); err != nil {
-		return nil, err
-	}
+		if err := validateIntegrationSettings(ig, mth.RequestParameters); err != nil {
+			return err
+		}
 
-	mth.Integration = ig
+		mth.Integration = ig
 
-	out := copyIntegration(ig)
+		out := copyIntegration(ig)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // GetIntegration returns a method's integration.
@@ -233,28 +241,27 @@ func (m *Mock) DeleteIntegration(_ context.Context, restAPIID, resourceID, httpM
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+		method := normalizeMethod(httpMethod)
 
-	method := normalizeMethod(httpMethod)
+		mth, ok := res.Methods[method]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	mth, ok := res.Methods[method]
-	if !ok {
-		return cerrors.New(cerrors.NotFound, msgMethodNotFound)
-	}
+		if mth.Integration == nil {
+			return cerrors.New(cerrors.NotFound, msgIntegrationNotFound)
+		}
 
-	if mth.Integration == nil {
-		return cerrors.New(cerrors.NotFound, msgIntegrationNotFound)
-	}
+		mth.Integration = nil
 
-	mth.Integration = nil
-
-	return nil
+		return nil
+	})
 }
 
 // lookupMethod resolves a method and returns a deep copy safe to use after the
@@ -264,9 +271,6 @@ func (m *Mock) lookupMethod(restAPIID, resourceID, httpMethod string) (*driver.M
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	res, ok := ad.resources[resourceID]
 	if !ok {
@@ -283,8 +287,7 @@ func (m *Mock) lookupMethod(restAPIID, resourceID, httpMethod string) (*driver.M
 	return &out, nil
 }
 
-// methodUsing reports whether any method of the API satisfies pred. The caller
-// holds ad.mu.
+// methodUsing reports whether any method of the API satisfies pred.
 func methodUsing(ad *apiData, pred func(*driver.Method) bool) bool {
 	for _, res := range ad.resources {
 		for _, mth := range res.Methods {

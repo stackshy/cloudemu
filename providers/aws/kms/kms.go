@@ -29,7 +29,8 @@ const (
 )
 
 // keyData is the full server-side state of a key: its public metadata plus the
-// secret material and settings never exposed in KeyMetadata.
+// secret material and settings never exposed in KeyMetadata. A stored key is
+// never edited in place: writers go through mutateKey, which edits a clone.
 type keyData struct {
 	meta driver.KeyMetadata
 	tags map[string]string
@@ -40,7 +41,8 @@ type keyData struct {
 	// blob names, so ciphertext created before a rotation still decrypts.
 	// Asymmetric keys keep their parsed private key in privKey instead.
 	materials [][]byte
-	privKey   crypto.PrivateKey
+	// privKey is replaced whole, never edited.
+	privKey crypto.PrivateKey //clonegen:share
 
 	// policies maps a policy name (only "default") to its policy document.
 	policies map[string]string
@@ -53,10 +55,8 @@ type keyData struct {
 
 	// Import state (EXTERNAL-origin keys): the wrapping key pair and token
 	// minted by GetParametersForImport, used to unwrap ImportKeyMaterial.
-	importWrappingKey *rsa.PrivateKey
+	importWrappingKey *rsa.PrivateKey //clonegen:share
 	importToken       []byte
-
-	mu sync.RWMutex
 }
 
 // currentMaterial returns the newest symmetric/HMAC key version, or nil when

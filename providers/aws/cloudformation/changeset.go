@@ -82,7 +82,7 @@ func (m *Mock) CreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput
 	}
 
 	var (
-		sd  *stackData
+		sd  *stackRef
 		rec *changeSetRecord
 		err error
 	)
@@ -122,9 +122,6 @@ func (m *Mock) retriedChangeSet(in *cfn.CreateChangeSetInput) *cfn.ChangeSet {
 	if rec == nil {
 		return nil
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	if rec.ClientToken != in.ClientToken {
 		return nil
@@ -196,16 +193,16 @@ func validChangeSetName(name string) bool {
 
 // planCreateChangeSet plans a CREATE change set. It joins a stack already in
 // REVIEW_IN_PROGRESS, or makes one once the template checks out.
-func (m *Mock) planCreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput) (*stackData, *changeSetRecord, error) {
-	sd, err := m.reviewStack(in)
+func (m *Mock) planCreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput) (*stackRef, *changeSetRecord, error) {
+	review, err := m.reviewStack(in)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	if sd != nil {
-		name, stackID := sd.identity()
+	if review != nil {
+		sd := m.ref(review)
 
-		rec, perr := m.planNewStack(ctx, in, name, stackID)
+		rec, perr := m.planNewStack(ctx, in, sd.name, sd.id)
 
 		return sd, rec, perr
 	}
@@ -221,7 +218,7 @@ func (m *Mock) planCreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetI
 		return nil, nil, lerr
 	}
 
-	sd = &stackData{
+	created := &stackData{
 		resolved:  map[string]cfn.ResolvedResource{},
 		deleteIDs: map[string]string{},
 		props:     map[string]map[string]any{},
@@ -230,10 +227,11 @@ func (m *Mock) planCreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetI
 		},
 	}
 
-	if !m.claimStackSlot(name, sd) {
+	if !m.claimStackSlot(name, created) {
 		return nil, nil, cerrors.Newf(cerrors.InvalidArgument, msgStackExists, name, in.ChangeSetName)
 	}
 
+	sd := m.ref(created)
 	m.emitStackEvent(sd, cfn.StatusReviewInProgress, reasonUserInitiated)
 
 	return sd, rec, nil
@@ -243,12 +241,12 @@ func (m *Mock) planCreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetI
 // joins, or nil when the name is free.
 func (m *Mock) reviewStack(in *cfn.CreateChangeSetInput) (*stackData, error) {
 	sd, byID, found := m.findStack(in.StackName)
-	if found && sd.status() == cfn.StatusDeleteComplete {
+	if found && sd.stack.Status == cfn.StatusDeleteComplete {
 		found = false
 	}
 
 	switch {
-	case found && sd.status() != cfn.StatusReviewInProgress:
+	case found && sd.stack.Status != cfn.StatusReviewInProgress:
 		return nil, cerrors.Newf(cerrors.InvalidArgument, msgStackExists, in.StackName, in.ChangeSetName)
 	case !found && byID:
 		return nil, cerrors.Newf(cerrors.InvalidArgument, msgStackMissing, in.StackName)
@@ -302,15 +300,17 @@ func (m *Mock) planNewStack(ctx context.Context, in *cfn.CreateChangeSetInput, n
 
 // planUpdateChangeSet plans an UPDATE change set with the same planner
 // UpdateStack uses.
-func (m *Mock) planUpdateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput) (*stackData, *changeSetRecord, error) {
-	sd, _, ok := m.findStack(in.StackName)
-	if !ok || sd.status() == cfn.StatusDeleteComplete {
+func (m *Mock) planUpdateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput) (*stackRef, *changeSetRecord, error) {
+	live, err := m.activeStack(in.StackName)
+	if err != nil {
 		return nil, nil, cerrors.Newf(cerrors.InvalidArgument, msgStackMissing, in.StackName)
 	}
 
-	if err := checkUpdatable(sd); err != nil {
-		return nil, nil, err
+	if uerr := checkUpdatable(live); uerr != nil {
+		return nil, nil, uerr
 	}
+
+	sd := m.ref(live)
 
 	uin := &cfn.UpdateStackInput{
 		StackName: in.StackName, TemplateBody: in.TemplateBody, TemplateURL: in.TemplateURL,
@@ -323,16 +323,15 @@ func (m *Mock) planUpdateChangeSet(ctx context.Context, in *cfn.CreateChangeSetI
 		return nil, nil, err
 	}
 
-	name, id := sd.identity()
-	rec := m.newRecord(in, name, id, plan.body, plan.params)
+	rec := m.newRecord(in, sd.name, sd.id, plan.body, plan.params)
 	rec.ChangeSet.NotificationARNs = plan.notificationARNs
 
 	rec.ChangeSet.Tags = in.Tags
 	if in.Tags == nil {
-		rec.ChangeSet.Tags = sd.snapshotStack().Tags
+		rec.ChangeSet.Tags = maps.Clone(sd.read().stack.Tags)
 	}
 
-	if m.noChanges(sd, plan, uin) {
+	if m.noChanges(sd.read(), plan, uin) {
 		rec.ChangeSet.Status = cfn.ChangeSetStatusFailed
 		rec.ChangeSet.StatusReason = msgNoChanges
 		rec.ChangeSet.ExecutionStatus = cfn.ExecutionUnavailable
@@ -340,7 +339,7 @@ func (m *Mock) planUpdateChangeSet(ctx context.Context, in *cfn.CreateChangeSetI
 		return sd, rec, nil
 	}
 
-	rec.ChangeSet.Changes = m.planChanges(sd, plan)
+	rec.ChangeSet.Changes = m.planChanges(sd.read(), plan)
 
 	return sd, rec, nil
 }
@@ -362,13 +361,11 @@ func (m *Mock) newRecord(in *cfn.CreateChangeSetInput, stackName, stackID, body 
 
 // planChanges lists what an update plan does to the stack's resources.
 func (m *Mock) planChanges(sd *stackData, plan *updatePlan) []cfn.ResourceChange {
-	sd.mu.RLock()
 	live := make(map[string]cfn.LiveResource, len(sd.resolved))
 
 	for id, rr := range sd.resolved {
 		live[id] = cfn.LiveResource{PhysicalID: rr.RefValue, Props: sd.props[id]}
 	}
-	sd.mu.RUnlock()
 
 	for id, lr := range live {
 		lr.Type = sd.rowType(id)
@@ -408,35 +405,36 @@ func resolvableProps(t *cfn.Template, res *cfn.Resolver) map[string]map[string]a
 
 // addChangeSet stores a change set, refusing a duplicate name and a stack
 // that no longer accepts one of its type.
-func (sd *stackData) addChangeSet(rec *changeSetRecord) error {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
+func (sd *stackRef) addChangeSet(rec *changeSetRecord) error {
 	cs := &rec.ChangeSet
 
-	if slices.ContainsFunc(sd.changeSets, func(r *changeSetRecord) bool { return r.ChangeSet.Name == cs.Name }) {
-		return cfn.NewException(cfn.ExceptionAlreadyExists, cerrors.Newf(cerrors.AlreadyExists, msgChangeSetExists, cs.Name))
-	}
+	return sd.tryEdit(func(cur *stackData) error {
+		if cur.changeSet(func(other *cfn.ChangeSet) bool { return other.Name == cs.Name }) != nil {
+			return cfn.NewException(cfn.ExceptionAlreadyExists, cerrors.Newf(cerrors.AlreadyExists, msgChangeSetExists, cs.Name))
+		}
 
-	review := sd.stack.Status == cfn.StatusReviewInProgress
+		review := cur.stack.Status == cfn.StatusReviewInProgress
 
-	switch {
-	case cs.Type == cfn.ChangeSetTypeCreate && !review:
-		return cerrors.Newf(cerrors.InvalidArgument, msgStackExists, cs.StackName, cs.Name)
-	case cs.Type != cfn.ChangeSetTypeCreate && !updatableStatus(sd.stack.Status):
-		return cerrors.Newf(cerrors.InvalidArgument, msgStackCannotUpdate, sd.stack.ID, sd.stack.Status)
-	}
+		switch {
+		case cs.Type == cfn.ChangeSetTypeCreate && !review:
+			return cerrors.Newf(cerrors.InvalidArgument, msgStackExists, cs.StackName, cs.Name)
+		case cs.Type != cfn.ChangeSetTypeCreate && !updatableStatus(cur.stack.Status):
+			return cerrors.Newf(cerrors.InvalidArgument, msgStackCannotUpdate, cur.stack.ID, cur.stack.Status)
+		}
 
-	sd.changeSets = append(sd.changeSets, rec)
+		cur.changeSets = append(cur.changeSets, rec)
 
-	return nil
+		return nil
+	})
+}
+
+func changeSetNotFound(nameOrID string) error {
+	return cfn.NewException(cfn.ExceptionChangeSetNotFound,
+		cerrors.Newf(cerrors.NotFound, msgChangeSetNotFound, nameOrID))
 }
 
 // lookupChangeSet finds a change set by ARN, or by name within stackName.
 func (m *Mock) lookupChangeSet(nameOrID, stackName string) (*stackData, *changeSetRecord, error) {
-	notFound := cfn.NewException(cfn.ExceptionChangeSetNotFound,
-		cerrors.Newf(cerrors.NotFound, msgChangeSetNotFound, nameOrID))
-
 	if strings.HasPrefix(nameOrID, "arn:") {
 		for _, sd := range m.sortedStacks() {
 			if rec := sd.changeSet(func(cs *cfn.ChangeSet) bool { return cs.ID == nameOrID }); rec != nil {
@@ -444,7 +442,7 @@ func (m *Mock) lookupChangeSet(nameOrID, stackName string) (*stackData, *changeS
 			}
 		}
 
-		return nil, nil, notFound
+		return nil, nil, changeSetNotFound(nameOrID)
 	}
 
 	if stackName == "" {
@@ -453,21 +451,22 @@ func (m *Mock) lookupChangeSet(nameOrID, stackName string) (*stackData, *changeS
 
 	sd, _, ok := m.findStack(stackName)
 	if !ok {
-		return nil, nil, notFound
+		return nil, nil, changeSetNotFound(nameOrID)
 	}
 
 	rec := sd.changeSet(func(cs *cfn.ChangeSet) bool { return cs.Name == nameOrID })
 	if rec == nil {
-		return nil, nil, notFound
+		return nil, nil, changeSetNotFound(nameOrID)
 	}
 
 	return sd, rec, nil
 }
 
-func (sd *stackData) changeSet(match func(*cfn.ChangeSet) bool) *changeSetRecord {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
+func (sd *stackData) changeSetByID(id string) *changeSetRecord {
+	return sd.changeSet(func(cs *cfn.ChangeSet) bool { return cs.ID == id })
+}
 
+func (sd *stackData) changeSet(match func(*cfn.ChangeSet) bool) *changeSetRecord {
 	for _, rec := range sd.changeSets {
 		if match(&rec.ChangeSet) {
 			return rec
@@ -479,10 +478,7 @@ func (sd *stackData) changeSet(match func(*cfn.ChangeSet) bool) *changeSetRecord
 
 // view returns a copy of a change set for a reader, with NoEcho parameter
 // values masked.
-func (sd *stackData) view(rec *changeSetRecord) cfn.ChangeSet {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
+func (rec *changeSetRecord) view() cfn.ChangeSet {
 	cs := rec.ChangeSet
 	cs.Parameters = maskParameters(cs.Parameters)
 	cs.Tags = maps.Clone(cs.Tags)
@@ -498,12 +494,12 @@ func (sd *stackData) view(rec *changeSetRecord) cfn.ChangeSet {
 func (m *Mock) DescribeChangeSet(ctx context.Context, in *cfn.DescribeChangeSetInput) (*cfn.ChangeSet, error) {
 	m.settle(ctx)
 
-	sd, rec, err := m.lookupChangeSet(in.ChangeSetName, in.StackName)
+	_, rec, err := m.lookupChangeSet(in.ChangeSetName, in.StackName)
 	if err != nil {
 		return nil, err
 	}
 
-	cs := sd.view(rec)
+	cs := rec.view()
 
 	if !in.IncludePropertyValues {
 		for i := range cs.Changes {
@@ -569,7 +565,6 @@ func (m *Mock) ListChangeSets(ctx context.Context, in *cfn.ListChangeSetsInput) 
 		return nil, err
 	}
 
-	sd.mu.RLock()
 	all := make([]cfn.ChangeSet, 0, len(sd.changeSets))
 
 	for _, rec := range sd.changeSets {
@@ -577,7 +572,6 @@ func (m *Mock) ListChangeSets(ctx context.Context, in *cfn.ListChangeSetsInput) 
 		cs.Parameters, cs.Tags, cs.Capabilities, cs.NotificationARNs, cs.Changes = nil, nil, nil, nil, nil
 		all = append(all, cs)
 	}
-	sd.mu.RUnlock()
 
 	page, err := pagination.Paginate(all, in.NextToken, changeSetsPageSize)
 	if err != nil {
@@ -593,22 +587,27 @@ func (m *Mock) ListChangeSets(ctx context.Context, in *cfn.ListChangeSetsInput) 
 func (m *Mock) ExecuteChangeSet(ctx context.Context, in *cfn.ExecuteChangeSetInput) error {
 	m.settle(ctx)
 
-	sd, rec, err := m.lookupChangeSet(in.ChangeSetName, in.StackName)
+	found, rec, err := m.lookupChangeSet(in.ChangeSetName, in.StackName)
 	if err != nil {
 		return err
 	}
 
-	if _, terr := sd.checkToken(in.ClientRequestToken, actionExecuteChangeSet); terr != nil {
+	if _, terr := found.checkToken(in.ClientRequestToken, actionExecuteChangeSet); terr != nil {
 		return terr
 	}
 
-	sd.opMu.Lock()
-	defer sd.opMu.Unlock()
+	sd := m.ref(found)
 
-	sd.mu.RLock()
+	unlock := sd.lockOp()
+	defer unlock()
+
+	// Another operation may have run it or deleted it until now.
+	if rec = sd.read().changeSetByID(rec.ChangeSet.ID); rec == nil {
+		return changeSetNotFound(in.ChangeSetName)
+	}
+
 	retried := in.ClientRequestToken != "" && rec.ExecuteToken == in.ClientRequestToken
 	err = executable(rec)
-	sd.mu.RUnlock()
 
 	if retried {
 		return nil
@@ -643,8 +642,7 @@ type execution struct {
 	retainExceptOnCreate bool
 }
 
-// executable rejects a change set that cannot run. The caller holds the
-// stack lock.
+// executable rejects a change set that cannot run.
 func executable(rec *changeSetRecord) error {
 	cs := &rec.ChangeSet
 
@@ -676,7 +674,7 @@ func failureMode(onStackFailure string, disableRollback *bool) (string, error) {
 }
 
 // executeCreate creates the resources of a REVIEW_IN_PROGRESS stack.
-func (m *Mock) executeCreate(ctx context.Context, sd *stackData, run *execution) error {
+func (m *Mock) executeCreate(ctx context.Context, sd *stackRef, run *execution) error {
 	rec := run.rec
 
 	t, err := cfn.ParseTemplate(rec.Template)
@@ -684,8 +682,7 @@ func (m *Mock) executeCreate(ctx context.Context, sd *stackData, run *execution)
 		return err
 	}
 
-	name, id := sd.identity()
-	res := m.newResolver(name, id, paramValuesFrom(rec.ChangeSet.Parameters), rec.NotificationARNs)
+	res := m.newResolver(sd.name, sd.id, paramValuesFrom(rec.ChangeSet.Parameters), rec.NotificationARNs)
 
 	effective, err := res.Prepare(t)
 	if err != nil {
@@ -713,11 +710,10 @@ func (m *Mock) executeCreate(ctx context.Context, sd *stackData, run *execution)
 }
 
 // executeUpdate applies an UPDATE change set through the UpdateStack path.
-func (m *Mock) executeUpdate(ctx context.Context, sd *stackData, run *execution) error {
+func (m *Mock) executeUpdate(ctx context.Context, sd *stackRef, run *execution) error {
 	rec := run.rec
-	name, _ := sd.identity()
 	in := &cfn.UpdateStackInput{
-		StackName: name, TemplateBody: rec.Template, Parameters: rec.ChangeSet.Parameters,
+		StackName: sd.name, TemplateBody: rec.Template, Parameters: rec.ChangeSet.Parameters,
 		Tags: rec.Tags, Capabilities: rec.Capabilities, NotificationARNs: rec.NotificationARNs,
 	}
 
@@ -739,75 +735,75 @@ func (m *Mock) executeUpdate(ctx context.Context, sd *stackData, run *execution)
 // checks the change set and the stack status, deletes the stack's other
 // change sets, applies setup to the stack and moves it to status.
 func (m *Mock) beginExecute(
-	sd *stackData, run *execution, allowed func(string) bool, status string, setup func(*cfn.Stack),
+	sd *stackRef, run *execution, allowed func(string) bool, status string, setup func(*cfn.Stack),
 ) error {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return sd.tryEdit(func(cur *stackData) error {
+		rec := cur.changeSetByID(run.rec.ChangeSet.ID)
+		if rec == nil {
+			return changeSetNotFound(run.rec.ChangeSet.ID)
+		}
 
-	rec := run.rec
+		if err := executable(rec); err != nil {
+			return err
+		}
 
-	if err := executable(rec); err != nil {
-		return err
-	}
+		if !allowed(cur.stack.Status) || cur.pending != nil {
+			return cerrors.Newf(cerrors.InvalidArgument, msgStackCannotUpdate, cur.stack.ID, cur.stack.Status)
+		}
 
-	if !allowed(sd.stack.Status) || sd.pending != nil || sd.busy {
-		return cerrors.Newf(cerrors.InvalidArgument, msgStackCannotUpdate, sd.stack.ID, sd.stack.Status)
-	}
+		cur.recordToken(run.token, actionExecuteChangeSet)
+		m.startCursor(cur)
 
-	sd.recordToken(run.token, actionExecuteChangeSet)
-	m.startCursor(sd)
+		rec.ChangeSet.ExecutionStatus = cfn.ExecutionInProgress
+		rec.ExecuteToken = run.token
+		cur.changeSets = []*changeSetRecord{rec}
 
-	rec.ChangeSet.ExecutionStatus = cfn.ExecutionInProgress
-	rec.ExecuteToken = run.token
-	sd.changeSets = []*changeSetRecord{rec}
+		if setup != nil {
+			setup(&cur.stack)
+		}
 
-	if setup != nil {
-		setup(&sd.stack)
-	}
+		cur.stack.ChangeSetID = rec.ChangeSet.ID
+		cur.stack.DisableRollback = run.onFailure == cfn.OnStackFailureDoNothing
+		cur.stack.RetainExceptOnCreate = run.retainExceptOnCreate
+		cur.stack.Status = status
+		cur.stack.StatusReason = reasonUserInitiated
+		cur.stack.Events = append(cur.stack.Events,
+			m.event(cur, cur.stack.Name, cur.stack.ID, stackResourceType, status, reasonUserInitiated))
 
-	sd.stack.ChangeSetID = rec.ChangeSet.ID
-	sd.stack.DisableRollback = run.onFailure == cfn.OnStackFailureDoNothing
-	sd.stack.RetainExceptOnCreate = run.retainExceptOnCreate
-	sd.stack.Status = status
-	sd.stack.StatusReason = reasonUserInitiated
-	sd.stack.Events = append(sd.stack.Events,
-		m.event(sd, sd.stack.Name, sd.stack.ID, stackResourceType, status, reasonUserInitiated))
-
-	return nil
+		return nil
+	})
 }
 
 // finishChangeSet records how the execution of change set id ended. An
 // operation that no change set started passes "".
-func (sd *stackData) finishChangeSet(id string, ok bool) {
+func (sd *stackRef) finishChangeSet(id string, ok bool) {
 	if id == "" {
 		return
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	sd.edit(func(cur *stackData) {
+		for _, rec := range cur.changeSets {
+			if rec.ChangeSet.ID != id {
+				continue
+			}
 
-	for _, rec := range sd.changeSets {
-		if rec.ChangeSet.ID != id {
-			continue
+			rec.ChangeSet.ExecutionStatus = cfn.ExecutionComplete
+			if !ok {
+				rec.ChangeSet.ExecutionStatus = cfn.ExecutionFailed
+			}
 		}
-
-		rec.ChangeSet.ExecutionStatus = cfn.ExecutionComplete
-		if !ok {
-			rec.ChangeSet.ExecutionStatus = cfn.ExecutionFailed
-		}
-	}
+	})
 }
 
 // obsoleteChangeSets marks the change sets an update made outdated.
-func (sd *stackData) obsoleteChangeSets() {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	for _, rec := range sd.changeSets {
-		if rec.ChangeSet.ExecutionStatus == cfn.ExecutionAvailable {
-			rec.ChangeSet.ExecutionStatus = cfn.ExecutionObsolete
+func (sd *stackRef) obsoleteChangeSets() {
+	sd.edit(func(cur *stackData) {
+		for _, rec := range cur.changeSets {
+			if rec.ChangeSet.ExecutionStatus == cfn.ExecutionAvailable {
+				rec.ChangeSet.ExecutionStatus = cfn.ExecutionObsolete
+			}
 		}
-	}
+	})
 }
 
 // DeleteChangeSet deletes a change set that is not executing. A stack in
@@ -833,15 +829,16 @@ func (m *Mock) DeleteChangeSet(ctx context.Context, in *cfn.DeleteChangeSetInput
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	id := rec.ChangeSet.ID
 
-	if cs := &rec.ChangeSet; cs.ExecutionStatus == cfn.ExecutionInProgress {
-		return cfn.NewException(cfn.ExceptionInvalidChangeSetStatus,
-			cerrors.Newf(cerrors.FailedPrecondition, msgCannotDelete, cs.ID, cs.ExecutionStatus))
-	}
+	return m.ref(sd).tryEdit(func(cur *stackData) error {
+		if r := cur.changeSetByID(id); r != nil && r.ChangeSet.ExecutionStatus == cfn.ExecutionInProgress {
+			return cfn.NewException(cfn.ExceptionInvalidChangeSetStatus,
+				cerrors.Newf(cerrors.FailedPrecondition, msgCannotDelete, id, r.ChangeSet.ExecutionStatus))
+		}
 
-	sd.changeSets = slices.DeleteFunc(sd.changeSets, func(r *changeSetRecord) bool { return r == rec })
+		cur.changeSets = slices.DeleteFunc(cur.changeSets, func(r *changeSetRecord) bool { return r.ChangeSet.ID == id })
 
-	return nil
+		return nil
+	})
 }

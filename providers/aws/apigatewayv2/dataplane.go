@@ -104,9 +104,6 @@ func detailedMetrics(st *driver.Stage) bool {
 }
 
 func apiCors(ad *apiData) *driver.Cors {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	return copyCors(ad.api.CorsConfiguration)
 }
 
@@ -117,9 +114,6 @@ func preflightResponse(c *driver.Cors, in *driver.InvokeInput) *driver.InvokeOut
 // resolveTarget selects the stage and route under the API's read lock. A nil
 // target with a response means the request ended before the integration.
 func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.InvokeOutput) {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	notFound := messageResponse(http.StatusNotFound, "Not Found")
 
 	st, stageName, path := pickStage(ad.stages, in)

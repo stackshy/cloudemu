@@ -325,9 +325,7 @@ func TestDeleteAndReplicateAreAtomic(t *testing.T) {
 				"force=%v: both DeleteSecret and ReplicateSecretToRegions succeeded", force)
 
 			if sd, ok := m.secrets.Get("s"); ok {
-				sd.mu.RLock()
 				bad := !sd.deletedAt.IsZero() && len(sd.info.ReplicationStatus) > 0
-				sd.mu.RUnlock()
 				require.False(t, bad, "secret is scheduled for deletion and replicated")
 			}
 		}

@@ -78,9 +78,6 @@ func (m *Mock) checkPlanStage(st driver.UsagePlanStage) error {
 		return err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	if _, ok := ad.stages[st.Stage]; !ok {
 		return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", st.Stage)
 	}

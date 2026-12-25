@@ -2,57 +2,48 @@ package wafv2
 
 import (
 	"context"
-	"sync"
 )
 
-// tagTarget adapts a stored resource to a uniform tag mutation surface: a lock,
-// a pointer to its tag map, and its ARN.
+// tagTarget adapts a stored resource to a uniform tag surface: its current
+// tags (shared, read-only) and an edit that changes the tags on a clone.
 type tagTarget struct {
-	mu   *sync.RWMutex
-	tags *map[string]string
+	tags map[string]string
+	edit func(fn func(tags *map[string]string) error) error
 }
 
 // findTagTarget locates the resource identified by arn across every store and
-// returns a handle for mutating its tags. The second return is false when no
-// resource has that ARN.
+// returns a handle for its tags. The second return is false when no resource
+// has that ARN.
 func (m *Mock) findTagTarget(arn string) (tagTarget, bool) {
 	for _, wd := range m.webACLs.All() {
-		wd.mu.RLock()
-		match := wd.acl.ARN == arn
-		wd.mu.RUnlock()
-
-		if match {
-			return tagTarget{mu: &wd.mu, tags: &wd.acl.Tags}, true
+		if wd.acl.ARN == arn {
+			return tagTarget{tags: wd.acl.Tags, edit: func(fn func(*map[string]string) error) error {
+				return m.editWebACL(wd, func(cur *webACLData) error { return fn(&cur.acl.Tags) })
+			}}, true
 		}
 	}
 
 	for _, sd := range m.ipSets.All() {
-		sd.mu.RLock()
-		match := sd.set.ARN == arn
-		sd.mu.RUnlock()
-
-		if match {
-			return tagTarget{mu: &sd.mu, tags: &sd.set.Tags}, true
+		if sd.set.ARN == arn {
+			return tagTarget{tags: sd.set.Tags, edit: func(fn func(*map[string]string) error) error {
+				return m.editIPSet(sd, func(cur *ipSetData) error { return fn(&cur.set.Tags) })
+			}}, true
 		}
 	}
 
 	for _, gd := range m.ruleGrps.All() {
-		gd.mu.RLock()
-		match := gd.grp.ARN == arn
-		gd.mu.RUnlock()
-
-		if match {
-			return tagTarget{mu: &gd.mu, tags: &gd.grp.Tags}, true
+		if gd.grp.ARN == arn {
+			return tagTarget{tags: gd.grp.Tags, edit: func(fn func(*map[string]string) error) error {
+				return m.editRuleGroup(gd, func(cur *ruleGroupData) error { return fn(&cur.grp.Tags) })
+			}}, true
 		}
 	}
 
 	for _, rd := range m.regexes.All() {
-		rd.mu.RLock()
-		match := rd.set.ARN == arn
-		rd.mu.RUnlock()
-
-		if match {
-			return tagTarget{mu: &rd.mu, tags: &rd.set.Tags}, true
+		if rd.set.ARN == arn {
+			return tagTarget{tags: rd.set.Tags, edit: func(fn func(*map[string]string) error) error {
+				return m.editRegexSet(rd, func(cur *regexSetData) error { return fn(&cur.set.Tags) })
+			}}, true
 		}
 	}
 
@@ -66,22 +57,21 @@ func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string
 		return nonexistent("resource %q not found", arn)
 	}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	return t.edit(func(cur *map[string]string) error {
+		if *cur == nil {
+			*cur = map[string]string{}
+		}
 
-	if *t.tags == nil {
-		*t.tags = map[string]string{}
-	}
+		if len(*cur)+len(tags) > maxTags {
+			return invalidParameter("a resource may have at most %d tags", maxTags)
+		}
 
-	if len(*t.tags)+len(tags) > maxTags {
-		return invalidParameter("a resource may have at most %d tags", maxTags)
-	}
+		for k, v := range tags {
+			(*cur)[k] = v
+		}
 
-	for k, v := range tags {
-		(*t.tags)[k] = v
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // UntagResource removes tags by key from a WAFv2 resource.
@@ -91,14 +81,13 @@ func (m *Mock) UntagResource(_ context.Context, arn string, tagKeys []string) er
 		return nonexistent("resource %q not found", arn)
 	}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	return t.edit(func(cur *map[string]string) error {
+		for _, k := range tagKeys {
+			delete(*cur, k)
+		}
 
-	for _, k := range tagKeys {
-		delete(*t.tags, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // ListTagsForResource returns a copy of a WAFv2 resource's tags.
@@ -110,8 +99,5 @@ func (m *Mock) ListTagsForResource(
 		return "", nil, nonexistent("resource %q not found", arn)
 	}
 
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-
-	return arn, copyTags(*t.tags), nil
+	return arn, copyTags(t.tags), nil
 }

@@ -12,7 +12,7 @@ import (
 )
 
 // Writers and readers of alarm state run at once. Run with -race.
-func TestAlarmEvaluationConcurrency(t *testing.T) {
+func TestConcurrentAlarmEvaluation(t *testing.T) {
 	ctx := context.Background()
 	m, fc, _ := newClockMock()
 

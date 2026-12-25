@@ -48,21 +48,26 @@ func (m *Mock) CreateModel(_ context.Context, apiID string, in *driver.CreateMod
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Model
 
-	if err := webSocketOnly(ad, "Models"); err != nil {
-		return nil, err
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		if err := webSocketOnly(ad, "Models"); err != nil {
+			return err
+		}
 
-	if modelNameTaken(ad, md.Name, "") {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Model name already exists: %s", md.Name)
-	}
+		if modelNameTaken(ad, md.Name, "") {
+			return cerrors.Newf(cerrors.AlreadyExists, "Model name already exists: %s", md.Name)
+		}
 
-	ad.models[md.ModelID] = md
-	out := *md
+		ad.models[md.ModelID] = md
+		out := *md
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 func modelNameTaken(ad *apiData, name, except string) bool {
@@ -315,9 +320,6 @@ func (m *Mock) GetModel(_ context.Context, apiID, modelID string) (*driver.Model
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	md, err := findModel(ad, modelID)
 	if err != nil {
 		return nil, err
@@ -342,32 +344,37 @@ func (m *Mock) UpdateModel(_ context.Context, apiID, modelID string, in *driver.
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Model
 
-	md, err := findModel(ad, modelID)
-	if err != nil {
-		return nil, err
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		md, err := findModel(ad, modelID)
+		if err != nil {
+			return err
+		}
 
-	next := *md
-	setString(&next.Name, in.Name)
-	setString(&next.ContentType, in.ContentType)
-	setString(&next.Description, in.Description)
-	setString(&next.Schema, in.Schema)
+		next := *md
+		setString(&next.Name, in.Name)
+		setString(&next.ContentType, in.ContentType)
+		setString(&next.Description, in.Description)
+		setString(&next.Schema, in.Schema)
 
-	if err := validateModel(&next); err != nil {
-		return nil, err
-	}
+		if err := validateModel(&next); err != nil {
+			return err
+		}
 
-	if modelNameTaken(ad, next.Name, modelID) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Model name already exists: %s", next.Name)
-	}
+		if modelNameTaken(ad, next.Name, modelID) {
+			return cerrors.Newf(cerrors.AlreadyExists, "Model name already exists: %s", next.Name)
+		}
 
-	*md = next
-	out := next
+		*md = next
+		out := next
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteModel removes a model.
@@ -377,16 +384,15 @@ func (m *Mock) DeleteModel(_ context.Context, apiID, modelID string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, err := findModel(ad, modelID); err != nil {
+			return err
+		}
 
-	if _, err := findModel(ad, modelID); err != nil {
-		return err
-	}
+		delete(ad.models, modelID)
 
-	delete(ad.models, modelID)
-
-	return nil
+		return nil
+	})
 }
 
 // GetModelTemplate returns the Velocity mapping template that renders a payload

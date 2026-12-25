@@ -26,23 +26,28 @@ func (m *Mock) CreateFunction(_ context.Context, in *driver.FunctionInput) (*dri
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Function
 
-	if cerr := checkFunction(ad, in, ""); cerr != nil {
-		return nil, cerr
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		if cerr := checkFunction(ad, in, ""); cerr != nil {
+			return cerr
+		}
 
-	id, err := newAPIID()
-	if err != nil {
-		return nil, err
-	}
+		id, err := newAPIID()
+		if err != nil {
+			return err
+		}
 
-	f := m.newFunction(in, id)
-	ad.functions[id] = f
-	out := copyFunction(&f)
+		f := m.newFunction(in, id)
+		ad.functions[id] = f
+		out := copyFunction(&f)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // GetFunction returns one function.
@@ -51,9 +56,6 @@ func (m *Mock) GetFunction(_ context.Context, apiID, functionID string) (*driver
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	f, ok := ad.functions[functionID]
 	if !ok {
@@ -72,22 +74,27 @@ func (m *Mock) UpdateFunction(_ context.Context, in *driver.FunctionInput) (*dri
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Function
 
-	if _, ok := ad.functions[in.FunctionID]; !ok {
-		return nil, notFound("Function %s not found", in.FunctionID)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.functions[in.FunctionID]; !ok {
+			return notFound("Function %s not found", in.FunctionID)
+		}
 
-	if cerr := checkFunction(ad, in, in.FunctionID); cerr != nil {
-		return nil, cerr
-	}
+		if cerr := checkFunction(ad, in, in.FunctionID); cerr != nil {
+			return cerr
+		}
 
-	f := m.newFunction(in, in.FunctionID)
-	ad.functions[in.FunctionID] = f
-	out := copyFunction(&f)
+		f := m.newFunction(in, in.FunctionID)
+		ad.functions[in.FunctionID] = f
+		out := copyFunction(&f)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteFunction removes a function that no pipeline resolver references.
@@ -97,23 +104,22 @@ func (m *Mock) DeleteFunction(_ context.Context, apiID, functionID string) error
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	if _, ok := ad.functions[functionID]; !ok {
-		return notFound("Function %s not found", functionID)
-	}
-
-	for k := range ad.resolvers {
-		r := ad.resolvers[k]
-		if usesFunction(&r, functionID) {
-			return concurrentModification("Function %s is in use by resolver %s", functionID, k)
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.functions[functionID]; !ok {
+			return notFound("Function %s not found", functionID)
 		}
-	}
 
-	delete(ad.functions, functionID)
+		for k := range ad.resolvers {
+			r := ad.resolvers[k]
+			if usesFunction(&r, functionID) {
+				return concurrentModification("Function %s is in use by resolver %s", functionID, k)
+			}
+		}
 
-	return nil
+		delete(ad.functions, functionID)
+
+		return nil
+	})
 }
 
 // ListFunctions returns a page of the API's functions, ordered by name.
@@ -126,9 +132,6 @@ func (m *Mock) ListFunctions(_ context.Context, apiID string, page driver.Page) 
 	if err != nil {
 		return nil, "", err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	all := make([]driver.Function, 0, len(ad.functions))
 
@@ -188,7 +191,7 @@ func copyFunction(f *driver.Function) driver.Function {
 }
 
 // checkFunction validates a function input; selfID is the function being
-// updated (exempt from the duplicate-name check). The caller holds ad.mu.
+// updated (exempt from the duplicate-name check).
 func checkFunction(ad *apiData, in *driver.FunctionInput, selfID string) error {
 	if err := checkFunctionName(ad, in.Name, selfID); err != nil {
 		return err

@@ -50,9 +50,7 @@ func (m *Mock) ExportAPI(_ context.Context, apiID string, in *driver.ExportInput
 		return nil, err
 	}
 
-	ad.mu.RLock()
 	doc, err := exportDocument(ad, in)
-	ad.mu.RUnlock()
 
 	if err != nil {
 		return nil, err

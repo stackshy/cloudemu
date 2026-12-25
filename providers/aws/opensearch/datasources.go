@@ -37,21 +37,26 @@ func (m *Mock) AddDataSource(_ context.Context, domainName string, ds driver.Dat
 		return "", validation("Name is required")
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var out string
 
-	if _, exists := dd.dataSrcs[ds.Name]; exists {
-		return "", alreadyExists("Data source already exists: %s", ds.Name)
-	}
+	err = m.editDomain(dd, func(dd *domainData) error {
+		if _, exists := dd.dataSrcs[ds.Name]; exists {
+			return alreadyExists("Data source already exists: %s", ds.Name)
+		}
 
-	stored := copyDataSource(ds)
-	if stored.Status == "" {
-		stored.Status = "ACTIVE"
-	}
+		stored := copyDataSource(ds)
+		if stored.Status == "" {
+			stored.Status = statusActive
+		}
 
-	dd.dataSrcs[ds.Name] = stored
+		dd.dataSrcs[ds.Name] = stored
 
-	return "Data source [" + ds.Name + "] added to domain [" + domainName + "].", nil
+		out = "Data source [" + ds.Name + "] added to domain [" + domainName + "]."
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteDataSource removes a data source from a domain.
@@ -61,16 +66,21 @@ func (m *Mock) DeleteDataSource(_ context.Context, domainName, name string) (str
 		return "", err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var out string
 
-	if _, ok := dd.dataSrcs[name]; !ok {
-		return "", notFound("Data source not found: %s", name)
-	}
+	err = m.editDomain(dd, func(dd *domainData) error {
+		if _, ok := dd.dataSrcs[name]; !ok {
+			return notFound("Data source not found: %s", name)
+		}
 
-	delete(dd.dataSrcs, name)
+		delete(dd.dataSrcs, name)
 
-	return "Data source [" + name + "] deleted from domain [" + domainName + "].", nil
+		out = "Data source [" + name + "] deleted from domain [" + domainName + "]."
+
+		return nil
+	})
+
+	return out, err
 }
 
 // GetDataSource returns a deep copy of a domain's data source.
@@ -79,9 +89,6 @@ func (m *Mock) GetDataSource(_ context.Context, domainName, name string) (*drive
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	ds, ok := dd.dataSrcs[name]
 	if !ok {
@@ -100,16 +107,21 @@ func (m *Mock) UpdateDataSource(_ context.Context, domainName string, ds driver.
 		return "", err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var out string
 
-	if _, ok := dd.dataSrcs[ds.Name]; !ok {
-		return "", notFound("Data source not found: %s", ds.Name)
-	}
+	err = m.editDomain(dd, func(dd *domainData) error {
+		if _, ok := dd.dataSrcs[ds.Name]; !ok {
+			return notFound("Data source not found: %s", ds.Name)
+		}
 
-	dd.dataSrcs[ds.Name] = copyDataSource(ds)
+		dd.dataSrcs[ds.Name] = copyDataSource(ds)
 
-	return "Data source [" + ds.Name + "] updated on domain [" + domainName + "].", nil
+		out = "Data source [" + ds.Name + "] updated on domain [" + domainName + "]."
+
+		return nil
+	})
+
+	return out, err
 }
 
 // ListDataSources lists a domain's data sources, sorted by name.
@@ -118,9 +130,6 @@ func (m *Mock) ListDataSources(_ context.Context, domainName string) ([]driver.D
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	names := make([]string, 0, len(dd.dataSrcs))
 	for n := range dd.dataSrcs {

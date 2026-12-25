@@ -103,9 +103,7 @@ func (m *Mock) DescribeOrganizationConfiguration(_ context.Context, detectorID s
 		return nil, err
 	}
 
-	dd.mu.RLock()
 	cfg := copyOrgConfig(dd.orgConfig)
-	dd.mu.RUnlock()
 
 	out := map[string]any{"memberAccountLimitReached": false}
 
@@ -149,24 +147,26 @@ func (m *Mock) UpdateOrganizationConfiguration(_ context.Context, detectorID str
 		return nil, uerr
 	}
 
-	dd.mu.Lock()
-	if req.AutoEnable != nil {
-		v := *req.AutoEnable
-		dd.orgConfig.autoEnable = &v
-	}
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		if req.AutoEnable != nil {
+			v := *req.AutoEnable
+			dd.orgConfig.autoEnable = &v
+		}
 
-	if req.AutoEnableOrganizationMembers != "" {
-		dd.orgConfig.autoEnableMembers = req.AutoEnableOrganizationMembers
-	}
+		if req.AutoEnableOrganizationMembers != "" {
+			dd.orgConfig.autoEnableMembers = req.AutoEnableOrganizationMembers
+		}
 
-	if req.Features != nil {
-		dd.orgConfig.features = copyRawSlice(req.Features)
-	}
+		if req.Features != nil {
+			dd.orgConfig.features = copyRawSlice(req.Features)
+		}
 
-	if req.DataSources != nil {
-		dd.orgConfig.dataSources = copyRaw(req.DataSources)
-	}
-	dd.mu.Unlock()
+		if req.DataSources != nil {
+			dd.orgConfig.dataSources = copyRaw(req.DataSources)
+		}
+
+		return nil
+	})
 
 	return json.Marshal(map[string]any{})
 }
@@ -185,9 +185,7 @@ func (m *Mock) GetOrganizationStatistics(_ context.Context) (json.RawMessage, er
 
 		totalDetectors++
 
-		dd.mu.RLock()
 		totalMembers += len(dd.members)
-		dd.mu.RUnlock()
 	}
 
 	details := map[string]any{

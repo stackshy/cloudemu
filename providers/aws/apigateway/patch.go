@@ -32,16 +32,21 @@ func (m *Mock) UpdateRestAPI(_ context.Context, id string, ops []driver.PatchOpe
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.RestAPI
 
-	for _, op := range ops {
-		applyRestAPIPatch(&ad.api, op)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		for _, op := range ops {
+			applyRestAPIPatch(&ad.api, op)
+		}
 
-	out := copyAPI(&ad.api)
+		out := copyAPI(&ad.api)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // applyRestAPIPatch applies one patch op to a RestAPI, ignoring paths the model
@@ -108,45 +113,50 @@ func (m *Mock) UpdateResource(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Resource
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
-
-	for _, op := range ops {
-		switch op.Path {
-		case "/pathPart":
-			res.PathPart = op.Value
-		case "/parentId":
-			if op.Value == resourceID {
-				return nil, cerrors.New(cerrors.InvalidArgument, "A resource cannot be its own parent")
-			}
-
-			if _, ok := ad.resources[op.Value]; !ok {
-				return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-			}
-
-			// Reject a move into the resource's own subtree: the target must not
-			// be a descendant, or the tree would become cyclic and path
-			// recomputation would never terminate. Check before mutating.
-			for _, id := range descendants(ad.resources, resourceID) {
-				if id == op.Value {
-					return nil, cerrors.New(cerrors.InvalidArgument, "Cannot move a resource into its own subtree")
-				}
-			}
-
-			res.ParentID = op.Value
+	err = m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
 		}
-	}
 
-	recomputePaths(ad.resources, resourceID)
+		for _, op := range ops {
+			switch op.Path {
+			case "/pathPart":
+				res.PathPart = op.Value
+			case "/parentId":
+				if op.Value == resourceID {
+					return cerrors.New(cerrors.InvalidArgument, "A resource cannot be its own parent")
+				}
 
-	out := copyResource(res)
+				if _, ok := ad.resources[op.Value]; !ok {
+					return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+				}
 
-	return &out, nil
+				// Reject a move into the resource's own subtree: the target must not
+				// be a descendant, or the tree would become cyclic and path
+				// recomputation would never terminate. Check before mutating.
+				for _, id := range descendants(ad.resources, resourceID) {
+					if id == op.Value {
+						return cerrors.New(cerrors.InvalidArgument, "Cannot move a resource into its own subtree")
+					}
+				}
+
+				res.ParentID = op.Value
+			}
+		}
+
+		recomputePaths(ad.resources, resourceID)
+
+		out := copyResource(res)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // recomputePaths rebuilds the Path of resourceID and every descendant from the
@@ -173,44 +183,49 @@ func (m *Mock) UpdateMethod(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Method
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	mth, ok := res.Methods[normalizeMethod(httpMethod)]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgMethodNotFound)
-	}
+		mth, ok := res.Methods[normalizeMethod(httpMethod)]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	next := copyMethod(mth)
-	for _, op := range ops {
-		applyMethodPatch(&next, op)
-	}
+		next := copyMethod(mth)
+		for _, op := range ops {
+			applyMethodPatch(&next, op)
+		}
 
-	if err := validateMethodRequestParams(next.RequestParameters); err != nil {
-		return nil, err
-	}
+		if err := validateMethodRequestParams(next.RequestParameters); err != nil {
+			return err
+		}
 
-	if !validAuthorizationType(next.AuthorizationType) {
-		return nil, cerrors.New(cerrors.InvalidArgument, msgAuthorizationType)
-	}
+		if !validAuthorizationType(next.AuthorizationType) {
+			return cerrors.New(cerrors.InvalidArgument, msgAuthorizationType)
+		}
 
-	// The patched method must reference what PutMethod requires to exist.
-	refs := &driver.PutMethodInput{
-		AuthorizerID: next.AuthorizerID, RequestValidatorID: next.RequestValidatorID, RequestModels: next.RequestModels,
-	}
-	if err := checkMethodRefs(ad, next.AuthorizationType, refs); err != nil {
-		return nil, err
-	}
+		// The patched method must reference what PutMethod requires to exist.
+		refs := &driver.PutMethodInput{
+			AuthorizerID: next.AuthorizerID, RequestValidatorID: next.RequestValidatorID, RequestModels: next.RequestModels,
+		}
+		if err := checkMethodRefs(ad, next.AuthorizationType, refs); err != nil {
+			return err
+		}
 
-	*mth = next
-	out := copyMethod(mth)
+		*mth = next
+		out := copyMethod(mth)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // UpdateIntegration applies a patch document to a method's integration.
@@ -222,47 +237,52 @@ func (m *Mock) UpdateIntegration(
 		return nil, err
 	}
 
-	// regionMu before ad.mu: checkConnection reads the region's VPC links.
+	// checkConnection reads the region's VPC links.
 	m.regionMu.RLock()
 	defer m.regionMu.RUnlock()
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Integration
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
-
-	mth, ok := res.Methods[normalizeMethod(httpMethod)]
-	if !ok || mth.Integration == nil {
-		return nil, cerrors.New(cerrors.NotFound, msgIntegrationNotFound)
-	}
-
-	next := copyIntegration(mth.Integration)
-	for _, op := range ops {
-		if err := applyIntegrationPatch(&next, op); err != nil {
-			return nil, err
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
 		}
-	}
 
-	// The patched integration must pass the rules PutIntegration applies.
-	if err := validateIntegrationTarget(next.Type, next.IntegrationHTTPMethod, next.URI); err != nil {
-		return nil, err
-	}
+		mth, ok := res.Methods[normalizeMethod(httpMethod)]
+		if !ok || mth.Integration == nil {
+			return cerrors.New(cerrors.NotFound, msgIntegrationNotFound)
+		}
 
-	if err := m.checkConnection(&next); err != nil {
-		return nil, err
-	}
+		next := copyIntegration(mth.Integration)
+		for _, op := range ops {
+			if err := applyIntegrationPatch(&next, op); err != nil {
+				return err
+			}
+		}
 
-	if err := validateIntegrationSettings(&next, mth.RequestParameters); err != nil {
-		return nil, err
-	}
+		// The patched integration must pass the rules PutIntegration applies.
+		if err := validateIntegrationTarget(next.Type, next.IntegrationHTTPMethod, next.URI); err != nil {
+			return err
+		}
 
-	*mth.Integration = next
-	out := copyIntegration(mth.Integration)
+		if err := m.checkConnection(&next); err != nil {
+			return err
+		}
 
-	return &out, nil
+		if err := validateIntegrationSettings(&next, mth.RequestParameters); err != nil {
+			return err
+		}
+
+		*mth.Integration = next
+		out := copyIntegration(mth.Integration)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 func applyIntegrationPatch(ig *driver.Integration, op driver.PatchOperation) error {
@@ -380,23 +400,28 @@ func (m *Mock) UpdateDeployment(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Deployment
 
-	dep, ok := ad.deployments[deploymentID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
-	}
-
-	for _, op := range ops {
-		if op.Path == pathDescription {
-			dep.Description = op.Value
+	err = m.editAPI(ad, func(ad *apiData) error {
+		dep, ok := ad.deployments[deploymentID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
 		}
-	}
 
-	out := *dep
+		for _, op := range ops {
+			if op.Path == pathDescription {
+				dep.Description = op.Value
+			}
+		}
 
-	return &out, nil
+		out := *dep
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // UpdateStage applies a patch document to a stage.
@@ -413,39 +438,44 @@ func (m *Mock) UpdateStage(
 	m.regionMu.RLock()
 	defer m.regionMu.RUnlock()
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Stage
 
-	st, ok := ad.stages[stageName]
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stageName)
-	}
-
-	// Patch a copy so a failing op leaves the stage untouched.
-	next := copyStage(st)
-	for _, op := range ops {
-		if err := m.applyStagePatch(ad, &next, op); err != nil {
-			return nil, err
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		st, ok := ad.stages[stageName]
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stageName)
 		}
-	}
 
-	if len(next.Variables) > maxStageVariables {
-		return nil, cerrors.New(cerrors.InvalidArgument, msgStageVariableLimits)
-	}
+		// Patch a copy so a failing op leaves the stage untouched.
+		next := copyStage(st)
+		for _, op := range ops {
+			if err := m.applyStagePatch(ad, &next, op); err != nil {
+				return err
+			}
+		}
 
-	if err := validateStageLogging(&next, m.account.CloudWatchRoleARN != ""); err != nil {
-		return nil, err
-	}
+		if len(next.Variables) > maxStageVariables {
+			return cerrors.New(cerrors.InvalidArgument, msgStageVariableLimits)
+		}
 
-	*st = next
-	out := copyStage(st)
+		if err := validateStageLogging(&next, m.account.CloudWatchRoleARN != ""); err != nil {
+			return err
+		}
 
-	return &out, nil
+		*st = next
+		out := copyStage(st)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // applyStagePatch applies one patch op to a Stage, validating a /deploymentId,
 // /clientCertificateId or /documentationVersion reference. The caller holds
-// regionMu and ad.mu.
+// regionMu.
 func (m *Mock) applyStagePatch(ad *apiData, st *driver.Stage, op driver.PatchOperation) error {
 	switch {
 	case op.Path == pathDescription:
@@ -491,7 +521,7 @@ const (
 )
 
 // applyStageRefPatch sets or clears the stage's client certificate or
-// documentation version, which must exist. The caller holds regionMu and ad.mu.
+// documentation version, which must exist. The caller holds regionMu.
 func (m *Mock) applyStageRefPatch(ad *apiData, st *driver.Stage, op driver.PatchOperation) error {
 	ref := patchRef(op)
 

@@ -18,8 +18,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // ARN, dashboard name, import/query id). The name/ARN index stores hold plain
 // strings and round-trip through the generic memstore helper. The mu-guarded
 // maps (policies, tags, delegated) and the recorded management-event log are
-// captured beside them. The per-record mutexes and the wired opts are not
-// serialized.
+// captured beside them. The wired opts are not serialized.
 type cloudtrailSnapshot struct {
 	Trails      map[string]*trailSnapshot     `json:"trails,omitempty"`
 	TrailARNIdx json.RawMessage               `json:"trailArnIdx,omitempty"`
@@ -92,12 +91,10 @@ func (m *Mock) snapshotStoresA(snap *cloudtrailSnapshot) {
 		snap.Trails = make(map[string]*trailSnapshot, m.trails.Len())
 
 		for name, td := range m.trails.All() {
-			td.mu.RLock()
 			snap.Trails[name] = &trailSnapshot{
 				Trail: td.trail, Status: td.status, Selors: td.selors,
 				AdvSel: td.advSel, Insights: td.insights,
 			}
-			td.mu.RUnlock()
 		}
 	}
 
@@ -105,12 +102,10 @@ func (m *Mock) snapshotStoresA(snap *cloudtrailSnapshot) {
 		snap.EDS = make(map[string]*edsSnapshot, m.eds.Len())
 
 		for arn, ed := range m.eds.All() {
-			ed.mu.RLock()
 			snap.EDS[arn] = &edsSnapshot{
 				EDS: ed.eds, Insights: ed.insights, FederationRoleARN: ed.federationRoleARN,
 				FederationStatus: ed.federationStatus, MaxEventSize: ed.maxEventSize,
 			}
-			ed.mu.RUnlock()
 		}
 	}
 
@@ -118,9 +113,7 @@ func (m *Mock) snapshotStoresA(snap *cloudtrailSnapshot) {
 		snap.Channels = make(map[string]*channelSnapshot, m.channels.Len())
 
 		for arn, cd := range m.channels.All() {
-			cd.mu.RLock()
 			snap.Channels[arn] = &channelSnapshot{Channel: cd.channel, MaxEventSize: cd.maxEventSize}
-			cd.mu.RUnlock()
 		}
 	}
 }
@@ -130,9 +123,7 @@ func (m *Mock) snapshotStoresB(snap *cloudtrailSnapshot) {
 		snap.Dashboards = make(map[string]*dashboardSnapshot, m.dashboards.Len())
 
 		for name, dd := range m.dashboards.All() {
-			dd.mu.RLock()
 			snap.Dashboards[name] = &dashboardSnapshot{Dashboard: dd.dashboard}
-			dd.mu.RUnlock()
 		}
 	}
 
@@ -140,9 +131,7 @@ func (m *Mock) snapshotStoresB(snap *cloudtrailSnapshot) {
 		snap.Imports = make(map[string]driver.Import, m.imports.Len())
 
 		for id, imp := range m.imports.All() {
-			imp.mu.RLock()
 			snap.Imports[id] = imp.imp
-			imp.mu.RUnlock()
 		}
 	}
 
@@ -150,9 +139,7 @@ func (m *Mock) snapshotStoresB(snap *cloudtrailSnapshot) {
 		snap.Queries = make(map[string]driver.Query, m.queries.Len())
 
 		for id, q := range m.queries.All() {
-			q.mu.RLock()
 			snap.Queries[id] = q.q
-			q.mu.RUnlock()
 		}
 	}
 }

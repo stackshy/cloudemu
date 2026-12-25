@@ -52,7 +52,8 @@ type Mock struct {
 	opts *config.Options
 }
 
-// certData is a certificate plus its own lock.
+// certData is one stored certificate. It is never edited in place: writes
+// go through mutate, which edits a clone.
 type certData struct {
 	cert driver.Certificate
 	// settle overlays a PENDING_VALIDATION window over the stored (ISSUED) status
@@ -60,7 +61,6 @@ type certData struct {
 	// immediately. While pending, each domain-validation option also reports
 	// PENDING_VALIDATION so a caller sees the CNAME it must create.
 	settle settle.Window
-	mu     sync.RWMutex
 }
 
 // observeCert returns a deep copy of cert with the PENDING_VALIDATION window

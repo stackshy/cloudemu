@@ -38,9 +38,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Certs = make(map[string]*certSnapshot, m.certs.Len())
 
 		for arn, cd := range m.certs.All() {
-			cd.mu.RLock()
 			snap.Certs[arn] = &certSnapshot{Cert: cd.cert}
-			cd.mu.RUnlock()
 		}
 	}
 

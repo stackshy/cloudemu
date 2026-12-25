@@ -9,13 +9,15 @@ import (
 // TagUser adds or overwrites tags on a user (IAM TagUser). It exists for the
 // wire layer and is not part of the portable driver.
 func (m *Mock) TagUser(_ context.Context, userName string, tags map[string]string) error {
-	u, ok := m.users.Get(userName)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.users.Get(userName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "user %q not found", userName)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	u := stored.Clone()
 
 	if u.Tags == nil {
 		u.Tags = make(map[string]string, len(tags))
@@ -25,23 +27,29 @@ func (m *Mock) TagUser(_ context.Context, userName string, tags map[string]strin
 		u.Tags[k] = v
 	}
 
+	m.users.Set(userName, u)
+
 	return nil
 }
 
 // UntagUser removes tags by key from a user (IAM UntagUser). It exists for the
 // wire layer and is not part of the portable driver.
 func (m *Mock) UntagUser(_ context.Context, userName string, keys []string) error {
-	u, ok := m.users.Get(userName)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.users.Get(userName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "user %q not found", userName)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	u := stored.Clone()
 
 	for _, k := range keys {
 		delete(u.Tags, k)
 	}
+
+	m.users.Set(userName, u)
 
 	return nil
 }

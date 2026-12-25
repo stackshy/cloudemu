@@ -17,14 +17,12 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // payload lives in unexported fields, so each is promoted to an exported form
 // keyed by its ARN. clusterNames holds plain strings and round-trips through the
 // generic memstore helper. The operations store is NOT serialized: it is an
-// index of *clusterData pointers shared with the clusters store, rebuilt on
-// restore from each cluster's operations slice so the shared identity (a
-// DescribeClusterOperation resolves to the same cluster object) is preserved.
+// index rebuilt on restore from each cluster's operations slice.
 // The AsyncSettle lifecycle windows (a cluster's CREATING/DELETING deadline, a
 // VPC connection's CREATING deadline) and the metric sample time are
 // serialized, so a restored resource keeps its transient state until its window
-// ends and Tick keeps its publishing cadence. The per-record mutexes,
-// createMu/reapMu, the wired opts and the monitoring backend are not.
+// ends and Tick keeps its publishing cadence. createMu/reapMu, the wired opts
+// and the monitoring backend are not.
 type kafkaSnapshot struct {
 	Clusters     map[string]*clusterSnapshot     `json:"clusters,omitempty"`
 	ClusterNames json.RawMessage                 `json:"clusterNames,omitempty"`
@@ -85,15 +83,13 @@ func (m *Mock) clustersForSnapshot() map[string]*clusterSnapshot {
 	out := make(map[string]*clusterSnapshot, m.clusters.Len())
 
 	for arn, cd := range m.clusters.All() {
-		cd.mu.RLock()
 		out[arn] = cd.snapshotLocked()
-		cd.mu.RUnlock()
 	}
 
 	return out
 }
 
-// snapshotLocked deep-copies a cluster record. The caller holds cd.mu.
+// snapshotLocked deep-copies a cluster record.
 func (cd *clusterData) snapshotLocked() *clusterSnapshot {
 	cs := &clusterSnapshot{
 		Cluster:      snapshotCluster(cd.cluster),
@@ -129,9 +125,7 @@ func (m *Mock) configsForSnapshot() map[string]driver.Configuration {
 	out := make(map[string]driver.Configuration, m.configs.Len())
 
 	for arn, cd := range m.configs.All() {
-		cd.mu.RLock()
 		out[arn] = snapshotConfig(cd.config)
-		cd.mu.RUnlock()
 	}
 
 	return out
@@ -147,7 +141,6 @@ func (m *Mock) vpcConnsForSnapshot() (conns map[string]driver.VpcConnection, rea
 	conns = make(map[string]driver.VpcConnection, m.vpcConns.Len())
 
 	for arn, vd := range m.vpcConns.All() {
-		vd.mu.RLock()
 		conns[arn] = snapshotVpcConnection(vd.vpc)
 
 		if !vd.readyAt.IsZero() {
@@ -157,7 +150,6 @@ func (m *Mock) vpcConnsForSnapshot() (conns map[string]driver.VpcConnection, rea
 
 			readyAt[arn] = vd.readyAt
 		}
-		vd.mu.RUnlock()
 	}
 
 	return conns, readyAt
@@ -173,9 +165,7 @@ func (m *Mock) replicatorsForSnapshot() map[string]*replicatorSnapshot {
 	out := make(map[string]*replicatorSnapshot, m.replicators.Len())
 
 	for arn, rd := range m.replicators.All() {
-		rd.mu.RLock()
 		out[arn] = &replicatorSnapshot{Replicator: snapshotReplicator(rd.replicator), Version: rd.version}
-		rd.mu.RUnlock()
 	}
 
 	return out
@@ -205,10 +195,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 		m.clusters.Set(arn, cd)
 
-		// Rebuild the operation index against the same clusterData pointer so a
-		// DescribeClusterOperation resolves to this exact cluster.
 		for _, op := range cd.operations {
-			m.operations.Set(op.OperationARN, cd)
+			m.operations.Set(op.OperationARN, op)
 		}
 	}
 

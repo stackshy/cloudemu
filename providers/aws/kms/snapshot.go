@@ -89,7 +89,6 @@ func (m *Mock) snapshotKeys() (map[string]*keySnapshot, error) {
 	out := make(map[string]*keySnapshot, m.keys.Len())
 
 	for id, kd := range m.keys.All() {
-		kd.mu.RLock()
 		ks := &keySnapshot{
 			Meta: kd.meta, Tags: kd.tags, Materials: kd.materials, Policies: kd.policies,
 			RotationEnabled: kd.rotationEnabled, RotationPeriodDays: kd.rotationPeriodDays,
@@ -99,13 +98,11 @@ func (m *Mock) snapshotKeys() (map[string]*keySnapshot, error) {
 		if kd.privKey != nil {
 			der, err := x509.MarshalPKCS8PrivateKey(kd.privKey)
 			if err != nil {
-				kd.mu.RUnlock()
 				return nil, fmt.Errorf("kms: marshal private key %q: %w", id, err)
 			}
 
 			ks.PrivKeyPKCS8 = der
 		}
-		kd.mu.RUnlock()
 
 		out[id] = ks
 	}

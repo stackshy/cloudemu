@@ -26,16 +26,18 @@ func (m *Mock) PutConfigRule(_ context.Context, rule driver.ConfigRule) error {
 	}
 
 	if existing, ok := m.rules.Get(rule.ConfigRuleName); ok {
-		existing.mu.Lock()
-		// Preserve the identity fields; update the mutable config.
-		rule.ConfigRuleArn = existing.rule.ConfigRuleArn
-		rule.ConfigRuleID = existing.rule.ConfigRuleID
-		rule.CreatedBy = existing.rule.CreatedBy
-		rule.ConfigRuleState = driver.RuleStateActive
-		rule.Compliance = existing.rule.Compliance
-		rule.Tags = copyTags(rule.Tags)
-		existing.rule = rule
-		existing.mu.Unlock()
+		_ = m.editRule(existing, func(cur *ruleData) error {
+			// Preserve the identity fields; update the mutable config.
+			rule.ConfigRuleArn = cur.rule.ConfigRuleArn
+			rule.ConfigRuleID = cur.rule.ConfigRuleID
+			rule.CreatedBy = cur.rule.CreatedBy
+			rule.ConfigRuleState = driver.RuleStateActive
+			rule.Compliance = cur.rule.Compliance
+			rule.Tags = copyTags(rule.Tags)
+			cur.rule = rule
+
+			return nil
+		})
 
 		return nil
 	}
@@ -48,15 +50,17 @@ func (m *Mock) PutConfigRule(_ context.Context, rule driver.ConfigRule) error {
 	// Re-check under the lock: a concurrent create of the SAME name must be an
 	// idempotent upsert, never a ResourceInUseException (real Config semantics).
 	if existing, ok := m.rules.Get(rule.ConfigRuleName); ok {
-		existing.mu.Lock()
-		rule.ConfigRuleArn = existing.rule.ConfigRuleArn
-		rule.ConfigRuleID = existing.rule.ConfigRuleID
-		rule.CreatedBy = existing.rule.CreatedBy
-		rule.ConfigRuleState = driver.RuleStateActive
-		rule.Compliance = existing.rule.Compliance
-		rule.Tags = copyTags(rule.Tags)
-		existing.rule = rule
-		existing.mu.Unlock()
+		_ = m.editRule(existing, func(cur *ruleData) error {
+			rule.ConfigRuleArn = cur.rule.ConfigRuleArn
+			rule.ConfigRuleID = cur.rule.ConfigRuleID
+			rule.CreatedBy = cur.rule.CreatedBy
+			rule.ConfigRuleState = driver.RuleStateActive
+			rule.Compliance = cur.rule.Compliance
+			rule.Tags = copyTags(rule.Tags)
+			cur.rule = rule
+
+			return nil
+		})
 
 		return nil
 	}
@@ -146,9 +150,7 @@ func (m *Mock) allRules() []driver.ConfigRule {
 			continue
 		}
 
-		rd.mu.RLock()
 		out = append(out, copyRule(&rd.rule))
-		rd.mu.RUnlock()
 	}
 
 	return out
@@ -231,9 +233,11 @@ func (m *Mock) StartConfigRulesEvaluation(_ context.Context, names []string) err
 
 		token := m.issueResultToken(n)
 
-		rd.mu.Lock()
-		rd.resultToken = token
-		rd.mu.Unlock()
+		_ = m.editRule(rd, func(cur *ruleData) error {
+			cur.resultToken = token
+
+			return nil
+		})
 	}
 
 	return nil
@@ -245,9 +249,6 @@ func (m *Mock) GetCustomRulePolicy(_ context.Context, ruleName string) (string, 
 	if !ok {
 		return "", noSuchConfigRule(ruleName)
 	}
-
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
 
 	if rd.rule.Source != nil {
 		return rd.rule.Source.PolicyText, nil

@@ -90,7 +90,6 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 	out := make(map[string]*paramSnapshot, m.params.Len())
 
 	for name, p := range m.params.All() {
-		p.mu.RLock()
 		ps := &paramSnapshot{
 			Name: p.name, Description: p.description, Tier: p.tier,
 			Latest: p.latest, Tags: p.tags,
@@ -103,7 +102,6 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 				AllowedPattern: v.allowedPattern, Policies: snapshotPolicies(v.policies),
 			})
 		}
-		p.mu.RUnlock()
 
 		out[name] = ps
 	}

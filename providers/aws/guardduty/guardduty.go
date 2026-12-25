@@ -35,8 +35,8 @@ const (
 	serviceRoleName = "AWSServiceRoleForAmazonGuardDuty"
 )
 
-// detectorData is the full server-side state of a detector plus its own lock.
-// Child resources live in maps guarded by the same lock so a create's
+// detectorData is the full server-side state of a detector. Child resources
+// live in its maps and every write goes through editDetector, so a create's
 // parent-existence check and the child insert are atomic against a concurrent
 // DeleteDetector, which cannot then orphan a child.
 type detectorData struct {
@@ -63,7 +63,18 @@ type detectorData struct {
 	// (ScanResourceCriteria + EbsSnapshotPreservation), carried verbatim as raw
 	// JSON because the emulator does not interpret the criteria.
 	malwareSettings malwareScanSettings
-	mu              sync.RWMutex
+}
+
+// editDetector runs fn on a clone of the stored detector under the store's
+// lock and stores the clone when fn succeeds. A deleted detector is a
+// BadRequestException, as getDetector reports it.
+func (m *Mock) editDetector(dd *detectorData, fn func(*detectorData) error) error {
+	found, err := m.detectors.Mutate(dd.detector.ID, func(p **detectorData) error { return fn(*p) })
+	if !found {
+		return badRequest("The request is rejected because the input detectorId is not owned by the current account: %s", dd.detector.ID)
+	}
+
+	return err
 }
 
 // Mock is an in-memory implementation of Amazon GuardDuty.
@@ -187,13 +198,10 @@ func paginateIDs(ids []string, page driver.Page) (out []string, next string, err
 // body of the List operations for the detector's child resources (IP sets,
 // threat-intel/entity sets, trusted-entity sets, filters).
 func listChildIDs[V any](dd *detectorData, m map[string]V, page driver.Page) (ids []string, next string, err error) {
-	dd.mu.RLock()
-
 	all := make([]string, 0, len(m))
 	for id := range m {
 		all = append(all, id)
 	}
-	dd.mu.RUnlock()
 
 	sort.Strings(all)
 

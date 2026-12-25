@@ -24,32 +24,31 @@ func (m *Mock) AddTags(_ context.Context, arn string, tags map[string]string) er
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	return m.editDomain(dd, func(dd *domainData) error {
+		// Compute the resulting tag count before mutating so an over-limit batch is
+		// rejected atomically, leaving the stored tags untouched.
+		merged := len(dd.tags)
 
-	// Compute the resulting tag count before mutating so an over-limit batch is
-	// rejected atomically, leaving the stored tags untouched.
-	merged := len(dd.tags)
-
-	for k := range tags {
-		if _, exists := dd.tags[k]; !exists {
-			merged++
+		for k := range tags {
+			if _, exists := dd.tags[k]; !exists {
+				merged++
+			}
 		}
-	}
 
-	if merged > maxTags {
-		return limitExceeded("A domain may have at most %d tags", maxTags)
-	}
+		if merged > maxTags {
+			return limitExceeded("A domain may have at most %d tags", maxTags)
+		}
 
-	if dd.tags == nil {
-		dd.tags = map[string]string{}
-	}
+		if dd.tags == nil {
+			dd.tags = map[string]string{}
+		}
 
-	for k, v := range tags {
-		dd.tags[k] = v
-	}
+		for k, v := range tags {
+			dd.tags[k] = v
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveTags removes the named tag keys from a domain.
@@ -59,14 +58,13 @@ func (m *Mock) RemoveTags(_ context.Context, arn string, keys []string) error {
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	return m.editDomain(dd, func(dd *domainData) error {
+		for _, k := range keys {
+			delete(dd.tags, k)
+		}
 
-	for _, k := range keys {
-		delete(dd.tags, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // ListTags returns a deep copy of a domain's tags.
@@ -75,9 +73,6 @@ func (m *Mock) ListTags(_ context.Context, arn string) (map[string]string, error
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	return copyTags(dd.tags), nil
 }

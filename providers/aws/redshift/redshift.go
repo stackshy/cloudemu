@@ -192,34 +192,53 @@ func (m *Mock) ModifyClusterParameterGroup(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
+	return m.editParameterGroup(name, func(pg *ParameterGroup) error {
+		if pg.Parameters == nil {
+			pg.Parameters = defaultRedshiftParameters()
+		}
+
+		// Validate every parameter before applying any, so a bad entry never
+		// leaves earlier ones half-applied.
+		for i := range params {
+			if _, known := pg.Parameters[params[i].Name]; !known {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"could not find parameter with name: %s", params[i].Name)
+			}
+		}
+
+		for i := range params {
+			cur := pg.Parameters[params[i].Name]
+			cur.Value = params[i].Value
+			cur.Source = "user"
+			pg.Parameters[params[i].Name] = cur
+		}
+
+		return nil
+	})
+}
+
+// editParameterGroup runs fn on a clone of the named group under the store's
+// lock, stores the clone when fn succeeds and returns it. The caller holds
+// m.mu.
+func (m *Mock) editParameterGroup(name string, fn func(*ParameterGroup) error) (*ParameterGroup, error) {
+	var out ParameterGroup
+
+	found, err := m.parameterGroups.Mutate(name, func(pg *ParameterGroup) error {
+		if err := fn(pg); err != nil {
+			return err
+		}
+
+		out = pg.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "parameter group %q not found", name)
 	}
 
-	if pg.Parameters == nil {
-		pg.Parameters = defaultRedshiftParameters()
+	if err != nil {
+		return nil, err
 	}
-
-	// Validate every parameter before applying any, so a bad entry never leaves
-	// earlier ones half-applied.
-	for i := range params {
-		if _, known := pg.Parameters[params[i].Name]; !known {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"could not find parameter with name: %s", params[i].Name)
-		}
-	}
-
-	for i := range params {
-		cur := pg.Parameters[params[i].Name]
-		cur.Value = params[i].Value
-		cur.Source = "user"
-		pg.Parameters[params[i].Name] = cur
-	}
-
-	m.parameterGroups.Set(name, pg)
-
-	out := pg
 
 	return &out, nil
 }
@@ -262,37 +281,27 @@ func (m *Mock) ResetClusterParameterGroup(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "parameter group %q not found", name)
-	}
-
 	defaults := defaultRedshiftParameters()
 
-	if resetAll {
-		pg.Parameters = defaults
-		m.parameterGroups.Set(name, pg)
+	return m.editParameterGroup(name, func(pg *ParameterGroup) error {
+		if resetAll {
+			pg.Parameters = defaults
 
-		out := pg
-
-		return &out, nil
-	}
-
-	if pg.Parameters == nil {
-		pg.Parameters = defaultRedshiftParameters()
-	}
-
-	for _, n := range paramNames {
-		if def, known := defaults[n]; known {
-			pg.Parameters[n] = def
+			return nil
 		}
-	}
 
-	m.parameterGroups.Set(name, pg)
+		if pg.Parameters == nil {
+			pg.Parameters = defaultRedshiftParameters()
+		}
 
-	out := pg
+		for _, n := range paramNames {
+			if def, known := defaults[n]; known {
+				pg.Parameters[n] = def
+			}
+		}
 
-	return &out, nil
+		return nil
+	})
 }
 
 // DescribeClusterParameterGroups returns the named parameter groups, or all of

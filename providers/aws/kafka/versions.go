@@ -97,9 +97,6 @@ func (m *Mock) compatibilitySources(clusterARN string) []string {
 		return nil
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	return []string{cd.cluster.KafkaVersion}
 }
 

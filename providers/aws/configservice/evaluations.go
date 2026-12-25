@@ -31,9 +31,6 @@ func (m *Mock) ResultTokenForRule(ruleName string) (string, bool) {
 		return "", false
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	if rd.resultToken == "" {
 		return "", false
 	}
@@ -84,11 +81,13 @@ func (m *Mock) PutEvaluations(
 		}
 	}
 
-	rd.mu.Lock()
-	rd.evals = append(rd.evals, evals...)
-	rd.rule.Compliance = rollUpCompliance(rd.evals)
-	rd.rule.LastSuccessfulEval = now
-	rd.mu.Unlock()
+	_ = m.editRule(rd, func(cur *ruleData) error {
+		cur.evals = append(cur.evals, evals...)
+		cur.rule.Compliance = rollUpCompliance(cur.evals)
+		cur.rule.LastSuccessfulEval = now
+
+		return nil
+	})
 
 	return nil, nil
 }
@@ -157,10 +156,12 @@ func (m *Mock) PutExternalEvaluation(_ context.Context, ruleName string, eval dr
 		eval.OrderingTimestamp = m.now()
 	}
 
-	rd.mu.Lock()
-	rd.evals = append(rd.evals, eval)
-	rd.rule.Compliance = rollUpCompliance(rd.evals)
-	rd.mu.Unlock()
+	_ = m.editRule(rd, func(cur *ruleData) error {
+		cur.evals = append(cur.evals, eval)
+		cur.rule.Compliance = rollUpCompliance(cur.evals)
+
+		return nil
+	})
 
 	return nil
 }
@@ -172,10 +173,12 @@ func (m *Mock) DeleteEvaluationResults(_ context.Context, ruleName string) error
 		return noSuchConfigRule(ruleName)
 	}
 
-	rd.mu.Lock()
-	rd.evals = nil
-	rd.rule.Compliance = driver.ComplianceInsufficientData
-	rd.mu.Unlock()
+	_ = m.editRule(rd, func(cur *ruleData) error {
+		cur.evals = nil
+		cur.rule.Compliance = driver.ComplianceInsufficientData
+
+		return nil
+	})
 
 	return nil
 }
@@ -208,9 +211,7 @@ func (m *Mock) GetComplianceDetailsByConfigRule(
 		return nil, "", noSuchConfigRule(ruleName)
 	}
 
-	rd.mu.RLock()
 	evals := append([]driver.Evaluation(nil), rd.evals...)
-	rd.mu.RUnlock()
 
 	return paginate(evals, page)
 }
@@ -228,13 +229,11 @@ func (m *Mock) GetComplianceDetailsByResource(
 			continue
 		}
 
-		rd.mu.RLock()
 		for _, e := range rd.evals {
 			if e.ComplianceResourceType == resourceType && e.ComplianceResourceID == resourceID {
 				out = append(out, e)
 			}
 		}
-		rd.mu.RUnlock()
 	}
 
 	return paginate(out, page)
@@ -274,7 +273,6 @@ func (m *Mock) GetComplianceSummaryByResourceType(
 			continue
 		}
 
-		rd.mu.RLock()
 		for _, e := range rd.evals {
 			if len(want) > 0 && !want[e.ComplianceResourceType] {
 				continue
@@ -286,7 +284,6 @@ func (m *Mock) GetComplianceSummaryByResourceType(
 				compliant++
 			}
 		}
-		rd.mu.RUnlock()
 	}
 
 	return compliant, nonCompliant, nil

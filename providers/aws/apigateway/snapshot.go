@@ -159,9 +159,6 @@ func copyDayCounts(in map[string]int64) map[string]int64 {
 // snapshotAPI deep-copies one API's tree under its lock so the marshal that
 // follows never races a concurrent mutation.
 func snapshotAPI(ad *apiData) *apiSnapshot {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	as := &apiSnapshot{
 		API:         copyAPI(&ad.api),
 		Resources:   make(map[string]*driver.Resource, len(ad.resources)),
@@ -214,7 +211,7 @@ func snapshotAPI(ad *apiData) *apiSnapshot {
 }
 
 // snapshotAPIExt copies the per-API authorizers, models, validators and gateway
-// response overrides. ad.mu is held for reading.
+// response overrides.
 func snapshotAPIExt(as *apiSnapshot, ad *apiData) {
 	as.Authorizers = make(map[string]*driver.Authorizer, len(ad.authorizers))
 

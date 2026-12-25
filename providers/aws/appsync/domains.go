@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -50,7 +49,6 @@ func (m *Mock) SetCertificateResolver(r CertificateResolver) {
 type domainData struct {
 	cfg   driver.DomainName
 	assoc *driver.APIAssociation
-	mu    sync.RWMutex
 }
 
 func (m *Mock) domainARN(name string) string {
@@ -160,9 +158,6 @@ func (m *Mock) GetDomainName(_ context.Context, name string) (*driver.DomainName
 		return nil, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	out := copyDomain(&dd.cfg)
 
 	return &out, nil
@@ -180,30 +175,37 @@ func (m *Mock) UpdateDomainName(_ context.Context, in *driver.DomainNameInput) (
 		return nil, err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var result *driver.DomainName
 
-	dd.cfg.Description = in.Description
-	out := copyDomain(&dd.cfg)
+	err = m.editDomain(dd, func(dd *domainData) error {
+		dd.cfg.Description = in.Description
+		out := copyDomain(&dd.cfg)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteDomainName removes a domain that has no associated API.
 func (m *Mock) DeleteDomainName(_ context.Context, name string) error {
-	dd, err := m.getDomain(name)
-	if err != nil {
-		return err
+	inUse := false
+
+	found := m.domains.UpdateOrDelete(name, func(dd *domainData) (*domainData, bool) {
+		inUse = m.liveAssociation(dd) != nil
+
+		return dd, inUse
+	})
+	if !found {
+		return notFound("The domain name %s was not found", name)
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
-
-	if m.liveAssociation(dd) != nil {
+	if inUse {
 		return badRequest("The domain name %s has an associated API; disassociate it before deleting", name)
 	}
 
-	m.domains.Delete(name)
 	m.assocSettle.Clear(name)
 
 	return nil
@@ -218,9 +220,7 @@ func (m *Mock) ListDomainNames(_ context.Context, page driver.Page) ([]driver.Do
 	all := make([]driver.DomainName, 0, m.domains.Len())
 
 	for _, dd := range m.domains.All() {
-		dd.mu.RLock()
 		all = append(all, copyDomain(&dd.cfg))
-		dd.mu.RUnlock()
 	}
 
 	sort.Slice(all, func(i, j int) bool { return all[i].DomainName < all[j].DomainName })
@@ -231,7 +231,7 @@ func (m *Mock) ListDomainNames(_ context.Context, page driver.Page) ([]driver.Do
 }
 
 // liveAssociation returns the domain's association, or nil when none exists or
-// its API was deleted. The caller holds dd.mu.
+// its API was deleted.
 func (m *Mock) liveAssociation(dd *domainData) *driver.APIAssociation {
 	if dd.assoc == nil {
 		return nil
@@ -263,21 +263,24 @@ func (m *Mock) AssociateAPI(_ context.Context, domainName, apiID string) (*drive
 		return nil, err
 	}
 
-	ad.mu.RLock()
 	visibility := ad.api.Visibility
-	ad.mu.RUnlock()
 
 	if visibility == driver.VisibilityPrivate {
 		return nil, badRequest("Private APIs can not be associated with custom domains")
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var out *driver.APIAssociation
 
-	dd.assoc = &driver.APIAssociation{DomainName: domainName, APIID: apiID, AssociationStatus: driver.AssociationSuccess}
-	m.assocSettle.Begin(domainName, driver.AssociationProcessing, m.now(), m.opts.SettleDuration(settle.DefaultAssociationSettle))
+	err = m.editDomain(dd, func(dd *domainData) error {
+		dd.assoc = &driver.APIAssociation{DomainName: domainName, APIID: apiID, AssociationStatus: driver.AssociationSuccess}
+		m.assocSettle.Begin(domainName, driver.AssociationProcessing, m.now(), m.opts.SettleDuration(settle.DefaultAssociationSettle))
 
-	return m.liveAssociation(dd), nil
+		out = m.liveAssociation(dd)
+
+		return nil
+	})
+
+	return out, err
 }
 
 // GetAPIAssociation returns a domain's API association.
@@ -287,15 +290,20 @@ func (m *Mock) GetAPIAssociation(_ context.Context, domainName string) (*driver.
 		return nil, err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var out *driver.APIAssociation
 
-	a := m.liveAssociation(dd)
-	if a == nil {
-		return nil, notFound("The domain name %s has no API association", domainName)
-	}
+	err = m.editDomain(dd, func(dd *domainData) error {
+		a := m.liveAssociation(dd)
+		if a == nil {
+			return notFound("The domain name %s has no API association", domainName)
+		}
 
-	return a, nil
+		out = a
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DisassociateAPI removes a domain's API association.
@@ -305,16 +313,15 @@ func (m *Mock) DisassociateAPI(_ context.Context, domainName string) error {
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	return m.editDomain(dd, func(dd *domainData) error {
+		if m.liveAssociation(dd) == nil {
+			return notFound("The domain name %s has no API association", domainName)
+		}
 
-	if m.liveAssociation(dd) == nil {
-		return notFound("The domain name %s has no API association", domainName)
-	}
+		dd.assoc = nil
 
-	dd.assoc = nil
+		m.assocSettle.Clear(domainName)
 
-	m.assocSettle.Clear(domainName)
-
-	return nil
+		return nil
+	})
 }

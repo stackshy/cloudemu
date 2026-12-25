@@ -55,7 +55,7 @@ func checkQuickCreate(protocol, target, routeKey, credentialsArn string) error {
 }
 
 // quickCreate builds the managed integration, route and auto-deployed $default
-// stage for a validated quick-create request. ad must be held for writing.
+// stage for a validated quick-create request.
 func (m *Mock) quickCreate(ad *apiData, target, routeKey, credentialsArn string) {
 	qt, _ := resolveQuickTarget(target)
 
@@ -86,7 +86,7 @@ func (m *Mock) quickCreate(ad *apiData, target, routeKey, credentialsArn string)
 }
 
 // managedResources returns the quick-create integration and route of an API,
-// or nils when it was not quick created. ad must be held.
+// or nils when it was not quick created.
 func managedResources(ad *apiData) (*driver.Integration, *driver.Route) {
 	var ig *driver.Integration
 
@@ -109,7 +109,7 @@ func managedResources(ad *apiData) (*driver.Integration, *driver.Route) {
 
 // updateQuickCreate applies UpdateApi's Target, RouteKey and CredentialsArn to
 // the managed integration and route, creating them when the API was not quick
-// created yet. ad must be held for writing.
+// created yet.
 func (m *Mock) updateQuickCreate(ad *apiData, in *driver.UpdateAPIInput) error {
 	if in.Target == nil && in.RouteKey == nil && in.CredentialsArn == nil {
 		return nil
@@ -143,7 +143,7 @@ func (m *Mock) updateQuickCreate(ad *apiData, in *driver.UpdateAPIInput) error {
 }
 
 // applyQuickCreate validates and applies the quick-create updates to the
-// managed integration and route. ad must be held for writing.
+// managed integration and route.
 func applyQuickCreate(ad *apiData, ig *driver.Integration, rt *driver.Route, in *driver.UpdateAPIInput) error {
 	var qt quickTarget
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
@@ -837,6 +838,97 @@ func TestConcurrentExecuteChangeSet(t *testing.T) {
 	wg.Wait()
 	assertEqual(t, wins, 1, "executions that ran")
 	assertEqual(t, *p.updates, 1, "P updated once")
+}
+
+// Executing a change set deletes the stack's other ones, so of two that wait
+// for the stack together, one runs and the other is gone.
+func TestConcurrentExecuteOfTwoChangeSets(t *testing.T) {
+	m := newParamMock(newParamProv())
+	ctx := context.Background()
+
+	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: csV1})
+	requireNoError(t, err)
+
+	names := []string{"a", "b"}
+	for _, n := range names {
+		createCS(t, m, &cfn.CreateChangeSetInput{StackName: "s", ChangeSetName: n, TemplateBody: csV2})
+	}
+
+	unlock := m.ref(m.mustData(t, "s")).lockOp()
+	errs := make(chan error, len(names))
+
+	for _, n := range names {
+		go func() {
+			errs <- m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{StackName: "s", ChangeSetName: n})
+		}()
+	}
+
+	time.Sleep(50 * time.Millisecond) // both have found their change set and wait
+	unlock()
+
+	var gone *cfn.ExceptionError
+
+	first, second := <-errs, <-errs
+	if first != nil {
+		first, second = second, first
+	}
+
+	requireNoError(t, first)
+
+	if !errors.As(second, &gone) || gone.Exception() != cfn.ExceptionChangeSetNotFound {
+		t.Fatalf("second execution: got %v, want %s", second, cfn.ExceptionChangeSetNotFound)
+	}
+}
+
+// Readers and snapshots run while the stack is updated and its settings
+// change: each sees a whole stack, and no update is lost.
+func TestConcurrentReadsOfAChangingStack(t *testing.T) {
+	const rounds = 20
+
+	m := newParamMock(newParamProv())
+	ctx := context.Background()
+
+	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: csV1})
+	requireNoError(t, err)
+
+	var wg sync.WaitGroup
+
+	run := func(f func(i int) error) {
+		wg.Go(func() {
+			for i := range rounds {
+				if err := f(i); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+
+	run(func(i int) error {
+		_, err := m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: []string{csV2, csV1}[i%2]})
+		return err
+	})
+	run(func(i int) error {
+		_, err := m.UpdateTerminationProtection(ctx, &cfn.UpdateTerminationProtectionInput{StackName: "s", Enable: i < rounds})
+		return err
+	})
+	run(func(int) error {
+		out, err := m.DescribeStacks(ctx, "s")
+		if err == nil && (len(out) != 1 || len(out[0].Resources) != 2) {
+			err = fmt.Errorf("described %+v", out)
+		}
+
+		return err
+	})
+	run(func(int) error {
+		_, err := m.Snapshot(ctx, false)
+		return err
+	})
+
+	wg.Wait()
+
+	st := stackStatus(t, m, "s")
+	assertEqual(t, st.Status, cfn.StatusUpdateComplete, "status")
+	assertEqual(t, st.EnableTerminationProtection, true, "protection kept through the updates")
 }
 
 // A CreateChangeSet retry with the same ClientToken returns the change set it

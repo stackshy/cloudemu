@@ -81,10 +81,12 @@ func (m *Mock) runBulk(in *driver.VersionsInput, op bulkOp) (*driver.VersionsRes
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	repo, p, err := m.packageLocked(&in.Ref)
+	repo, stored, err := m.packageLocked(&in.Ref)
 	if err != nil {
 		return nil, nil, err
 	}
+
+	p := stored.Clone()
 
 	res := &driver.VersionsResult{
 		Successful: map[string]driver.SuccessfulVersion{}, Failed: map[string]driver.FailedVersion{},
@@ -116,6 +118,8 @@ func (m *Mock) runBulk(in *driver.VersionsInput, op bulkOp) (*driver.VersionsRes
 
 	if len(p.Versions) == 0 && !p.ExplicitOrigin {
 		m.packages.Delete(refKey(&in.Ref))
+	} else {
+		m.packages.Set(refKey(&in.Ref), p)
 	}
 
 	return res, events, nil
