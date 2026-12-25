@@ -1,11 +1,21 @@
 package cloudemu
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
+
+	gcs "cloud.google.com/go/storage"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/objectstorage"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -14,6 +24,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -24,7 +39,8 @@ import (
 // TestLibraryFeatures pins what a Go caller of the library sees from each
 // cross-cutting feature with today's API: one user-visible effect each. The
 // commits that move the features to config.WithInterceptors rewrite the setup
-// and keep each assertion.
+// and keep each assertion. The in-process rows run each provider behind its
+// wire server in httptest and drive it with the cloud's real SDK.
 func TestLibraryFeatures(t *testing.T) {
 	rows := []struct {
 		name string
@@ -39,6 +55,10 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/long-running-method", libLongRunningMethod},
 		{"library/every-provider", libEveryProvider},
 		{"library/chaos-not-propagated", libChaosNotPropagated},
+		{"library/in-process-aws", libInProcessAWS},
+		{"library/in-process-azure", libInProcessAzure},
+		{"library/in-process-gcp", libInProcessGCP},
+		{"library/in-process-oci", libInProcessOCI},
 	}
 
 	for _, r := range rows {
@@ -230,4 +250,185 @@ func libChaosNotPropagated(t *testing.T, ctx context.Context) {
 	if !slices.Contains(names, "CPUUtilization") {
 		t.Fatalf("CloudWatch metrics after RunInstances = %v, want the EC2 auto-metrics", names)
 	}
+}
+
+// The in-process rows write one object through a provider's wire server in
+// httptest with the cloud's real SDK and read it back.
+const (
+	inProcessBucket = "lib-in-process"
+	inProcessKey    = "greeting.txt"
+	inProcessBody   = "written through the in-process wire server"
+	inProcessGCP    = "lib-in-process-project"
+)
+
+// wantInProcessBody reads r whole and fails unless it holds inProcessBody.
+func wantInProcessBody(t *testing.T, cloud string, r io.Reader) {
+	t.Helper()
+
+	got, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("%s read body: %v", cloud, err)
+	}
+
+	if string(got) != inProcessBody {
+		t.Fatalf("%s read back %q, want %q", cloud, got, inProcessBody)
+	}
+}
+
+// libInProcessAWS: NewAWS behind awsserver.NewFromProvider; aws-sdk-go-v2
+// PutObject then GetObject returns the bytes.
+func libInProcessAWS(t *testing.T, ctx context.Context) {
+	ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS()))
+	t.Cleanup(ts.Close)
+
+	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
+	cfg.HTTPClient = ts.Client()
+	c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(inProcessBucket)}); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if _, err := c.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(inProcessBucket), Key: aws.String(inProcessKey), Body: bytes.NewReader([]byte(inProcessBody)),
+	}); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+
+	out, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(inProcessBucket), Key: aws.String(inProcessKey)})
+	if err != nil {
+		t.Fatalf("GetObject: %v", err)
+	}
+	defer out.Body.Close()
+
+	wantInProcessBody(t, "aws", out.Body)
+}
+
+// libInProcessAzure: NewAzure behind azureserver.NewFromProvider; azblob
+// upload then download returns the bytes.
+func libInProcessAzure(t *testing.T, ctx context.Context) {
+	ts := httptest.NewServer(azureserver.NewFromProvider(NewAzure()))
+	t.Cleanup(ts.Close)
+
+	opts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(ts.URL, ts.Client()).ClientOptions}
+
+	c, err := azblob.NewClientWithNoCredential(ts.URL+"/", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.CreateContainer(ctx, inProcessBucket, nil); err != nil {
+		t.Fatalf("CreateContainer: %v", err)
+	}
+
+	if _, err := c.UploadBuffer(ctx, inProcessBucket, inProcessKey, []byte(inProcessBody), nil); err != nil {
+		t.Fatalf("UploadBuffer: %v", err)
+	}
+
+	resp, err := c.DownloadStream(ctx, inProcessBucket, inProcessKey, nil)
+	if err != nil {
+		t.Fatalf("DownloadStream: %v", err)
+	}
+	defer resp.Body.Close()
+
+	wantInProcessBody(t, "azure", resp.Body)
+}
+
+// libInProcessGCP: NewGCP behind gcpserver.NewFromProvider; the GCS client
+// writes an object to a bucket in an existing project and reads it back.
+func libInProcessGCP(t *testing.T, ctx context.Context) {
+	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP()))
+	t.Cleanup(ts.Close)
+
+	if err := sdkconfig.EnsureGCPProject(ctx, sdkconfig.GCP(ts.URL+"/", ts.Client(), ""), inProcessGCP); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := gcs.NewClient(ctx, sdkconfig.GCP(ts.URL+"/storage/v1/", ts.Client(), "")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+	c.SetRetry(gcs.WithPolicy(gcs.RetryNever))
+
+	bkt := c.Bucket(inProcessBucket)
+	if err := bkt.Create(ctx, inProcessGCP, nil); err != nil {
+		t.Fatalf("bucket Create: %v", err)
+	}
+
+	w := bkt.Object(inProcessKey).NewWriter(ctx)
+	if _, err := w.Write([]byte(inProcessBody)); err != nil {
+		t.Fatalf("object Write: %v", err)
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatalf("object writer Close: %v", err)
+	}
+
+	r, err := bkt.Object(inProcessKey).NewReader(ctx)
+	if err != nil {
+		t.Fatalf("object NewReader: %v", err)
+	}
+	defer r.Close()
+
+	wantInProcessBody(t, "gcp", r)
+}
+
+// libInProcessOCI: NewOCI behind ociserver.New(ociserver.DriversFrom(p));
+// oci-go-sdk PutObject then GetObject returns the bytes.
+func libInProcessOCI(t *testing.T, ctx context.Context) {
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(NewOCI())))
+	t.Cleanup(ts.Close)
+
+	cfg, err := sdkconfig.OCI()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := objectstorage.NewObjectStorageClientWithConfigurationProvider(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.Host = ts.URL
+	c.HTTPClient = ts.Client()
+
+	noRetry := common.NoRetryPolicy()
+	md := common.RequestMetadata{RetryPolicy: &noRetry}
+
+	ns, err := c.GetNamespace(ctx, objectstorage.GetNamespaceRequest{RequestMetadata: md})
+	if err != nil {
+		t.Fatalf("GetNamespace: %v", err)
+	}
+
+	if _, err := c.CreateBucket(ctx, objectstorage.CreateBucketRequest{
+		NamespaceName: ns.Value,
+		CreateBucketDetails: objectstorage.CreateBucketDetails{
+			Name: common.String(inProcessBucket), CompartmentId: common.String(config.DefaultTenancyOCID),
+		},
+		RequestMetadata: md,
+	}); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if _, err := c.PutObject(ctx, objectstorage.PutObjectRequest{
+		NamespaceName: ns.Value, BucketName: common.String(inProcessBucket), ObjectName: common.String(inProcessKey),
+		ContentLength:   common.Int64(int64(len(inProcessBody))),
+		PutObjectBody:   io.NopCloser(bytes.NewReader([]byte(inProcessBody))),
+		RequestMetadata: md,
+	}); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+
+	out, err := c.GetObject(ctx, objectstorage.GetObjectRequest{
+		NamespaceName: ns.Value, BucketName: common.String(inProcessBucket), ObjectName: common.String(inProcessKey),
+		RequestMetadata: md,
+	})
+	if err != nil {
+		t.Fatalf("GetObject: %v", err)
+	}
+	defer out.Content.Close()
+
+	wantInProcessBody(t, "oci", out.Content)
 }
