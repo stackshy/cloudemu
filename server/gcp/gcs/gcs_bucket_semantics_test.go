@@ -255,3 +255,29 @@ func TestBucketLabelValidation(t *testing.T) {
 		t.Errorf("valid labels: got %d %s", status, resp)
 	}
 }
+
+// TestBucketLabelsNullPatch checks that a patch with labels set to null, which
+// is what gcloud --clear-labels sends, removes every label.
+func TestBucketLabelsNullPatch(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("labels-null")
+
+	const path = "/storage/v1/b/labels-null"
+
+	for _, step := range []struct{ name, body, want string }{
+		{"set", `{"labels":{"env":"prod","team":"a"}}`, `"labels":{"env":"prod","team":"a"}`},
+		{"patch without labels keeps them", `{"versioning":{"enabled":true}}`, `"labels":{"env":"prod","team":"a"}`},
+		{"empty object keeps them", `{"labels":{}}`, `"labels":{"env":"prod","team":"a"}`},
+		{"null label removes one", `{"labels":{"team":null}}`, `"labels":{"env":"prod"}`},
+		{"null labels removes all", `{"labels":null}`, ""},
+	} {
+		if status, _, resp := g.do(http.MethodPatch, path, step.body); status != http.StatusOK {
+			t.Fatalf("%s: got %d %s", step.name, status, resp)
+		}
+
+		_, _, resp := g.do(http.MethodGet, path, "")
+		if step.want == "" && strings.Contains(resp, `"labels"`) || !strings.Contains(resp, step.want) {
+			t.Errorf("%s: bucket = %s, want labels %q", step.name, resp, step.want)
+		}
+	}
+}

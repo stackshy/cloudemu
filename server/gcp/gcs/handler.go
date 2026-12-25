@@ -835,20 +835,30 @@ func (h *Handler) resetForUpdate(ctx context.Context, name string, body *bucketR
 // applyLabelPatch merges the labels field of a Buckets.patch body into the
 // bucket's existing labels using GCS merge-patch semantics: a key mapped to a
 // value is set/overwritten, a key mapped to JSON null is removed, and keys not
-// present in the patch are left untouched. The labels field is decoded from the
+// present in the patch are left untouched. A labels field that is itself null
+// removes every label (gcloud --clear-labels). The field is decoded from the
 // raw body separately (map[string]*string) so a null value is distinguishable
 // from an empty string. The SDK/Terraform delete a label by sending null.
 func (h *Handler) applyLabelPatch(ctx context.Context, name string, raw []byte) error {
 	var patch struct {
-		Labels map[string]*string `json:"labels"`
+		Labels json.RawMessage `json:"labels"`
 	}
 
 	if err := json.Unmarshal(raw, &patch); err != nil {
 		return err
 	}
 
-	if patch.Labels == nil {
+	if len(patch.Labels) == 0 {
 		return nil
+	}
+
+	var labels map[string]*string
+	if err := json.Unmarshal(patch.Labels, &labels); err != nil {
+		return err
+	}
+
+	if labels == nil {
+		return h.bucket.DeleteBucketTagging(ctx, name)
 	}
 
 	merged := map[string]string{}
@@ -859,7 +869,7 @@ func (h *Handler) applyLabelPatch(ctx context.Context, name string, raw []byte) 
 		}
 	}
 
-	for k, v := range patch.Labels {
+	for k, v := range labels {
 		if v == nil {
 			delete(merged, k)
 			continue
