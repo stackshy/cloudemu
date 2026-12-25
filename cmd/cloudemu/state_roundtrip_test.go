@@ -114,7 +114,7 @@ func stateRows() []servetest.Case {
 		awsRows(), awsAppRows(), awsDataRows(), awsEdgeRows(), awsMessagingRows(), awsMLSecurityRows(),
 		azureRows(), databricksRows(),
 		gcpRows(), gcpAppRows(), gcpDataRows(), gcpSecurityRows(),
-		ociRows(), k8sRows(),
+		ociRows(), k8sRows(), ociServicesRows(),
 	)
 }
 
