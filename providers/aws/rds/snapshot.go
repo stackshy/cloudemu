@@ -55,7 +55,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, err
 	}
 
-	m.snapshotScalarState(&snap)
+	// The maps are captured by reference, so mu is held until they are encoded.
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	m.snapshotScalarStateLocked(&snap)
 
 	return snapshot.Encoded(snap)
 }
@@ -91,11 +95,8 @@ func (m *Mock) snapshotStores(snap *rdsSnapshot) error {
 	return nil
 }
 
-// snapshotScalarState captures the mu-guarded maps that live beside the stores.
-func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+// snapshotScalarStateLocked captures the mu-guarded maps that live beside the stores.
+func (m *Mock) snapshotScalarStateLocked(snap *rdsSnapshot) {
 	if len(m.clusterCreds) > 0 {
 		creds := make(map[string]clusterCredSnapshot, len(m.clusterCreds))
 		for id, c := range m.clusterCreds {

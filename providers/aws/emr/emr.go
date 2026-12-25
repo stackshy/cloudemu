@@ -141,6 +141,7 @@ func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 		VisibleToAll:             derefBool(in.VisibleToAllUsers, true),
 		UnhealthyNodeReplacement: derefBool(in.UnhealthyNodeReplacement, false),
 		StepConcurrency:          1,
+		Configurations:           copyConfigurations(in.Configurations),
 	}
 
 	if in.StepConcurrencyLevel != nil {

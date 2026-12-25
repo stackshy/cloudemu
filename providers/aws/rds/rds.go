@@ -13,6 +13,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -541,6 +543,8 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 		StorageEncrypted:           cfg.StorageEncrypted,
 		KmsKeyID:                   resolveKMSKeyID(cfg.StorageEncrypted, cfg.KmsKeyID),
 		DeletionProtection:         cfg.DeletionProtection,
+		CopyTagsToSnapshot:         cfg.CopyTagsToSnapshot,
+		EnabledLogExports:          cloneSlice(cfg.EnabledLogExports),
 		CreatedAt:                  m.opts.Clock.Now().UTC(),
 		Tags:                       copyTags(cfg.Tags),
 	}
@@ -1012,6 +1016,36 @@ func applyCommonWindowAndTagMods(
 	return curTags
 }
 
+// modifiedLogExports returns the exported log types after input's changes.
+func modifiedLogExports(cur []string, input *rdsdriver.ModifyInstanceInput) []string {
+	if len(input.EnableLogExports) == 0 && len(input.DisableLogExports) == 0 {
+		return cur
+	}
+
+	out := make([]string, 0, len(cur)+len(input.EnableLogExports))
+
+	for _, name := range slices.Concat(cur, input.EnableLogExports) {
+		if !slices.Contains(input.DisableLogExports, name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
+// snapshotTags are the tags of a new snapshot of inst: the caller's, on top of
+// the instance's own when it copies them to its snapshots.
+func snapshotTags(inst *rdsdriver.Instance, tags map[string]string) map[string]string {
+	if !inst.CopyTagsToSnapshot || len(inst.Tags) == 0 {
+		return copyTags(tags)
+	}
+
+	out := copyTags(inst.Tags)
+	maps.Copy(out, tags)
+
+	return out
+}
+
 // applyImmediateMods applies the attributes real RDS honors right away on
 // ModifyDBInstance regardless of ApplyImmediately: parameter/option groups,
 // backup/maintenance windows, deletion protection and tags.
@@ -1027,6 +1061,12 @@ func applyImmediateMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanc
 	if input.AutoMinorVersionUpgrade != nil {
 		inst.AutoMinorVersionUpgrade = *input.AutoMinorVersionUpgrade
 	}
+
+	if input.CopyTagsToSnapshot != nil {
+		inst.CopyTagsToSnapshot = *input.CopyTagsToSnapshot
+	}
+
+	inst.EnabledLogExports = modifiedLogExports(inst.EnabledLogExports, input)
 
 	inst.Tags = applyCommonWindowAndTagMods(
 		&inst.PreferredBackupWindow, &inst.PreferredMaintenanceWindow,
@@ -1662,7 +1702,7 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig)
 		AllocatedStorage: inst.AllocatedStorage,
 		State:            rdsdriver.SnapshotAvailable,
 		CreatedAt:        m.opts.Clock.Now().UTC(),
-		Tags:             copyTags(cfg.Tags),
+		Tags:             snapshotTags(&inst, cfg.Tags),
 		// Captured so the snapshot is a self-contained restore point that
 		// survives the source instance being deleted.
 		MasterUsername: inst.MasterUsername,

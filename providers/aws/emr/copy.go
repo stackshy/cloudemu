@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
@@ -37,11 +38,21 @@ func copyBootstrap(s driver.BootstrapAction) driver.BootstrapAction {
 	s.Args = slices.Clone(s.Args)
 	return s
 }
+func copyConfigurations(in []driver.Configuration) []driver.Configuration {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Properties = maps.Clone(in[i].Properties)
+		out[i].Configurations = copyConfigurations(in[i].Configurations)
+	}
+
+	return out
+}
 func copyCluster(s *driver.Cluster) *driver.Cluster {
 	v := *s
 	v.End = copyPointer(s.End)
 	v.IdleTimeout = copyPointer(s.IdleTimeout)
 	v.Tags = slices.Clone(s.Tags)
+	v.Configurations = copyConfigurations(s.Configurations)
 	v.Applications = slices.Clone(s.Applications)
 
 	for i := range v.Applications {

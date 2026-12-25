@@ -1,6 +1,10 @@
 package emr
 
-import "time"
+import (
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
+)
 
 // describeClusterInput mirrors the SDK DescribeClusterInput.
 type describeClusterInput struct {
@@ -251,6 +255,8 @@ type clusterWire struct {
 	StepConcurrencyLevel     int32              `json:"StepConcurrencyLevel"`
 	Applications             []applicationWire  `json:"Applications,omitempty"`
 	Tags                     []tagWire          `json:"Tags,omitempty"`
+
+	Configurations []driver.Configuration `json:"Configurations,omitempty"`
 }
 
 // clusterSummaryWire mirrors the SDK ClusterSummary.
@@ -356,6 +362,7 @@ func toClusterWire(c *cluster) *clusterWire {
 		UnhealthyNodeReplacement: c.UnhealthyNodeReplacement,
 		NormalizedInstanceHours:  0,
 		StepConcurrencyLevel:     c.StepConcurrency,
+		Configurations:           c.Configurations,
 	}
 
 	if c.Ec2SubnetID != "" || c.Ec2KeyName != "" || c.JobFlowRole != "" {

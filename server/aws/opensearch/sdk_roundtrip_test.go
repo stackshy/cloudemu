@@ -487,3 +487,46 @@ func TestSDKVersionsAndPackages(t *testing.T) {
 		t.Fatalf("DescribePackages: %v len=%d", err, len(listed.PackageDetailsList))
 	}
 }
+
+// TestSDKZoneAwarenessConfigRoundTrip checks ZoneAwarenessConfig is read back
+// after a create and a config update.
+func TestSDKZoneAwarenessConfigRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	c := newOSClient(t)
+	name := aws.String("zones")
+
+	if _, err := c.CreateDomain(ctx, &awsos.CreateDomainInput{
+		DomainName: name,
+		ClusterConfig: &ostypes.ClusterConfig{
+			ZoneAwarenessEnabled: aws.Bool(true),
+			ZoneAwarenessConfig:  &ostypes.ZoneAwarenessConfig{AvailabilityZoneCount: aws.Int32(3)},
+		},
+	}); err != nil {
+		t.Fatalf("CreateDomain: %v", err)
+	}
+
+	assertZoneCount := func(want int32) {
+		t.Helper()
+
+		desc, err := c.DescribeDomain(ctx, &awsos.DescribeDomainInput{DomainName: name})
+		if err != nil {
+			t.Fatalf("DescribeDomain: %v", err)
+		}
+
+		zones := desc.DomainStatus.ClusterConfig.ZoneAwarenessConfig
+		if zones == nil || aws.ToInt32(zones.AvailabilityZoneCount) != want {
+			t.Fatalf("ZoneAwarenessConfig = %+v, want %d zones", zones, want)
+		}
+	}
+
+	assertZoneCount(3)
+
+	if _, err := c.UpdateDomainConfig(ctx, &awsos.UpdateDomainConfigInput{
+		DomainName:    name,
+		ClusterConfig: &ostypes.ClusterConfig{ZoneAwarenessConfig: &ostypes.ZoneAwarenessConfig{AvailabilityZoneCount: aws.Int32(2)}},
+	}); err != nil {
+		t.Fatalf("UpdateDomainConfig: %v", err)
+	}
+
+	assertZoneCount(2)
+}

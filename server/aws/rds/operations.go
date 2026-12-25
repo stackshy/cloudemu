@@ -54,6 +54,8 @@ func instanceConfigFromForm(form url.Values) rdsdriver.InstanceConfig {
 		StorageEncrypted:     formBool(form.Get("StorageEncrypted")),
 		KmsKeyID:             form.Get("KmsKeyId"),
 		DeletionProtection:   formBool(form.Get("DeletionProtection")),
+		CopyTagsToSnapshot:   formBool(form.Get("CopyTagsToSnapshot")),
+		EnabledLogExports:    awsquery.ListStrings(form, "EnableCloudwatchLogsExports.member"),
 		Tags:                 parseRDSTags(form),
 
 		BackupRetentionPeriod:      backupRetentionPeriodFromForm(form),
@@ -340,6 +342,8 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		Iops:                       formInt(form.Get("Iops")),
 		ApplyImmediately:           formBool(form.Get("ApplyImmediately")),
 		AllowMajorVersionUpgrade:   formBool(form.Get("AllowMajorVersionUpgrade")),
+		EnableLogExports:           awsquery.ListStrings(form, "CloudwatchLogsExportConfiguration.EnableLogTypes.member"),
+		DisableLogExports:          awsquery.ListStrings(form, "CloudwatchLogsExportConfiguration.DisableLogTypes.member"),
 		Tags:                       parseRDSTags(form),
 	}
 
@@ -356,6 +360,11 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	if v := form.Get("AutoMinorVersionUpgrade"); v != "" {
 		b := formBool(v)
 		input.AutoMinorVersionUpgrade = &b
+	}
+
+	if v := form.Get("CopyTagsToSnapshot"); v != "" {
+		b := formBool(v)
+		input.CopyTagsToSnapshot = &b
 	}
 
 	inst, err := h.db.ModifyInstance(r.Context(), id, input)

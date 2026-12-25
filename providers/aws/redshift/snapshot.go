@@ -38,9 +38,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, err
 	}
 
+	// The maps are captured by reference, so mu is held until they are encoded.
 	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	snap.TagsByARN = m.tagsByARN
-	m.mu.RUnlock()
 
 	return snapshot.Encoded(snap)
 }

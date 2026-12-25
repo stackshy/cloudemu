@@ -115,6 +115,8 @@ type dbInstanceXML struct {
 	ReadReplicaSourceDBInstanceIdentifier string                     `xml:"ReadReplicaSourceDBInstanceIdentifier,omitempty"`
 	ReadReplicaDBInstanceIdentifiers      *readReplicaIDsXML         `xml:"ReadReplicaDBInstanceIdentifiers,omitempty"`
 	PendingModifiedValues                 *pendingModifiedValuesXML  `xml:"PendingModifiedValues,omitempty"`
+	CopyTagsToSnapshot                    bool                       `xml:"CopyTagsToSnapshot"`
+	EnabledCloudwatchLogsExports          []string                   `xml:"EnabledCloudwatchLogsExports>member,omitempty"`
 }
 
 // pendingModifiedValuesXML is the nested DBInstance element listing the
@@ -482,6 +484,8 @@ func toInstanceXML(inst *rdsdriver.Instance, resolvedSubnetGroup *dbSubnetGroupX
 		ReadReplicaSourceDBInstanceIdentifier: inst.ReadReplicaSource,
 		ReadReplicaDBInstanceIdentifiers:      toReadReplicaIDsXML(inst.ReadReplicaTargets),
 		PendingModifiedValues:                 toPendingModifiedValuesXML(inst.PendingModifiedValues),
+		CopyTagsToSnapshot:                    inst.CopyTagsToSnapshot,
+		EnabledCloudwatchLogsExports:          inst.EnabledLogExports,
 	}
 
 	return x

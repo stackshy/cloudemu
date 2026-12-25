@@ -111,7 +111,7 @@ func readLines(t *testing.T, path string) []string {
 // across them.
 func stateRows() []servetest.Case {
 	return slices.Concat(
-		awsRows(), awsAppRows(),
+		awsRows(), awsAppRows(), awsDataRows(),
 		azureRows(), databricksRows(),
 		gcpRows(), gcpSecurityRows(),
 		ociRows(), k8sRows(),

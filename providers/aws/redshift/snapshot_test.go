@@ -2,6 +2,7 @@ package redshift
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -76,5 +77,49 @@ func TestSnapshotRoundTripRedshift(t *testing.T) {
 	tags, err := dst.DescribeTags(ctx, cl.ARN)
 	if err != nil || tags["env"] != "prod" {
 		t.Fatalf("restored tags = %+v, err %v", tags, err)
+	}
+}
+
+// TestSnapshotDuringTagWrites checks a snapshot does not read the tags
+// while another call changes them. It fails under -race otherwise.
+func TestSnapshotDuringTagWrites(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	group, err := m.CreateClusterParameterGroup(ctx, "pg", "redshift-1.0", "d", nil)
+	if err != nil {
+		t.Fatalf("create parameter group: %v", err)
+	}
+
+	arn := m.parameterGroupARN(group.Name)
+
+	stop, done := make(chan struct{}), make(chan error, 1)
+
+	go func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+
+			if err := m.CreateTags(ctx, arn, map[string]string{"n": strconv.Itoa(i)}); err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+
+	for range 200 {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true}); err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+	}
+
+	close(stop)
+
+	if err := <-done; err != nil {
+		t.Fatalf("write: %v", err)
 	}
 }

@@ -34,6 +34,11 @@ type tag struct {
 	Value string `json:"Value"`
 }
 
+// zoneAwarenessConfigJSON is the wire shape of ZoneAwarenessConfig.
+type zoneAwarenessConfigJSON struct {
+	AvailabilityZoneCount *int32 `json:"AvailabilityZoneCount,omitempty"`
+}
+
 // clusterConfigJSON is the modeled subset of ClusterConfig on the wire. Fields
 // are pointers so an absent field is distinguishable from a zero value, and any
 // unmodeled field survives through the domain's raw options.
@@ -47,6 +52,18 @@ type clusterConfigJSON struct {
 	WarmEnabled            *bool   `json:"WarmEnabled,omitempty"`
 	WarmType               *string `json:"WarmType,omitempty"`
 	WarmCount              *int32  `json:"WarmCount,omitempty"`
+
+	ZoneAwarenessConfig *zoneAwarenessConfigJSON `json:"ZoneAwarenessConfig,omitempty"`
+}
+
+// zoneCount is the requested ZoneAwarenessConfig.AvailabilityZoneCount, nil
+// when the request leaves it out.
+func (c *clusterConfigJSON) zoneCount() *int32 {
+	if c.ZoneAwarenessConfig == nil {
+		return nil
+	}
+
+	return c.ZoneAwarenessConfig.AvailabilityZoneCount
 }
 
 // toDriver converts a wire cluster config to the driver type.
@@ -94,6 +111,10 @@ func (c *clusterConfigJSON) toDriver() driver.ClusterConfig {
 		out.WarmCount = *c.WarmCount
 	}
 
+	if n := c.zoneCount(); n != nil {
+		out.AvailabilityZoneCount = *n
+	}
+
 	return out
 }
 
@@ -115,6 +136,7 @@ func (c *clusterConfigJSON) toPatch() *driver.ClusterConfigPatch {
 		WarmEnabled:            c.WarmEnabled,
 		WarmType:               c.WarmType,
 		WarmCount:              c.WarmCount,
+		AvailabilityZoneCount:  c.zoneCount(),
 	}
 }
 
@@ -130,6 +152,11 @@ func clusterConfigToWire(c driver.ClusterConfig) clusterConfigJSON {
 	wt := c.WarmType
 	wc := c.WarmCount
 
+	var zones *zoneAwarenessConfigJSON
+	if n := c.AvailabilityZoneCount; n > 0 {
+		zones = &zoneAwarenessConfigJSON{AvailabilityZoneCount: &n}
+	}
+
 	return clusterConfigJSON{
 		InstanceType:           &instanceType,
 		InstanceCount:          &instanceCount,
@@ -140,6 +167,7 @@ func clusterConfigToWire(c driver.ClusterConfig) clusterConfigJSON {
 		WarmEnabled:            &we,
 		WarmType:               &wt,
 		WarmCount:              &wc,
+		ZoneAwarenessConfig:    zones,
 	}
 }
 

@@ -55,3 +55,47 @@ func TestSnapshotRoundTripOpenSearch(t *testing.T) {
 		t.Fatalf("restored packages = %+v, err %v", pkgs, err)
 	}
 }
+
+// TestSnapshotKeepsZoneCount checks the zone awareness zone count survives a
+// restore, defaults to two, and is dropped when zone awareness is turned off.
+func TestSnapshotKeepsZoneCount(t *testing.T) {
+	ctx := context.Background()
+	src := newMock(t)
+
+	for name, zones := range map[string]int32{"three": 3, "default": 0} {
+		if _, err := src.CreateDomain(ctx, driver.CreateDomainInput{
+			DomainName:    name,
+			ClusterConfig: driver.ClusterConfig{ZoneAwarenessEnabled: true, AvailabilityZoneCount: zones},
+		}); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := newMock(t)
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	for name, want := range map[string]int32{"three": 3, "default": 2} {
+		got, derr := dst.DescribeDomain(ctx, name)
+		if derr != nil || got.ClusterConfig.AvailabilityZoneCount != want {
+			t.Fatalf("%s: zone count = %+v, %v; want %d", name, got, derr, want)
+		}
+	}
+
+	off := false
+	if _, _, err = dst.UpdateDomainConfig(ctx, driver.UpdateDomainConfigInput{
+		DomainName: "three", ClusterConfig: &driver.ClusterConfigPatch{ZoneAwarenessEnabled: &off},
+	}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	if got, derr := dst.DescribeDomain(ctx, "three"); derr != nil || got.ClusterConfig.AvailabilityZoneCount != 0 {
+		t.Fatalf("zone count without zone awareness = %+v, %v", got, derr)
+	}
+}

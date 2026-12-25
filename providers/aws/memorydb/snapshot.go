@@ -42,7 +42,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, err
 	}
 
-	m.snapshotScalarState(&snap)
+	// The maps are captured by reference, so mu is held until they are encoded.
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	m.snapshotScalarStateLocked(&snap)
 
 	return snapshot.Encoded(snap)
 }
@@ -74,12 +78,9 @@ func (m *Mock) snapshotStores(snap *memorydbSnapshot) error {
 	return nil
 }
 
-// snapshotScalarState captures the mu-guarded maps and event log beside the
+// snapshotScalarStateLocked captures the mu-guarded maps and event log beside the
 // stores.
-func (m *Mock) snapshotScalarState(snap *memorydbSnapshot) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+func (m *Mock) snapshotScalarStateLocked(snap *memorydbSnapshot) {
 	snap.ParamOverrides = m.paramOverrides
 	snap.Tags = m.tags
 

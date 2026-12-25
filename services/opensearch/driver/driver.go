@@ -71,6 +71,8 @@ type ClusterConfig struct {
 	WarmEnabled            bool
 	WarmType               string
 	WarmCount              int32
+	// AvailabilityZoneCount is ZoneAwarenessConfig.AvailabilityZoneCount.
+	AvailabilityZoneCount int32
 }
 
 // ClusterConfigPatch describes a field-level change to a domain's
@@ -87,6 +89,7 @@ type ClusterConfigPatch struct {
 	WarmEnabled            *bool
 	WarmType               *string
 	WarmCount              *int32
+	AvailabilityZoneCount  *int32
 }
 
 // DomainStatus is the full description returned by DescribeDomain.

@@ -124,6 +124,11 @@ type InstanceConfig struct {
 	// (AWS RDS DeletionProtection); defaults to false. For Aurora, protection is
 	// managed at the cluster level, so this stays false on member instances.
 	DeletionProtection bool
+	// CopyTagsToSnapshot copies the instance's tags to its snapshots, and
+	// EnabledLogExports lists the log types exported to CloudWatch Logs. Both
+	// are AWS RDS attributes; other engines leave them unset.
+	CopyTagsToSnapshot bool
+	EnabledLogExports  []string
 	// HighAvailabilityMode is the Azure Flexible Server HA mode
 	// ("Disabled"/"SameZone"/"ZoneRedundant"); empty for engines with no such
 	// concept. StandbyAvailabilityZone is the zone the standby replica runs in
@@ -228,6 +233,10 @@ type Instance struct {
 	// KmsKeyId) on read; empty for unencrypted instances / other engines.
 	KmsKeyID           string
 	DeletionProtection bool
+	// CopyTagsToSnapshot / EnabledLogExports echo the AWS RDS DBInstance
+	// attributes; unset for other engines.
+	CopyTagsToSnapshot bool
+	EnabledLogExports  []string
 	// HighAvailabilityMode / StandbyAvailabilityZone echo the Azure Flexible
 	// Server HA configuration on read; empty for engines with no HA concept.
 	HighAvailabilityMode    string
@@ -317,6 +326,12 @@ type ModifyInstanceInput struct {
 	// AutoMinorVersionUpgrade updates the AWS RDS DBInstance attribute; nil means
 	// "no change". Other engines ignore it.
 	AutoMinorVersionUpgrade *bool
+	// CopyTagsToSnapshot updates the AWS RDS DBInstance attribute; nil means "no
+	// change". EnableLogExports and DisableLogExports are the
+	// CloudwatchLogsExportConfiguration log types to add and remove.
+	CopyTagsToSnapshot *bool
+	EnableLogExports   []string
+	DisableLogExports  []string
 	// HighAvailabilityMode updates the Azure Flexible Server HA mode
 	// ("Disabled"/"SameZone"/"ZoneRedundant"); empty means "no change".
 	// StandbyAvailabilityZone updates the standby replica's zone when HA is

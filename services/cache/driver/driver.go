@@ -465,6 +465,10 @@ type ReplicationGroupConfig struct {
 	ClusterMode          string
 	MultiAZEnabled       bool
 	UserGroupIDs         []string
+
+	// Tags are the group's create-time tags, read back through ListTags.
+	// AWS-only.
+	Tags map[string]string
 }
 
 // DeleteReplicationGroupOptions carries the optional delete-time behaviors of

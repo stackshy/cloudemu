@@ -48,7 +48,7 @@ func (m *Mock) CreateReplicationGroup(
 		return nil, err
 	}
 
-	out := m.commitReplicationGroup(&rg)
+	out := m.commitReplicationGroup(&rg, cfg.Tags)
 	m.emitMemberMetrics(out, nil)
 
 	return out, nil
@@ -88,13 +88,17 @@ func (m *Mock) reserveReplicationGroup(
 	return rg, nil
 }
 
-// commitReplicationGroup stores a provisioned group and drops its reservation.
-func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedriver.ReplicationGroup {
+// commitReplicationGroup stores a provisioned group with its tags and drops
+// its reservation.
+func (m *Mock) commitReplicationGroup(
+	rg *cachedriver.ReplicationGroup, tags map[string]string,
+) *cachedriver.ReplicationGroup {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	delete(m.rgRes, rg.ID)
 	m.replicationGroups.Set(rg.ID, *rg)
+	m.seedTags(rg.ARN, tags)
 	m.recordGroupCreated(rg)
 
 	// Under AsyncSettle a fresh group reports creating until the window elapses
@@ -598,6 +602,7 @@ func (m *Mock) deleteReplicationGroup(
 	m.rgSettle.Clear(id)
 
 	if opts.RetainPrimaryCluster {
+		delete(m.tagsByARN, rg.ARN)
 		m.retainPrimaryCluster(&rg)
 		m.mu.Unlock()
 
@@ -622,6 +627,8 @@ func (m *Mock) deleteReplicationGroup(
 
 		return rg, derr
 	}
+
+	delete(m.tagsByARN, rg.ARN)
 
 	return rg, nil
 }

@@ -12,6 +12,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
+// defaultZoneCount is the ZoneAwarenessConfig.AvailabilityZoneCount default.
+const defaultZoneCount = 2
+
 // copyClusterConfig returns a value copy of a ClusterConfig (all scalar fields,
 // no reference members) so callers cannot alias stored state.
 func copyClusterConfig(c driver.ClusterConfig) driver.ClusterConfig {
@@ -63,6 +66,8 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 
 	now := m.now()
 	cfg := copyClusterConfig(in.ClusterConfig)
+	settleZoneCount(&cfg)
+
 	raw := fillDefaultOptionBlocks(copyRaw(in.RawOptions))
 
 	// A VPC-access domain (created with VPCOptions carrying subnets) has no
@@ -367,6 +372,18 @@ func applyClusterConfigPatch(cfg *driver.ClusterConfig, patch *driver.ClusterCon
 
 	applyInstancePatch(cfg, patch)
 	applyWarmPatch(cfg, patch)
+	settleZoneCount(cfg)
+}
+
+// settleZoneCount fills the zone count AWS uses when zone awareness is on and
+// the caller names none. A domain without zone awareness has no zone count.
+func settleZoneCount(cfg *driver.ClusterConfig) {
+	switch {
+	case !cfg.ZoneAwarenessEnabled:
+		cfg.AvailabilityZoneCount = 0
+	case cfg.AvailabilityZoneCount == 0:
+		cfg.AvailabilityZoneCount = defaultZoneCount
+	}
 }
 
 // applyInstancePatch merges the instance/dedicated-master fields of patch.
@@ -396,6 +413,10 @@ func applyInstancePatch(cfg *driver.ClusterConfig, patch *driver.ClusterConfigPa
 func applyWarmPatch(cfg *driver.ClusterConfig, patch *driver.ClusterConfigPatch) {
 	if patch.ZoneAwarenessEnabled != nil {
 		cfg.ZoneAwarenessEnabled = *patch.ZoneAwarenessEnabled
+	}
+
+	if patch.AvailabilityZoneCount != nil {
+		cfg.AvailabilityZoneCount = *patch.AvailabilityZoneCount
 	}
 
 	if patch.WarmEnabled != nil {

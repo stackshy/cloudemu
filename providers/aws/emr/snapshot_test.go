@@ -120,3 +120,45 @@ func TestSnapshotRoundTripEMR(t *testing.T) {
 		t.Fatalf("post-restore ID collided with restored cluster: %s", c3.ID)
 	}
 }
+
+// TestSnapshotKeepsConfigurations checks a cluster's application configurations,
+// nested ones included, survive a restore and are not shared with callers.
+func TestSnapshotKeepsConfigurations(t *testing.T) {
+	ctx := context.Background()
+	opts := &config.Options{AccountID: "123456789012", Region: "us-east-1", Clock: config.NewFakeClock(time.Unix(0, 0))}
+	src := emr.New(opts)
+
+	c, err := src.RunJobFlow(&driver.RunJobFlowInput{
+		Name: ptr("spark"), Instances: &driver.JobFlowInstancesConfig{},
+		Configurations: []driver.Configuration{{
+			Classification: "spark-env",
+			Configurations: []driver.Configuration{{
+				Classification: "export", Properties: map[string]string{"PYSPARK_PYTHON": "python3"},
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("RunJobFlow: %v", err)
+	}
+
+	c.Configurations[0].Configurations[0].Properties["PYSPARK_PYTHON"] = "changed by the caller"
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := emr.New(opts)
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := dst.DescribeCluster(c.ID)
+	if err != nil || len(got.Configurations) != 1 || len(got.Configurations[0].Configurations) != 1 {
+		t.Fatalf("restored configurations = %+v, %v", got, err)
+	}
+
+	if v := got.Configurations[0].Configurations[0].Properties["PYSPARK_PYTHON"]; v != "python3" {
+		t.Fatalf("PYSPARK_PYTHON = %q, want python3", v)
+	}
+}

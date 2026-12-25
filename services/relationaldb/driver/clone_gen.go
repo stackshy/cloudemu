@@ -31,6 +31,7 @@ func (x Cluster) Clone() Cluster {
 // Clone returns a deep copy of x.
 func (x Instance) Clone() Instance {
 	x.VPCSecurityGroups = slices.Clone(x.VPCSecurityGroups)
+	x.EnabledLogExports = slices.Clone(x.EnabledLogExports)
 	x.Tags = maps.Clone(x.Tags)
 	x.ReadReplicaTargets = slices.Clone(x.ReadReplicaTargets)
 	if x.PendingModifiedValues != nil {

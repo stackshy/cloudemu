@@ -2,6 +2,9 @@ package rds
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -121,4 +124,96 @@ func TestRestoreKeepsDeferredZeroBackupRetention(t *testing.T) {
 		t.Fatal("expected Tick to apply genuine deferred BackupRetentionPeriod=0")
 	}
 	assertEqual(t, 0, describeOne(t, mRestored, "new-ret0").BackupRetentionPeriod)
+}
+
+// TestSnapshotKeepsLogExportsAndTagCopy checks the log exports and the tag copy
+// setting survive a restore, and that a snapshot taken after it still gets the
+// instance's tags.
+func TestSnapshotKeepsLogExportsAndTagCopy(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	if _, err := src.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID: "db", Engine: "mysql", MasterUsername: "admin",
+		CopyTagsToSnapshot: true, EnabledLogExports: []string{"error", "general"},
+		Tags: map[string]string{"env": "prod", "team": "a"},
+	}); err != nil {
+		t.Fatalf("create instance: %v", err)
+	}
+
+	if _, err := src.ModifyInstance(ctx, "db", rdsdriver.ModifyInstanceInput{
+		EnableLogExports: []string{"slowquery"}, DisableLogExports: []string{"general"},
+	}); err != nil {
+		t.Fatalf("modify instance: %v", err)
+	}
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := newTestMock()
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	got, err := dst.DescribeInstances(ctx, []string{"db"})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("describe = %+v, %v", got, err)
+	}
+
+	if !got[0].CopyTagsToSnapshot || !slices.Equal(got[0].EnabledLogExports, []string{"error", "slowquery"}) {
+		t.Fatalf("copy tags = %v, log exports = %v", got[0].CopyTagsToSnapshot, got[0].EnabledLogExports)
+	}
+
+	snap, err := dst.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{ID: "s", InstanceID: "db", Tags: map[string]string{"team": "b"}})
+	if err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
+	if want := map[string]string{"env": "prod", "team": "b"}; !maps.Equal(snap.Tags, want) {
+		t.Fatalf("snapshot tags = %v, want %v", snap.Tags, want)
+	}
+}
+
+// TestSnapshotDuringTagWrites checks a snapshot does not read the tags
+// while another call changes them. It fails under -race otherwise.
+func TestSnapshotDuringTagWrites(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	group, err := m.CreateDBSubnetGroup(ctx, rdsdriver.SubnetGroupConfig{Name: "sng", Description: "d", SubnetIDs: []string{"subnet-1"}})
+	if err != nil {
+		t.Fatalf("create subnet group: %v", err)
+	}
+
+	stop, done := make(chan struct{}), make(chan error, 1)
+
+	go func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+
+			if err := m.AddTagsToResource(ctx, group.ARN, map[string]string{"n": strconv.Itoa(i)}); err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+
+	for range 200 {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true}); err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+	}
+
+	close(stop)
+
+	if err := <-done; err != nil {
+		t.Fatalf("write: %v", err)
+	}
 }

@@ -35,6 +35,14 @@ type Step struct {
 	Submitted       time.Time
 }
 
+// Configuration is an application configuration: a classification such as
+// spark-defaults, its properties, and nested configurations.
+type Configuration struct {
+	Classification string            `json:"Classification,omitempty"`
+	Properties     map[string]string `json:"Properties,omitempty"`
+	Configurations []Configuration   `json:"Configurations,omitempty"`
+}
+
 // Cluster is a JobFlow: the unit RunJobFlow creates and TerminateJobFlows tears
 // down.
 type Cluster struct {
@@ -69,6 +77,7 @@ type Cluster struct {
 	BootstrapActions         []BootstrapAction
 	IdleTimeout              *int64
 	StepConcurrency          int32
+	Configurations           []Configuration
 }
 
 // InstanceGroup is a set of like-configured EC2 instances (MASTER/CORE/TASK)
@@ -135,6 +144,7 @@ type RunJobFlowInput struct {
 	BootstrapActions         []BootstrapActionConfigInput `json:"BootstrapActions"`
 	AutoTerminationPolicy    *AutoTerminationPolicy       `json:"AutoTerminationPolicy"`
 	StepConcurrencyLevel     *int32                       `json:"StepConcurrencyLevel"`
+	Configurations           []Configuration              `json:"Configurations"`
 }
 
 // JobFlowInstancesConfig models

@@ -154,6 +154,7 @@ func (h *Handler) createReplicationGroup(w http.ResponseWriter, r *http.Request)
 		AutomaticFailoverEnabled: r.Form.Get("AutomaticFailoverEnabled") == formTrue,
 		SnapshotName:             r.Form.Get("SnapshotName"),
 		SnapshotArns:             awsquery.ListStrings(r.Form, "SnapshotArns.SnapshotArn"),
+		Tags:                     parseTags(r.Form),
 	}
 
 	if err = parseRGSettings(r.Form, &cfg); err != nil {

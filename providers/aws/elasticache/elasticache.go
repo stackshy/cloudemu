@@ -696,6 +696,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 		return derr
 	}
 
+	delete(m.tagsByARN, cd.info.ARN)
 	m.recordEvent(sourceCacheCluster, name, "Cache cluster deleted")
 	m.mu.Unlock()
 
