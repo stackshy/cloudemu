@@ -1,6 +1,7 @@
 package iam
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -31,6 +32,7 @@ const (
 	decimalBase      = 10 // base for the uniqueId digit-range math
 
 	saEtagBytes     = 9
+	roleEtagLen     = 9 // bytes
 	tagDisplayName  = "displayName"
 	tagDescription  = "description"
 	minAccountIDLen = 6
@@ -586,8 +588,24 @@ func (h *Handler) loadRoleProps(w http.ResponseWriter, r *http.Request, roleID s
 }
 
 // staleRoleEtag reports whether a request etag is set and no longer matches.
+// The field is bytes, so the values are compared, not the text: gcloud sends
+// the etag it read back in URL-safe base64.
 func staleRoleEtag(etag, project, roleID string, props *roleProps) bool {
-	return etag != "" && etag != roleEtag(project, roleID, props)
+	if etag == "" {
+		return false
+	}
+
+	sent, err := decodeBytesField(etag)
+
+	return err != nil || !bytes.Equal(sent, roleEtagBytes(project, roleID, props))
+}
+
+// decodeBytesField decodes a bytes field of a request. Google APIs accept
+// standard and URL-safe base64, with or without padding.
+func decodeBytesField(s string) ([]byte, error) {
+	std := strings.NewReplacer("-", "+", "_", "/").Replace(strings.TrimRight(s, "="))
+
+	return base64.RawStdEncoding.DecodeString(std)
 }
 
 // roleTombstoned reports whether the custom role is soft-deleted.
@@ -895,10 +913,14 @@ func validateAccountID(id string) string {
 // content so it changes on every real update, which lets Patch detect a stale
 // read-modify-write.
 func roleEtag(project, roleID string, props *roleProps) string {
+	return base64.StdEncoding.EncodeToString(roleEtagBytes(project, roleID, props))
+}
+
+func roleEtagBytes(project, roleID string, props *roleProps) []byte {
 	body, _ := json.Marshal(props)
 	sum := sha256.Sum256(append([]byte("role:"+project+"/"+roleID+":"), body...))
 
-	return base64.StdEncoding.EncodeToString(sum[:9])
+	return sum[:roleEtagLen]
 }
 
 // toRoleJSON builds the wire envelope for a custom role. The "name" field

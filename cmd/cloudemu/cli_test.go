@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -628,13 +630,14 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 
 // cliGcloud is CL5: gcloud with a private config dir on every call, a fake
 // token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project.
+// Storage buckets in the default project, and updates a custom IAM role.
 func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 
@@ -675,5 +678,66 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	return nil
+	return gcloudUpdatesRole(ctx, gcloud, gcp)
+}
+
+// gcloudUpdatesRole updates a custom role whose etag has + or /. gcloud reads
+// the role and sends its etag back in URL-safe base64.
+func gcloudUpdatesRole(ctx context.Context, gcloud cli, gcp string) error {
+	roles := gcp + "/v1/projects/" + defaultProject + "/roles"
+
+	for i := range 100 {
+		id := "cl5Role" + strconv.Itoa(i)
+
+		etag, err := createRole(ctx, roles, id)
+		if err != nil {
+			return err
+		}
+
+		if !strings.ContainsAny(etag, "+/") {
+			continue
+		}
+
+		title, err := gcloud.ok(ctx, "iam", "roles", "update", id, "--project="+defaultProject, "--title=after", "--format=value(title)")
+		if err != nil {
+			return fmt.Errorf("role with etag %s: %w", etag, err)
+		}
+
+		if strings.TrimSpace(title) != "after" {
+			return fmt.Errorf("%w: roles update title = %q", errUnexpected, title)
+		}
+
+		return nil
+	}
+
+	return fmt.Errorf("%w: no role got an etag with + or /", errUnexpected)
+}
+
+// createRole creates a custom role over REST and returns its etag.
+func createRole(ctx context.Context, roles, id string) (string, error) {
+	body := `{"roleId":"` + id + `","role":{"title":"before","includedPermissions":["compute.instances.get"],"stage":"GA"}}`
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, roles, strings.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	var role struct{ Etag string }
+	if err := json.NewDecoder(resp.Body).Decode(&role); err != nil {
+		return "", err
+	}
+
+	if resp.StatusCode != http.StatusOK || role.Etag == "" {
+		return "", fmt.Errorf("%w: create role %s: HTTP %d, etag %q", errUnexpected, id, resp.StatusCode, role.Etag)
+	}
+
+	return role.Etag, nil
 }
