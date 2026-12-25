@@ -755,13 +755,8 @@ func roleProperties(role *iamdriver.RoleInfo) (roleDefinitionProperties, error) 
 }
 
 // overlayRoleTimes sets updatedOn to the role's provider write time, and
-// createdOn to it when the stored definition has none (a first create). A role
-// from an older snapshot has no write time and keeps its stored times.
+// createdOn to it when the stored definition has none (a first create).
 func overlayRoleTimes(props *roleDefinitionProperties, role *iamdriver.RoleInfo) {
-	if role.CreatedAt == "" {
-		return
-	}
-
 	props.UpdatedOn = role.CreatedAt
 
 	if props.CreatedOn == "" {

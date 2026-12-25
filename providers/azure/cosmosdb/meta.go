@@ -17,8 +17,8 @@ type Offer struct {
 	Throughput   int32 `json:"throughput,omitempty"`
 	AutoscaleMax int32 `json:"autoscaleMax,omitempty"`
 	Autoscale    bool  `json:"autoscale,omitempty"`
-	// UpdatedAt is when the offer was last written (the offer's _ts). SetOffer
-	// stamps it; an offer from an older snapshot has none.
+	// UpdatedAt is when the offer was last written (the offer's _ts), stamped
+	// by SetOffer.
 	UpdatedAt time.Time `json:"updatedAt,omitzero"`
 }
 
