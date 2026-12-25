@@ -14,11 +14,14 @@ type networkRoutingConfig struct {
 // for a new network. networks.get always returns this field, so the emulator
 // must too, else Terraform's google_compute_network (which defaults the
 // attribute to this value) shows a perpetual diff wanting to set it.
-const defaultFwPolicyOrder = "AFTER_CLASSIC_FIREWALL"
+const (
+	defaultFwPolicyOrder = "AFTER_CLASSIC_FIREWALL"
+	beforeFwPolicyOrder  = "BEFORE_CLASSIC_FIREWALL"
+)
 
 type networkRequest struct {
 	Name                                  string                `json:"name"`
-	Description                           string                `json:"description,omitempty"`
+	Description                           *string               `json:"description,omitempty"`
 	IPv4Range                             string                `json:"IPv4Range,omitempty"`
 	AutoCreateSubnetworks                 *bool                 `json:"autoCreateSubnetworks,omitempty"`
 	RoutingConfig                         *networkRoutingConfig `json:"routingConfig,omitempty"`

@@ -119,6 +119,16 @@ func checkNetworkFields(w http.ResponseWriter, req *networkRequest) bool {
 		}
 	}
 
+	switch req.NetworkFirewallPolicyEnforcementOrder {
+	case "", defaultFwPolicyOrder, beforeFwPolicyOrder:
+	default:
+		writeInvalidField(w, "resource.networkFirewallPolicyEnforcementOrder",
+			req.NetworkFirewallPolicyEnforcementOrder,
+			"Must be BEFORE_CLASSIC_FIREWALL or AFTER_CLASSIC_FIREWALL.")
+
+		return false
+	}
+
 	return true
 }
 

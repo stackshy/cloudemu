@@ -436,8 +436,8 @@ func networkTags(req *networkRequest) map[string]string {
 		tags[autoSubnetTag] = trueValue
 	}
 
-	if req.Description != "" {
-		tags[netDescTag] = req.Description
+	if desc := derefStr(req.Description); desc != "" {
+		tags[netDescTag] = desc
 	}
 
 	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
@@ -580,11 +580,10 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if tags := networkPatchTags(&req); len(tags) > 0 {
-		if err := h.net.UpdateVPCTags(r.Context(), v.ID, tags); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	set, remove := networkPatchTags(&req)
+	if err := h.writeNetworkTags(r.Context(), v.ID, set, remove); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
@@ -593,24 +592,48 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// networkPatchTags translates the mutable fields a network patch carries into
-// the tags that store them.
-func networkPatchTags(req *networkRequest) map[string]string {
-	tags := map[string]string{}
+// writeNetworkTags sets and removes a network's tags.
+func (h *Handler) writeNetworkTags(ctx context.Context, id string, set map[string]string, remove []string) error {
+	if len(set) > 0 {
+		if err := h.net.UpdateVPCTags(ctx, id, set); err != nil {
+			return err
+		}
+	}
 
-	if req.Description != "" {
-		tags[netDescTag] = req.Description
+	if len(remove) > 0 {
+		return h.net.RemoveVPCTags(ctx, id, remove)
+	}
+
+	return nil
+}
+
+// networkPatchTags translates the mutable fields a network patch carries into
+// the tags to set and the tag keys to remove (an explicit empty description
+// removes netDescTag).
+func networkPatchTags(req *networkRequest) (set map[string]string, remove []string) {
+	set = map[string]string{}
+
+	if req.Description != nil {
+		if *req.Description == "" {
+			remove = append(remove, netDescTag)
+		} else {
+			set[netDescTag] = *req.Description
+		}
 	}
 
 	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
-		tags[netRoutingModeTag] = req.RoutingConfig.RoutingMode
+		set[netRoutingModeTag] = req.RoutingConfig.RoutingMode
 	}
 
 	if req.Mtu > 0 {
-		tags[netMtuTag] = strconv.Itoa(int(req.Mtu))
+		set[netMtuTag] = strconv.Itoa(int(req.Mtu))
 	}
 
-	return tags
+	if req.NetworkFirewallPolicyEnforcementOrder != "" {
+		set[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
+	}
+
+	return set, remove
 }
 
 // checkNetworkModeUnchanged rejects a patch that tries to flip the subnet
