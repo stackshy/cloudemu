@@ -4,8 +4,11 @@
 # The Real-user and nightly minimums were counted on 579a7b31 with the cloud
 # CLIs and tofu off PATH, so the rows that need them are not in the count and
 # the minimums sit below what CI runs. The Terraform minimums are the rows of
-# TestTerraformLifecycle times their steps (10 on serve, 8 in process). Raise
-# a minimum when rows are added. A minimum never goes down:
+# TestTerraformLifecycle times their steps (10 on serve, 8 in process), as
+# CI run 51803638312 measured them. For the terraform and realuser-terraform
+# steps runcheck counts only TestTerraformLifecycle rows (countedTests), so
+# the module's guard and unit tests cannot hide a fixture that lost steps.
+# Raise a minimum when rows are added. A minimum never goes down:
 # TestGuardRowFloorsOnlyRise compares this file with the base branch.
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
@@ -30,7 +33,7 @@ realuser-terraform/other 20
 realuser-engine/other 1
 realuser-kubectl/other 3
 
-# Terraform (<leg>): every lifecycle row of the leg.
+# Terraform (<leg>): every lifecycle step of the leg's fixtures.
 terraform/aws-inprocess 64
 terraform/aws-serve 80
 terraform/azure 30

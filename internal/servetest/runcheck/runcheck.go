@@ -6,6 +6,9 @@
 //     the only markers are other-leg and other-mode: a test another job runs;
 //   - at least the step's minimum number of rows passed. A row is a test with
 //     no subtests. The minimums are in rows.txt, one line per step and leg.
+//     The Terraform steps count only the rows of TestTerraformLifecycle, so
+//     the guard and unit tests of contrib/terraform cannot stand in for a
+//     fixture that lost its lifecycle steps.
 //
 // The CI steps run it right after go test, as a plain command line:
 //
@@ -39,6 +42,26 @@ var rowsFile string
 // or of the other mode (binary or Docker image). Every other servetest skip
 // (heavy, real-user-job, tool-missing) means a row did not run.
 func allowedSkips() []string { return []string{"other-leg", "other-mode"} }
+
+// lifecycleTest is the test of contrib/terraform whose rows are the
+// fixtures' lifecycle steps.
+const lifecycleTest = "TestTerraformLifecycle"
+
+// countedTests names, by step, the one top-level test whose rows count
+// toward the step's minimum. A step not listed counts every row. Failures
+// and skips are checked on every test either way.
+func countedTests() map[string]string {
+	return map[string]string{"terraform": lifecycleTest, "realuser-terraform": lifecycleTest}
+}
+
+// rowsLabel names what a step counts: rows, or the rows of one test.
+func rowsLabel(counted string) string {
+	if counted == "" {
+		return "rows"
+	}
+
+	return "rows of " + counted
+}
 
 var marker = regexp.MustCompile(`servetest-skip\(([a-z-]+)\)`)
 
@@ -126,14 +149,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer f.Close()
 
-	rep, err := check(f, minimum)
+	step, _, _ := strings.Cut(*key, "/")
+	counted := countedTests()[step]
+
+	rep, err := check(f, minimum, counted)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %s: %v\n", fs.Arg(0), err)
 
 		return exitUsage
 	}
 
-	summary := fmt.Sprintf("runcheck %s: %d rows passed (minimum %d), skipped %s", *key, rep.passed, minimum, skipSummary(rep.skipped))
+	summary := fmt.Sprintf("runcheck %s: %d %s passed (minimum %d), skipped %s", *key, rep.passed, rowsLabel(counted), minimum,
+		skipSummary(rep.skipped))
 	fmt.Fprintln(stdout, summary)
 	writeStepSummary(summary)
 
@@ -149,19 +176,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // check reads go test -json output and reports the rows that passed and
-// every way the run breaks the rules.
-func check(r io.Reader, minimum int) (report, error) {
+// every way the run breaks the rules. With counted set, only the rows of
+// that top-level test count toward the minimum.
+func check(r io.Reader, minimum int, counted string) (report, error) {
 	final, markers, problems, err := readEvents(r)
 	if err != nil {
 		return report{}, err
 	}
 
-	rep := judge(final, markers)
+	rep := judge(final, markers, counted)
 	rep.problems = append(problems, rep.problems...)
 
 	if rep.passed < minimum {
-		rep.problems = append(rep.problems, fmt.Sprintf("%d rows passed, want at least %d (rows.txt): a filter, a skip or a "+
-			"removed row dropped rows this step must run", rep.passed, minimum))
+		rep.problems = append(rep.problems, fmt.Sprintf("%d %s passed, want at least %d (rows.txt): a filter, a skip or a "+
+			"removed row or step dropped rows this step must run", rep.passed, rowsLabel(counted), minimum))
 	}
 
 	return rep, nil
@@ -213,9 +241,9 @@ func readEvents(r io.Reader) (final map[testKey]string, markers map[testKey][]st
 	return final, markers, problems, nil
 }
 
-// judge counts the rows that passed and the allowed skips, and reports
-// failures and skips without a marker.
-func judge(final map[testKey]string, markers map[testKey][]string) report {
+// judge counts the rows that passed (of counted, when set) and the allowed
+// skips, and reports failures and skips without a marker.
+func judge(final map[testKey]string, markers map[testKey][]string, counted string) report {
 	rep := report{skipped: map[string]int{}}
 	rows := leaves(final)
 
@@ -232,12 +260,18 @@ func judge(final map[testKey]string, markers map[testKey][]string) report {
 			for _, m := range markers[k] {
 				rep.skipped[m]++
 			}
-		case final[k] == actionPass:
+		case final[k] == actionPass && countsToward(k.test, counted):
 			rep.passed++
 		}
 	}
 
 	return rep
+}
+
+// countsToward reports whether a row is counted: every row, or only a row
+// of the top-level test counted.
+func countsToward(test, counted string) bool {
+	return counted == "" || test == counted || strings.HasPrefix(test, counted+"/")
 }
 
 // problem reports a failed test or package, or a test that skipped without

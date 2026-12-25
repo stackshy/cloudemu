@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,7 +60,7 @@ func TestCheck(t *testing.T) {
 			[3]string{"skip", "TestC", ""}), 1, 1, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rep, err := check(strings.NewReader("go: downloading x\n"+tc.run), tc.minimum)
+			rep, err := check(strings.NewReader("go: downloading x\n"+tc.run), tc.minimum, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +82,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestCheckNoEvents(t *testing.T) {
-	if _, err := check(strings.NewReader("FAIL\n"), 1); err == nil {
+	if _, err := check(strings.NewReader("FAIL\n"), 1, ""); err == nil {
 		t.Fatal("a file with no go test -json events passed")
 	}
 }
@@ -145,5 +146,121 @@ func TestParseRows(t *testing.T) {
 func TestAllowedSkips(t *testing.T) {
 	if got := strings.Join(allowedSkips(), ","); got != "other-leg,other-mode" {
 		t.Fatalf("allowed skips %s: only a test of another leg or mode may skip in CI", got)
+	}
+}
+
+func TestCountedTests(t *testing.T) {
+	want := map[string]string{"terraform": "TestTerraformLifecycle", "realuser-terraform": "TestTerraformLifecycle"}
+
+	if got := countedTests(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("counted tests %v, want %v: a Terraform floor counts only lifecycle steps", got, want)
+	}
+}
+
+// lifecycleRun builds a Terraform leg's go test -json output: fixtures rows
+// of TestTerraformLifecycle on backend b with every step, the first one cut
+// to init when cut is set, and the leg's guard and unit tests (22 to 24 in
+// each leg of CI run 51803638312), which pass whatever the fixtures do.
+func lifecycleRun(fixtures int, b string, cut bool) string {
+	steps := []string{"init", "apply", "plan", "update", "plan-after-update", "import", "snapshot-restore", "persist-restart",
+		"destroy", "import-missing"}
+	if b == "inprocess" {
+		steps = []string{"init", "apply", "plan", "update", "plan-after-update", "import", "destroy", "import-missing"}
+	}
+
+	var lines [][3]string
+
+	for i := range 24 {
+		lines = append(lines, [3]string{"pass", fmt.Sprintf("TestGuard%d", i), ""})
+	}
+
+	for f := range fixtures {
+		row := fmt.Sprintf("TestTerraformLifecycle/fixture-%d/%s", f, b)
+
+		for i, s := range steps {
+			if cut && f == 0 && i > 0 {
+				break
+			}
+
+			lines = append(lines, [3]string{"pass", row + "/" + s, ""})
+		}
+
+		lines = append(lines, [3]string{"pass", row, ""}, [3]string{"pass", fmt.Sprintf("TestTerraformLifecycle/fixture-%d", f), ""})
+	}
+
+	lines = append(lines, [3]string{"pass", "TestTerraformLifecycle", ""}, [3]string{"pass", "", ""})
+
+	return jsonRun(lines...)
+}
+
+// TestTerraformFloorsCountLifecycleSteps runs every Terraform floor of
+// rows.txt on a leg whose rows all pass and on the same leg with one fixture
+// cut to init: the first passes, the second fails, though the guard and unit
+// tests alone still reach the old every-row count.
+func TestTerraformFloorsCountLifecycleSteps(t *testing.T) {
+	floors, err := parseRows(rowsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var checked int
+
+	for key, floor := range floors {
+		step, leg, _ := strings.Cut(key, "/")
+		if countedTests()[step] == "" {
+			continue
+		}
+
+		checked++
+
+		b, perFixture := "serve", 10
+		if leg == "aws-inprocess" {
+			b, perFixture = "inprocess", 8
+		}
+
+		if floor%perFixture != 0 {
+			t.Errorf("%s: minimum %d is not a number of fixtures times their %d steps", key, floor, perFixture)
+
+			continue
+		}
+
+		dir := t.TempDir()
+		full, cut := filepath.Join(dir, "full.json"), filepath.Join(dir, "cut.json")
+
+		if err := os.WriteFile(full, []byte(lifecycleRun(floor/perFixture, b, false)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(cut, []byte(lifecycleRun(floor/perFixture, b, true)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		var out, errOut bytes.Buffer
+
+		if code := run([]string{"-rows", key, full}, &out, &errOut); code != exitOK {
+			t.Errorf("%s: every lifecycle step passed, exit %d: %s%s", key, code, out.String(), errOut.String())
+		}
+
+		out.Reset()
+
+		if code := run([]string{"-rows", key, cut}, &out, &errOut); code != exitProblems ||
+			!strings.Contains(out.String(), "rows of TestTerraformLifecycle passed, want at least") {
+			t.Errorf("%s: a fixture cut to init exits %d, want %d with a minimum problem: %s", key, code, exitProblems, out.String())
+		}
+
+		f, err := os.Open(cut)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if rep, err := check(f, floor, ""); err != nil || len(rep.problems) > 0 {
+			t.Errorf("%s: counting every row should pass the cut run (the gap this closes), got %v %v", key, rep.problems, err)
+		}
+
+		f.Close()
+	}
+
+	if checked == 0 {
+		t.Fatal("rows.txt has no Terraform floor")
 	}
 }

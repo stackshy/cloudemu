@@ -647,7 +647,8 @@ jobs:
   # The aws rows run in two legs, one per backend (aws-inprocess, aws-serve),
   # so each finishes well inside the timeout. Like a Real-user mode step,
   # runcheck fails the step on a skip other than a test of another leg and on
-  # fewer rows than internal/servetest/runcheck/rows.txt lists for the leg.
+  # fewer TestTerraformLifecycle steps than internal/servetest/runcheck/rows.txt
+  # lists for the leg; the module's guard and unit tests do not count.
   terraform:
     name: Terraform (${{ matrix.leg }})
     runs-on: ubuntu-latest
