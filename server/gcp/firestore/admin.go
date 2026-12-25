@@ -371,7 +371,7 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 
 	databaseID := r.URL.Query().Get("databaseId")
 	if databaseID == "" {
-		databaseID = stringField(body, "name") // fall back to a name segment if present
+		databaseID = stringField(body, jsonName) // fall back to a name segment if present
 	}
 
 	if databaseID == "" {
@@ -449,16 +449,16 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 
 	// gcloud includes the resource name in updateMask even though it cannot change.
 	// The URL already names the database, so the body may leave the name out.
-	if name := stringField(body, "name"); mask["name"] && name != "" && name != dbKey(p.project, p.database) {
+	if name := stringField(body, jsonName); mask[jsonName] && name != "" && name != dbKey(p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
-			"cannot update field %q: resource name %q must match %q", "name", name, dbKey(p.project, p.database)))
+			"cannot update field %q: resource name %q must match %q", jsonName, name, dbKey(p.project, p.database)))
 		return
 	}
 
 	// Only a type change depends on the documents, so scan them only then.
 	empty := false
 
-	if maskWants(mask, "type", body) {
+	if maskWants(mask, jsonType, body) {
 		if empty, err = h.databaseEmpty(r.Context(), p); err != nil {
 			gcprest.WriteCErr(w, err)
 			return
@@ -726,46 +726,46 @@ const (
 //nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
 var (
 	databaseMaskFields = map[string]string{
-		"name":                                "name",
-		"type":                                "type",
-		"concurrencyMode":                     "concurrencyMode",
-		"concurrency_mode":                    "concurrencyMode",
-		"appEngineIntegrationMode":            "appEngineIntegrationMode",
-		"app_engine_integration_mode":         "appEngineIntegrationMode",
-		"pointInTimeRecoveryEnablement":       "pointInTimeRecoveryEnablement",
-		"point_in_time_recovery_enablement":   "pointInTimeRecoveryEnablement",
-		"deleteProtectionState":               "deleteProtectionState",
-		"delete_protection_state":             "deleteProtectionState",
-		"realtimeUpdatesMode":                 "realtimeUpdatesMode",
-		"realtime_updates_mode":               "realtimeUpdatesMode",
-		"firestoreDataAccessMode":             "firestoreDataAccessMode",
-		"firestore_data_access_mode":          "firestoreDataAccessMode",
-		"mongodbCompatibleDataAccessMode":     "mongodbCompatibleDataAccessMode",
-		"mongodb_compatible_data_access_mode": "mongodbCompatibleDataAccessMode",
-		"etag":                                "etag",
+		jsonName:                              jsonName,
+		jsonType:                              jsonType,
+		jsonConcurrencyMode:                   jsonConcurrencyMode,
+		"concurrency_mode":                    jsonConcurrencyMode,
+		jsonAppEngineIntegrationMode:          jsonAppEngineIntegrationMode,
+		"app_engine_integration_mode":         jsonAppEngineIntegrationMode,
+		jsonPointInTimeRecovery:               jsonPointInTimeRecovery,
+		"point_in_time_recovery_enablement":   jsonPointInTimeRecovery,
+		jsonDeleteProtectionState:             jsonDeleteProtectionState,
+		"delete_protection_state":             jsonDeleteProtectionState,
+		jsonRealtimeUpdatesMode:               jsonRealtimeUpdatesMode,
+		"realtime_updates_mode":               jsonRealtimeUpdatesMode,
+		jsonFirestoreDataAccessMode:           jsonFirestoreDataAccessMode,
+		"firestore_data_access_mode":          jsonFirestoreDataAccessMode,
+		jsonMongodbDataAccessMode:             jsonMongodbDataAccessMode,
+		"mongodb_compatible_data_access_mode": jsonMongodbDataAccessMode,
+		jsonEtag:                              jsonEtag,
 	}
 
 	// Known Database schema fields that cannot be updated via databases.patch.
 	// cmekConfig is fixed at creation: "You can't enable CMEK on existing
 	// databases" (https://cloud.google.com/firestore/native/docs/cmek).
 	databaseMaskReadOnly = map[string]string{
-		"locationId":               maskReasonImmutable,
+		jsonLocationID:             maskReasonImmutable,
 		"location_id":              maskReasonImmutable,
 		"databaseEdition":          maskReasonImmutable,
 		"database_edition":         maskReasonImmutable,
 		"tags":                     maskReasonImmutable,
 		"cmekConfig":               maskReasonImmutable,
 		"cmek_config":              maskReasonImmutable,
-		"uid":                      maskReasonOutputOnly,
-		"createTime":               maskReasonOutputOnly,
+		jsonUID:                    maskReasonOutputOnly,
+		jsonCreateTime:             maskReasonOutputOnly,
 		"create_time":              maskReasonOutputOnly,
-		"updateTime":               maskReasonOutputOnly,
+		jsonUpdateTime:             maskReasonOutputOnly,
 		"update_time":              maskReasonOutputOnly,
 		"deleteTime":               maskReasonOutputOnly,
 		"delete_time":              maskReasonOutputOnly,
-		"versionRetentionPeriod":   maskReasonOutputOnly,
+		jsonVersionRetentionPeriod: maskReasonOutputOnly,
 		"version_retention_period": maskReasonOutputOnly,
-		"earliestVersionTime":      maskReasonOutputOnly,
+		jsonEarliestVersionTime:    maskReasonOutputOnly,
 		"earliest_version_time":    maskReasonOutputOnly,
 		"keyPrefix":                maskReasonOutputOnly,
 		"key_prefix":               maskReasonOutputOnly,
@@ -778,14 +778,14 @@ var (
 	}
 
 	fieldMaskFields = map[string]string{
-		"indexConfig":  "indexConfig",
-		"index_config": "indexConfig",
-		"ttlConfig":    "ttlConfig",
-		"ttl_config":   "ttlConfig",
+		jsonIndexConfig: jsonIndexConfig,
+		"index_config":  jsonIndexConfig,
+		jsonTTLConfig:   jsonTTLConfig,
+		"ttl_config":    jsonTTLConfig,
 	}
 
 	fieldMaskReadOnly = map[string]string{
-		"name": maskReasonIdentifier,
+		jsonName: maskReasonIdentifier,
 	}
 )
 

@@ -204,8 +204,8 @@ func (h *AdminHandler) applyFieldPatch(
 func patchFieldRecord(cur *fieldRecord, body map[string]any, mask map[string]bool) (fieldRecord, error) {
 	next := *cur
 
-	if maskWants(mask, "indexConfig", body) {
-		if cfg, ok := body["indexConfig"].(map[string]any); ok {
+	if maskWants(mask, jsonIndexConfig, body) {
+		if cfg, ok := body[jsonIndexConfig].(map[string]any); ok {
 			idxs, err := parseFieldIndexes(cfg["indexes"])
 			if err != nil {
 				return fieldRecord{}, err
@@ -220,8 +220,8 @@ func patchFieldRecord(cur *fieldRecord, body map[string]any, mask map[string]boo
 		}
 	}
 
-	if maskWants(mask, "ttlConfig", body) {
-		raw, present := body["ttlConfig"]
+	if maskWants(mask, jsonTTLConfig, body) {
+		raw, present := body[jsonTTLConfig]
 		next.ttlEnabled = present && raw != nil
 	}
 
@@ -271,7 +271,7 @@ func parseFieldIndexes(raw any) ([]fieldIndexRec, error) {
 // indexConfig reports that it inherits the ancestor (__default__) config.
 func renderField(rec *fieldRecord) map[string]any {
 	out := map[string]any{
-		"name": fieldKey(rec.project, rec.database, rec.collGroup, rec.fieldPath),
+		jsonName: fieldKey(rec.project, rec.database, rec.collGroup, rec.fieldPath),
 	}
 
 	if rec.hasIndexConfig {
@@ -280,19 +280,19 @@ func renderField(rec *fieldRecord) map[string]any {
 			idxs = append(idxs, renderFieldIndex(&rec.indexes[i]))
 		}
 
-		out["indexConfig"] = map[string]any{
+		out[jsonIndexConfig] = map[string]any{
 			"indexes":            idxs,
 			"usesAncestorConfig": false,
 		}
 	} else {
-		out["indexConfig"] = map[string]any{
+		out[jsonIndexConfig] = map[string]any{
 			"usesAncestorConfig": true,
 			"ancestorField":      fieldKey(rec.project, rec.database, defaultCollectionGroup, defaultFieldPath),
 		}
 	}
 
 	if rec.ttlEnabled {
-		out["ttlConfig"] = map[string]any{"state": ttlStateActive}
+		out[jsonTTLConfig] = map[string]any{"state": ttlStateActive}
 	}
 
 	return out
