@@ -373,6 +373,7 @@ type EventFilter struct {
 // MemoryDB is the core capability every MemoryDB provider implements.
 //
 //nolint:interfacebloat // MemoryDB genuinely exposes this many control-plane operations.
+//cloudemu:primary
 type MemoryDB interface {
 	// Clusters
 	CreateCluster(ctx context.Context, cfg CreateClusterConfig) (*Cluster, error)

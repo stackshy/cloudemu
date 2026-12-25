@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -237,6 +238,32 @@ func TestPrimaryInterfaceNotOptionalCapability(t *testing.T) {
 	if len(svc.Operations) < minPrimaryOps {
 		t.Errorf("networking has %d operations, want >= %d (likely resolved to an optional capability)",
 			len(svc.Operations), minPrimaryOps)
+	}
+}
+
+// TestPrimaryDirective: the primary interface is the one marked
+// //cloudemu:primary, even when another is larger; a driver package with no
+// marked interface, or two, fails generation.
+func TestPrimaryDirective(t *testing.T) {
+	services, err := collectServices(filepath.Join("testdata", "primary", "ok"))
+	if err != nil {
+		t.Fatalf("collectServices(ok): %v", err)
+	}
+
+	svc := services["store"]
+	if svc == nil || svc.Interface != "Store" || len(svc.Operations) != 3 {
+		t.Fatalf("ok: service = %+v, want primary Store with 3 operations", svc)
+	}
+
+	if len(svc.Capabilities) != 1 || svc.Capabilities[0].Name != "Watcher" {
+		t.Errorf("ok: capabilities = %+v, want [Watcher]", svc.Capabilities)
+	}
+
+	for name, want := range map[string]error{"missing": errNoPrimary, "duplicate": errManyPrimaries} {
+		_, err := collectServices(filepath.Join("testdata", "primary", name))
+		if !errors.Is(err, want) {
+			t.Errorf("collectServices(%s) = %v, want %v", name, err, want)
+		}
 	}
 }
 

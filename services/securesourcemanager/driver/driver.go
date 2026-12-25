@@ -84,6 +84,8 @@ type Operation struct {
 
 // SecureSourceManager is the control-plane interface a provider implements. The
 // two resource collections share identical verb/LRO shapes.
+//
+//cloudemu:primary
 type SecureSourceManager interface {
 	// CreateInstance provisions a new instance and returns its completed LRO.
 	// Instances have no update RPC in the real API (labels/kmsKey/privateConfig

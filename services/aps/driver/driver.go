@@ -109,6 +109,8 @@ type RuleGroupsNamespaceInput struct {
 // APS is the Amazon Managed Service for Prometheus control-plane surface:
 // workspaces, rule-groups namespaces, the alert-manager definition, the logging
 // configuration, and resource tags.
+//
+//cloudemu:primary
 type APS interface {
 	CreateWorkspace(ctx context.Context, in *CreateWorkspaceInput) (*Workspace, error)
 	DescribeWorkspace(ctx context.Context, workspaceID string) (*Workspace, error)

@@ -1208,6 +1208,8 @@ type EncryptionConfig struct {
 }
 
 // Bucket is the interface that storage provider implementations must satisfy.
+//
+//cloudemu:primary
 type Bucket interface {
 	CreateBucket(ctx context.Context, name string) error
 	DeleteBucket(ctx context.Context, name string) error

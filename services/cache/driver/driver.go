@@ -270,6 +270,8 @@ type ModifyCacheConfig struct {
 }
 
 // Cache is the interface that cache provider implementations must satisfy.
+//
+//cloudemu:primary
 type Cache interface {
 	CreateCache(ctx context.Context, config CacheConfig) (*CacheInfo, error)
 

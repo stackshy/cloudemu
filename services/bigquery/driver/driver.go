@@ -19,6 +19,8 @@ import (
 )
 
 // BigQuery is the metadata control plane for datasets and tables.
+//
+//cloudemu:primary
 type BigQuery interface {
 	// InsertDataset creates a dataset under project. It returns AlreadyExists
 	// when the datasetId is already taken.

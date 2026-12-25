@@ -121,6 +121,8 @@ type Operation struct {
 }
 
 // Composer is the environment control-plane interface a provider implements.
+//
+//cloudemu:primary
 type Composer interface {
 	// CreateEnvironment provisions a new RUNNING environment (returns a completed
 	// LRO). The computed output fields are derived deterministically.

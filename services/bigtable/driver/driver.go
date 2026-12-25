@@ -205,6 +205,7 @@ type CopyBackupConfig struct {
 // Admin is the Google Cloud Bigtable Admin control plane.
 //
 //nolint:interfacebloat // mirrors the bigtableadmin/v2 control-plane surface.
+//cloudemu:primary
 type Admin interface {
 	CreateInstance(ctx context.Context, cfg CreateInstanceConfig) (*Instance, *Operation, error)
 	GetInstance(ctx context.Context, name string) (*Instance, error)

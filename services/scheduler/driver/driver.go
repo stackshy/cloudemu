@@ -30,6 +30,8 @@ const (
 // Scheduler is the control-plane surface for Cloud Scheduler jobs. Names are
 // fully-qualified resource names (projects/{p}/locations/{l}/jobs/{j}); ListJobs
 // takes the parent (projects/{p}/locations/{l}).
+//
+//cloudemu:primary
 type Scheduler interface {
 	// CreateJob stores a job. cfg.Name is the full resource name; the job is
 	// created ENABLED with retry/attemptDeadline defaults filled in.

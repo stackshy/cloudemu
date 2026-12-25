@@ -82,6 +82,8 @@ type Operation struct {
 // Dataplex is the control-plane interface a provider implements. The three
 // resource levels share identical verb/LRO shapes; the nested levels also
 // validate their parent's existence and cascade on delete.
+//
+//cloudemu:primary
 type Dataplex interface {
 	CreateLake(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetLake(ctx context.Context, project, location, lake string) (*Resource, error)

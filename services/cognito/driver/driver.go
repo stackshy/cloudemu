@@ -12,6 +12,8 @@ import (
 
 // Cognito is the interface an AWS Cognito user-pools backend implements. It
 // covers user pools, app clients, hosted-UI domains, and resource tagging.
+//
+//cloudemu:primary
 type Cognito interface {
 	userPoolAPI
 	userPoolClientAPI

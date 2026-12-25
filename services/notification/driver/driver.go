@@ -195,6 +195,8 @@ type PublishOutput struct {
 }
 
 // Notification is the interface that notification provider implementations must satisfy.
+//
+//cloudemu:primary
 type Notification interface {
 	CreateTopic(ctx context.Context, config TopicConfig) (*TopicInfo, error)
 

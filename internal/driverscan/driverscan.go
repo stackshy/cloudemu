@@ -29,6 +29,10 @@ const (
 
 	// markerPrefix starts a method marker such as //cloudemu:operation lro.
 	markerPrefix = "//cloudemu:"
+
+	// primaryMarker marks the interface of a driver package that a mock
+	// implements to back the service; the others are optional capabilities.
+	primaryMarker = markerPrefix + "primary"
 )
 
 // Operation is one method of a driver interface. The JSON names are the
@@ -44,6 +48,8 @@ type Interface struct {
 	Name       string
 	Doc        string
 	Operations []Operation
+	// Primary is set by a //cloudemu:primary line in the doc comment.
+	Primary bool
 }
 
 // ParseDir parses the non-test Go files of dir, in file name order.
@@ -74,8 +80,9 @@ func ParseDir(fset *token.FileSet, dir string, mode parser.Mode) ([]*ast.File, e
 
 // rawIface holds an interface type plus its doc before embed-flattening.
 type rawIface struct {
-	typ *ast.InterfaceType
-	doc string
+	typ     *ast.InterfaceType
+	doc     string
+	primary bool
 }
 
 // ParseInterfaces returns every exported interface declared in a package dir,
@@ -106,6 +113,7 @@ func ParseInterfaces(dir string) ([]Interface, error) {
 			Name:       name,
 			Doc:        firstLine(raw.doc),
 			Operations: flattenMethods(name, all, map[string]bool{}),
+			Primary:    raw.primary,
 		})
 	}
 
@@ -145,7 +153,7 @@ func collectRawInterfaces(file *ast.File, all map[string]rawIface) {
 				continue
 			}
 
-			all[ts.Name.Name] = rawIface{typ: it, doc: declDoc(gd, ts)}
+			all[ts.Name.Name] = rawIface{typ: it, doc: declDoc(gd, ts), primary: hasLine(declComments(gd, ts), primaryMarker)}
 		}
 	}
 }
@@ -825,11 +833,31 @@ func MethodMarkers(dir string) ([]Marker, error) {
 }
 
 func declDoc(gd *ast.GenDecl, ts *ast.TypeSpec) string {
+	return commentText(declComments(gd, ts))
+}
+
+// declComments is a type's doc comment: its own, or its declaration's.
+func declComments(gd *ast.GenDecl, ts *ast.TypeSpec) *ast.CommentGroup {
 	if ts.Doc != nil {
-		return commentText(ts.Doc)
+		return ts.Doc
 	}
 
-	return commentText(gd.Doc)
+	return gd.Doc
+}
+
+// hasLine reports whether a comment group holds the line exactly.
+func hasLine(cg *ast.CommentGroup, line string) bool {
+	if cg == nil {
+		return false
+	}
+
+	for _, c := range cg.List {
+		if strings.TrimSpace(c.Text) == line {
+			return true
+		}
+	}
+
+	return false
 }
 
 func commentText(cg *ast.CommentGroup) string {

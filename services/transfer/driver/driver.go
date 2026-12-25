@@ -13,6 +13,8 @@ package driver
 import "context"
 
 // Transfer is the interface an AWS Transfer Family backend implements.
+//
+//cloudemu:primary
 type Transfer interface {
 	serverAPI
 	userAPI

@@ -28,6 +28,8 @@ type DeleteOptions struct {
 }
 
 // CloudRun is the control-plane surface for Cloud Run Jobs and Services.
+//
+//cloudemu:primary
 type CloudRun interface {
 	// CreateJob stores a job spec. It does not run anything; RunJob does.
 	CreateJob(ctx context.Context, cfg JobConfig) (*Job, error)

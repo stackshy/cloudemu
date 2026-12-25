@@ -84,6 +84,8 @@ type UpdateEnvironmentInput struct {
 
 // MWAA is the Amazon MWAA control-plane surface: environments, resource tags,
 // and the CLI/web login tokens.
+//
+//cloudemu:primary
 type MWAA interface {
 	CreateEnvironment(ctx context.Context, in *CreateEnvironmentInput) (*Environment, error)
 	GetEnvironment(ctx context.Context, name string) (*Environment, error)

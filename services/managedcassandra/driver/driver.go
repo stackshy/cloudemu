@@ -132,6 +132,7 @@ type DataCenterPatch struct {
 // ManagedCassandra is the Azure Managed Cassandra control plane.
 //
 //nolint:interfacebloat // mirrors the Microsoft.DocumentDB cassandraClusters surface.
+//cloudemu:primary
 type ManagedCassandra interface {
 	CreateOrUpdateCluster(ctx context.Context, cfg CreateClusterConfig) (*Cluster, error)
 	GetCluster(ctx context.Context, resourceGroup, name string) (*Cluster, error)

@@ -88,6 +88,8 @@ type Operation struct {
 // gateways are flat, project+location-scoped collections; configs are nested
 // under an api, so their verbs carry the parent api id. Deleting an api cascades
 // to its configs.
+//
+//cloudemu:primary
 type APIGateway interface {
 	CreateAPI(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetAPI(ctx context.Context, project, location, id string) (*Resource, error)

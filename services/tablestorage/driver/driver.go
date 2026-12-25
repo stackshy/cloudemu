@@ -111,6 +111,8 @@ type BatchResult struct {
 var ErrTableNotFound = cerrors.New(cerrors.NotFound, "the table specified does not exist")
 
 // TableStorage is the interface a Table Storage backend implements.
+//
+//cloudemu:primary
 type TableStorage interface {
 	CreateTable(ctx context.Context, name string) error
 	DeleteTable(ctx context.Context, name string) error

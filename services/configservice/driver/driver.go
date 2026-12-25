@@ -19,6 +19,7 @@ import "context"
 // coverage generator can map them one-to-one.
 //
 //nolint:interfacebloat // AWS Config exposes 100+ operations; full-parity emulation requires them all.
+//cloudemu:primary
 type Config interface {
 	// Configuration recorders.
 	PutConfigurationRecorder(ctx context.Context, rec ConfigurationRecorder) error

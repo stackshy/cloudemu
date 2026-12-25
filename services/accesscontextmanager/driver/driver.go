@@ -90,6 +90,8 @@ type Operation struct {
 }
 
 // AccessContextManager is the control-plane interface a provider implements.
+//
+//cloudemu:primary
 type AccessContextManager interface {
 	CreatePolicy(ctx context.Context, cfg *PolicyConfig) (*Policy, *Operation, error)
 	GetPolicy(ctx context.Context, number string) (*Policy, error)

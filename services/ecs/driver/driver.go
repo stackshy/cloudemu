@@ -718,6 +718,8 @@ type ExecuteCommandResult struct {
 }
 
 // ECS is the interface an ECS provider implementation must satisfy.
+//
+//cloudemu:primary
 type ECS interface {
 	CreateCluster(ctx context.Context, in CreateClusterInput) (*Cluster, error)
 	ListClusters(ctx context.Context) ([]Cluster, error)

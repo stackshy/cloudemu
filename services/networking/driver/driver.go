@@ -556,6 +556,8 @@ type VPCEndpoint struct {
 
 // Networking is the interface that networking provider
 // implementations must satisfy.
+//
+//cloudemu:primary
 type Networking interface {
 	CreateVPC(ctx context.Context, config VPCConfig) (*VPCInfo, error)
 	DeleteVPC(ctx context.Context, id string) error

@@ -22,7 +22,7 @@ func TestDriverscanParseInterfaces(t *testing.T) {
 			{Name: "GetObject", Doc: "GetObject reads an object."},
 			{Name: "PutObject", Doc: "PutObject stores an object."},
 			{Name: "Tag", Doc: "Tag sets tags."},
-		}},
+		}, Primary: true},
 		{Name: "Grouped", Doc: "Group docs are used when the spec has none.", Operations: []Operation{{Name: "Ping"}}},
 		{Name: "Tagger", Doc: "Tagger tags resources.", Operations: []Operation{{Name: "Tag", Doc: "Tag sets tags."}}},
 	}

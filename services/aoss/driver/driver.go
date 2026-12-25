@@ -228,6 +228,8 @@ type UpdatePolicyInput struct {
 // AOSS is the Amazon OpenSearch Serverless control-plane surface: collections,
 // security policies (encryption/network), data access policies, lifecycle
 // policies, VPC endpoints, and tags.
+//
+//cloudemu:primary
 type AOSS interface {
 	CreateCollection(ctx context.Context, in *CreateCollectionInput) (*Collection, error)
 	BatchGetCollection(ctx context.Context, ids, names []string) (details []Collection, errs []CollectionError, err error)

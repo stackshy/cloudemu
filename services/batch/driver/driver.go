@@ -14,6 +14,8 @@ package driver
 import "context"
 
 // Batch is the interface an AWS Batch backend implements.
+//
+//cloudemu:primary
 type Batch interface {
 	// Compute environments.
 	CreateComputeEnvironment(ctx context.Context, in CreateComputeEnvironmentInput) (*ComputeEnvironment, error)

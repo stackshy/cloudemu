@@ -273,6 +273,8 @@ type Limits struct {
 
 // Kinesis is the interface a Kinesis backend implements. Streams are referenced
 // by name or ARN; records are addressed by opaque shard iterators.
+//
+//cloudemu:primary
 type Kinesis interface {
 	// Stream lifecycle & configuration.
 	CreateStream(ctx context.Context, in CreateStreamInput) error

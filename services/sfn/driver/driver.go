@@ -308,6 +308,8 @@ type ValidationResult struct {
 }
 
 // SFN is the interface a Step Functions backend implements.
+//
+//cloudemu:primary
 type SFN interface {
 	// State machines.
 	CreateStateMachine(ctx context.Context, in CreateStateMachineInput) (arn, versionArn string, created time.Time, err error)

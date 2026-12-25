@@ -220,6 +220,8 @@ type UpdateTrackerInput struct {
 
 // Location is the Amazon Location Service control-plane surface: maps, place
 // indexes, route calculators, geofence collections, trackers and their tags.
+//
+//cloudemu:primary
 type Location interface {
 	CreateMap(ctx context.Context, in *CreateMapInput) (*MapInfo, error)
 	DescribeMap(ctx context.Context, name string) (*MapInfo, error)

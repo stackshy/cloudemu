@@ -200,6 +200,8 @@ type SecretRotationInfo struct {
 }
 
 // Secrets is the interface that secret management provider implementations must satisfy.
+//
+//cloudemu:primary
 type Secrets interface {
 	CreateSecret(ctx context.Context, config SecretConfig, value []byte) (*SecretInfo, error)
 	DeleteSecret(ctx context.Context, name string) error

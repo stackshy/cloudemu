@@ -24,6 +24,7 @@ import (
 // destinations, findings, coverage, usage, malware protection, and tags.
 //
 //nolint:interfacebloat // GuardDuty exposes 87 operations; full parity requires them all.
+//cloudemu:primary
 type GuardDuty interface {
 	// Detectors.
 	CreateDetector(ctx context.Context, in CreateDetectorInput) (*Detector, error)

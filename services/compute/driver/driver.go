@@ -651,6 +651,8 @@ type KeyPairInfo struct {
 }
 
 // Compute is the interface that compute provider implementations must satisfy.
+//
+//cloudemu:primary
 type Compute interface {
 	RunInstances(ctx context.Context, config InstanceConfig, count int) ([]Instance, error)
 	StartInstances(ctx context.Context, instanceIDs []string) error

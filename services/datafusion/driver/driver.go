@@ -92,6 +92,8 @@ type Operation struct {
 // OwnsAnyIn back the wire handler's Matches, which must claim only genuinely-
 // Data-Fusion traffic on the /instances path it shares with Memorystore and
 // Filestore.
+//
+//cloudemu:primary
 type DataFusion interface {
 	CreateInstance(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetInstance(ctx context.Context, project, location, id string) (*Resource, error)

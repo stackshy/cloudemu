@@ -75,6 +75,8 @@ type Operation struct {
 
 // GKEBackup is the control-plane interface a provider implements. The two
 // resource collections share identical verb/LRO shapes.
+//
+//cloudemu:primary
 type GKEBackup interface {
 	CreateBackupPlan(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetBackupPlan(ctx context.Context, project, location, id string) (*Resource, error)

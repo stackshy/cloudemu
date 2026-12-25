@@ -345,6 +345,7 @@ type Page struct {
 // OpenSearch is the interface an OpenSearch Service backend implements.
 //
 //nolint:interfacebloat // OpenSearch Service exposes 96 operations; full parity requires them all.
+//cloudemu:primary
 type OpenSearch interface {
 	// Domains.
 	CreateDomain(ctx context.Context, in CreateDomainInput) (*DomainStatus, error)

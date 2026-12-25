@@ -140,6 +140,8 @@ type Operation struct {
 }
 
 // Dataproc is the cluster control-plane interface a provider implements.
+//
+//cloudemu:primary
 type Dataproc interface {
 	// CreateCluster provisions a new RUNNING cluster (returns a completed LRO).
 	CreateCluster(ctx context.Context, cfg *CreateClusterConfig) (*Cluster, *Operation, error)

@@ -412,6 +412,8 @@ type AzureSessionQueue interface {
 }
 
 // MessageQueue is the interface that message queue provider implementations must satisfy.
+//
+//cloudemu:primary
 type MessageQueue interface {
 	CreateQueue(ctx context.Context, config QueueConfig) (*QueueInfo, error)
 	DeleteQueue(ctx context.Context, url string) error

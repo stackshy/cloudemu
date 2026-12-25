@@ -1,13 +1,19 @@
 package main
 
 import (
-	"go/ast"
-	"go/token"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/driverscan"
+)
+
+var (
+	errNoPrimary     = errors.New("no exported interface is marked //cloudemu:primary")
+	errManyPrimaries = errors.New("more than one interface is marked //cloudemu:primary")
 )
 
 // collectServices walks services/<name>/driver and builds a Service per driver package.
@@ -29,7 +35,7 @@ func collectServices(servicesDir string) (map[string]*Service, error) {
 			continue
 		}
 
-		svc, buildErr := buildService(servicesDir, e.Name(), driverDir)
+		svc, buildErr := buildService(e.Name(), driverDir)
 		if buildErr != nil {
 			return nil, buildErr
 		}
@@ -42,7 +48,7 @@ func collectServices(servicesDir string) (map[string]*Service, error) {
 	return out, nil
 }
 
-func buildService(servicesDir, name, driverDir string) (*Service, error) {
+func buildService(name, driverDir string) (*Service, error) {
 	ifaces, err := driverscan.ParseInterfaces(driverDir)
 	if err != nil {
 		return nil, err
@@ -52,7 +58,11 @@ func buildService(servicesDir, name, driverDir string) (*Service, error) {
 		return nil, nil
 	}
 
-	primaryName := primaryInterface(filepath.Join(servicesDir, name), ifaces)
+	primaryName, err := primaryInterface(driverDir, ifaces)
+	if err != nil {
+		return nil, err
+	}
+
 	svc := &Service{
 		Name:      name,
 		Interface: primaryName,
@@ -77,105 +87,24 @@ func buildService(servicesDir, name, driverDir string) (*Service, error) {
 	return svc, nil
 }
 
-// primaryInterface picks the interface the portable package actually stores as
-// its driver (referenced as `driver.<Name>`); falls back to the largest interface.
-func primaryInterface(portableDir string, ifaces []driverscan.Interface) string {
-	if ref := referencedInterface(portableDir, ifaces); ref != "" {
-		return ref
-	}
+// primaryInterface returns the one interface of a driver package marked
+// //cloudemu:primary: the surface a mock implements to back the service.
+// Every other exported interface is an optional capability.
+func primaryInterface(driverDir string, ifaces []driverscan.Interface) (string, error) {
+	var marked []string
 
-	largest := ifaces[0].Name
 	for _, i := range ifaces {
-		if len(i.Operations) > lenMethods(ifaces, largest) {
-			largest = i.Name
+		if i.Primary {
+			marked = append(marked, i.Name)
 		}
 	}
 
-	return largest
-}
-
-func lenMethods(ifaces []driverscan.Interface, name string) int {
-	for _, i := range ifaces {
-		if i.Name == name {
-			return len(i.Operations)
-		}
+	switch len(marked) {
+	case 1:
+		return marked[0], nil
+	case 0:
+		return "", fmt.Errorf("%s: %w", driverDir, errNoPrimary)
 	}
 
-	return 0
-}
-
-// referencedInterface returns the driver interface the portable package holds as
-// its backend: the one used as a struct-field or parameter type (e.g.
-// `driver driver.Networking`), the most-referenced such type. Only type
-// positions count, so an optional capability a wrapper probes for via a type
-// assertion (`x.(driver.NetworkInterfaces)`) is never mistaken for the primary.
-func referencedInterface(portableDir string, ifaces []driverscan.Interface) string {
-	files, err := driverscan.ParseDir(token.NewFileSet(), portableDir, 0)
-	if err != nil {
-		return ""
-	}
-
-	known := map[string]int{}
-	for _, i := range ifaces {
-		known[i.Name] = 0
-	}
-
-	for _, file := range files {
-		countFieldTypes(file, known)
-	}
-
-	// Iterate in sorted name order so a tie in reference count resolves
-	// deterministically (map iteration order is random and would otherwise flip
-	// the chosen interface between runs when two are referenced equally often).
-	names := make([]string, 0, len(known))
-	for name := range known {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	best, bestN := "", 0
-	for _, name := range names {
-		if known[name] > bestN {
-			best, bestN = name, known[name]
-		}
-	}
-
-	return best
-}
-
-// countFieldTypes counts, per known interface, how often it is the type of a
-// struct field, function parameter, or result (every ast.Field carries a type),
-// i.e. where the package stores or consumes the interface. A type assertion is
-// an expression, not a field, so it never counts.
-func countFieldTypes(file *ast.File, known map[string]int) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		field, ok := n.(*ast.Field)
-		if !ok {
-			return true
-		}
-
-		if name := selectorType(field.Type); name != "" {
-			if _, tracked := known[name]; tracked {
-				known[name]++
-			}
-		}
-
-		return true
-	})
-}
-
-// selectorType returns the selector name for a `pkg.Name` type expression,
-// unwrapping a leading pointer, else "".
-func selectorType(expr ast.Expr) string {
-	if star, ok := expr.(*ast.StarExpr); ok {
-		expr = star.X
-	}
-
-	sel, ok := expr.(*ast.SelectorExpr)
-	if !ok {
-		return ""
-	}
-
-	return sel.Sel.Name
+	return "", fmt.Errorf("%s: %w: %s", driverDir, errManyPrimaries, strings.Join(marked, ", "))
 }

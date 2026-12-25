@@ -301,6 +301,8 @@ type ListPermissionsInput struct {
 // Grafana is the Amazon Managed Grafana control-plane surface: workspaces, their
 // configuration, authentication and license, the API keys, service accounts and
 // permissions inside them, and resource tags.
+//
+//cloudemu:primary
 type Grafana interface {
 	CreateWorkspace(ctx context.Context, in *CreateWorkspaceInput) (*Workspace, error)
 	DescribeWorkspace(ctx context.Context, id string) (*Workspace, error)

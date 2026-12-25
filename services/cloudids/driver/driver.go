@@ -68,6 +68,8 @@ type Operation struct {
 
 // CloudIDs is the control-plane interface a provider implements for the endpoints
 // collection.
+//
+//cloudemu:primary
 type CloudIDs interface {
 	CreateEndpoint(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetEndpoint(ctx context.Context, project, location, id string) (*Resource, error)

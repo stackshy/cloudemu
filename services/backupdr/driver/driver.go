@@ -117,6 +117,8 @@ type Operation struct {
 
 // BackupDR is the control-plane interface a provider implements for the backup
 // vaults collection.
+//
+//cloudemu:primary
 type BackupDR interface {
 	// CreateBackupVault creates a vault; the retention duration is required.
 	CreateBackupVault(ctx context.Context, cfg *BackupVaultConfig) (*BackupVault, *Operation, error)

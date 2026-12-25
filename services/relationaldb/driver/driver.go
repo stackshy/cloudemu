@@ -812,6 +812,8 @@ type RestoreClusterInput struct {
 }
 
 // RelationalDB is the interface that relational-database providers must satisfy.
+//
+//cloudemu:primary
 type RelationalDB interface {
 	// Instances
 	CreateInstance(ctx context.Context, cfg InstanceConfig) (*Instance, error)

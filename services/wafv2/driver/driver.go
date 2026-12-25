@@ -185,6 +185,8 @@ type UpdateRegexPatternSetInput struct {
 }
 
 // WAFV2 is the interface a WAFv2 backend implements.
+//
+//cloudemu:primary
 type WAFV2 interface {
 	CreateWebACL(ctx context.Context, in CreateWebACLInput) (*WebACL, error)
 	GetWebACL(ctx context.Context, ref Ref) (*WebACL, error)

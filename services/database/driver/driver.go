@@ -378,6 +378,8 @@ type TableAttributes interface {
 }
 
 // Database is the interface that database provider implementations must satisfy.
+//
+//cloudemu:primary
 type Database interface {
 	CreateTable(ctx context.Context, config TableConfig) error
 	DeleteTable(ctx context.Context, name string) error

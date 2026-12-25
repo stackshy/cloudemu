@@ -35,6 +35,8 @@ const (
 )
 
 // Service is the full Cloud Tasks backend: queue control plane plus tasks.
+//
+//cloudemu:primary
 type Service interface {
 	Queues
 	Tasks

@@ -143,6 +143,8 @@ type SubscriptionFilterInfo struct {
 }
 
 // Logging is the interface that logging provider implementations must satisfy.
+//
+//cloudemu:primary
 type Logging interface {
 	CreateLogGroup(ctx context.Context, config LogGroupConfig) (*LogGroupInfo, error)
 

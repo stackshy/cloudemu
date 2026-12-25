@@ -16,6 +16,8 @@ import "context"
 // Athena is the interface an AWS Athena backend implements. Workgroup and
 // data-catalog names default to "primary" and "AwsDataCatalog" respectively when
 // a caller omits them, matching real Athena.
+//
+//cloudemu:primary
 type Athena interface {
 	workGroupAPI
 	namedQueryAPI

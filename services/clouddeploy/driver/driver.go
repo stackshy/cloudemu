@@ -67,6 +67,8 @@ type Operation struct {
 
 // CloudDeploy is the control-plane interface a provider implements. The two
 // resource collections have identical verb/LRO shapes.
+//
+//cloudemu:primary
 type CloudDeploy interface {
 	CreatePipeline(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetPipeline(ctx context.Context, project, location, id string) (*Resource, error)

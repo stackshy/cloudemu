@@ -260,6 +260,8 @@ type Page struct {
 // BedrockAgent is the interface that Bedrock Agent authoring implementations
 // must satisfy: agents (and aliases), knowledge bases, data sources, ingestion
 // jobs, flows, prompts, and ARN-keyed tagging.
+//
+//cloudemu:primary
 type BedrockAgent interface {
 	CreateAgent(ctx context.Context, cfg AgentConfig) (*Agent, error)
 	GetAgent(ctx context.Context, agentID string) (*Agent, error)

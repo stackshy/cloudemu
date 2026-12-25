@@ -321,6 +321,8 @@ type TargetHealth struct {
 }
 
 // LoadBalancer is the interface that load balancer provider implementations must satisfy.
+//
+//cloudemu:primary
 type LoadBalancer interface {
 	CreateLoadBalancer(ctx context.Context, config LBConfig) (*LBInfo, error)
 	DeleteLoadBalancer(ctx context.Context, arn string) error

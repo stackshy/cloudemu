@@ -11,6 +11,7 @@ import (
 // SCRAM secrets, cluster policies, and replicators.
 //
 //nolint:interfacebloat // Amazon MSK exposes 59 operations; full parity requires them all.
+//cloudemu:primary
 type Kafka interface {
 	// Clusters (v1).
 	CreateCluster(ctx context.Context, in CreateClusterInput) (*Cluster, error)

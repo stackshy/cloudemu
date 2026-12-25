@@ -240,6 +240,8 @@ type PutSuppressedInput struct {
 }
 
 // SESV2 is the interface an SES v2 backend implements.
+//
+//cloudemu:primary
 type SESV2 interface {
 	// Email identities.
 	CreateEmailIdentity(ctx context.Context, in CreateIdentityInput) (*Identity, error)

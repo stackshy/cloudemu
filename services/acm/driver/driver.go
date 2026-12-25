@@ -147,6 +147,8 @@ type AccountConfiguration struct {
 
 // ACM is the interface an ACM backend implements. A certificate identifier is
 // always its ARN.
+//
+//cloudemu:primary
 type ACM interface {
 	RequestCertificate(ctx context.Context, in RequestCertificateInput) (string, error)
 	ImportCertificate(ctx context.Context, in ImportCertificateInput) (string, error)

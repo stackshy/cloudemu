@@ -160,6 +160,8 @@ type UpdateAPIKeyInput struct {
 
 // AppSync is the AWS AppSync control-plane surface: GraphQL APIs, data sources,
 // API keys, and resource tags.
+//
+//cloudemu:primary
 type AppSync interface {
 	SchemaAndResolvers
 	FunctionsAndCache

@@ -125,6 +125,8 @@ type UpdateRepositoryInput struct {
 
 // CodeArtifact is the CodeArtifact control-plane surface: domains, repositories
 // (with upstreams and external connections) and resource tags.
+//
+//cloudemu:primary
 type CodeArtifact interface {
 	CreateDomain(ctx context.Context, in *CreateDomainInput) (*Domain, error)
 	DescribeDomain(ctx context.Context, domain, domainOwner string) (*Domain, error)

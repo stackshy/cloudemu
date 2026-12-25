@@ -201,6 +201,7 @@ type RestoreTableConfig struct {
 // Keyspaces is the core Amazon Keyspaces control plane.
 //
 //nolint:interfacebloat // mirrors the AWS Keyspaces control-plane surface.
+//cloudemu:primary
 type Keyspaces interface {
 	CreateKeyspace(ctx context.Context, cfg CreateKeyspaceConfig) (*Keyspace, error)
 	GetKeyspace(ctx context.Context, name string) (*Keyspace, error)

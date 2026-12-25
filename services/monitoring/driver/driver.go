@@ -237,6 +237,8 @@ type AlarmHistoryEntry struct {
 }
 
 // Monitoring is the interface that monitoring provider implementations must satisfy.
+//
+//cloudemu:primary
 type Monitoring interface {
 	PutMetricData(ctx context.Context, data []MetricDatum) error
 	GetMetricData(ctx context.Context, input GetMetricInput) (*MetricDataResult, error)

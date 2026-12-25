@@ -289,6 +289,8 @@ type EventRecorder interface {
 }
 
 // CloudTrail is the interface a CloudTrail backend implements.
+//
+//cloudemu:primary
 type CloudTrail interface {
 	// Trails.
 	CreateTrail(ctx context.Context, in CreateTrailInput) (*Trail, error)

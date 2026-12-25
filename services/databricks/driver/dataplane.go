@@ -203,6 +203,8 @@ type ClusterLibraryStatuses struct {
 // (instance pools, clusters, cluster policies, libraries), jobs and runs, and
 // object permissions. It is separate from the ARM-level Databricks (workspace
 // management) interface.
+//
+//cloudemu:primary
 type DataPlane interface {
 	CreateInstancePool(ctx context.Context, cfg InstancePoolConfig) (*InstancePool, error)
 	GetInstancePool(ctx context.Context, id string) (*InstancePool, error)

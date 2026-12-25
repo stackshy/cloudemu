@@ -265,6 +265,8 @@ type RetrieveAndGenerateResult struct {
 
 // BedrockAgentRuntime is the interface that Bedrock Agent runtime
 // implementations must satisfy.
+//
+//cloudemu:primary
 type BedrockAgentRuntime interface {
 	InvokeAgent(ctx context.Context, in InvokeAgentInput) (*InvokeAgentResult, error)
 	Retrieve(ctx context.Context, in RetrieveInput) (*RetrieveResult, error)

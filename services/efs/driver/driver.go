@@ -97,6 +97,8 @@ type UpdateFileSystemInput struct {
 // file systems + policy + tags here; mount targets, access points, and the
 // configuration surface (lifecycle/backup/replication/preferences) are added
 // by embedded sub-interfaces in later files of this package.
+//
+//cloudemu:primary
 type EFS interface {
 	MountTargets
 	AccessPoints

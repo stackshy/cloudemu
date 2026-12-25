@@ -73,6 +73,8 @@ type Operation struct {
 
 // VPCAccess is the control-plane interface a provider implements for the
 // connectors collection.
+//
+//cloudemu:primary
 type VPCAccess interface {
 	CreateConnector(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetConnector(ctx context.Context, project, location, id string) (*Resource, error)

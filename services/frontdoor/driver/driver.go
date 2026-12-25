@@ -76,6 +76,8 @@ type AzureFrontDoorOriginGroup struct {
 // profile returns NotFound. An empty resourceGroup on a profile list means
 // subscription-wide. Deleting a profile cascades to its endpoints and origin
 // groups.
+//
+//cloudemu:primary
 type AzureFrontDoorProfiles interface {
 	// CreateOrUpdateProfile stores p as a full replace and reports whether it did
 	// not previously exist (created==true → HTTP 201, else 200). The returned value

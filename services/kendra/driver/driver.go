@@ -211,6 +211,8 @@ type UpdateDataSourceInput struct {
 
 // Kendra is the Amazon Kendra control-plane surface: indexes, the data source
 // connectors that belong to them, and resource tags.
+//
+//cloudemu:primary
 type Kendra interface {
 	CreateIndex(ctx context.Context, in *CreateIndexInput) (*Index, error)
 	DescribeIndex(ctx context.Context, id string) (*Index, error)

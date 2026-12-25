@@ -461,6 +461,8 @@ type EventSourceMappingInfo struct {
 }
 
 // Serverless is the interface that serverless provider implementations must satisfy.
+//
+//cloudemu:primary
 type Serverless interface {
 	CreateFunction(ctx context.Context, config FunctionConfig) (*FunctionInfo, error)
 	DeleteFunction(ctx context.Context, name string) error

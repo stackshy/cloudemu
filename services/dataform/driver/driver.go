@@ -67,6 +67,8 @@ type RepositoryConfig struct {
 
 // Dataform is the control-plane interface a provider implements. Every method is
 // synchronous.
+//
+//cloudemu:primary
 type Dataform interface {
 	CreateRepository(ctx context.Context, cfg *RepositoryConfig) (*Repository, error)
 	GetRepository(ctx context.Context, project, location, id string) (*Repository, error)

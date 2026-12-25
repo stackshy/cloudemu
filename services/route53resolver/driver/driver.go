@@ -11,6 +11,8 @@ package driver
 import "context"
 
 // Route53Resolver is the full Route 53 Resolver control-plane surface.
+//
+//cloudemu:primary
 type Route53Resolver interface {
 	ResolverEndpoints
 	ResolverRules

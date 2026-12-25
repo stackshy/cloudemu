@@ -106,6 +106,8 @@ type Operation struct {
 }
 
 // ManagedKafka is the control-plane interface a provider implements.
+//
+//cloudemu:primary
 type ManagedKafka interface {
 	CreateCluster(ctx context.Context, c *Cluster) (*Cluster, *Operation, error)
 	GetCluster(ctx context.Context, project, location, id string) (*Cluster, error)

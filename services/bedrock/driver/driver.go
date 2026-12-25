@@ -312,6 +312,8 @@ type ApplyGuardrailOutput struct {
 // satisfy. It spans the control plane (model catalog, customization jobs,
 // custom models, guardrails, provisioned throughput, invocation logging) and
 // the runtime (InvokeModel, Converse).
+//
+//cloudemu:primary
 type Bedrock interface {
 	ListFoundationModels(ctx context.Context, filter FoundationModelFilter) ([]FoundationModel, error)
 	GetFoundationModel(ctx context.Context, modelID string) (*FoundationModel, error)

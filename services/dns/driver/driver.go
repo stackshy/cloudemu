@@ -276,6 +276,8 @@ type HealthCheckInfo struct {
 }
 
 // DNS is the interface that DNS provider implementations must satisfy.
+//
+//cloudemu:primary
 type DNS interface {
 	CreateZone(ctx context.Context, config ZoneConfig) (*ZoneInfo, error)
 	DeleteZone(ctx context.Context, id string) error

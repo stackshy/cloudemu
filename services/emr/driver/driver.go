@@ -8,6 +8,8 @@ import (
 )
 
 // EMR manages EMR control-plane state.
+//
+//cloudemu:primary
 type EMR interface {
 	RunJobFlow(in *RunJobFlowInput) (*Cluster, error)
 	DescribeCluster(id string) (*Cluster, error)

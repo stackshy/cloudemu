@@ -99,6 +99,8 @@ type FactoryConfig struct {
 // to match ARM addressing. CreateOrUpdate is a full replace; Update (PATCH) is a
 // tags+identity replace. An empty resourceGroup is not used on List: the
 // interface exposes both a by-resource-group and a subscription-wide listing.
+//
+//cloudemu:primary
 type Factories interface {
 	// CreateOrUpdateFactory stores the factory as a full replace and reports
 	// whether it did not previously exist (created==true → HTTP 201, else 200).

@@ -153,6 +153,8 @@ type FlowExecution struct {
 
 // AppFlow is the AWS AppFlow control-plane surface: flows, connector profiles,
 // connectors, and resource tags.
+//
+//cloudemu:primary
 type AppFlow interface {
 	CreateFlow(ctx context.Context, in *CreateFlowInput) (*Flow, error)
 	DescribeFlow(ctx context.Context, flowName string) (*Flow, error)

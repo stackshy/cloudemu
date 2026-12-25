@@ -4,6 +4,8 @@ import "context"
 
 // Bucket stores objects.
 // Only the first line is kept.
+//
+//cloudemu:primary
 type Bucket interface {
 	reader
 	Tagger
