@@ -7,12 +7,16 @@ import "github.com/stackshy/cloudemu/v2/services/iam/driver"
 var _ driver.AzureTokens = (*Mock)(nil)
 
 // IssueToken mints an Entra ID access token for g on the provider's clock.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the driver method takes no context
 func (m *Mock) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 	return m.tokens.IssueToken(g)
 }
 
 // VerifyToken checks a bearer token sent to ownHost: structure, audience,
 // expiry on the provider's clock and a principal claim.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no Azure operation
 func (m *Mock) VerifyToken(token, ownHost string) (driver.AzureTokenPrincipal, error) {
 	return m.tokens.VerifyToken(token, ownHost)
 }

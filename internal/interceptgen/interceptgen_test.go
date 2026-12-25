@@ -144,7 +144,7 @@ func TestInterceptgenRejects(t *testing.T) {
 }
 
 // TestInterceptgenSkipsPackage: no exported ctx-first method left after the
-// exclusions means no generated file.
+// exclusions, and a marker on Mock that says why, means no generated file.
 func TestInterceptgenSkipsPackage(t *testing.T) {
 	src, err := generate(target{dir: fixture(t, "skipped"), service: "skipped"})
 	if err != nil || src != nil {
@@ -400,7 +400,8 @@ type Mock struct{}
 
 func (m *Mock) Get(ctx context.Context, id string) error { return nil }
 `)
-	write(t, root, "providers/aws/quiet/quiet.go", "package quiet\n\ntype Mock struct{}\n\nfunc (m *Mock) Name() string { return \"\" }\n")
+	write(t, root, "providers/aws/quiet/quiet.go", "package quiet\n\n//cloudemu:nointercept only plumbing\ntype Mock struct{}\n\n"+
+		"func (m *Mock) Name() string { return \"\" }\n")
 	stale := write(t, root, "providers/aws/quiet/"+genFile, header+"\n\npackage quiet\n")
 	hand := write(t, root, "providers/aws/hand/"+genFile, "package hand\n")
 

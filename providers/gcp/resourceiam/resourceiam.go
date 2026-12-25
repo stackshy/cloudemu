@@ -67,6 +67,8 @@ type Policy struct {
 }
 
 // Mock holds resource policies keyed by full resource name.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	// mu makes Set's etag compare and write one atomic step.
 	mu       sync.Mutex

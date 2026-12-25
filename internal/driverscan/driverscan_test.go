@@ -177,11 +177,13 @@ func TestDriverscanFactory(t *testing.T) {
 
 	root := filepath.Join("testdata", "root")
 	store := filepath.Join(root, "providers", "fake", "store")
-	dirs := ProviderMockDirsByField(root, "fake", file, aliases)
+	dirs := ProviderMockDirsByField(root, file, aliases)
 	wantDirs := map[string]string{
 		"Store": store, "Unset": store, "Nilled": store,
 		"Queue": filepath.Join(root, "providers", "fake", "queue"),
 		"Blob":  store,
+		// A mock of another cloud's directory still backs its field.
+		"Shared": filepath.Join(root, "providers", "other", "shared"),
 	}
 
 	if !reflect.DeepEqual(dirs, wantDirs) {

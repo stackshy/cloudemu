@@ -19,6 +19,8 @@ const (
 // InvokeAuthorization reports how the method req routes to is authorized. The
 // ARN carries the verb and path as routing matches them, so another spelling of
 // the same request ("get", "/pets/") is authorized as the same resource.
+//
+//cloudemu:nointercept a routing lookup before the intercepted Invoke; no AWS operation
 func (m *Mock) InvokeAuthorization(req *driver.ProxyRequest) (authorizationType, methodARN string, ok bool) {
 	route, ok := m.resolve(req)
 	if !ok {

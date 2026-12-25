@@ -389,6 +389,7 @@ func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*dri
 	return out, nil
 }
 
+//cloudemu:nointercept installs a Go handler for library users; no Cloud Functions operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler

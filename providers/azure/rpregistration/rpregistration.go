@@ -33,6 +33,8 @@ type Registration struct {
 
 // Mock is the registration store keyed by subscription and lower-cased
 // namespace.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex
 	store *memstore.Store[Registration]

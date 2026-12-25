@@ -225,6 +225,8 @@ func restartAllowed(state string) error {
 }
 
 // Owns reports whether this store holds the named instance.
+//
+//cloudemu:nointercept a routing lookup on a path shared with other services; no Data Fusion operation
 func (m *Mock) Owns(project, location, id string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -233,6 +235,8 @@ func (m *Mock) Owns(project, location, id string) bool {
 }
 
 // OwnsAnyIn reports whether this store holds any instance in the scope.
+//
+//cloudemu:nointercept a routing lookup on a path shared with other services; no Data Fusion operation
 func (m *Mock) OwnsAnyIn(project, location string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

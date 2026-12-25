@@ -911,6 +911,7 @@ func (m *Mock) invokeEngine(
 	return out, nil
 }
 
+//cloudemu:nointercept installs a Go handler for library users; no AWS operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler

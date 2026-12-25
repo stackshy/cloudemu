@@ -60,6 +60,8 @@ const (
 
 // Mock is the in-memory EMR backend. The mutex protects compound operations
 // across clusters and instance-group indexes.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the driver methods take no context
 type Mock struct {
 	mu         sync.RWMutex
 	clock      config.Clock

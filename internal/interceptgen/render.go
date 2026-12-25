@@ -21,8 +21,8 @@ const (
 	configPath    = driverscan.ModulePath + "/config"
 	interceptPath = driverscan.ModulePath + "/features/intercept"
 
-	// markerNoIntercept keeps a ctx-first method off the chain; its argument
-	// is the reason.
+	// markerNoIntercept keeps a method, or with a marker on Mock the whole
+	// package, off the chain; its argument is the reason.
 	markerNoIntercept = "nointercept"
 
 	// recv is the receiver name of every generated method.
@@ -54,10 +54,15 @@ func excludedMethod(name string) bool {
 }
 
 // generate returns the intercept_gen.go source for one package, or nil when
-// the package has no method to intercept.
+// its Mock is marked //cloudemu:nointercept. A method or package the chain
+// would silently miss is an error.
 func generate(t target) ([]byte, error) {
 	methods, err := interceptable(t.dir)
-	if err != nil || len(methods) == 0 {
+	if err != nil {
+		return nil, err
+	}
+
+	if err = checkCoverage(t.dir, len(methods)); err != nil || len(methods) == 0 {
 		return nil, err
 	}
 

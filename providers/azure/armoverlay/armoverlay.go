@@ -17,6 +17,8 @@ import (
 )
 
 // Mock maps a resource id to its unmodeled properties.
+//
+//cloudemu:nointercept the ARM codec keeps unmodeled request properties in it; no ARM operation
 type Mock struct {
 	mu    sync.RWMutex
 	store *memstore.Store[map[string]any]

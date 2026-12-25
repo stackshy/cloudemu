@@ -69,6 +69,8 @@ type state struct {
 }
 
 // Mock is the project store.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu  sync.RWMutex
 	st  state

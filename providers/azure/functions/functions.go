@@ -372,6 +372,8 @@ func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*dri
 }
 
 // RegisterHandler registers a handler function for an Azure Function by name.
+//
+//cloudemu:nointercept installs a Go handler for library users; no Azure operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler

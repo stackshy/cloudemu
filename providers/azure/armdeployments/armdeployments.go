@@ -98,6 +98,8 @@ type Deployment struct {
 
 // Mock is the deployment store, keyed case-insensitively by (subscription,
 // resource group, name), as ARM resolves them.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex
 	store *memstore.Store[Deployment]

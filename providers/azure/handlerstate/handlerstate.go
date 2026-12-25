@@ -28,6 +28,8 @@ type Persister interface {
 }
 
 // Mock stores one exported blob per registered handler.
+//
+//cloudemu:nointercept carries handler state into snapshots; no operation reaches it
 type Mock struct {
 	mu         sync.Mutex
 	blobs      *memstore.Store[json.RawMessage]

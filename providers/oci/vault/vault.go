@@ -219,6 +219,8 @@ func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
 }
 
 // GetVault returns a vault by OCID.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) GetVault(id string) (*VaultInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -234,6 +236,8 @@ func (m *Mock) GetVault(id string) (*VaultInfo, error) {
 }
 
 // ListVaults returns the vaults in a compartment, ordered by OCID.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -253,6 +257,8 @@ func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
 }
 
 // UpdateVault replaces a vault's display name and freeform tags.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

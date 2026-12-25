@@ -32,6 +32,8 @@ type Name struct {
 
 // Mock is the predefined-tag store keyed by subscription and lower-cased tag
 // name (tag names are case-insensitive).
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex
 	store *memstore.Store[Name]

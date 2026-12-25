@@ -33,6 +33,8 @@ var (
 // ValidateObjectTags implements driver.ObjectTagValidator: it applies the S3
 // object tag rules to tags and returns a *driver.TagError on the first
 // violation. A nil or empty set is valid.
+//
+//cloudemu:nointercept a check that belongs to the intercepted write after it; no AWS operation
 func (*Mock) ValidateObjectTags(tags map[string]string) error {
 	return validateObjectTags(tags)
 }

@@ -526,6 +526,8 @@ func (m *Mock) domainFor(host string) (*domainRecord, bool) {
 
 // HasDomain reports whether host is served by a registered custom domain, exact
 // or wildcard.
+//
+//cloudemu:nointercept a routing lookup on the data plane; no AWS operation
 func (m *Mock) HasDomain(host string) bool {
 	m.acctMu.RLock()
 	defer m.acctMu.RUnlock()
@@ -539,6 +541,8 @@ func (m *Mock) HasDomain(host string) bool {
 // exact domain name wins over a wildcard one. The longest mapping key that
 // prefixes the path wins, an empty key serves the whole path, and rest is what
 // is left after the key.
+//
+//cloudemu:nointercept a routing lookup on the data plane; no AWS operation
 func (m *Mock) ResolveDomain(host, path string) (apiID, stage, rest string, ok bool) {
 	m.acctMu.RLock()
 	defer m.acctMu.RUnlock()

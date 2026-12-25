@@ -3,6 +3,7 @@ package skipped
 
 import "context"
 
+//cloudemu:nointercept only plumbing
 type Mock struct{}
 
 func (m *Mock) Region() string { return "" }

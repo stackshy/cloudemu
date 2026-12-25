@@ -54,6 +54,8 @@ type Component struct {
 // Mock is the component store, keyed case-insensitively by the component's full
 // (subscription, resourceGroup, name) scope. Component names are unique only
 // within a subscription and resource group, so all three segments key the entry.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	store *memstore.Store[*Component]
 	clock config.Clock

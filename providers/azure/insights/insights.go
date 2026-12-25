@@ -51,6 +51,8 @@ type Resource struct {
 
 // Mock is the persisted store. mu serializes the writes that check existing
 // state before storing (create-vs-update, per-resource limits, sink conflicts).
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu            sync.Mutex
 	resources     *memstore.Store[*Resource]

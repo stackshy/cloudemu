@@ -4,6 +4,11 @@
 // provider's interceptor chain (features/intercept), so recording, metrics,
 // rate limits, faults and latency are applied once per driver call.
 //
+// It fails on a call the chain would miss: a driver method without a leading
+// context, a package with nothing to wrap, a factory field whose mock it
+// cannot place. //cloudemu:nointercept <reason> on the method or on the Mock
+// type lists an exception.
+//
 // Run it with `go generate ./...` from the repo root. With -dir it writes one
 // package only, for a fixture outside the provider factories.
 package main
@@ -131,6 +136,13 @@ func runOne(dir, service string) error {
 
 	path := filepath.Join(abs, genFile)
 	if src == nil {
+		reason, _, err := mockReason(abs)
+		if err != nil {
+			return err
+		}
+
+		fmt.Printf("interceptgen: %s is not intercepted: %s\n", dir, reason)
+
 		return removeGenerated(path)
 	}
 
@@ -138,8 +150,8 @@ func runOne(dir, service string) error {
 }
 
 // repoFiles returns the generated source of every target package under
-// root, keyed by the path of its intercept_gen.go. A package with nothing to
-// intercept has no entry.
+// root, keyed by the path of its intercept_gen.go. A package whose Mock is
+// marked //cloudemu:nointercept has no entry.
 func repoFiles(root string) (map[string][]byte, error) {
 	targets, err := collectTargets(root)
 	if err != nil {
@@ -148,15 +160,23 @@ func repoFiles(root string) (map[string][]byte, error) {
 
 	out := map[string][]byte{}
 
+	var bad []error
+
 	for _, t := range targets {
 		src, err := generate(t)
 		if err != nil {
-			return nil, err
+			bad = append(bad, err)
+
+			continue
 		}
 
 		if src != nil {
 			out[filepath.Join(t.dir, genFile)] = src
 		}
+	}
+
+	if len(bad) > 0 {
+		return nil, errors.Join(bad...)
 	}
 
 	return out, nil
@@ -178,7 +198,11 @@ func collectTargets(root string) ([]target, error) {
 			return nil, err
 		}
 
-		dirs := driverscan.ProviderMockDirsByField(root, prov, file, driverscan.ImportAliases(file))
+		if err := checkPlaced(root, prov, file); err != nil {
+			return nil, err
+		}
+
+		dirs := driverscan.ProviderMockDirsByField(root, file, driverscan.ImportAliases(file))
 
 		for _, name := range sortedPaths(dirs) {
 			if err := l.add(dirs[name], prov, name, labelFor(labels[prov], name)); err != nil {

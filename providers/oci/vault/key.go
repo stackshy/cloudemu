@@ -114,6 +114,8 @@ type keyVersionData struct {
 
 // CreateKey creates a master encryption key in a vault, along with its first
 // key version.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) CreateKey(spec *KeySpec) (*KeyInfo, error) {
 	m.mu.RLock()
 	_, err := m.checkKeySpecLocked(spec)
@@ -213,6 +215,8 @@ func (m *Mock) newKeyVersionLocked(k *keyData, material []byte) *keyVersionData 
 }
 
 // GetKey returns a key by OCID.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) GetKey(id string) (*KeyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -228,6 +232,8 @@ func (m *Mock) GetKey(id string) (*KeyInfo, error) {
 }
 
 // ListKeys returns the keys of one vault in a compartment, ordered by OCID.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -261,6 +267,8 @@ func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 // UpdateKey, the key must be ENABLED. An update that changes nothing is also
 // accepted on a DISABLED key, and leaves it as it is: Terraform's oracle/oci
 // provider sends UpdateKey before EnableKey even when only the state changes.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -429,6 +437,8 @@ func (m *Mock) GetKeyVersion(keyID, versionID string) (*KeyVersionInfo, error) {
 
 // ListKeyVersions returns every version of a key, oldest first. Real OCI takes
 // no compartmentId here — the key already names one.
+//
+//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
 func (m *Mock) ListKeyVersions(keyID string) ([]KeyVersionInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

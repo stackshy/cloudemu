@@ -140,6 +140,8 @@ func cloneShares(in []FileShare) []FileShare {
 }
 
 // Mock is the Filestore backend, keyed by full instance resource name.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu        sync.RWMutex
 	clock     config.Clock

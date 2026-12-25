@@ -50,6 +50,8 @@ type Index struct {
 }
 
 // Mock is the in-memory Resource Explorer state of one region.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu        sync.RWMutex
 	clock     config.Clock

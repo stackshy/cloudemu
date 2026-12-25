@@ -85,6 +85,8 @@ func (m *Mock) discardDeleted(name string) {
 
 // IsVaultSoftDeleted reports whether name is a soft-deleted vault, whose
 // data plane no longer exists.
+//
+//cloudemu:nointercept a state lookup for the disk encryption set handler; no Azure operation
 func (m *Mock) IsVaultSoftDeleted(name string) bool {
 	m.expireDeletedVaults()
 

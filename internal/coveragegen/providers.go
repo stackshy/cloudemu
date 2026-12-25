@@ -34,7 +34,7 @@ func attachProvider(root, prov string, services map[string]*Service, known []dri
 
 	aliases := driverscan.ImportAliases(file)
 	built := driverscan.ConstructedFields(file)
-	mockDirs := driverscan.ProviderMockDirsByField(root, prov, file, aliases)
+	mockDirs := driverscan.ProviderMockDirsByField(root, file, aliases)
 
 	for _, field := range driverscan.StructFields(file, driverscan.ProviderStruct) {
 		pkgPath, ok := aliases[field.PkgAlias]

@@ -25,6 +25,8 @@ const AccountsPrefix = "billingAccounts/"
 const accountSeqStart = 100
 
 // Mock holds the billing accounts, project links and budgets.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu sync.RWMutex
 	// accounts is keyed by billing-account id (the {id} in billingAccounts/{id}).

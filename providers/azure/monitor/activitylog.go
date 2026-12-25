@@ -24,6 +24,8 @@ var _ driver.ActivityLogRecorder = (*Mock)(nil)
 // the Activity Log API reads. The wire server calls it as ARM activity flows
 // through it, so the emulator's activity log reflects real API calls. It is
 // part of the Azure-only ActivityLogRecorder capability (see the driver pkg).
+//
+//cloudemu:nointercept the sink the server reports every request to; no Azure operation
 func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 	if e == nil {
 		return
@@ -63,6 +65,7 @@ func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 // resource filters, newest first. A zero query returns every event.
 //
 //nolint:gocritic // q is a small filter struct; by-value matches the driver capability signature.
+//cloudemu:nointercept H1-def-driverless-providers: the driver method takes no context
 func (m *Mock) ListActivityLogEvents(q driver.ActivityLogQuery) []driver.ActivityLogEvent {
 	m.activityMu.Lock()
 	all := append([]driver.ActivityLogEvent(nil), m.activityLog...)

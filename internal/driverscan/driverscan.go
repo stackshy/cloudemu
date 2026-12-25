@@ -228,11 +228,13 @@ func StructFields(file *ast.File, typeName string) []Field {
 
 		for _, f := range st.Fields.List {
 			alias := selectorPkg(f.Type)
-			if alias == "" || len(f.Names) == 0 {
+			if alias == "" {
 				continue
 			}
 
-			out = append(out, Field{Name: f.Names[0].Name, PkgAlias: alias})
+			for _, n := range f.Names {
+				out = append(out, Field{Name: n.Name, PkgAlias: alias})
+			}
 		}
 
 		return false
@@ -388,11 +390,12 @@ func isNilIdent(expr ast.Expr) bool {
 //   - a bare driver-interface field assigned pkg.New(...) in the constructor
 //     (OCI's style), whose mock is only visible in the New() body.
 //
-// Only mocks under providers/<prov>/ are recorded, so a field backed by a
-// shared engine or a driver alias contributes nothing.
-func ProviderMockDirsByField(root, prov string, file *ast.File, aliases map[string]string) map[string]string {
+// A mock may sit in another cloud's directory under providers/ (the AWS
+// factory holds the OpenShift cluster manager). A field backed by a shared
+// engine or a driver alias contributes nothing.
+func ProviderMockDirsByField(root string, file *ast.File, aliases map[string]string) map[string]string {
 	out := map[string]string{}
-	marker := "/providers/" + prov + "/"
+	marker := ModulePath + "/providers/"
 
 	for _, field := range StructFields(file, ProviderStruct) {
 		pkgPath, ok := aliases[field.PkgAlias]
@@ -778,11 +781,12 @@ func recvType(fn *ast.FuncDecl) (name string, ptr bool) {
 	return "", false
 }
 
-// Marker is one //cloudemu:<kind> <arg> line in a method's doc comment, for
-// example //cloudemu:operation lro or //cloudemu:nointercept <reason>.
+// Marker is one //cloudemu:<kind> <arg> line in the doc comment of a method
+// or of the Mock type, for example //cloudemu:operation lro or
+// //cloudemu:nointercept <reason>.
 type Marker struct {
 	Recv   string // receiver type name, without the pointer
-	Method string
+	Method string // "" for a marker on the type
 	Kind   string
 	Arg    string
 	File   string // base name of the declaring file
@@ -813,19 +817,7 @@ func MethodMarkers(dir string) ([]Marker, error) {
 				continue
 			}
 
-			for _, c := range fn.Doc.List {
-				rest, ok := strings.CutPrefix(c.Text, markerPrefix)
-				if !ok {
-					continue
-				}
-
-				kind, arg, _ := strings.Cut(rest, " ")
-				pos := fset.Position(c.Pos())
-				out = append(out, Marker{
-					Recv: recv, Method: fn.Name.Name, Kind: kind, Arg: strings.TrimSpace(arg),
-					File: filepath.Base(pos.Filename), Line: pos.Line,
-				})
-			}
+			out = append(out, markers(fset, fn.Doc, recv, fn.Name.Name)...)
 		}
 	}
 

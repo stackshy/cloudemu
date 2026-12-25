@@ -371,6 +371,8 @@ func (m *Mock) BlobServiceProperties(_ context.Context, account string) (driver.
 // optional capability, storing the account's requested encryption
 // configuration so it round-trips on a later GET instead of always reporting
 // the platform-managed default.
+//
+//cloudemu:nointercept one field of the storage account write the handler makes; no ARM operation of its own
 func (m *Mock) SetAccountEncryption(account string, enc driver.AccountEncryption) {
 	m.accountEncryption.Set(account, enc)
 }

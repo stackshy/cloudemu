@@ -92,6 +92,8 @@ func (m *Mock) invokeFunction(ctx context.Context, name string, req *driver.Invo
 // RegisterHandler plugs a Go handler in for the named service id, standing in
 // for its container image. Registering nil clears a previously registered
 // handler, reverting the service to the echo stub.
+//
+//cloudemu:nointercept installs a Go handler for library users; no Cloud Run operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	defer m.handlersMu.Unlock()

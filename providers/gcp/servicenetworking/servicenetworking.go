@@ -21,6 +21,8 @@ const AllNetworks = "-"
 // Mock holds the connections, keyed by consumer network. A connection is kept
 // as the Connection document the client sent, with the output-only fields
 // filled in, so every field a client sets reads back unchanged.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu          sync.RWMutex
 	connections map[string]json.RawMessage

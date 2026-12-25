@@ -25,6 +25,8 @@ type Lock struct {
 // Mock is the management-lock store, keyed case-insensitively by (scope,
 // lockName) so a lock created via one SDK scope variant is found by another that
 // differs only in path casing (e.g. resourceGroups vs resourcegroups).
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex // makes Put's create-or-replace report atomic
 	store *memstore.Store[Lock]

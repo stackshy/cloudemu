@@ -67,6 +67,8 @@ func cloneValue(v any) any {
 }
 
 // Mock holds the asset feeds.
+//
+//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.RWMutex
 	feeds map[string]*Feed

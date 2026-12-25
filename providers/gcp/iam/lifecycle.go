@@ -222,12 +222,16 @@ func (m *Mock) SetUserDisabled(_ context.Context, name string, disabled bool) er
 }
 
 // UserDisabled reports whether the service account is disabled.
+//
+//cloudemu:nointercept reads one field to render the intercepted account read; no IAM operation
 func (m *Mock) UserDisabled(name string) bool {
 	u, ok := m.users.Get(name)
 	return ok && u.Disabled
 }
 
 // UserByUniqueID returns the email of the live account with that uniqueId.
+//
+//cloudemu:nointercept resolves a path segment before the intercepted call; no IAM operation
 func (m *Mock) UserByUniqueID(id string) (string, bool) {
 	for name, u := range m.users.All() {
 		if u.ID == id {
@@ -261,6 +265,8 @@ func (m *Mock) SetAccessKeyDisabled(_ context.Context, userName, accessKeyID str
 }
 
 // AccessKeyDisabled reports whether the key is disabled.
+//
+//cloudemu:nointercept reads one field to render the intercepted key read; no IAM operation
 func (m *Mock) AccessKeyDisabled(accessKeyID string) bool {
 	ak, ok := m.accessKeys.Get(accessKeyID)
 	return ok && ak.Status == keyStatusInactive
