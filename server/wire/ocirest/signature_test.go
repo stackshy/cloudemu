@@ -88,6 +88,9 @@ func TestSDKSignatureVerifies(t *testing.T) {
 	body := `{"compartmentId":"ocid1.tenancy.oc1..t","cidrBlock":"10.0.0.0/16"}`
 	post := signed(t, signer, http.MethodPost, "/20160918/vcns", body)
 	require.NoError(t, verify(t, post, body, &key.PublicKey, now), "a signed body")
+
+	patch := signed(t, signer, http.MethodPatch, "/20160918/vcns/ocid1.vcn.oc1..v", body)
+	require.NoError(t, verify(t, patch, body, &key.PublicKey, now), "a signed PATCH body")
 }
 
 func TestSignatureRejects(t *testing.T) {
@@ -162,6 +165,30 @@ func TestSignatureRejects(t *testing.T) {
 			},
 			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
 		},
+		"a PATCH without the body headers": {
+			req: func() *http.Request {
+				return signed(t, bodylessSigner(key), http.MethodPatch, "/20160918/vcns/ocid1.vcn.oc1..v", body)
+			},
+			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
+		},
+		"an Object Storage lifecycle PUT without the body headers": {
+			req: func() *http.Request {
+				return signed(t, bodylessSigner(key), http.MethodPut, "/n/ns/b/bkt/l", body)
+			},
+			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
+		},
+		"an Object Storage namespace PUT without the body headers": {
+			req: func() *http.Request {
+				return signed(t, bodylessSigner(key), http.MethodPut, "/n/ns", body)
+			},
+			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
+		},
+		"an Object Storage PUT on the object collection without the body headers": {
+			req: func() *http.Request {
+				return signed(t, bodylessSigner(key), http.MethodPut, "/n/ns/b/bkt/o", body)
+			},
+			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
+		},
 		"no request target signed": {
 			req: func() *http.Request {
 				r := signed(t, signer, http.MethodGet, "/20160918/vcns", "")
@@ -180,9 +207,9 @@ func TestSignatureRejects(t *testing.T) {
 	}
 }
 
-// TestObjectStoragePutSignsOnlyGenericHeaders: OCI's signing spec lets an
-// Object Storage PUT (PutObject, UploadPart) leave the body headers out, and
-// the SDKs do.
+// TestObjectStoragePutSignsOnlyGenericHeaders: OCI's signing spec lets
+// PutObject and UploadPart leave the body headers out, and the SDKs do. Every
+// other Object Storage PUT signs them (TestSignatureRejects).
 func TestObjectStoragePutSignsOnlyGenericHeaders(t *testing.T) {
 	key, _ := newSigner(t)
 	body := "object bytes"
@@ -192,4 +219,7 @@ func TestObjectStoragePutSignsOnlyGenericHeaders(t *testing.T) {
 
 	part := signed(t, bodylessSigner(key), http.MethodPut, "/n/ns/b/bkt/u/a.txt?uploadId=u1&uploadPartNum=1", body)
 	require.NoError(t, verify(t, part, body, &key.PublicKey, time.Now()), "UploadPart")
+
+	nested := signed(t, bodylessSigner(key), http.MethodPut, "/n/ns/b/bkt/o/dir%2Fa.txt", body)
+	require.NoError(t, verify(t, nested, body, &key.PublicKey, time.Now()), "PutObject with a slash in the name")
 }
