@@ -893,3 +893,66 @@ func TestSDKGCPManagedInstanceGroupBackingInstanceGroup(t *testing.T) {
 		t.Errorf("GET deleted MIG instanceGroup = %d, want 404", st)
 	}
 }
+
+// TestSDKGCPManagedInstanceGroupDeleteUnblocks covers what must not block a
+// managed instance group delete: a backend service of another project, a group
+// of the same name in another zone, and a backend since removed.
+func TestSDKGCPManagedInstanceGroupDeleteUnblocks(t *testing.T) {
+	ts := newGCPLBServer(t)
+
+	const otherProject, otherZone = "proj-2", "us-central1-b"
+
+	bsURL := func(project string) string {
+		return ts.URL + "/compute/v1/projects/" + project + "/global/backendServices"
+	}
+	groupsURL := func(project, zone, collection string) string {
+		return ts.URL + "/compute/v1/projects/" + project + "/zones/" + zone + "/" + collection
+	}
+	backends := func(project, zone string) string {
+		return `"backends":[{"group":"` + groupsURL(project, zone, "instanceGroups") + `/web"}]`
+	}
+	mustDo := func(method, url, body string) {
+		t.Helper()
+
+		if st, b := doJSON(t, ts, method, url, body); st != http.StatusOK {
+			t.Fatalf("%s %s = %d body=%s", method, url, st, b)
+		}
+	}
+	mustRefuse := func(project, zone, user string) {
+		t.Helper()
+
+		migURL := groupsURL(project, zone, "instanceGroupManagers") + "/web"
+
+		st, b := doJSON(t, ts, http.MethodDelete, migURL, "")
+		if st != http.StatusBadRequest || !strings.Contains(b, "resourceInUseByAnotherResource") || !strings.Contains(b, "'"+user+"'") {
+			t.Fatalf("delete %s = %d body=%s, want 400 naming %s", migURL, st, b, user)
+		}
+
+		mustDo(http.MethodGet, migURL, "")
+	}
+
+	for _, project := range []string{testProject, otherProject} {
+		mustDo(http.MethodPost, ts.URL+"/compute/v1/projects/"+project+"/global/instanceTemplates",
+			`{"name":"tmpl","properties":{"machineType":"e2-micro"}}`)
+
+		for _, zone := range []string{testZone, otherZone} {
+			mustDo(http.MethodPost, groupsURL(project, zone, "instanceGroupManagers"),
+				`{"name":"web","instanceTemplate":"global/instanceTemplates/tmpl","targetSize":1}`)
+		}
+	}
+
+	mustDo(http.MethodPost, bsURL(testProject), `{"name":"bs-1","protocol":"HTTP",`+backends(testProject, testZone)+`}`)
+	mustDo(http.MethodPost, bsURL(otherProject), `{"name":"bs-2","protocol":"HTTP",`+backends(otherProject, otherZone)+`}`)
+
+	mustRefuse(testProject, testZone, "bs-1")
+	mustRefuse(otherProject, otherZone, "bs-2")
+
+	// Same project in another zone, then same zone in another project.
+	mustDo(http.MethodDelete, groupsURL(testProject, otherZone, "instanceGroupManagers")+"/web", "")
+	mustDo(http.MethodDelete, groupsURL(otherProject, testZone, "instanceGroupManagers")+"/web", "")
+
+	// Removing the backend is enough; the backend service can stay.
+	mustDo(http.MethodPatch, bsURL(testProject)+"/bs-1", `{"backends":[]}`)
+	mustDo(http.MethodDelete, groupsURL(testProject, testZone, "instanceGroupManagers")+"/web", "")
+	mustDo(http.MethodGet, bsURL(testProject)+"/bs-1", "")
+}
