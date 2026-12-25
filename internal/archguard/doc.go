@@ -34,6 +34,22 @@
 // graph, so a same-named field of another type hides a miss. The lock scanner
 // follows only top-level Lock and Unlock statements of one function, and
 // calls through the receiver's own methods; a lock taken in a helper is not
-// seen. The write-through-Get scanner follows the variable Get binds, not a
-// copy of it. Operation stores are found by type and field names.
+// seen. Operation stores are found by type and field names.
+//
+// The write-through-Get scanner reads one package at a time. It tracks the
+// names a store value is bound to (an assignment, a range, a callback
+// parameter, a same-package getter), the paths derived from them, and per
+// function which parameters and receivers it writes, grown to a fixpoint
+// inside the package. It does not see: a write in
+// another package (no cross-package summaries), a call through an interface
+// or a function value, reflection, a value passed through a channel or kept
+// in a struct literal, a store reached through a method result or a
+// parameter instead of a field, a method promoted from an embedded type, an
+// append that writes into a shared backing array, and a pointer field of a
+// type declared in another package reached from a value-store copy. The
+// race-built serve rows L01a, L01b and L01c and the library crash child L03
+// cover these paths at run time. The stored-type scanner follows types of
+// providers/** and services/**; it does not look inside other packages'
+// types (beyond the sync, sync/atomic, context and time types it names) or
+// behind interfaces.
 package archguard
