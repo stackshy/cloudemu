@@ -41,7 +41,7 @@ const (
 	modulePath = "github.com/stackshy/cloudemu/v2"
 	typesFile  = "internal/clonegen/types.txt"
 	outName    = "clone_gen.go"
-	filePerm   = 0o644
+	filePerm   = 0o600 // git keeps only the executable bit, so tighter is free
 )
 
 var errNoModule = errors.New("go.mod of " + modulePath + " not found")
