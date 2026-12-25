@@ -1,0 +1,1175 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/msi/armmsi"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+)
+
+// azureRows are the Azure state round-trip rows (plan 6.1). Every row first
+// makes sure its subscription exists. The data-plane default-parent rows
+// G25a (Databricks secret scope) and G26a (Kusto table) are not here: both
+// lose their state in every mode today, because the handlers keep it outside
+// the providers (A2); they belong with WS2-31t and WS2-29t.
+func azureRows() []servetest.Case {
+	m := modesWithoutCLI()
+
+	return []servetest.Case{
+		{Name: "azure/resources/group+identity", Modes: m, Create: azGroupIdentityCreate, Read: azGroupIdentityRead},
+		{Name: "azure/blob/container+blob", Modes: m, Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck},
+		{
+			Name: "azure/blob/default-cert", Modes: m, DefaultTLS: true,
+			Create: azBlobCreate("rt-container-tls"), Read: azBlobRead, Check: azDefaultCertCheck,
+		},
+		{Name: "azure/servicebus/namespace+queue", Modes: m, Create: azServiceBusCreate, Read: azServiceBusRead},
+		{Name: "azure/cosmosdb/account+db+container+document", Modes: m, Create: azCosmosCreate, Read: azCosmosRead},
+		{Name: "azure/async-operation", Modes: m, Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck},
+		{Name: "azure/rg-delete-location", Modes: m, Create: azGroupDeleteCreate, Read: azGroupDeleteRead},
+		{Name: "azure/eventgrid/system-topic+domain+subscription+keys", Modes: m, Create: azEventGridCreate, Read: azEventGridRead},
+		{Name: "azure/kusto/cluster+database", Modes: m, Create: azKustoCreate, Read: azKustoRead},
+		{Name: "azure/monitor/diagnostic-setting", Modes: m, Create: azDiagnosticCreate, Read: azDiagnosticRead},
+		{Name: "azure/monitor/metric-alert+action-group+autoscale", Modes: m, Create: azAlertsCreate, Read: azAlertsRead},
+		{Name: "azure/monitor/notification-ids", Modes: m, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck},
+	}
+}
+
+const (
+	azLocation = "eastus"
+	azPoll     = 50 * time.Millisecond
+)
+
+func azPollOpts() *runtime.PollUntilDoneOptions {
+	return &runtime.PollUntilDoneOptions{Frequency: azPoll}
+}
+
+func azGroupID(rg string) string {
+	return "/subscriptions/" + azureSubscription + "/resourceGroups/" + rg
+}
+
+// azGroup creates resource group rg after making sure the subscription
+// exists.
+func azGroup(ctx context.Context, inst *servetest.Instance, rg string, tags map[string]*string) error {
+	if err := azureEnsureSubscription(ctx, inst); err != nil {
+		return err
+	}
+
+	c, err := armresources.NewResourceGroupsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	_, err = c.CreateOrUpdate(ctx, rg, armresources.ResourceGroup{Location: to.Ptr(azLocation), Tags: tags}, nil)
+
+	return err
+}
+
+const (
+	s20Group    = "rt-rg-identity"
+	s20Identity = "rt-identity"
+)
+
+func azGroupIdentityCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s20Group, map[string]*string{"env": to.Ptr("prod")}); err != nil {
+		return nil, err
+	}
+
+	c, err := armmsi.NewUserAssignedIdentitiesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateOrUpdate(ctx, s20Group, s20Identity, armmsi.Identity{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"team": to.Ptr("platform")},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s20Group, "identity": s20Identity}, nil
+}
+
+func azGroupIdentityRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	groups, err := armresources.NewResourceGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	g, err := groups.Get(ctx, r["group"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	ids, err := armmsi.NewUserAssignedIdentitiesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := ids.Get(ctx, r["group"], r["identity"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "group", g.ResourceGroup); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "identity", id.Identity)
+}
+
+const (
+	blobRowKey  = "kept/blob.txt"
+	blobRowBody = "blob body kept across the round trip"
+)
+
+func azBlobClient(inst *servetest.Instance) (*azblob.Client, error) {
+	opts := azureOpts(inst)
+
+	return azblob.NewClientWithNoCredential(inst.URL[servetest.Azure]+"/", &azblob.ClientOptions{ClientOptions: opts.ClientOptions})
+}
+
+func azBlobCreate(container string) func(context.Context, *servetest.Env) (servetest.Ref, error) {
+	return func(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+		if err := azureEnsureSubscription(ctx, e.Inst); err != nil {
+			return nil, err
+		}
+
+		c, err := azBlobClient(e.Inst)
+		if err != nil {
+			return nil, err
+		}
+
+		if _, err := c.CreateContainer(ctx, container, &azblob.CreateContainerOptions{
+			Metadata: map[string]*string{"owner": to.Ptr("rt")},
+		}); err != nil {
+			return nil, err
+		}
+
+		if _, err := c.UploadBuffer(ctx, container, blobRowKey, []byte(blobRowBody), &azblob.UploadBufferOptions{
+			Metadata:    map[string]*string{"kind": to.Ptr("text")},
+			HTTPHeaders: &blob.HTTPHeaders{BlobContentType: to.Ptr("text/plain")},
+		}); err != nil {
+			return nil, err
+		}
+
+		return servetest.Ref{"container": container, "blob": blobRowKey}, nil
+	}
+}
+
+func azBlobRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := azBlobClient(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	cc := c.ServiceClient().NewContainerClient(r["container"])
+
+	cp, err := cc.GetProperties(ctx, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	bp, err := cc.NewBlobClient(r["blob"]).GetProperties(ctx, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{
+		"container.etag":         string(deref((*string)(cp.ETag))),
+		"container.lastModified": fmtTime(cp.LastModified),
+		"blob.etag":              string(deref((*string)(bp.ETag))),
+		"blob.lastModified":      fmtTime(bp.LastModified),
+		"blob.created":           fmtTime(bp.CreationTime),
+		"blob.contentType":       deref(bp.ContentType),
+		"blob.contentLength":     fmt.Sprint(deref64(bp.ContentLength)),
+		"blob.contentMD5":        fmt.Sprintf("%x", bp.ContentMD5),
+		"blob.type":              string(deref((*string)(bp.BlobType))),
+	}
+
+	for k, v := range cp.Metadata {
+		obs["container.meta."+strings.ToLower(k)] = deref(v)
+	}
+
+	for k, v := range bp.Metadata {
+		obs["blob.meta."+strings.ToLower(k)] = deref(v)
+	}
+
+	return obs, nil
+}
+
+// azBlobCheck downloads the blob: the bytes survive, not only the length.
+func azBlobCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c, err := azBlobClient(e.Inst)
+	if err != nil {
+		return err
+	}
+
+	out, err := c.DownloadStream(ctx, r["container"], r["blob"], nil)
+	if err != nil {
+		return err
+	}
+
+	defer out.Body.Close()
+
+	b, err := io.ReadAll(out.Body)
+	if err != nil {
+		return err
+	}
+
+	if string(b) != blobRowBody {
+		return fmt.Errorf("%w: blob body %q, want %q", errMismatch, b, blobRowBody)
+	}
+
+	return nil
+}
+
+// azDefaultCertCheck also proves the client trusts the chain the listener
+// presents now: serve's own certificate changes on every start, and the
+// harness fetches it again after each restart.
+func azDefaultCertCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	u, err := url.Parse(e.Inst.URL[servetest.Azure])
+	if err != nil {
+		return err
+	}
+
+	d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}} //nolint:gosec // reads the chain only
+
+	conn, err := d.DialContext(ctx, "tcp", u.Host)
+	if err != nil {
+		return err
+	}
+
+	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
+	_ = conn.Close()
+
+	presented := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certs[len(certs)-1].Raw})
+	if !bytes.Equal(bytes.TrimSpace(presented), bytes.TrimSpace([]byte(e.Inst.AzureCA))) {
+		return fmt.Errorf("%w: the Azure listener presents a chain the client does not trust", errMismatch)
+	}
+
+	return azBlobCheck(ctx, e, r)
+}
+
+const (
+	s22Group     = "rt-rg-servicebus"
+	s22Namespace = "rtsbnamespace"
+	s22Queue     = "rt-queue"
+)
+
+func azServiceBusCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s22Group, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armservicebus.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := f.NewNamespacesClient().BeginCreateOrUpdate(ctx, s22Group, s22Namespace, armservicebus.SBNamespace{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+		SKU: &armservicebus.SBSKU{Name: to.Ptr(armservicebus.SKUNameStandard), Tier: to.Ptr(armservicebus.SKUTierStandard)},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	if _, err := f.NewQueuesClient().CreateOrUpdate(ctx, s22Group, s22Namespace, s22Queue, armservicebus.SBQueue{
+		Properties: &armservicebus.SBQueueProperties{MaxDeliveryCount: to.Ptr[int32](7), LockDuration: to.Ptr("PT45S")},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s22Group, "namespace": s22Namespace, "queue": s22Queue}, nil
+}
+
+func azServiceBusRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armservicebus.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ns, err := f.NewNamespacesClient().Get(ctx, r["group"], r["namespace"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	q, err := f.NewQueuesClient().Get(ctx, r["group"], r["namespace"], r["queue"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "namespace", ns.SBNamespace); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "queue", q.SBQueue)
+}
+
+const (
+	s23Group     = "rt-rg-cosmos"
+	s23Account   = "rtcosmosaccount"
+	s23Database  = "rtdb"
+	s23Container = "rtc"
+	s23Document  = "doc-1"
+	s23PK        = "p1"
+)
+
+func azCosmosCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s23Group, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armcosmos.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	acct, err := f.NewDatabaseAccountsClient().BeginCreateOrUpdate(ctx, s23Group, s23Account, armcosmos.DatabaseAccountCreateUpdateParameters{
+		Location: to.Ptr(azLocation), Kind: to.Ptr(armcosmos.DatabaseAccountKindGlobalDocumentDB),
+		Properties: &armcosmos.DatabaseAccountCreateUpdateProperties{
+			DatabaseAccountOfferType: to.Ptr("Standard"),
+			Locations:                []*armcosmos.Location{{LocationName: to.Ptr(azLocation), FailoverPriority: to.Ptr[int32](0)}},
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := acct.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	sqlc := f.NewSQLResourcesClient()
+
+	db, err := sqlc.BeginCreateUpdateSQLDatabase(ctx, s23Group, s23Account, s23Database, armcosmos.SQLDatabaseCreateUpdateParameters{
+		Properties: &armcosmos.SQLDatabaseCreateUpdateProperties{Resource: &armcosmos.SQLDatabaseResource{ID: to.Ptr(s23Database)}},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := db.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	ctr, err := sqlc.BeginCreateUpdateSQLContainer(ctx, s23Group, s23Account, s23Database, s23Container,
+		armcosmos.SQLContainerCreateUpdateParameters{Properties: &armcosmos.SQLContainerCreateUpdateProperties{
+			Resource: &armcosmos.SQLContainerResource{
+				ID: to.Ptr(s23Container),
+				PartitionKey: &armcosmos.ContainerPartitionKey{
+					Paths: []*string{to.Ptr("/pk")}, Kind: to.Ptr(armcosmos.PartitionKindHash),
+				},
+			},
+		}}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ctr.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	cc, err := azCosmosContainer(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	doc := []byte(`{"id":"` + s23Document + `","pk":"` + s23PK + `","value":42,"tags":["a","b"]}`)
+	if _, err := cc.CreateItem(ctx, azcosmos.NewPartitionKeyString(s23PK), doc, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s23Group, "account": s23Account}, nil
+}
+
+// azCosmosContainer builds the data-plane client the way a user does: the
+// documentEndpoint and the primary key come from ARM.
+func azCosmosContainer(ctx context.Context, inst *servetest.Instance) (*azcosmos.ContainerClient, error) {
+	accts, err := armcosmos.NewDatabaseAccountsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return nil, err
+	}
+
+	got, err := accts.Get(ctx, s23Group, s23Account, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	keys, err := accts.ListKeys(ctx, s23Group, s23Account, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	cred, err := azcosmos.NewKeyCredential(deref(keys.PrimaryMasterKey))
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := azcosmos.NewClientWithKey(deref(got.Properties.DocumentEndpoint), cred, &azcosmos.ClientOptions{
+		ClientOptions: azcore.ClientOptions{Transport: inst.HTTPClient(), Retry: policy.RetryOptions{MaxRetries: -1}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return client.NewContainer(s23Database, s23Container)
+}
+
+func azCosmosRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armcosmos.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	acct, err := f.NewDatabaseAccountsClient().Get(ctx, r["group"], r["account"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	sqlc := f.NewSQLResourcesClient()
+
+	db, err := sqlc.GetSQLDatabase(ctx, r["group"], r["account"], s23Database, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	ctr, err := sqlc.GetSQLContainer(ctx, r["group"], r["account"], s23Database, s23Container, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	cc, err := azCosmosContainer(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	item, err := cc.ReadItem(ctx, azcosmos.NewPartitionKeyString(s23PK), s23Document, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	for prefix, v := range map[string]any{"account": acct.DatabaseAccountGetResults, "database": db.SQLDatabaseGetResults,
+		"container": ctr.SQLContainerGetResults} {
+		if err := observe(obs, prefix, v); err != nil {
+			return nil, err
+		}
+	}
+
+	doc, err := flatJSON(item.Value)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range doc {
+		obs["document."+k] = v
+	}
+
+	return obs, nil
+}
+
+const (
+	s41Group = "rt-rg-disk"
+	s41Disk  = "rt-disk"
+)
+
+// azDiskCreate creates a managed disk through the SDK poller and keeps the
+// Azure-AsyncOperation URL of the first answer, to poll it after the round
+// trip.
+func azDiskCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s41Group, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armcompute.NewDisksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	var first *http.Response
+
+	p, err := c.BeginCreateOrUpdate(runtime.WithCaptureResponse(ctx, &first), s41Group, s41Disk, armcompute.Disk{
+		Location: to.Ptr(azLocation),
+		SKU:      &armcompute.DiskSKU{Name: to.Ptr(armcompute.DiskStorageAccountTypesStandardLRS)},
+		Properties: &armcompute.DiskProperties{
+			CreationData: &armcompute.CreationData{CreateOption: to.Ptr(armcompute.DiskCreateOptionEmpty)},
+			DiskSizeGB:   to.Ptr[int32](8),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	op := first.Header.Get("Azure-AsyncOperation")
+	if op == "" {
+		return nil, fmt.Errorf("%w: disk PUT answered %d with no Azure-AsyncOperation header", errMismatch, first.StatusCode)
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s41Group, "disk": s41Disk, "operation": op}, nil
+}
+
+// azDiskRead reads the operation status and the disk. The status answer's
+// endTime is left out: serve computes it at every poll
+// (server/azure/virtualmachines/handler.go serveOperationStatus), so it moves
+// between two polls in one process too; that is reported on its own.
+func azDiskRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, r["operation"], "", http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+
+	var op struct {
+		Name      string `json:"name"`
+		Status    string `json:"status"`
+		StartTime string `json:"startTime"`
+	}
+
+	if err := json.Unmarshal(b, &op); err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{"operation.name": op.Name, "operation.status": op.Status, "operation.startTime": op.StartTime}
+
+	c, err := armcompute.NewDisksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := c.Get(ctx, r["group"], r["disk"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	return obs, observe(obs, "disk", d.Disk)
+}
+
+// azDiskCheck: the operation still reports Succeeded after the round trip.
+func azDiskCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, r["operation"], "", http.StatusOK)
+	if err != nil {
+		return err
+	}
+
+	var st struct {
+		Status string `json:"status"`
+	}
+
+	if err := json.Unmarshal(b, &st); err != nil {
+		return err
+	}
+
+	if st.Status != "Succeeded" {
+		return fmt.Errorf("%w: disk operation status %q, want Succeeded", errMismatch, st.Status)
+	}
+
+	return nil
+}
+
+const s42Group = "rt-rg-delete"
+
+// azGroupDeleteCreate deletes a resource group and keeps the Location the
+// 202 answer names, to poll it after the round trip.
+func azGroupDeleteCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s42Group, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armresources.NewResourceGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	var first *http.Response
+
+	if _, err := c.BeginDelete(runtime.WithCaptureResponse(ctx, &first), s42Group, nil); err != nil {
+		return nil, err
+	}
+
+	loc := first.Header.Get("Location")
+	if first.StatusCode != http.StatusAccepted || loc == "" {
+		return nil, fmt.Errorf("%w: resource group DELETE answered %d, Location %q; want 202 and a Location", errMismatch, first.StatusCode, loc)
+	}
+
+	return servetest.Ref{"group": s42Group, "location": loc}, nil
+}
+
+func azGroupDeleteRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	hc := e.Inst.HTTPClient()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r["location"], http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: GET %s = 404: %s", servetest.ErrNotFound, r["location"], body)
+	}
+
+	obs := servetest.Observed{"operation.status": fmt.Sprint(resp.StatusCode), "operation.body": string(body)}
+
+	if _, err := restCall(ctx, hc, http.MethodGet,
+		e.Inst.URL[servetest.Azure]+azGroupID(r["group"])+"?api-version=2021-04-01", "", http.StatusNotFound); err != nil {
+		return nil, fmt.Errorf("the deleted group must stay 404: %w", err)
+	}
+
+	return obs, nil
+}
+
+const (
+	s44Group   = "rt-rg-eventgrid"
+	s44Account = "rtegsource"
+	s44Topic   = "rt-system-topic"
+	s44Domain  = "rt-domain"
+	s44Sub     = "rt-subscription"
+)
+
+func azEventGridCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s44Group, nil); err != nil {
+		return nil, err
+	}
+
+	acctID, err := azStorageAccount(ctx, e.Inst, s44Group, s44Account)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := armeventgrid.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	st, err := f.NewSystemTopicsClient().BeginCreateOrUpdate(ctx, s44Group, s44Topic, armeventgrid.SystemTopic{
+		Location:   to.Ptr(azLocation),
+		Properties: &armeventgrid.SystemTopicProperties{Source: to.Ptr(acctID), TopicType: to.Ptr("Microsoft.Storage.StorageAccounts")},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := st.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	dom, err := f.NewDomainsClient().BeginCreateOrUpdate(ctx, s44Group, s44Domain, armeventgrid.Domain{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := dom.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	sub, err := f.NewSystemTopicEventSubscriptionsClient().BeginCreateOrUpdate(ctx, s44Group, s44Topic, s44Sub, armeventgrid.EventSubscription{
+		Properties: &armeventgrid.EventSubscriptionProperties{
+			Destination: &armeventgrid.StorageQueueEventSubscriptionDestination{
+				EndpointType: to.Ptr(armeventgrid.EndpointTypeStorageQueue),
+				Properties: &armeventgrid.StorageQueueEventSubscriptionDestinationProperties{
+					ResourceID: to.Ptr(acctID), QueueName: to.Ptr("events"),
+				},
+			},
+			Filter: &armeventgrid.EventSubscriptionFilter{SubjectBeginsWith: to.Ptr("/blobServices/default/containers/rt")},
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := sub.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s44Group}, nil
+}
+
+func azStorageAccount(ctx context.Context, inst *servetest.Instance, rg, name string) (string, error) {
+	c, err := armstorage.NewAccountsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return "", err
+	}
+
+	p, err := c.BeginCreate(ctx, rg, name, armstorage.AccountCreateParameters{
+		Kind: to.Ptr(armstorage.KindStorageV2), Location: to.Ptr(azLocation),
+		SKU: &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)},
+	}, nil)
+	if err != nil {
+		return "", err
+	}
+
+	got, err := p.PollUntilDone(ctx, azPollOpts())
+	if err != nil {
+		return "", err
+	}
+
+	return deref(got.ID), nil
+}
+
+func azEventGridRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armeventgrid.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	st, err := f.NewSystemTopicsClient().Get(ctx, r["group"], s44Topic, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	dc := f.NewDomainsClient()
+
+	dom, err := dc.Get(ctx, r["group"], s44Domain, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	keys, err := dc.ListSharedAccessKeys(ctx, r["group"], s44Domain, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	sub, err := f.NewSystemTopicEventSubscriptionsClient().Get(ctx, r["group"], s44Topic, s44Sub, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	for prefix, v := range map[string]any{"systemTopic": st.SystemTopic, "domain": dom.Domain, "keys": keys.DomainSharedAccessKeys,
+		"subscription": sub.EventSubscription} {
+		if err := observe(obs, prefix, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return obs, nil
+}
+
+const (
+	s45Group    = "rt-rg-kusto"
+	s45Cluster  = "rtkustocluster"
+	s45Database = "rtdb"
+)
+
+func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s45Group, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armkusto.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, armkusto.Cluster{
+		Location: to.Ptr(azLocation),
+		SKU: &armkusto.AzureSKU{
+			Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard), Capacity: to.Ptr[int32](2),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := cl.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, s45Database, &armkusto.ReadWriteDatabase{
+		Kind: to.Ptr(armkusto.KindReadWrite), Location: to.Ptr(azLocation),
+		Properties: &armkusto.ReadWriteDatabaseProperties{SoftDeletePeriod: to.Ptr("P30D"), HotCachePeriod: to.Ptr("P7D")},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := db.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s45Group}, nil
+}
+
+func azKustoRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armkusto.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	cl, err := f.NewClustersClient().Get(ctx, r["group"], s45Cluster, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	db, err := f.NewDatabasesClient().Get(ctx, r["group"], s45Cluster, s45Database, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "cluster", cl.Cluster); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "database", db.DatabaseClassification)
+}
+
+const (
+	s48Group     = "rt-rg-diagnostic"
+	s48Workspace = "rt-law"
+	s48Setting   = "rt-diagnostic"
+)
+
+func s48WorkspaceID() string {
+	return azGroupID(s48Group) + "/providers/Microsoft.OperationalInsights/workspaces/" + s48Workspace
+}
+
+func azDiagnosticCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s48Group, nil); err != nil {
+		return nil, err
+	}
+
+	ws, err := armoperationalinsights.NewWorkspacesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := ws.BeginCreateOrUpdate(ctx, s48Group, s48Workspace, armoperationalinsights.Workspace{
+		Location: to.Ptr(azLocation),
+		Properties: &armoperationalinsights.WorkspaceProperties{
+			SKU:             &armoperationalinsights.WorkspaceSKU{Name: to.Ptr(armoperationalinsights.WorkspaceSKUNameEnumPerGB2018)},
+			RetentionInDays: to.Ptr[int32](30),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	ds, err := armmonitor.NewDiagnosticSettingsClient(sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ds.CreateOrUpdate(ctx, s48WorkspaceID(), s48Setting, armmonitor.DiagnosticSettingsResource{
+		Properties: &armmonitor.DiagnosticSettings{
+			WorkspaceID: to.Ptr(s48WorkspaceID()),
+			Logs:        []*armmonitor.LogSettings{{Category: to.Ptr("Audit"), Enabled: to.Ptr(true)}},
+		},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"resource": s48WorkspaceID(), "setting": s48Setting}, nil
+}
+
+func azDiagnosticRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	ds, err := armmonitor.NewDiagnosticSettingsClient(sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	got, err := ds.Get(ctx, r["resource"], r["setting"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	ws, err := armoperationalinsights.NewWorkspacesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	w, err := ws.Get(ctx, s48Group, s48Workspace, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "setting", got.DiagnosticSettingsResource); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "workspace", w.Workspace)
+}
+
+const (
+	s49Group     = "rt-rg-alerts"
+	s49Actions   = "rt-action-group"
+	s49Alert     = "rt-metric-alert"
+	s49Autoscale = "rt-autoscale"
+)
+
+func s49Target(kind, name string) string {
+	return azGroupID(s49Group) + "/providers/Microsoft.Compute/" + kind + "/" + name
+}
+
+func azAlertsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s49Group, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armmonitor.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ag, err := f.NewActionGroupsClient().CreateOrUpdate(ctx, s49Group, s49Actions, azActionGroup("rtag"), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := f.NewMetricAlertsClient().CreateOrUpdate(ctx, s49Group, s49Alert, armmonitor.MetricAlertResource{
+		Location: to.Ptr("global"),
+		Properties: &armmonitor.MetricAlertProperties{
+			Severity: to.Ptr[int32](3), Enabled: to.Ptr(true), EvaluationFrequency: to.Ptr("PT1M"), WindowSize: to.Ptr("PT5M"),
+			Scopes: []*string{to.Ptr(s49Target("virtualMachines", "vm1"))},
+			Criteria: &armmonitor.MetricAlertSingleResourceMultipleMetricCriteria{
+				ODataType: to.Ptr(armmonitor.OdatatypeMicrosoftAzureMonitorSingleResourceMultipleMetricCriteria),
+				AllOf: []*armmonitor.MetricCriteria{{
+					Name: to.Ptr("cpu"), MetricName: to.Ptr("Percentage CPU"), MetricNamespace: to.Ptr("Microsoft.Compute/virtualMachines"),
+					Operator: to.Ptr(armmonitor.OperatorGreaterThan), Threshold: to.Ptr(80.0),
+					TimeAggregation: to.Ptr(armmonitor.AggregationTypeEnumAverage), CriterionType: to.Ptr(armmonitor.CriterionTypeStaticThresholdCriterion),
+				}},
+			},
+			Actions: []*armmonitor.MetricAlertAction{{ActionGroupID: ag.ID}},
+		},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	if _, err := f.NewAutoscaleSettingsClient().CreateOrUpdate(ctx, s49Group, s49Autoscale, azAutoscale(), nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": s49Group}, nil
+}
+
+func azActionGroup(short string) armmonitor.ActionGroupResource {
+	return armmonitor.ActionGroupResource{
+		Location: to.Ptr("global"),
+		Properties: &armmonitor.ActionGroup{
+			GroupShortName: to.Ptr(short), Enabled: to.Ptr(true),
+			EmailReceivers: []*armmonitor.EmailReceiver{{Name: to.Ptr("ops"), EmailAddress: to.Ptr("ops@example.com")}},
+		},
+	}
+}
+
+func azAutoscale() armmonitor.AutoscaleSettingResource {
+	target := s49Target("virtualMachineScaleSets", "vmss1")
+
+	return armmonitor.AutoscaleSettingResource{
+		Location: to.Ptr(azLocation),
+		Properties: &armmonitor.AutoscaleSetting{
+			Enabled: to.Ptr(true), Name: to.Ptr(s49Autoscale), TargetResourceURI: to.Ptr(target),
+			Profiles: []*armmonitor.AutoscaleProfile{{
+				Name:     to.Ptr("default"),
+				Capacity: &armmonitor.ScaleCapacity{Minimum: to.Ptr("1"), Maximum: to.Ptr("10"), Default: to.Ptr("2")},
+				Rules: []*armmonitor.ScaleRule{{
+					MetricTrigger: &armmonitor.MetricTrigger{
+						MetricName: to.Ptr("Percentage CPU"), MetricResourceURI: to.Ptr(target),
+						Operator:  to.Ptr(armmonitor.ComparisonOperationTypeGreaterThan),
+						Statistic: to.Ptr(armmonitor.MetricStatisticTypeAverage), Threshold: to.Ptr(75.0),
+						TimeAggregation: to.Ptr(armmonitor.TimeAggregationTypeAverage), TimeGrain: to.Ptr("PT1M"), TimeWindow: to.Ptr("PT5M"),
+					},
+					ScaleAction: &armmonitor.ScaleAction{
+						Cooldown: to.Ptr("PT5M"), Direction: to.Ptr(armmonitor.ScaleDirectionIncrease),
+						Type: to.Ptr(armmonitor.ScaleTypeChangeCount), Value: to.Ptr("1"),
+					},
+				}},
+			}},
+		},
+	}
+}
+
+func azAlertsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armmonitor.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ag, err := f.NewActionGroupsClient().Get(ctx, r["group"], s49Actions, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	alert, err := f.NewMetricAlertsClient().Get(ctx, r["group"], s49Alert, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	as, err := f.NewAutoscaleSettingsClient().Get(ctx, r["group"], s49Autoscale, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	for prefix, v := range map[string]any{"actionGroup": ag.ActionGroupResource, "alert": alert.MetricAlertResource,
+		"autoscale": as.AutoscaleSettingResource} {
+		if err := observe(obs, prefix, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return obs, nil
+}
+
+const (
+	s51Group   = "rt-rg-notify"
+	s51Actions = "rt-notify-group"
+)
+
+// azNotify sends test notifications for the action group and returns the
+// notificationStatus URL the 202 answer names.
+func azNotify(ctx context.Context, inst *servetest.Instance) (string, error) {
+	c, err := armmonitor.NewActionGroupsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return "", err
+	}
+
+	var first *http.Response
+
+	p, err := c.BeginCreateNotificationsAtActionGroupResourceLevel(runtime.WithCaptureResponse(ctx, &first), s51Group, s51Actions,
+		armmonitor.NotificationRequestBody{
+			AlertType:      to.Ptr("servicehealth"),
+			EmailReceivers: []*armmonitor.EmailReceiver{{Name: to.Ptr("ops"), EmailAddress: to.Ptr("ops@example.com")}},
+		}, nil)
+	if err != nil {
+		return "", err
+	}
+
+	loc := first.Header.Get("Location")
+	if loc == "" {
+		return "", fmt.Errorf("%w: createNotifications answered %d with no Location", errMismatch, first.StatusCode)
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return "", err
+	}
+
+	return loc, nil
+}
+
+func azNotifyCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, s51Group, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armmonitor.NewActionGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateOrUpdate(ctx, s51Group, s51Actions, azActionGroup("rtnotify"), nil); err != nil {
+		return nil, err
+	}
+
+	loc, err := azNotify(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"status": loc}, nil
+}
+
+func azNotifyRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, r["status"], "", http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+
+	return flatJSON(b)
+}
+
+// azNotifyCheck sends test notifications again: the new notification id is
+// not the old one (ids carry the clock, so a restore never hands one out
+// twice).
+func azNotifyCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	loc, err := azNotify(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	if notificationID(loc) == notificationID(r["status"]) {
+		return fmt.Errorf("%w: a new notification reused id %s", errMismatch, notificationID(loc))
+	}
+
+	return nil
+}
+
+func notificationID(statusURL string) string {
+	u, err := url.Parse(statusURL)
+	if err != nil {
+		return statusURL
+	}
+
+	return u.Path[strings.LastIndex(u.Path, "/")+1:]
+}
+
+func fmtTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func deref64(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+
+	return *p
+}

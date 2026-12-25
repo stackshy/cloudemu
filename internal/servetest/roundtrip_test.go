@@ -351,6 +351,15 @@ func TestRoundTripPlanGroupsByLegAndFlags(t *testing.T) {
 		t.Fatalf("other leg group: leg %s clouds %v", groups[2].leg, groups[2].clouds)
 	}
 
+	tls := fakeCase(srv, "azure/blob/default-cert")
+	tls.DefaultTLS = true
+	plain := fakeCase(srv, "azure/blob/container")
+
+	groups, _ = fakeRunner(t, srv, []Case{tls, plain}, []Mode{ModeAdminRestore}, "").plan(ModeAdminRestore)
+	if len(groups) != 2 || !groups[0].defaultTLS || groups[1].defaultTLS {
+		t.Fatalf("a DefaultTLS row must get its own instance: %d groups", len(groups))
+	}
+
 	t.Setenv(envLeg, string(LegOther))
 
 	groups, otherLeg = r.plan(ModeCrash)

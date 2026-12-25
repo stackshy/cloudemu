@@ -56,6 +56,11 @@ type Case struct {
 	Flags  []string // serve flags; rows of one leg with the same sorted flags share an instance
 	Modes  []Mode   // nil means every mode; a base commit may limit a row to the modes that pass today
 	Gap    *Gap
+
+	// DefaultTLS starts the Azure listener with serve's own certificate
+	// (WithDefaultTLS); such rows share an instance only with each other.
+	DefaultTLS bool
+
 	Create func(ctx context.Context, e *Env) (Ref, error)
 	Read   func(ctx context.Context, e *Env, r Ref) (Observed, error) // ErrNotFound when gone
 	Check  func(ctx context.Context, e *Env, r Ref) error             // optional, after the round trip
@@ -108,10 +113,11 @@ type runner struct {
 }
 
 type group struct {
-	leg    Leg
-	flags  []string
-	clouds []Cloud
-	rows   []*row
+	leg        Leg
+	flags      []string
+	defaultTLS bool
+	clouds     []Cloud
+	rows       []*row
 }
 
 type row struct {
@@ -152,7 +158,8 @@ func validateCases(cases []Case) error {
 
 	var errs []error
 
-	for _, c := range cases {
+	for i := range cases {
+		c := &cases[i]
 		if seen[c.Name] {
 			errs = append(errs, fmt.Errorf("%w: duplicate row name %q", errRows, c.Name))
 		}
@@ -231,9 +238,10 @@ func (r *runner) runMode(t *testing.T, m Mode) {
 		skipf(t, markerOtherMode, "mode %s needs the Docker image (%s)", m, envImage)
 	}
 
-	for _, c := range otherLeg {
-		t.Run(c.Name, func(t *testing.T) {
-			leg, _, _ := rowLeg(c.Name)
+	for i := range otherLeg {
+		name := otherLeg[i].Name
+		t.Run(name, func(t *testing.T) {
+			leg, _, _ := rowLeg(name)
 			skipf(t, markerOtherLeg, "leg %s, this job runs %s", leg, os.Getenv(envLeg))
 		})
 	}
@@ -264,11 +272,11 @@ func (r *runner) plan(m Mode) (groups []*group, otherLeg []Case) {
 
 		flags := slices.Clone(c.Flags)
 		slices.Sort(flags)
-		key := string(leg) + "\x00" + strings.Join(flags, "\x00")
+		key := string(leg) + "\x00" + strconv.FormatBool(c.DefaultTLS) + "\x00" + strings.Join(flags, "\x00")
 
 		g := byKey[key]
 		if g == nil {
-			g = &group{leg: leg, flags: flags}
+			g = &group{leg: leg, flags: flags, defaultTLS: c.DefaultTLS}
 			byKey[key] = g
 			groups = append(groups, g)
 		}
@@ -429,6 +437,10 @@ func startStand(t *testing.T, m Mode, g *group) stand {
 	opts := []Option{WithLeg(g.leg), WithProviders(g.clouds...)}
 	if len(g.flags) > 0 {
 		opts = append(opts, WithFlags(g.flags...))
+	}
+
+	if g.defaultTLS {
+		opts = append(opts, WithDefaultTLS())
 	}
 
 	switch m {

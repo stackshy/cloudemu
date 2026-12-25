@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"cloud.google.com/go/storage"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
@@ -76,6 +78,25 @@ func gcpStorage(t *testing.T, inst *servetest.Instance) *storage.Client {
 	t.Cleanup(func() { _ = c.Close() })
 
 	return c
+}
+
+// azureSubscription is serve's default subscription.
+const azureSubscription = "00000000-0000-0000-0000-000000000000"
+
+// sdkCred is the static bearer credential every Azure SDK client sends.
+func sdkCred() azcore.TokenCredential { return sdkconfig.AzureCredential() }
+
+// azureOpts points an ARM client at the instance's Azure listener over its
+// current HTTP client.
+func azureOpts(inst *servetest.Instance) *arm.ClientOptions {
+	return sdkconfig.AzureClientOptions(inst.URL[servetest.Azure], inst.HTTPClient())
+}
+
+// azureEnsureSubscription makes sure the subscription the Azure rows use
+// exists; today every id answers 200, and after WS3-36 it seeds it.
+func azureEnsureSubscription(ctx context.Context, inst *servetest.Instance) error {
+	return sdkconfig.EnsureAzureSubscription(ctx, inst.URL[servetest.Azure], inst.HTTPClient(),
+		sdkconfig.AdminTarget{Endpoint: inst.URL[servetest.Azure], Token: inst.AdminToken}, azureSubscription)
 }
 
 // ociNoRetry makes the OCI SDK return the first answer, so a 404 after a
@@ -183,12 +204,14 @@ func notFound(err error, codes ...string) error {
 		respErr *smithyhttp.ResponseError
 		apiErr  smithy.APIError
 		ociErr  common.ServiceError
+		azErr   *azcore.ResponseError
 	)
 
 	switch {
 	case errors.As(err, &apiErr) && slices.Contains(codes, apiErr.ErrorCode()),
 		errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound,
-		errors.As(err, &ociErr) && ociErr.GetHTTPStatusCode() == http.StatusNotFound:
+		errors.As(err, &ociErr) && ociErr.GetHTTPStatusCode() == http.StatusNotFound,
+		errors.As(err, &azErr) && azErr.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("%w: %w", servetest.ErrNotFound, err)
 	default:
 		return err
@@ -208,6 +231,26 @@ func flatJSON(b []byte, skip ...string) (servetest.Observed, error) {
 	flatten(out, "", v, skip)
 
 	return out, nil
+}
+
+// observe adds every leaf of v, an SDK model, to obs under prefix: the
+// model's own JSON is what the wire returned.
+func observe(obs servetest.Observed, prefix string, v any, skip ...string) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	flat, err := flatJSON(b, skip...)
+	if err != nil {
+		return err
+	}
+
+	for k, val := range flat {
+		obs[prefix+"."+k] = val
+	}
+
+	return nil
 }
 
 func flatten(out servetest.Observed, path string, v any, skip []string) {

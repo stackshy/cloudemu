@@ -14,22 +14,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// ociRows are the OCI state round-trip rows (plan 6.1). They leave out
-// cross-process-restore: on a server that runs only OCI, `cloudemu snapshot
-// save` exits "no plain-HTTP endpoint available (start the aws or gcp
-// provider)", because the verbs pick their admin endpoint from
-// endpointOrder (cmd/cloudemu/lifecycle.go:45), which has no oci. The issue
-// test for that fix adds the mode back.
+// ociRows are the OCI state round-trip rows (plan 6.1). An OCI-only server
+// has no listener the cloudemu verbs use, so they skip cross-process-restore
+// (modesWithoutCLI).
 func ociRows() []servetest.Case {
 	return []servetest.Case{
-		{Name: "oci/vcn", Modes: ociModes(), Create: ociVCNCreate, Read: ociVCNRead},
-		{Name: "oci/compartment", Modes: ociModes(), Create: ociCompartmentCreate, Read: ociCompartmentRead},
-	}
-}
-
-func ociModes() []servetest.Mode {
-	return []servetest.Mode{
-		servetest.ModeAdminRestore, servetest.ModeRewind, servetest.ModeGraceful, servetest.ModeCrash, servetest.ModeVolume,
+		{Name: "oci/vcn", Modes: modesWithoutCLI(), Create: ociVCNCreate, Read: ociVCNRead},
+		{Name: "oci/compartment", Modes: modesWithoutCLI(), Create: ociCompartmentCreate, Read: ociCompartmentRead},
 	}
 }
 

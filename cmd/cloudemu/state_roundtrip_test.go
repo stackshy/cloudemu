@@ -32,7 +32,19 @@ func TestServeStateRoundTrip(t *testing.T) {
 // stateRows is every round-trip table; Run checks that the names are unique
 // across them.
 func stateRows() []servetest.Case {
-	return slices.Concat(awsRows(), ociRows())
+	return slices.Concat(awsRows(), azureRows(), ociRows())
+}
+
+// modesWithoutCLI is every mode but cross-process-restore. Rows whose
+// instance has no AWS or GCP listener use it: `cloudemu snapshot save` then
+// exits "no plain-HTTP endpoint available (start the aws or gcp provider)",
+// because the verbs pick their admin endpoint from endpointOrder
+// (cmd/cloudemu/lifecycle.go:45), which skips the HTTPS Azure listener and
+// has no oci. The issue test for that fix gives these rows the mode back.
+func modesWithoutCLI() []servetest.Mode {
+	return []servetest.Mode{
+		servetest.ModeAdminRestore, servetest.ModeRewind, servetest.ModeGraceful, servetest.ModeCrash, servetest.ModeVolume,
+	}
 }
 
 // deref reads an optional SDK string.
