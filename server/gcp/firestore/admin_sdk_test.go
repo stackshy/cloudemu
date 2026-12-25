@@ -589,10 +589,11 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 }
 
 // TestSDKFirestoreAdminDatabasePatchEtagAndType checks that databases.patch
-// rejects mismatched etags and arbitrary type changes with 400
-// FAILED_PRECONDITION without mutating the stored database.
+// rejects a mismatched etag, and a type change on a database that holds
+// documents, with 400 FAILED_PRECONDITION without mutating the stored database.
+// An empty database may change type.
 func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
-	ts, _ := newAdminTestServer(t)
+	ts := newParityServer(t)
 
 	const dbPath = "/v1/projects/etagproj/databases/dbone"
 
@@ -623,7 +624,14 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 		`{"etag":"`+op.Response.Etag+`","deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
 		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
 
-	// Changing database type via patch fails with 400 FAILED_PRECONDITION.
+	// An empty database may switch type and back.
+	for _, typ := range []string{"DATASTORE_MODE", "FIRESTORE_NATIVE"} {
+		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+			`{"type":"`+typ+`"}`, http.StatusOK, `"type":"`+typ+`"`)
+	}
+
+	// Once the database holds a document, a type change fails.
+	expectREST(t, ts, http.MethodPost, dbPath+"/documents/cities?documentId=sf", `{}`, http.StatusOK, "createTime")
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
 		`{"type":"DATASTORE_MODE"}`, http.StatusBadRequest, "FAILED_PRECONDITION")
 	expectREST(t, ts, http.MethodPatch, dbPath,
@@ -633,6 +641,11 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 	// Patching type with the unchanged value is accepted as a no-op.
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
 		`{"type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+
+	// Deleting the document makes the change possible again.
+	expectREST(t, ts, http.MethodDelete, dbPath+"/documents/cities/sf", "", http.StatusOK, "")
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
 }
 
 // TestSDKFirestoreAdminPatchMissingDatabaseMessage checks that patching a

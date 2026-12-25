@@ -26,6 +26,7 @@
 package firestore
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -441,9 +442,16 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	key := dbKey(p.project, p.database)
+	// Only a type change depends on the documents, so scan them only then.
+	empty := false
+	if maskWants(mask, "type", body) {
+		if empty, err = h.databaseEmpty(r.Context(), p); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	}
 
-	updated, applyErr := h.applyDatabasePatch(key, p.database, body, mask)
+	updated, applyErr := h.applyDatabasePatch(p, body, mask, empty)
 	if applyErr != nil {
 		writeAdminErr(w, applyErr)
 		return
@@ -464,19 +472,30 @@ func writeAdminErr(w http.ResponseWriter, err error) {
 	gcprest.WriteCErr(w, err)
 }
 
-// applyDatabasePatch mutates the stored record under key per body+mask and
-// returns the new record. It is a single store Update so concurrent patches
-// don't lose writes.
+// databaseEmpty reports whether a database holds no documents.
+func (h *AdminHandler) databaseEmpty(ctx context.Context, p *adminPath) (bool, error) {
+	if h.data == nil {
+		return true, nil
+	}
+
+	docs, err := h.data.exportedDocuments(ctx, p, nil)
+
+	return len(docs) == 0, err
+}
+
+// applyDatabasePatch mutates the stored record of p's database per body+mask
+// and returns the new record; empty says whether it holds no documents. It is
+// a single store Update so concurrent patches don't lose writes.
 func (h *AdminHandler) applyDatabasePatch(
-	key, databaseID string, body map[string]any, mask map[string]bool,
+	p *adminPath, body map[string]any, mask map[string]bool, empty bool,
 ) (dbRecord, error) {
 	var (
 		next     dbRecord
 		patchErr error
 	)
 
-	found := h.databases.Update(key, func(cur dbRecord) dbRecord {
-		updated, err := patchDBRecord(&cur, body, mask)
+	found := h.databases.Update(dbKey(p.project, p.database), func(cur dbRecord) dbRecord {
+		updated, err := patchDBRecord(&cur, body, mask, empty)
 		if err != nil {
 			patchErr = err
 			return cur
@@ -487,7 +506,7 @@ func (h *AdminHandler) applyDatabasePatch(
 		return updated
 	})
 	if !found {
-		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", databaseID)
+		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database)
 	}
 
 	if patchErr != nil {
