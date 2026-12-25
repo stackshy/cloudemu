@@ -16,12 +16,18 @@ type persistedFS struct {
 	NextHnd int64             `json:"nextHandle"`
 }
 
-// ExportState captures the file system for a snapshot.
-func (h *Handler) ExportState() (json.RawMessage, error) {
+// ExportState captures the file system for a snapshot. Without assets every
+// file and open stream keeps its path with no bytes, so it comes back empty.
+func (h *Handler) ExportState(includeAssets bool) (json.RawMessage, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	raw, err := json.Marshal(persistedFS{Files: h.files, Dirs: h.dirs, Blocks: h.blocks, BPaths: h.bpaths, NextHnd: h.nextHnd})
+	files, blocks := h.files, h.blocks
+	if !includeAssets {
+		files, blocks = withoutBytes(files), withoutBytes(blocks)
+	}
+
+	raw, err := json.Marshal(persistedFS{Files: files, Dirs: h.dirs, Blocks: blocks, BPaths: h.bpaths, NextHnd: h.nextHnd})
 	if err != nil {
 		return nil, fmt.Errorf("databricks dbfs: export: %w", err)
 	}
@@ -50,4 +56,14 @@ func (h *Handler) ImportState(raw json.RawMessage) error {
 	maps.Copy(h.bpaths, in.BPaths)
 
 	return nil
+}
+
+// withoutBytes returns m with every value emptied.
+func withoutBytes[K comparable](m map[K][]byte) map[K][]byte {
+	out := make(map[K][]byte, len(m))
+	for k := range m {
+		out[k] = []byte{}
+	}
+
+	return out
 }

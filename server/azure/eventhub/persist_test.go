@@ -87,7 +87,7 @@ func TestHandlerStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := src.ExportState()
+	raw, err := src.ExportState(true)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestExportStateConcurrent(t *testing.T) {
 		})
 
 		wg.Go(func() {
-			if _, err := h.ExportState(); err != nil {
+			if _, err := h.ExportState(true); err != nil {
 				t.Error(err)
 			}
 		})

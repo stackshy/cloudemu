@@ -61,6 +61,7 @@ docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest 
 By default the snapshot includes object bodies (an S3 object comes back with
 its contents). `--persist-metadata-only` keeps only the resource structure for a
 smaller file; restored objects then come back as zero-byte keys until re-uploaded.
+Databricks DBFS files and workspace notebooks and files come back empty the same way.
 
 ### Save strategy (`--persist-strategy`, `--persist-interval`)
 

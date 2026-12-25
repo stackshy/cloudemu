@@ -94,7 +94,7 @@ func TestHandlerStateRoundTrip(t *testing.T) {
 
 	before := readAll(t, reads(w))
 
-	raw, err := src.ExportState()
+	raw, err := src.ExportState(true)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -165,11 +165,59 @@ func TestExportStateConcurrent(t *testing.T) {
 		})
 
 		wg.Go(func() {
-			if _, err := h.ExportState(); err != nil {
+			if _, err := h.ExportState(true); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 
 	wg.Wait()
+}
+
+// TestHandlerStateWithoutAssets: a metadata-only export
+// (--persist-metadata-only) keeps every object with its path, type and id but
+// leaves the content out, so the real SDK exports the notebook empty.
+func TestHandlerStateWithoutAssets(t *testing.T) {
+	ctx := context.Background()
+	src := wsfs.New()
+	w := clientFor(t, src)
+
+	mustDo(t, w.Workspace.MkdirsByPath(ctx, "/Users/a"))
+	mustDo(t, w.Workspace.Import(ctx, workspace.Import{
+		Path: "/Users/a/nb", Content: base64.StdEncoding.EncodeToString([]byte("print(1)")),
+		Format: workspace.ImportFormatSource, Language: workspace.LanguagePython, Overwrite: true,
+	}))
+
+	nb, err := w.Workspace.GetStatusByPath(ctx, "/Users/a/nb")
+	mustDo(t, err)
+
+	raw, err := src.ExportState(false)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dst := wsfs.New()
+	mustDo(t, dst.ImportState(raw))
+
+	r := clientFor(t, dst)
+
+	got, err := r.Workspace.GetStatusByPath(ctx, "/Users/a/nb")
+	if err != nil || got.ObjectId != nb.ObjectId || got.ObjectType != workspace.ObjectTypeNotebook {
+		t.Fatalf("notebook after a metadata-only import = %+v, %v; want id %d", got, err, nb.ObjectId)
+	}
+
+	export := func(w *databricks.WorkspaceClient) string {
+		out, err := w.Workspace.Export(ctx, workspace.ExportRequest{Path: "/Users/a/nb", Format: workspace.ExportFormatSource})
+		mustDo(t, err)
+
+		return out.Content
+	}
+
+	if c := export(r); c != "" {
+		t.Fatalf("notebook content after a metadata-only import = %q, want none", c)
+	}
+
+	if c := export(w); c != base64.StdEncoding.EncodeToString([]byte("print(1)")) {
+		t.Fatalf("the source notebook after a metadata-only export = %q, want it unchanged", c)
+	}
 }

@@ -13,12 +13,25 @@ type persistedTree struct {
 	NextID  int64              `json:"nextId"`
 }
 
-// ExportState captures the workspace tree for a snapshot.
-func (h *Handler) ExportState() (json.RawMessage, error) {
+// ExportState captures the workspace tree for a snapshot. Without assets every
+// object keeps its path, type and id with no content, so a file or notebook
+// comes back empty.
+func (h *Handler) ExportState(includeAssets bool) (json.RawMessage, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	raw, err := json.Marshal(persistedTree{Objects: h.objects, NextID: h.nextID})
+	objects := h.objects
+	if !includeAssets {
+		objects = make(map[string]*object, len(h.objects))
+
+		for p, o := range h.objects {
+			c := *o
+			c.Content = nil
+			objects[p] = &c
+		}
+	}
+
+	raw, err := json.Marshal(persistedTree{Objects: objects, NextID: h.nextID})
 	if err != nil {
 		return nil, fmt.Errorf("databricks workspace: export: %w", err)
 	}

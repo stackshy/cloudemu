@@ -13,7 +13,7 @@ type persistedRepos struct {
 }
 
 // ExportState captures every repo for a snapshot.
-func (h *Handler) ExportState() (json.RawMessage, error) {
+func (h *Handler) ExportState(_ bool) (json.RawMessage, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 

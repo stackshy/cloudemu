@@ -90,7 +90,7 @@ func TestHandlerStateRoundTrip(t *testing.T) {
 
 	before := readAll(t, reads(w))
 
-	raw, err := src.ExportState()
+	raw, err := src.ExportState(true)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -155,11 +155,51 @@ func TestExportStateConcurrent(t *testing.T) {
 		})
 
 		wg.Go(func() {
-			if _, err := h.ExportState(); err != nil {
+			if _, err := h.ExportState(true); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 
 	wg.Wait()
+}
+
+// TestHandlerStateWithoutAssets: a metadata-only export
+// (--persist-metadata-only) keeps every file and directory but leaves the
+// bytes out, as S3 leaves object bodies out, so the real SDK reads each file
+// back empty.
+func TestHandlerStateWithoutAssets(t *testing.T) {
+	ctx := context.Background()
+	src := dbfs.New()
+	w := clientFor(t, src)
+
+	mustDo(t, w.Dbfs.Mkdirs(ctx, files.MkDirs{Path: "/d"}))
+	mustDo(t, w.Dbfs.Put(ctx, files.Put{Path: "/d/f", Contents: base64.StdEncoding.EncodeToString([]byte("body")), Overwrite: true}))
+
+	raw, err := src.ExportState(false)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dst := dbfs.New()
+	mustDo(t, dst.ImportState(raw))
+
+	r := clientFor(t, dst)
+
+	st, err := r.Dbfs.GetStatusByPath(ctx, "/d/f")
+	if err != nil || st.IsDir || st.FileSize != 0 {
+		t.Fatalf("file after a metadata-only import = %+v, %v; want an empty file", st, err)
+	}
+
+	if got, err := r.Dbfs.ReadFile(ctx, "/d/f"); err != nil || len(got) != 0 {
+		t.Fatalf("read after a metadata-only import = %q, %v; want no bytes", got, err)
+	}
+
+	if dir, err := r.Dbfs.GetStatusByPath(ctx, "/d"); err != nil || !dir.IsDir {
+		t.Fatalf("dir after a metadata-only import = %+v, %v", dir, err)
+	}
+
+	if got, err := w.Dbfs.ReadFile(ctx, "/d/f"); err != nil || string(got) != "body" {
+		t.Fatalf("the source file after a metadata-only export = %q, %v; want it unchanged", got, err)
+	}
 }
