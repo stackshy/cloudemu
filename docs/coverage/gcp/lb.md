@@ -65,7 +65,7 @@ GCPComputeResourceStore is an OPTIONAL, type-asserted capability implemented
 
 | Operation | Description |
 | --- | --- |
-| `DeleteGCPResource` | DeleteGCPResource removes the resource, returning NotFound when absent. |
+| `DeleteGCPResource` | DeleteGCPResource removes the resource, returning NotFound when absent. An |
 | `GetGCPResource` | GetGCPResource returns the stored resource, or NotFound. |
 | `ListGCPResources` | ListGCPResources returns every resource in a (collection, scope) bucket. |
 | `PutGCPResource` | PutGCPResource stores res, returning AlreadyExists when a resource with |
@@ -78,6 +78,16 @@ GCPForwardingRulePatcher is an OPTIONAL, type-asserted capability implemented
 | Operation | Description |
 | --- | --- |
 | `PatchGCPForwardingRule` |  |
+
+### GCPManagedInstanceGroups
+
+GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP
+
+| Operation | Description |
+| --- | --- |
+| `ClaimGCPManagedInstanceGroup` | ClaimGCPManagedInstanceGroup takes the name for a new managed group, |
+| `RetireGCPManagedInstanceGroup` | RetireGCPManagedInstanceGroup starts the delete of a managed group. It |
+| `SetGCPManagedInstanceGroup` | SetGCPManagedInstanceGroup records without any check that the managed group |
 
 ### GCPNetworkEndpointStore
 
