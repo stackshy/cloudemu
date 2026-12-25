@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -145,11 +146,21 @@ func parseScope(parts []string, providerIdx int) kustoPath {
 	return kp
 }
 
-// Matches accepts Kusto ARM paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts Kusto ARM paths.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseKustoPath(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, segClusters)
 }
 
 // ServeHTTP routes by URL shape.

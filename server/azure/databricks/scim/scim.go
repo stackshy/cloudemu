@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -140,11 +142,23 @@ func New() *Handler {
 	}
 }
 
-// Matches claims /api/{ver}/preview/scim/v2/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/preview/scim/v2/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) >= collectionSegs && parts[0] == "api" && parts[previewIdx] == "preview"
+}
+
+// Routes declares the SCIM API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/preview/**"}, Owns: h.claims,
+	}}
 }
 
 // allocID returns the next monotonically increasing id as a string. Callers

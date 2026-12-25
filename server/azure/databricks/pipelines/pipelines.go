@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -73,14 +75,26 @@ func New() *Handler {
 	return &Handler{items: make(map[string]*pipeline)}
 }
 
-// Matches claims /api/{ver}/pipelines/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/pipelines/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 	if len(parts) < minMatchSegs || parts[idxAPI] != "api" {
 		return false
 	}
 
 	return parts[idxResource] == "pipelines"
+}
+
+// Routes declares the Pipelines API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/pipelines/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by path shape: collection (create/list) vs. item (get/

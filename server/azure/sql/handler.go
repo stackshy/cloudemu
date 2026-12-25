@@ -24,6 +24,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -80,8 +81,13 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return azurearm.PurgeVia(ctx, h.db, subscription, resourceGroup)
 }
 
-// Matches returns true for ARM Microsoft.Sql server and managed-instance paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM Microsoft.Sql server and managed-instance paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -92,6 +98,11 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return rp.ResourceType == resourceServers || rp.ResourceType == resourceManagedInstances
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceServers, resourceManagedInstances)
 }
 
 // ServeHTTP routes the request based on path shape and method.

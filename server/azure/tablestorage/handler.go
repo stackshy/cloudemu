@@ -30,6 +30,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
@@ -66,7 +67,12 @@ func New(ts driver.TableStorage) *Handler {
 	return &Handler{ts: ts}
 }
 
-// Matches returns true for Azure Table Storage data-plane requests. The
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for Azure Table Storage data-plane requests. The
 // detection signals are disjoint from every other Azure handler:
 //
 //   - The path is /Tables or /Tables('name'): the table lifecycle surface,
@@ -89,7 +95,7 @@ func New(ts driver.TableStorage) *Handler {
 // peeled before the shape checks (see resolve).
 //
 // Registered before the permissive Blob fallback so these shapes win.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
 		return false
 	}
@@ -116,6 +122,22 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 	return matchesTablePath(r, path)
 }
+
+// Routes declares Table Storage on a table host, which names the service, and
+// as a member of the bare-host storage group: there the account a path names
+// shows only in stored state.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{
+			Service: storageService, Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceTable)},
+			Owns: azurearm.OutsideSubscriptions,
+		},
+		{Service: storageService, Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	}
+}
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
 
 // matchesTablePath reports whether a path below the account is a Table call.
 func matchesTablePath(r *http.Request, path string) bool {

@@ -60,6 +60,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -136,18 +137,28 @@ func isLBsType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeLBs)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/loadBalancers. Disjoint
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.Network/loadBalancers. Disjoint
 // from the network handler (virtualNetworks / networkSecurityGroups /
 // locations) and the dns handler (dnsZones) on the same provider, so
 // registration order between them is unconstrained. Registered before the
 // BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && isLBsType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeLBs)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -84,7 +85,12 @@ func New(mq mqdriver.MessageQueue) *Handler {
 	return &Handler{mq: mq}
 }
 
-// Matches returns true for requests that look like Azure Queue Storage calls.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for requests that look like Azure Queue Storage calls.
 // These are non-ARM data-plane URLs; the detection signals are disjoint from
 // the Blob fallback:
 //
@@ -108,7 +114,7 @@ func New(mq mqdriver.MessageQueue) *Handler {
 // peeled before the shape checks (see resolve).
 //
 // Registered before the permissive Blob fallback so these shapes win.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
 		return false
 	}
@@ -138,6 +144,22 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 	return matchesQueueOp(r.Method, q.Get("comp"))
 }
+
+// Routes declares Queue Storage on a queue host, which names the service, and
+// as a member of the bare-host storage group: there the account a path names
+// shows only in stored state.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{
+			Service: storageService, Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
+			Owns: azurearm.OutsideSubscriptions,
+		},
+		{Service: storageService, Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	}
+}
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
 
 // matchesRootOp reports whether an account-root request is a Queue call: List
 // Queues or an account-level service call, on a queue host or from a Queue

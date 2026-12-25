@@ -37,6 +37,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -114,11 +115,16 @@ func New(db dbdriver.Database, purger AccountPurger) *Handler {
 	return h
 }
 
-// Matches claims only the ARM management path for database accounts. It never
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts only the ARM management path for database accounts. It never
 // claims the cosmos data-plane path (/dbs/... URLs), so data-plane routing is
 // undisturbed. It is disjoint from managedcassandra (cassandraClusters) and
 // cosmospostgresql (Microsoft.DBforPostgreSQL) too.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -126,6 +132,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 // ServeHTTP routes the request based on path shape and method.

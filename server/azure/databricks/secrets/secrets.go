@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -92,11 +94,23 @@ type route struct {
 	fn     func(http.ResponseWriter, *http.Request)
 }
 
-// Matches claims /api/{ver}/secrets/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/secrets/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) >= minSegs && parts[0] == "api" && parts[2] == resSecrets
+}
+
+// Routes declares the Secrets API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resSecrets + "/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by sub-resource and action.

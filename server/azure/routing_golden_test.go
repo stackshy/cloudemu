@@ -63,6 +63,62 @@ func TestRoutingGolden(t *testing.T) {
 	servetest.CheckRoutingCoverage(t, rows, hs)
 }
 
+// TestDeclaredRoutesMatchGolden resolves the golden rows with routers built
+// from the routes the Azure handlers declare, over the same two states. Each
+// row must reach the handler the dispatcher picks today; a [storage] row
+// compares the handler only, since who answers inside it changes with the
+// storage resolver, not the route, and so does an operation poll row, whose
+// route is declared in WS3-21. Two kinds of rows already route as they will:
+// the E1 rows reach no route, so the router answers them with Azure's
+// not-implemented error, and the host rule keeps the blob catch-all off a
+// Key Vault host.
+func TestDeclaredRoutesMatchGolden(t *testing.T) {
+	_, _, empty := goldenAssemble(t)
+
+	_, storage, seeded := goldenAssemble(t)
+	seedSameNameStorage(t, storage)
+
+	routers := map[string]*server.Router{}
+
+	for section, hs := range map[string][]server.Handler{"empty": empty, "storage": seeded} {
+		rt, err := server.NewRouter(hs)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		routers[section] = rt
+	}
+
+	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range rows {
+		row := &rows[i]
+
+		_, _, h := routers[row.Section].Resolve(row.Request())
+		got := fmt.Sprintf("%T", h)
+		today, _, _ := strings.Cut(row.Winner, ":")
+
+		switch {
+		case row.ExpectedAfter == "" || row.ExpectedAfter == operationsRoute || row.Section == "storage":
+			if got != today {
+				t.Errorf("%s: declared winner %s, want %s", row.Name(), got, today)
+			}
+		case row.ExpectedAfter == servetest.UnknownRoute:
+			if got != servetest.NoHandler {
+				t.Errorf("%s: declared winner %s, want no route", row.Name(), got)
+			}
+		case got == today:
+			t.Errorf("%s: declared winner is still %s", row.Name(), got)
+		}
+	}
+}
+
+// operationsRoute is the expected-after value of an operation poll row.
+const operationsRoute = "operations"
+
 // Marker bodies of the seeded same-name storage.
 const (
 	markerAccount = "account"

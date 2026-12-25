@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -197,10 +198,23 @@ func (rt *route) base(groupWord string) string {
 	return scopePath(rt.sub, rt.rg, groupWord) + "/providers/" + deploymentType + "/" + rt.name
 }
 
-// Matches claims deployments requests at resource-group and subscription scope.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts deployments requests at resource-group and subscription scope.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the deployments resource type and the provider-less
+// deployment paths ARM also accepts, which are a shape the router tries in
+// declared order.
+func (h *Handler) Routes() []server.Route {
+	return append(server.ARMRoutes(providerNamespace, h.claims, "deployments"),
+		server.Route{Service: providerNamespace, Owns: h.claims})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -28,6 +28,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -96,10 +98,15 @@ func New() *Handler {
 	}
 }
 
-// Matches claims /api/{ver}/unity-catalog/{catalogs,schemas,tables}/... paths.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/unity-catalog/{catalogs,schemas,tables}/... paths.
 // It deliberately does not claim metastores, external-locations,
 // storage-credentials, or volumes.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	parts := split(r.URL.Path)
 	if len(parts) < ucSegs || parts[0] != "api" || parts[2] != segUnity {
 		return false
@@ -111,6 +118,20 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the Unity Catalog catalog, schema and table collections.
+func (h *Handler) Routes() []server.Route {
+	resources := []string{resCatalogs, resSchemas, resTables}
+	routes := make([]server.Route, 0, len(resources))
+
+	for _, res := range resources {
+		routes = append(routes, server.Route{
+			Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + segUnity + "/" + res + "/**"}, Owns: h.claims,
+		})
+	}
+
+	return routes
 }
 
 // ServeHTTP routes by the resource segment after "unity-catalog".

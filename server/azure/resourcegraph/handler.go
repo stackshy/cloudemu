@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -46,17 +47,27 @@ func New(engine *resourcediscovery.Engine, subscriptionID string) *Handler {
 	return &Handler{engine: engine, subscriptionID: subscriptionID}
 }
 
-// Matches accepts ARM requests targeting Microsoft.ResourceGraph. Uses
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM requests targeting Microsoft.ResourceGraph. Uses
 // exact path equality, not prefix match, so /resources cannot shadow
 // /resourcesHistory (the longer path starts with the shorter one).
 // r.URL.Path strips the query string, so api-version is not in the way.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	switch r.URL.Path {
 	case pathResources, pathResourcesHistory, pathOperations:
 		return true
 	default:
 		return false
 	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.ResourceGraph", h.claims, "resources", "resourcesHistory", "operations")
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

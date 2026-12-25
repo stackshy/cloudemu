@@ -21,6 +21,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -63,11 +64,16 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a redisEnterprise ARM URL. The provider and
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets a redisEnterprise ARM URL. The provider and
 // type are matched case-insensitively; matching the redisEnterprise resource type
 // (not the shared Microsoft.Cache namespace) keeps this distinct from the standard
 // Azure Cache for Redis (Microsoft.Cache/redis) handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -75,6 +81,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, clusterType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, clusterType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

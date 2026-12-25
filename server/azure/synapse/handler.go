@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -56,12 +57,22 @@ func New() *Handler {
 	return &Handler{workspaces: memstore.New[*workspaceState]()}
 }
 
-// Matches reports whether r targets a Microsoft.Synapse/workspaces URL.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets a Microsoft.Synapse/workspaces URL.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 
 	return ok && strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, typeWorkspaces)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeWorkspaces)
 }
 
 // ServeHTTP routes a request by the parsed ARM path shape.

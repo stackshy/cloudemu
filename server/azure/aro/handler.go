@@ -26,6 +26,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -74,8 +75,13 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches returns true for ARM Microsoft.RedHatOpenShift openShiftClusters paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM Microsoft.RedHatOpenShift openShiftClusters paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -83,6 +89,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceTypeOpenShiftClusters)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceTypeOpenShiftClusters)
 }
 
 // ServeHTTP routes the request by path shape and method.

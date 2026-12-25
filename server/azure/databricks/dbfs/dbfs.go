@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -80,11 +82,23 @@ func New() *Handler {
 	}
 }
 
-// Matches claims /api/{ver}/dbfs/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/dbfs/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) >= minSegs && parts[0] == "api" && parts[2] == resDbfs
+}
+
+// Routes declares the DBFS API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resDbfs + "/**"}, Owns: h.claims,
+	}}
 }
 
 // route binds an action to its required HTTP method and handler.

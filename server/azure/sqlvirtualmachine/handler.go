@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -51,12 +52,17 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a sqlVirtualMachines ARM URL. The provider
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets a sqlVirtualMachines ARM URL. The provider
 // and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing. The child sqlVirtualMachineGroups /
 // availabilityGroupListeners resources use different type segments and so are
 // not claimed here.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -64,6 +70,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

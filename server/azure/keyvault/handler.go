@@ -33,6 +33,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -61,9 +62,14 @@ func New(s secretsdriver.Secrets) *Handler {
 	return &Handler{kv: kv}
 }
 
-// Matches claims /secrets and /deletedsecrets data-plane requests. Disjoint
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /secrets and /deletedsecrets data-plane requests. Disjoint
 // from ARM (/subscriptions/…) and the Databricks secrets API (/api/{ver}/…).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, p, ok := vaultScope(r)
 	if !ok {
 		return false
@@ -71,6 +77,37 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return p == pathPrefix || strings.HasPrefix(p, pathPrefix+"/") ||
 		p == deletedPrefix || strings.HasPrefix(p, deletedPrefix+"/")
+}
+
+// Routes declares the secret collections on a vault host and, on the bare host, under
+// the vault name.
+func (h *Handler) Routes() []server.Route {
+	return vaultRoutes(h.claims, pathPrefix, deletedPrefix)
+}
+
+// vaultRoutes declares the data-plane collections under prefixes, narrowed by
+// owns.
+func vaultRoutes(owns func(*http.Request) bool, prefixes ...string) []server.Route {
+	routes := make([]server.Route, 0, 2*len(prefixes)) //nolint:mnd // a host route and a path route per prefix
+
+	for _, p := range prefixes {
+		routes = append(routes,
+			server.Route{Service: vaultProviderName, Match: server.Match{Hosts: vaultHosts(), Template: p + "/**"}, Owns: owns},
+			server.Route{Service: vaultProviderName, Match: server.Match{Template: "/{vault}" + p + "/**"}, Owns: owns},
+		)
+	}
+
+	return routes
+}
+
+// vaultHosts are the router host patterns of the vault endpoints.
+func vaultHosts() []string {
+	hosts := make([]string, len(vaultSuffixes))
+	for i, s := range vaultSuffixes {
+		hosts[i] = "*" + s
+	}
+
+	return hosts
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then

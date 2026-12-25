@@ -14,6 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -113,11 +114,16 @@ func canonicalType(resourceType string) string {
 	return st.typ
 }
 
-// Matches returns true for ARM URLs targeting a resource type this handler
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM URLs targeting a resource type this handler
 // serves. The provider name is matched case-insensitively because real
 // armmonitor clients emit "Microsoft.Insights" while other tooling emits the
 // lowercase form.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -126,6 +132,20 @@ func (*Handler) Matches(r *http.Request) bool {
 	_, ok = lookupType(rp.Provider, rp.ResourceType)
 
 	return ok
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	types := servedTypes()
+	routes := make([]server.Route, 0, len(types))
+
+	for _, st := range types {
+		routes = append(routes, server.Route{
+			Service: st.armNS, Match: server.Match{ARM: &server.ARMType{Namespace: st.armNS, Type: st.typ}}, Owns: h.claims,
+		})
+	}
+
+	return routes
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

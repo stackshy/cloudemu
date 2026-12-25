@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -86,12 +87,17 @@ func NewARM(h *Handler) *ARMHandler {
 	return &ARMHandler{h: h, spec: sqlAPISpec()}
 }
 
-// Matches claims only the sqlDatabases sub-tree of a database account
+// Matches reports whether the handler serves r.
+func (a *ARMHandler) Matches(r *http.Request) bool {
+	return a.claims(r)
+}
+
+// claims accepts only the sqlDatabases sub-tree of a database account
 // (.../databaseAccounts/{acct}/sqlDatabases/...). It never claims the
 // account-level path (create/get/delete/listKeys), which the cosmosaccount
 // handler serves, nor the /dbs data plane. Registered before cosmosaccount so it
 // wins the first-match over the shared databaseAccounts path.
-func (*ARMHandler) Matches(r *http.Request) bool {
+func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -101,6 +107,11 @@ func (*ARMHandler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, armAccountType) &&
 		rp.ResourceName != "" &&
 		strings.EqualFold(rp.SubResource, sqlDatabasesSeg)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (a *ARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProvider, a.claims, armAccountType+"/"+sqlDatabasesSeg)
 }
 
 // sqlKind enumerates the addressable resource shapes under a database sub-tree.

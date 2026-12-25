@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -36,8 +37,13 @@ func NewRegistrationHandler(n notifdriver.Notification) *RegistrationHandler {
 	return &RegistrationHandler{notif: n}
 }
 
-// Matches claims servicebus.windows.net registration data-plane requests.
-func (*RegistrationHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *RegistrationHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts servicebus.windows.net registration data-plane requests.
+func (*RegistrationHandler) claims(r *http.Request) bool {
 	if !strings.Contains(hostOnly(r.Host), sbHostSuffix) {
 		return false
 	}
@@ -45,6 +51,11 @@ func (*RegistrationHandler) Matches(r *http.Request) bool {
 	seg := regSegments(r.URL.Path)
 
 	return len(seg) >= 2 && (eq(seg[1], segRegistrations) || eq(seg[1], segRegistrationIDs))
+}
+
+// Routes declares the registration paths on a Service Bus host.
+func (h *RegistrationHandler) Routes() []server.Route {
+	return []server.Route{{Service: providerName, Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: h.claims}}
 }
 
 func hostOnly(host string) string {

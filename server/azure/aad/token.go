@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -34,9 +35,24 @@ func NewToken(tenantID string, tokens iamdriver.AzureTokens) *TokenHandler {
 	return &TokenHandler{tenantID: tenantID, tokens: tokens}
 }
 
-// Matches claims POST requests to an OAuth2 token path.
-func (*TokenHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *TokenHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts POST requests to an OAuth2 token path.
+func (*TokenHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && isTokenPath(r.URL.Path)
+}
+
+// Routes declares the token endpoints at any tenant path.
+func (h *TokenHandler) Routes() []server.Route {
+	post := []string{http.MethodPost}
+
+	return []server.Route{
+		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV2, Methods: post}, Owns: h.claims},
+		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV1, Methods: post}, Owns: h.claims},
+	}
 }
 
 // ServeHTTP issues the bearer-token response.

@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -61,9 +62,14 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches claims ARM URLs targeting Microsoft.NotificationHubs namespaces and
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.NotificationHubs namespaces and
 // the subscription-scoped checkNamespaceAvailability action.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || rp.Provider != providerName {
 		return false
@@ -71,6 +77,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.ResourceType, typeNamespaces) ||
 		strings.EqualFold(rp.ResourceType, typeCheckNSAvail)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeNamespaces, typeCheckNSAvail)
 }
 
 // ServeHTTP routes on the path segments trailing the provider.

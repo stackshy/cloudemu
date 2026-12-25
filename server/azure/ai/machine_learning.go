@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mldriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
@@ -101,11 +102,21 @@ func parseMLPath(urlPath string) (mlPath, bool) {
 	return p, true
 }
 
-// Matches claims Microsoft.MachineLearningServices ARM paths.
-func (*MachineLearningHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *MachineLearningHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts Microsoft.MachineLearningServices ARM paths.
+func (*MachineLearningHandler) claims(r *http.Request) bool {
 	p, ok := parseMLPath(r.URL.Path)
 
 	return ok && len(p.rest) >= 1
+}
+
+// Routes declares every resource type of the Machine Learning namespace.
+func (h *MachineLearningHandler) Routes() []server.Route {
+	return []server.Route{{Service: mlProvider, Match: server.Match{ARM: &server.ARMType{Namespace: mlProvider}}, Owns: h.claims}}
 }
 
 // ServeHTTP routes by the top-level resource type.

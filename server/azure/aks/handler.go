@@ -43,6 +43,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -106,11 +107,16 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches returns true for ARM Microsoft.ContainerService managedClusters
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM Microsoft.ContainerService managedClusters
 // paths, plus the locations/operationStatuses paths start/stop cluster poll.
 // AKS uses a mix of "managedClusters" and "managedclusters" in URL templates
 // across SDK operations, so the match is case-insensitive on the resource type.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -126,6 +132,11 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters, resourceTypeLocations+"/"+subOperationStatuses)
 }
 
 // ServeHTTP routes the request based on path shape and method.

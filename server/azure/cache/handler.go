@@ -32,6 +32,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -57,16 +58,26 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return azurearm.PurgeVia(ctx, h.cache, subscription, resourceGroup)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Cache/redis. The provider name is
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.Cache/redis. The provider name is
 // unique among Azure handlers, so registration order is unconstrained;
 // registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && rp.ResourceType == typeRedis
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeRedis)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

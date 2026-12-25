@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -79,8 +80,13 @@ func resourcesRoute(urlPath string) (sub, group string, ok bool) {
 	return "", "", false
 }
 
-// Matches claims a GET of the generic-resources listing at either scope.
-func (*ResourcesHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *ResourcesHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts a GET of the generic-resources listing at either scope.
+func (*ResourcesHandler) claims(r *http.Request) bool {
 	if _, ok := parseTagWriteRoute(r.URL.Path); ok {
 		return r.Method == http.MethodPut || r.Method == http.MethodDelete
 	}
@@ -96,6 +102,13 @@ func (*ResourcesHandler) Matches(r *http.Request) bool {
 	_, _, ok := resourcesRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the subscription tag-name and resource-list paths. Their
+// keywords compare case-insensitively, so the route is a shape the router
+// tries in declared order.
+func (h *ResourcesHandler) Routes() []server.Route {
+	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
 }
 
 func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

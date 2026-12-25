@@ -28,6 +28,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -72,10 +73,15 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets an API Management ARM URL: a service (and
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets an API Management ARM URL: a service (and
 // its children), a soft-deleted service, or checkNameAvailability. The
 // provider and type are matched case-insensitively.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || !strings.EqualFold(rp.Provider, providerName) {
 		return false
@@ -89,6 +95,16 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		serviceType,
+		typeDeletedServices,
+		typeCheckName,
+		typeLocations+"/"+typeDeletedServices,
+	)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

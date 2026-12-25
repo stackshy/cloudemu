@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -83,10 +84,15 @@ func route(urlPath string) (kind, id string, ok bool) {
 	return "", "", false
 }
 
-// Matches claims a GET of the subscriptions collection, a single subscription,
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts a GET of the subscriptions collection, a single subscription,
 // or a subscription's locations list. Deeper paths
 // (/subscriptions/{id}/resourceGroups/...) belong to the resource handlers.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
@@ -94,6 +100,13 @@ func (*Handler) Matches(r *http.Request) bool {
 	_, _, ok := route(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the subscription paths. Their keywords compare
+// case-insensitively, so the route is a shape the router tries in declared
+// order.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

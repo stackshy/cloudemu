@@ -37,6 +37,7 @@ import (
 	"strings"
 
 	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -92,10 +93,15 @@ func isWorkspacesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeWorkspaces)
 }
 
-// Matches claims ARM URLs targeting Microsoft.OperationalInsights/workspaces.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.OperationalInsights/workspaces.
 // Its provider name is disjoint from every other Azure handler, so registration
 // order is unconstrained. Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -103,6 +109,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return rp.Provider == providerName &&
 		(isWorkspacesType(rp.ResourceType) || strings.EqualFold(rp.ResourceType, typeDeletedWorkspaces))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeWorkspaces, typeDeletedWorkspaces)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

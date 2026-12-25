@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const (
@@ -63,11 +65,23 @@ func New() *Handler {
 	}
 }
 
-// Matches claims /api/{ver}/repos and /api/{ver}/repos/{repo_id} paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/repos and /api/{ver}/repos/{repo_id} paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := split(r.URL.Path)
 
 	return len(parts) >= reposSegs && parts[0] == "api" && parts[2] == resRepos
+}
+
+// Routes declares the Repos API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resRepos + "/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by method and by the presence of a {repo_id} segment.

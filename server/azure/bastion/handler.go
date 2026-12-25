@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	bastiondriver "github.com/stackshy/cloudemu/v2/services/bastion/driver"
@@ -47,17 +48,27 @@ func New(hosts bastiondriver.BastionHosts) *Handler {
 	return &Handler{hosts: hosts}
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/bastionHosts. Disjoint from
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.Network/bastionHosts. Disjoint from
 // the network / dns / load-balancer / app-gateway / firewall handlers on the same
 // provider, so registration order relative to them is unconstrained. Registered
 // before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && strings.EqualFold(rp.ResourceType, typeBastionHosts)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeBastionHosts)
 }
 
 // ServeHTTP routes on path shape and method.

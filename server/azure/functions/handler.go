@@ -27,6 +27,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -135,9 +136,14 @@ func (h *Handler) siteStore() (azureFunctionApps, bool) {
 	return s, ok
 }
 
-// Matches accepts ARM Microsoft.Web/sites paths plus the non-ARM /api/{name}
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM Microsoft.Web/sites paths plus the non-ARM /api/{name}
 // invoke shape.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if isInvokeRequest(r) {
 		return true
 	}
@@ -153,6 +159,13 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return rp.ResourceType == resourceType || strings.EqualFold(rp.ResourceType, serverFarmsType) ||
 		isCheckNameRequest(rp)
+}
+
+// Routes declares the ARM resource types the handler serves and the function
+// invocation path.
+func (h *Handler) Routes() []server.Route {
+	return append(server.ARMRoutes(providerName, h.claims, resourceType, serverFarmsType, checkNameType),
+		server.Route{Service: providerName, Match: server.Match{Template: invokePathPrefix + "{function}/**"}, Owns: h.claims})
 }
 
 // isInvokeRequest reports whether r addresses the Functions HTTP-invoke surface

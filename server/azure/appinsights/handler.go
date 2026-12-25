@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -37,13 +38,23 @@ func New(store *aiprov.Mock) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a Microsoft.Insights/components URL. The
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets a Microsoft.Insights/components URL. The
 // provider is matched case-insensitively because armapplicationinsights emits
 // "Microsoft.Insights" while other tooling emits the lowercase form.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 
 	return ok && strings.EqualFold(rp.Provider, providerName) && strings.EqualFold(rp.ResourceType, typeComponent)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeComponent)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

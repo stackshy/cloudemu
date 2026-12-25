@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -158,7 +159,12 @@ func parseScope(parts []string, providerIdx int) sbPath {
 	return sp
 }
 
-// Matches accepts Service Bus ARM paths plus data-plane URLs ending in
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts Service Bus ARM paths plus data-plane URLs ending in
 // /messages or /messages/head.
 //
 // The flat "/{entity}/messages" data-plane shape is NOT unique to Service Bus:
@@ -171,13 +177,41 @@ func parseScope(parts []string, providerIdx int) sbPath {
 // falls through to the Queue Storage handler (registered after this one).
 // Subscription-addressed paths ("/{topic}/subscriptions/{sub}/messages") have
 // no Queue Storage counterpart, so they are always Service Bus's to serve.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if isDataPlanePath(r.URL.Path) {
 		return h.claimsDataPlane(r)
 	}
 
 	if isSessionPlanePath(r.URL.Path) {
 		return h.claimsSessionPlane(r.URL.Path)
+	}
+
+	_, _, ok := parseSBPath(r.URL.Path)
+
+	return ok
+}
+
+// Routes declares the ARM resource types the handler serves and the
+// messaging data plane. Whether a /messages or /sessions path names a Service
+// Bus entity or a storage queue shows only in stored state, so the data plane
+// is a group the router asks.
+func (h *Handler) Routes() []server.Route {
+	return append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath, "locations/operationStatuses"),
+		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims})
+}
+
+// dataPlaneGroup is the route group of the messaging data plane.
+const dataPlaneGroup = "azure-servicebus-data-plane"
+
+// isEntityPath reports whether r addresses an entity's messages or sessions.
+func isEntityPath(r *http.Request) bool {
+	return isDataPlanePath(r.URL.Path) || isSessionPlanePath(r.URL.Path)
+}
+
+// claimsARM reports whether r is a management request the handler serves.
+func claimsARM(r *http.Request) bool {
+	if isEntityPath(r) {
+		return false
 	}
 
 	_, _, ok := parseSBPath(r.URL.Path)

@@ -20,6 +20,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 )
@@ -71,16 +72,26 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches claims ARM URLs targeting Microsoft.ContainerInstance/containerGroups.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.ContainerInstance/containerGroups.
 // The provider name is unique among Azure handlers, so registration order is
 // unconstrained; registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && rp.ResourceType == typeContainerGroups
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeContainerGroups)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

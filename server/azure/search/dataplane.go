@@ -3,10 +3,13 @@ package search
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
@@ -32,9 +35,14 @@ func NewDataPlane(drv srchdriver.SearchDataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches claims the search data-plane roots. A storage account host is never
+// Matches reports whether the handler serves r.
+func (h *DataPlaneHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the search data-plane roots. A storage account host is never
 // a Search request, so a blob container named "indexes" stays with storage.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	if azurearm.IsStorageHost(r.Host) {
 		return false
 	}
@@ -42,6 +50,19 @@ func (*DataPlaneHandler) Matches(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) > 0 && dataPlaneRoots[parts[0]]
+}
+
+// Routes declares the data-plane collections. A prefix, not a template,
+// because the SDKs fuse the key into the segment: /indexes('products')/docs.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	roots := slices.Sorted(maps.Keys(dataPlaneRoots))
+	routes := make([]server.Route, 0, len(roots))
+
+	for _, root := range roots {
+		routes = append(routes, server.Route{Service: searchProvider, Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
+	}
+
+	return routes
 }
 
 func splitPath(p string) []string {

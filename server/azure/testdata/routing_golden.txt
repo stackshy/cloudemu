@@ -148,6 +148,24 @@ GET kv1.vault.azure.net /secrets/s1 -> *keyvault.Handler
 GET kv1.vault.azure.net /frob/x -> *blobstorage.Handler expected-after keyvault
 GET kv1.vault.azure.net /deletedsecrets -> *keyvault.Handler
 
+# Operation polls: the handler that issued the operation answers its poll
+# today. Once WS2-15 lands the operations handler owns them; its route is
+# declared in WS3-21 (gate M9).
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/operationresults/op1 -> *resourcegroups.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/op1?api-version=2023-09-01 -> *virtualmachines.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationresults/op1?api-version=2023-09-01 -> *virtualmachines.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/op1?api-version=2023-09-01 -> *vnet.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ContainerService/locations/eastus/operationStatuses/op1?api-version=2023-09-01 -> *aks.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.App/locations/eastus/operationStatuses/op1?api-version=2024-05-01 -> *containerapps.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ServiceBus/locations/eastus/operationStatuses/op1?api-version=2024-05-01 -> *servicebus.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DocumentDB/locations/global/operationStatuses/op1?api-version=2023-09-01 -> *managedcassandra.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/global/operationStatuses/op1?api-version=2023-09-01 -> *cosmospostgresql.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/op1?api-version=2023-09-01 -> *postgresflex.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/operationResults/op1?api-version=2023-09-01 -> *postgresflex.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.KeyVault/locations/eastus/operationResults/op1?api-version=2023-07-01 -> *keyvault.VaultARMHandler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/operationStatuses/op1?api-version=2024-03-01 -> *deployments.Handler expected-after operations
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/whatIfOperationResults/op1?api-version=2024-03-01 -> *deployments.Handler expected-after operations
+
 # E1: an ARM namespace serve does not have. Today the blob catch-all claims
 # the tenant and provider paths; no handler claims the resource group one, so
 # the dispatcher's fallback answers it with the ARM 501. Once the router

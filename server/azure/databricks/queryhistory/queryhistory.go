@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 // Path segment positions after splitting on "/": [api, ver, sql, history, queries].
@@ -34,16 +36,28 @@ type Handler struct{}
 // New returns a query-history handler.
 func New() *Handler { return &Handler{} }
 
-// Matches claims exactly /api/{ver}/sql/history/queries. Requiring the exact
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts exactly /api/{ver}/sql/history/queries. Requiring the exact
 // segment count keeps any future sub-resource (e.g. .../queries/{id}) from
 // being swallowed and served an empty list instead of a 501.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 	if len(parts) != minSegs || parts[idxAPI] != "api" {
 		return false
 	}
 
 	return parts[idxSQL] == "sql" && parts[idxHistory] == "history" && parts[idxQueries] == "queries"
+}
+
+// Routes declares the query history API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/sql/history/queries"}, Owns: h.claims,
+	}}
 }
 
 // listResponse mirrors sql.ListQueriesResponse.

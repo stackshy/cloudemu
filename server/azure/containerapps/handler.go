@@ -19,6 +19,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -102,10 +103,15 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a Microsoft.App managedEnvironments,
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets a Microsoft.App managedEnvironments,
 // containerApps, jobs or operation status URL. Provider and type are matched case-insensitively because
 // SDK URL templates and hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || !strings.EqualFold(rp.Provider, providerName) {
 		return false
@@ -115,6 +121,16 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, typeContainerApps) ||
 		strings.EqualFold(rp.ResourceType, typeJobs) ||
 		isOperationStatus(&rp)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeEnvironments,
+		typeContainerApps,
+		typeJobs,
+		typeLocations+"/"+subResOperationStatuses,
+	)
 }
 
 func isOperationStatus(rp *azurearm.ResourcePath) bool {

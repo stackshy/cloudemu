@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -85,9 +86,14 @@ func New(c computedriver.Compute, net netdriver.Networking) *Handler {
 	return &Handler{compute: c, net: net}
 }
 
-// Matches returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
 // or our async-operation status endpoints.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -105,6 +111,22 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		resourceType,
+		resourceTypeScaleSets,
+		resourceTypeLocations,
+		resourceTypeAvailabilitySets,
+		resourceTypeProximityPlacementGroups,
+		resourceTypeDiskEncryptionSets,
+		resourceTypeSKUs,
+		resourceTypeHostGroups,
+		resourceTypeCapacityReservationGroups,
+		resourceTypeGalleries,
+	)
 }
 
 // ServeHTTP routes the request to the matching operation. Unrecognized

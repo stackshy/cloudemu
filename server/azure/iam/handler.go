@@ -32,6 +32,7 @@ import (
 	"sync"
 
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
+	"github.com/stackshy/cloudemu/v2/server"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -114,11 +115,16 @@ func New(drv Driver) *Handler {
 	}
 }
 
-// Matches claims any path containing /providers/Microsoft.Authorization/
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts any path containing /providers/Microsoft.Authorization/
 // followed by roleDefinitions or roleAssignments. Comparisons are
 // case-insensitive because Azure SDK URL templates sometimes lower-case the
 // resource type.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	lower := strings.ToLower(r.URL.Path)
 
 	idx := strings.Index(lower, providerSegment)
@@ -137,6 +143,17 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.Authorization", h.claims,
+		roleDefinitionsSuffix,
+		roleAssignmentsSuffix,
+		denyAssignmentsSuffix,
+		classicAdministratorsSuffix,
+		permissionsSuffix,
+	)
 }
 
 // SetRouter installs the ARM router used to confirm that the resource a role

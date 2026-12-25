@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -46,9 +47,21 @@ func (p *PublishHandler) SetKeySource(h *Handler) {
 	p.keys = h
 }
 
-// Matches claims POST requests to the /api/events publish path.
-func (*PublishHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (p *PublishHandler) Matches(r *http.Request) bool {
+	return p.claims(r)
+}
+
+// claims accepts POST requests to the /api/events publish path.
+func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath
+}
+
+// Routes declares the event publish path.
+func (p *PublishHandler) Routes() []server.Route {
+	return []server.Route{{
+		Service: providerName, Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
+	}}
 }
 
 // topicFromHost extracts the topic name from an Event Grid topic host of the
@@ -72,7 +85,7 @@ func topicFromHost(host string) string {
 
 // ServeHTTP authenticates the publisher, decodes the batch in the topic's input
 // schema and publishes it to the topic named by the request Host.
-func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	topic := topicFromHost(r.Host)
 	if topic == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequest",
@@ -83,13 +96,13 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := withDeliveryDepth(r)
 
-	info, err := h.bus.GetEventBus(ctx, topic)
+	info, err := p.bus.GetEventBus(ctx, topic)
 	if err != nil {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The topic "+topic+" was not found.")
 		return
 	}
 
-	if h.keys != nil && !publishAuthorized(r, h.keys.topicPublishKeys(info), time.Now()) {
+	if p.keys != nil && !publishAuthorized(r, p.keys.topicPublishKeys(info), time.Now()) {
 		writePublishUnauthorized(w)
 		return
 	}
@@ -112,7 +125,7 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.bus.PutEvents(ctx, events); err != nil {
+	if _, err := p.bus.PutEvents(ctx, events); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}

@@ -49,6 +49,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -71,13 +72,18 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 	return &Handler{registry: reg}
 }
 
-// Matches claims /acr/v1/ data-plane requests, the OCI-distribution
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /acr/v1/ data-plane requests, the OCI-distribution
 // /v2/{name}/manifests/{reference} manifest-content path, and the two
 // challenge-auth token endpoints. Disjoint from ARM (/subscriptions/…) and
 // registered before the blob storage REST fallback (whose broad
 // {container}/{blob}-shaped matching would otherwise silently swallow an
 // unclaimed /v2/… path and answer it with a nonsensical blob-storage error).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, pathPrefix) || r.URL.Path == oauthExchangePath || r.URL.Path == oauthTokenPath {
 		return true
 	}
@@ -85,6 +91,24 @@ func (*Handler) Matches(r *http.Request) bool {
 	_, _, ok := parseV2ManifestPath(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the registry data plane: the ACR API, the token exchange
+// and the manifest paths of the Docker Registry API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: armProviderName, Match: server.Match{PathPrefix: pathPrefix}, Owns: h.claims},
+		{Service: armProviderName, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
+		{Service: armProviderName, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
+		{Service: armProviderName, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
+	}
+}
+
+// isRegistryTokenRequest reports whether r, addressed to /oauth2/token, is
+// the registry's: a POST there is an Entra ID token request, which the AAD
+// token handler serves.
+func isRegistryTokenRequest(r *http.Request) bool {
+	return r.Method != http.MethodPost && r.URL.Path == oauthTokenPath
 }
 
 // ServeHTTP routes on the path tail and method.

@@ -44,6 +44,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
@@ -66,17 +67,27 @@ func isAppGwsType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeAppGws)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/applicationGateways.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.Network/applicationGateways.
 // Disjoint from the network / dns / load-balancer handlers on the same provider,
 // so registration order between them is unconstrained. Registered before the
 // BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && isAppGwsType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeAppGws)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

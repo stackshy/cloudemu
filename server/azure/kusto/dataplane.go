@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 // Kusto query data-plane wire paths. Real clients POST to the cluster host
@@ -44,10 +46,15 @@ func NewDataPlane() *DataPlaneHandler {
 	return &DataPlaneHandler{data: newDataStore()}
 }
 
-// Matches accepts the Kusto data-plane wire paths. Query is allowed over GET and
+// Matches reports whether the handler serves r.
+func (h *DataPlaneHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Kusto data-plane wire paths. Query is allowed over GET and
 // POST (as the SDK permits); mgmt is POST-only. Matching is case-insensitive and
 // tolerant of a trailing slash.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	switch dataPath(r.URL.Path) {
 	case pathMgmt:
 		return r.Method == http.MethodPost
@@ -57,6 +64,21 @@ func (*DataPlaneHandler) Matches(r *http.Request) bool {
 		return false
 	}
 }
+
+// Routes declares the management and query endpoints.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	routes := make([]server.Route, 0, len(dataPaths))
+	for _, p := range dataPaths {
+		routes = append(routes, server.Route{Service: providerName, Match: server.Match{Template: p}, Owns: h.claims})
+	}
+
+	return routes
+}
+
+// dataPaths are the data-plane endpoints, as clients write them.
+//
+//nolint:gochecknoglobals // read-only route table
+var dataPaths = []string{pathMgmt, pathQueryV1, pathQueryV2}
 
 // dataPath canonicalises a request path to one of the known data-plane paths, or
 // "" when it is none of them.

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
@@ -114,8 +115,13 @@ func dispatch(w http.ResponseWriter, r *http.Request, action string, routes map[
 	rt.fn(w, r)
 }
 
-// Matches claims /api/{ver}/{instance-pools,clusters,jobs,permissions}/... paths.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *DataPlaneHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/{instance-pools,clusters,jobs,permissions}/... paths.
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	parts := dpSplit(r.URL.Path)
 	if len(parts) < minResourceSegs || parts[0] != "api" {
 		return false
@@ -127,6 +133,20 @@ func (*DataPlaneHandler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the workspace API collections the handler serves.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	resources := []string{resPools, resClusters, resJobs, resPermissions, resPolicies, resLibraries}
+	routes := make([]server.Route, 0, len(resources))
+
+	for _, res := range resources {
+		routes = append(routes, server.Route{
+			Service: providerName, Match: server.Match{Template: "/api/{version}/" + res + "/**"}, Owns: h.claims,
+		})
+	}
+
+	return routes
 }
 
 // ServeHTTP routes by resource and action.

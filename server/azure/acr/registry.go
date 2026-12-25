@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -43,8 +44,13 @@ func (h *ARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resou
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches claims ARM Microsoft.ContainerRegistry/registries paths.
-func (*ARMHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *ARMHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM Microsoft.ContainerRegistry/registries paths.
+func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -52,6 +58,11 @@ func (*ARMHandler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, armProviderName) &&
 		strings.EqualFold(rp.ResourceType, resourceTypeRegistries)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *ARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProviderName, h.claims, resourceTypeRegistries)
 }
 
 // ServeHTTP routes on path shape and method.

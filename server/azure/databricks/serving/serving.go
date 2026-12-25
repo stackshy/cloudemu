@@ -24,6 +24,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -83,11 +85,23 @@ func New() *Handler {
 	return &Handler{items: make(map[string]*endpoint)}
 }
 
-// Matches claims paths whose 3rd segment is "serving-endpoints".
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts paths whose 3rd segment is "serving-endpoints".
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) >= collectionSegs && parts[idxAPI] == "api" && parts[idxResource] == resServingEndpoints
+}
+
+// Routes declares the serving endpoints API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resServingEndpoints + "/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by path shape: collection (create/list), item (get/delete),

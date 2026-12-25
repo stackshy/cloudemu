@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -34,14 +35,24 @@ func NewActivityLogHandler(m mondriver.Monitoring) *ActivityLogHandler {
 	return &ActivityLogHandler{rec: rec}
 }
 
-// Matches claims GETs on {scope}/providers/Microsoft.Insights/eventtypes/
-// management/values. The lowercased-suffix match wins over any resource handler.
+// Matches reports whether the handler serves r.
 func (h *ActivityLogHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts GETs on {scope}/providers/Microsoft.Insights/eventtypes/
+// management/values. The lowercased-suffix match wins over any resource handler.
+func (h *ActivityLogHandler) claims(r *http.Request) bool {
 	if h == nil || h.rec == nil || r.Method != http.MethodGet {
 		return false
 	}
 
 	return strings.HasSuffix(strings.ToLower(r.URL.Path), activityLogSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *ActivityLogHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "eventtypes")
 }
 
 func (h *ActivityLogHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

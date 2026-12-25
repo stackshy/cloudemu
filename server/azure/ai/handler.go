@@ -23,6 +23,7 @@ package ai
 import (
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
@@ -48,14 +49,24 @@ func NewCognitiveServices(svc csdriver.CognitiveServices) *CognitiveServicesHand
 	return &CognitiveServicesHandler{svc: svc}
 }
 
-// Matches returns true for ARM Microsoft.CognitiveServices/accounts paths.
-func (*CognitiveServicesHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *CognitiveServicesHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM Microsoft.CognitiveServices/accounts paths.
+func (*CognitiveServicesHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == csProvider && rp.ResourceType == "accounts"
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *CognitiveServicesHandler) Routes() []server.Route {
+	return server.ARMRoutes(csProvider, h.claims, "accounts")
 }
 
 // childCollections are the account sub-resource collections (as opposed to

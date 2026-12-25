@@ -39,6 +39,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
@@ -60,16 +61,26 @@ func isProfilesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeProfiles)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Cdn/profiles (and its afdEndpoints /
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.Cdn/profiles (and its afdEndpoints /
 // originGroups children). Microsoft.Cdn is a new provider namespace, so
 // registration order is unconstrained; registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && isProfilesType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeProfiles)
 }
 
 // ServeHTTP routes on the sub-resource segment, then path shape and method.

@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
@@ -54,9 +55,14 @@ func New(drv dbxdriver.Databricks) *Handler {
 	return &Handler{dbx: drv}
 }
 
-// Matches returns true for the Microsoft.Databricks ARM surface: workspaces (and
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for the Microsoft.Databricks ARM surface: workspaces (and
 // their sub-resources), accessConnectors, and the provider operations list.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if isOperationsPath(r.URL.Path) {
 		return true
 	}
@@ -69,6 +75,11 @@ func (*Handler) Matches(r *http.Request) bool {
 	return strings.EqualFold(rp.Provider, providerName) &&
 		(strings.EqualFold(rp.ResourceType, resourceType) ||
 			strings.EqualFold(rp.ResourceType, accessConnectorsType))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, accessConnectorsType, "operations")
 }
 
 // isOperationsPath reports whether urlPath is the provider operations list path

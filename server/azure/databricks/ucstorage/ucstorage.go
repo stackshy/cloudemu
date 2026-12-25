@@ -33,6 +33,8 @@ package ucstorage
 import (
 	"net/http"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -98,10 +100,15 @@ func New() *Handler {
 	}
 }
 
-// Matches claims only /api/{ver}/unity-catalog/{metastores,external-locations,
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts only /api/{ver}/unity-catalog/{metastores,external-locations,
 // storage-credentials,volumes}[/...] paths. Catalog/schema/table paths owned by
 // the sibling unitycatalog handler are deliberately left unclaimed.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 	if len(parts) < collectionSegs || parts[0] != ucAPI || parts[idxRoot] != ucRoot {
 		return false
@@ -113,6 +120,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the Unity Catalog storage collections.
+func (h *Handler) Routes() []server.Route {
+	resources := []string{resMetastores, resExternalLocations, resStorageCredentials, resVolumes}
+	routes := make([]server.Route, 0, len(resources))
+
+	for _, res := range resources {
+		routes = append(routes, server.Route{
+			Service: "Microsoft.Databricks", Match: server.Match{Template: "/" + ucAPI + "/{version}/" + ucRoot + "/" + res + "/**"},
+			Owns: h.claims,
+		})
+	}
+
+	return routes
 }
 
 // ServeHTTP routes by resource and by the presence of an item segment.

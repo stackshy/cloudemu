@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
@@ -80,10 +81,20 @@ func New(inv cost.Inventory, clock config.Clock) *Handler {
 	return &Handler{est: engineEstimator{inv: inv}, clock: clock}
 }
 
-// Matches accepts POST requests whose path ends with the Cost Management query
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts POST requests whose path ends with the Cost Management query
 // suffix, at any scope.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	return strings.HasSuffix(r.URL.Path, pathSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.CostManagement", h.claims, "query")
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

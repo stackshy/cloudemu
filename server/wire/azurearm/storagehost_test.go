@@ -1,6 +1,9 @@
 package azurearm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestStorageHost(t *testing.T) {
 	tests := []struct {
@@ -36,5 +39,44 @@ func TestStorageHost(t *testing.T) {
 				t.Fatalf("IsStorageHost(%q) = %v, want %v", tt.host, !tt.wantOK, tt.wantOK)
 			}
 		})
+	}
+}
+
+func TestIsServiceHost(t *testing.T) {
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"acct.blob.core.windows.net", true},
+		{"kv1.vault.azure.net:4568", true},
+		{"KV1.Vault.Azure.CN", true},
+		{"hsm1.managedhsm.usgovcloudapi.net", true},
+		{"reg1.azurecr.io", true},
+		{"cfg1.azconfig.io", true},
+		{"adb-1.2.azuredatabricks.net", true},
+		{"management.azure.com", true},
+		{"127.0.0.1:4568", false},
+		{"localhost", false},
+		{"cloudemu:4568", false},
+		{"", false},
+	}
+
+	for _, tc := range tests {
+		if got := IsServiceHost(tc.host); got != tc.want {
+			t.Errorf("IsServiceHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+}
+
+func TestStorageHostPatterns(t *testing.T) {
+	got := StorageHostPatterns(StorageServiceQueue)
+	if len(got) != len(storageSuffixes) {
+		t.Fatalf("got %d patterns, want one per suffix (%d)", len(got), len(storageSuffixes))
+	}
+
+	for _, p := range got {
+		if !strings.HasPrefix(p, "*.queue.core.") {
+			t.Errorf("pattern %q, want *.queue.core.<cloud suffix>", p)
+		}
 	}
 }

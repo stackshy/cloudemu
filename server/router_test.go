@@ -189,6 +189,27 @@ func TestRouterResolveTiers(t *testing.T) {
 	checkProbes(t, rt, []probe{{name: "unknown", target: "/b", want: "<nil>"}})
 }
 
+// TestRouterARMNestedTypes checks that a nested ARM type matches the type
+// segments between resource names, case-insensitively, and beats its parent
+// type.
+func TestRouterARMNestedTypes(t *testing.T) {
+	arm := func(name string, types ...string) *routed {
+		return &routed{name: name, routes: server.ARMRoutes("Microsoft.DocumentDB", nil, types...)}
+	}
+
+	rt := newRouter(t, arm("account", "databaseAccounts", "locations"), arm("sql", "databaseAccounts/sqlDatabases"))
+	base := "/subscriptions/s/resourceGroups/g/providers/Microsoft.DocumentDB/databaseAccounts"
+
+	checkProbes(t, rt, []probe{
+		{name: "nested type", target: base + "/a1/sqlDatabases/d1/containers/c1", want: "sql"},
+		{name: "nested collection", target: base + "/a1/SQLDATABASES", want: "sql"},
+		{name: "another child", target: base + "/a1/mongodbDatabases/d1", want: "account"},
+		{name: "parent resource", target: base + "/a1", want: "account"},
+		{name: "child name in the type slot", target: base + "/sqlDatabases", want: "account"},
+		{name: "second type", target: "/subscriptions/s/providers/Microsoft.DocumentDB/locations/l1", want: "account"},
+	})
+}
+
 // TestRouterHostPatterns checks that a * in a host pattern matches one or
 // more characters anywhere, and that an exact host or a longer pattern wins.
 func TestRouterHostPatterns(t *testing.T) {
@@ -344,6 +365,7 @@ func TestRouterRejectsBadRoutes(t *testing.T) {
 		"template and prefix":    {Service: "s", Match: server.Match{PathPrefix: "/a", Template: "/a"}},
 		"catch-all without owns": {Service: "s", Catchall: true},
 		"arm without namespace":  {Service: "s", Match: server.Match{ARM: &server.ARMType{Type: "t"}}},
+		"arm empty type segment": {Service: "s", Match: server.Match{ARM: &server.ARMType{Namespace: "n", Type: "a//b"}}},
 		"relative template":      {Service: "s", Match: server.Match{Template: "a/b"}},
 		"segment after optional": {Service: "s", Match: server.Match{Template: "/a/{b?}/c"}},
 		"optional and rest":      {Service: "s", Match: server.Match{Template: "/a/**/{b?}"}},

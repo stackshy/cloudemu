@@ -22,6 +22,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 5 << 20
@@ -130,14 +132,26 @@ func New() *Handler {
 	return &Handler{items: make(map[string]*warehouse)}
 }
 
-// Matches claims /api/{ver}/sql/warehouses/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/sql/warehouses/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 	if len(parts) < minMatchSegs || parts[idxAPI] != "api" {
 		return false
 	}
 
 	return parts[idxSQL] == "sql" && parts[idxWarehouse] == "warehouses"
+}
+
+// Routes declares the SQL warehouses API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/sql/warehouses/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by path shape: collection (create/list) vs. item (get/edit/

@@ -29,6 +29,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -73,14 +74,24 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// Matches reports whether r targets a tags-at-scope URL. The suffix is matched
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims reports whether r targets a tags-at-scope URL. The suffix is matched
 // case-insensitively (SDK URL templates and hand-written tooling differ in
 // casing) and is disjoint from every other Azure handler, so registration order
 // is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := scopeOf(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.Resources", h.claims, "tags")
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

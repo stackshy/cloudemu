@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -142,10 +143,15 @@ func (h *Handler) writeIfResourceMissing(w http.ResponseWriter, r *http.Request,
 	return missing
 }
 
-// Matches claims ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
 // and domains. Disjoint from every other Azure ARM provider, so registration
 // order is unconstrained. Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	// Scope-bound event subscriptions are an extension resource that can hang
 	// off any scope (subscription, resource group, or an arbitrary resource of
 	// a different provider), so the outer provider in the path is not
@@ -173,6 +179,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeTopics,
+		typeSystemTopics,
+		typeDomains,
+		typeNamespaces,
+		subEventSubscriptions,
+		"topicTypes",
+	)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 1 << 20
@@ -71,14 +73,26 @@ func New() *Handler {
 	return &Handler{tokens: make(map[string]tokenInfo)}
 }
 
-// Matches claims /api/{ver}/token/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/token/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := split(r.URL.Path)
 	if len(parts) < minSegs || parts[segAPI] != "api" {
 		return false
 	}
 
 	return parts[segResource] == resToken
+}
+
+// Routes declares the Token API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resToken + "/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by action.

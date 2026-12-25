@@ -28,6 +28,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -141,10 +142,15 @@ func New(n netdriver.Networking) *Handler {
 	return &Handler{net: n}
 }
 
-// Matches returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
 // or networkSecurityGroups (and the locations operationStatuses sub-path used
 // by async polling).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -161,6 +167,31 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return isNetResourceType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeVNet,
+		typeNSG,
+		typeRouteTable,
+		typePublicIP,
+		typePublicIPPrefix,
+		typeNIC,
+		typeNATGateway,
+		typeASG,
+		typeVNGateway,
+		typeLNGateway,
+		typeConnection,
+		typePrivateEndpoint,
+		typePrivateLinkService,
+		typeLocations,
+		netdriver.AzureTypeNetworkWatchers,
+		netdriver.AzureTypeDdosProtectionPlans,
+		netdriver.AzureTypeVirtualWans,
+		netdriver.AzureTypeIPGroups,
+		netdriver.AzureTypeServiceEndpointPolicies,
+	)
 }
 
 // ServeHTTP routes the request based on path shape.

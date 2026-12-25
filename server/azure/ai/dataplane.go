@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
 
@@ -29,12 +30,25 @@ func NewDataPlane(drv csdriver.DataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches claims the /openai/ data-plane surface and the /score AML scoring
+// Matches reports whether the handler serves r.
+func (h *DataPlaneHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the /openai/ data-plane surface and the /score AML scoring
 // endpoint.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	p := r.URL.Path
 
 	return strings.HasPrefix(p, openaiRoot) || p == scorePath
+}
+
+// Routes declares the Azure OpenAI and online endpoint scoring paths.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	return []server.Route{
+		{Service: csProvider, Match: server.Match{PathPrefix: openaiRoot}, Owns: h.claims},
+		{Service: mlProvider, Match: server.Match{Template: scorePath}, Owns: h.claims},
+	}
 }
 
 // ServeHTTP routes by path.

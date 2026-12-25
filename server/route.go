@@ -69,11 +69,25 @@ type Match struct {
 }
 
 // ARMType is a resource provider namespace and resource type. An empty Type
-// matches every type of the namespace. Both compare case-insensitively, as
-// ARM does.
+// matches every type of the namespace. A nested type is written as ARM writes
+// it, "databaseAccounts/sqlDatabases", and matches the type segments that
+// alternate with resource names: .../databaseAccounts/{name}/sqlDatabases.
+// Both compare case-insensitively, as ARM does.
 type ARMType struct {
 	Namespace string
 	Type      string
+}
+
+// ARMRoutes declares one route per resource type of an Azure Resource Manager
+// namespace, each narrowed by owns. A type may be nested (see ARMType).
+func ARMRoutes(namespace string, owns func(*http.Request) bool, types ...string) []Route {
+	routes := make([]Route, 0, len(types))
+
+	for _, t := range types {
+		routes = append(routes, Route{Service: namespace, Match: Match{ARM: &ARMType{Namespace: namespace, Type: t}}, Owns: owns})
+	}
+
+	return routes
 }
 
 // RouteDeclarer is a Handler that declares the requests it serves. The router
@@ -222,7 +236,7 @@ const (
 	rankTarget         // longer X-Amz-Target prefix
 	rankSigning        // a signing name is set
 	rankVersion        // a query version is set
-	rankARM            // namespace and type over namespace alone
+	rankARM            // nested type over type over namespace alone
 	rankLiteral        // longer literal path start
 	rankExact          // fixed path over {var} over {var?} over ** or a prefix
 	rankQuery          // more query parameters
@@ -253,7 +267,7 @@ func rankOf(e *entry) rank {
 	rk[rankVersion] = boolRank(m.QueryVersion != "")
 
 	if m.ARM != nil {
-		rk[rankARM] = 1 + boolRank(m.ARM.Type != "")
+		rk[rankARM] = 1 + len(e.armTypes)
 	}
 
 	rk[rankLiteral], rk[rankExact] = pathRank(e)

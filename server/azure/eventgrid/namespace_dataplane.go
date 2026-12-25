@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	egprov "github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -86,9 +87,14 @@ func parseNamespaceOp(path string) (namespaceOp, bool) {
 	return namespaceOp{}, false
 }
 
-// Matches claims POSTs to a namespace topic or subscription operation on an
+// Matches reports whether the handler serves r.
+func (h *NamespaceDataPlaneHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts POSTs to a namespace topic or subscription operation on an
 // Event Grid host.
-func (*NamespaceDataPlaneHandler) Matches(r *http.Request) bool {
+func (*NamespaceDataPlaneHandler) claims(r *http.Request) bool {
 	if r.Method != http.MethodPost || topicFromHost(r.Host) == "" {
 		return false
 	}
@@ -96,6 +102,13 @@ func (*NamespaceDataPlaneHandler) Matches(r *http.Request) bool {
 	_, ok := parseNamespaceOp(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the namespace topic operations on an Event Grid host.
+func (h *NamespaceDataPlaneHandler) Routes() []server.Route {
+	return []server.Route{{
+		Service: providerName, Match: server.Match{Hosts: []string{"*eventgrid*"}, Methods: []string{http.MethodPost}}, Owns: h.claims,
+	}}
 }
 
 func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

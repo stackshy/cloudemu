@@ -43,6 +43,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -159,11 +160,16 @@ func New(b storagedriver.Bucket) *Handler {
 	return h
 }
 
-// Matches claims the ARM management path for storage accounts plus the
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the ARM management path for storage accounts plus the
 // subscription-scoped checkNameAvailability action. It never claims the blob
 // data-plane path (blob.core.windows.net-style URLs never start with
 // /subscriptions/), so blob routing is undisturbed.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -175,6 +181,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.ResourceType, resourceType) ||
 		strings.EqualFold(rp.ResourceType, checkNameActionType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, checkNameActionType)
 }
 
 // ServeHTTP routes the request based on path shape and method.

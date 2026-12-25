@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -54,14 +55,24 @@ func (h *MetricsHandler) now() time.Time {
 	return time.Time{}
 }
 
-// Matches claims GETs on {resourceUri}/providers/microsoft.insights/metrics,
+// Matches reports whether the handler serves r.
+func (h *MetricsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts GETs on {resourceUri}/providers/microsoft.insights/metrics,
 // .../metricDefinitions and .../metricNamespaces. The match is on the
 // lowercased path suffix, so it wins over the underlying resource's own
 // handler regardless of which provider the resource belongs to.
-func (*MetricsHandler) Matches(r *http.Request) bool {
+func (*MetricsHandler) claims(r *http.Request) bool {
 	p := strings.ToLower(r.URL.Path)
 
 	return strings.HasSuffix(p, metricsSuffix) || strings.HasSuffix(p, metricDefsSuffix) || strings.HasSuffix(p, metricNSSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *MetricsHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "metrics", "metricDefinitions", "metricNamespaces")
 }
 
 func (h *MetricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

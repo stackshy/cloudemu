@@ -36,6 +36,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/cosmossql"
@@ -358,10 +359,15 @@ func isCosmosAuth(auth string) bool {
 		strings.HasPrefix(auth, "type=aad&")
 }
 
-// Matches returns true for the Cosmos data plane URLs we serve: the account
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for the Cosmos data plane URLs we serve: the account
 // root probe (GET / or GET /{account}), the /dbs/... resource tree, and the
 // /offers throughput resource, each optionally under a /{account} prefix.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	// A storage account host is never a Cosmos request, so a blob container
 	// named "dbs" stays with the storage handlers.
 	if azurearm.IsStorageHost(r.Host) {
@@ -390,9 +396,25 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
+	return isServedPath(rest)
+}
+
+// isServedPath reports whether rest, the path after any account prefix, is
+// the account root, the /dbs tree or the /offers resource.
+func isServedPath(rest string) bool {
 	return rest == "/" || rest == "/dbs" || strings.HasPrefix(rest, "/dbs/") ||
 		rest == offersPath || strings.HasPrefix(rest, offersPathPrefix)
 }
+
+// Routes declares the Cosmos DB data plane. A path's first segment is an
+// account or a resource name depending on the accounts that exist, which
+// shows only in stored state, so the data plane is a group the router asks.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{Service: armProvider, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims}}
+}
+
+// dataPlaneGroup is the route group of the Cosmos DB data plane.
+const dataPlaneGroup = "azure-cosmos-data-plane"
 
 // ServeHTTP routes the request based on URL path shape, after peeling off the
 // optional /{account} prefix that scopes the data plane to one account.

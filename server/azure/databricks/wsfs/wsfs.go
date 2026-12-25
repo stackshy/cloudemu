@@ -20,6 +20,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const wsfsMaxBodyBytes = 11 << 20
@@ -61,14 +63,26 @@ func New() *Handler {
 	return h
 }
 
-// Matches claims /api/{ver}/workspace/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/workspace/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := wsfsSplit(r.URL.Path)
 	if len(parts) < minPathSegs || parts[0] != "api" {
 		return false
 	}
 
 	return parts[2] == "workspace"
+}
+
+// Routes declares the Workspace API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/workspace/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by the action segment.

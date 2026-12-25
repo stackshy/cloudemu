@@ -26,6 +26,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -257,13 +258,25 @@ func actionKind(action string) routeKind {
 	return kindNone
 }
 
-// Matches claims resource-group requests and the delete operation-result poll.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts resource-group requests and the delete operation-result poll.
 // A path that continues into /providers/... is a resource inside the group (and
 // a .../resources path is the generic resources list); both belong elsewhere.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	kind, _, _ := parse(r.URL.Path)
 
 	return kind != kindNone
+}
+
+// Routes declares the resource group paths. Their keywords compare
+// case-insensitively, so the route is a shape the router tries in declared
+// order.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

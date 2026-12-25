@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -68,9 +69,14 @@ func NewKeys(s secretsdriver.Secrets) *KeysHandler {
 	return &KeysHandler{kv: kv}
 }
 
-// Matches claims /keys and /deletedkeys data-plane requests. Disjoint from ARM
+// Matches reports whether the handler serves r.
+func (h *KeysHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /keys and /deletedkeys data-plane requests. Disjoint from ARM
 // (/subscriptions/…) and from the secrets surface (/secrets, /deletedsecrets).
-func (*KeysHandler) Matches(r *http.Request) bool {
+func (*KeysHandler) claims(r *http.Request) bool {
 	_, p, ok := vaultScope(r)
 	if !ok {
 		return false
@@ -78,6 +84,12 @@ func (*KeysHandler) Matches(r *http.Request) bool {
 
 	return p == keysPrefix || strings.HasPrefix(p, keysPrefix+"/") ||
 		p == deletedKeysPrefix || strings.HasPrefix(p, deletedKeysPrefix+"/")
+}
+
+// Routes declares the key collections on a vault host and, on the bare host, under
+// the vault name.
+func (h *KeysHandler) Routes() []server.Route {
+	return vaultRoutes(h.claims, keysPrefix, deletedKeysPrefix)
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then

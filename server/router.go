@@ -58,8 +58,10 @@ type entry struct {
 	tier    int
 	tmpl    template
 	hasTmpl bool
-	rank    rank
-	order   int
+	// armTypes are the segments of Match.ARM.Type, outermost first.
+	armTypes []string
+	rank     rank
+	order    int
 	// members are the routes of the group this entry leads, in declared
 	// order, itself first. Only the lead sits in a tier.
 	members []*entry
@@ -243,6 +245,10 @@ func newEntry(r *Route, h Handler, order int) (*entry, error) {
 		e.hasTmpl = true
 	}
 
+	if r.Match.ARM != nil && r.Match.ARM.Type != "" {
+		e.armTypes = strings.Split(r.Match.ARM.Type, "/")
+	}
+
 	e.route.Match.Hosts = lowerAll(r.Match.Hosts)
 	e.rank = rankOf(e)
 
@@ -296,15 +302,29 @@ func validRoute(r *Route) error {
 		return fmt.Errorf("%w: route %s names no service", ErrBadRoute, m.describe())
 	case m.Template != "" && m.PathPrefix != "":
 		return fmt.Errorf("%w: %s sets both a template and a path prefix", ErrBadRoute, r.Service)
-	case m.ARM != nil && m.ARM.Namespace == "":
-		return fmt.Errorf("%w: %s ARM type names no namespace", ErrBadRoute, r.Service)
 	case r.Catchall && r.Owns == nil:
 		return fmt.Errorf("%w: %s catch-all has no Owns", ErrBadRoute, r.Service)
 	case r.Probe != nil && r.Group == "":
 		return fmt.Errorf("%w: %s route has a probe but no group", ErrBadRoute, r.Service)
+	case m.ARM != nil:
+		return validARMType(r.Service, m.ARM)
 	default:
 		return nil
 	}
+}
+
+// validARMType rejects an ARM key without a namespace or with an empty type
+// segment.
+func validARMType(service string, a *ARMType) error {
+	if a.Namespace == "" {
+		return fmt.Errorf("%w: %s ARM type names no namespace", ErrBadRoute, service)
+	}
+
+	if a.Type != "" && slices.Contains(strings.Split(a.Type, "/"), "") {
+		return fmt.Errorf("%w: %s ARM type %q has an empty segment", ErrBadRoute, service, a.Type)
+	}
+
+	return nil
 }
 
 // firstSegment returns the literal first path segment every request the
@@ -404,7 +424,7 @@ func (e *entry) awsKeysMatch(k *requestKeys) bool {
 func (e *entry) pathMatches(k *requestKeys) bool {
 	m := &e.route.Match
 
-	if m.ARM != nil && !armMatches(m.ARM, k.segs) {
+	if m.ARM != nil && !armMatches(m.ARM.Namespace, e.armTypes, k.segs) {
 		return false
 	}
 
@@ -523,18 +543,28 @@ func queryMatches(want map[string]string, q url.Values) bool {
 }
 
 // armMatches compares the innermost /providers/{namespace}/{type} pair of
-// the path with a.
-func armMatches(a *ARMType, segs []string) bool {
+// the path with namespace and types: each type segment follows the name of
+// the one before it.
+func armMatches(namespace string, types, segs []string) bool {
 	for i := len(segs) - 2; i >= 0; i-- {
 		if !strings.EqualFold(segs[i], "providers") {
 			continue
 		}
 
-		if !strings.EqualFold(segs[i+1], a.Namespace) {
+		if !strings.EqualFold(segs[i+1], namespace) {
 			return false
 		}
 
-		return a.Type == "" || (i+2 < len(segs) && strings.EqualFold(segs[i+2], a.Type))
+		at := i + 2
+		for _, t := range types {
+			if at >= len(segs) || !strings.EqualFold(segs[at], t) {
+				return false
+			}
+
+			at += 2
+		}
+
+		return true
 	}
 
 	return false

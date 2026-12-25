@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -56,12 +57,22 @@ func (h *DiagnosticSettingsHandler) MoveTree(mv scope.Move) {
 	h.store.MoveDiagnostics(mv)
 }
 
-// Matches claims any path whose (lowercased) form carries the
+// Matches reports whether the handler serves r.
+func (h *DiagnosticSettingsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts any path whose (lowercased) form carries the
 // diagnosticSettings or diagnosticSettingsCategories segment.
-func (*DiagnosticSettingsHandler) Matches(r *http.Request) bool {
+func (*DiagnosticSettingsHandler) claims(r *http.Request) bool {
 	p := strings.ToLower(r.URL.Path)
 
 	return strings.Contains(p, diagSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *DiagnosticSettingsHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "diagnosticSettings", "diagnosticSettingsCategories")
 }
 
 // splitPath returns the target resource URI and the (possibly empty) name

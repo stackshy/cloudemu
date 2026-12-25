@@ -37,6 +37,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -113,17 +114,27 @@ func isZonesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeZones)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/dnsZones. Disjoint from
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM URLs targeting Microsoft.Network/dnsZones. Disjoint from
 // the network handler (virtualNetworks / networkSecurityGroups / locations) on
 // the same provider, so registration order between them is unconstrained.
 // Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && isZonesType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeZones)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

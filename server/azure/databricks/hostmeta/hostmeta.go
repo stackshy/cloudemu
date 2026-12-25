@@ -12,6 +12,8 @@ package hostmeta
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 // metadataPath is the discovery endpoint the SDK fetches at {host}/...
@@ -33,9 +35,21 @@ type Handler struct{}
 // New returns a host-metadata handler.
 func New() *Handler { return &Handler{} }
 
-// Matches claims GET /.well-known/databricks-config.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts GET /.well-known/databricks-config.
+func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.URL.Path == metadataPath
+}
+
+// Routes declares the host metadata document.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
+	}}
 }
 
 // metadata mirrors the fields databricks-sdk-go reads from the discovery

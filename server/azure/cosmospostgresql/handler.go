@@ -16,6 +16,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 )
@@ -51,10 +52,15 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup strin
 	return errors.Join(errs...)
 }
 
-// Matches claims ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths, the
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths, the
 // subscription-scoped checkNameAvailability path, and the
 // locations/operationStatuses paths its long-running actions poll.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -72,6 +78,11 @@ func (*Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, resourceCheckName, resourceLocations+"/"+subOperationStatuses)
 }
 
 // ServeHTTP routes the request based on path shape and method.

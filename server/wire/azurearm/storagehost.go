@@ -1,15 +1,22 @@
 package azurearm
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 )
 
 // Storage service labels of an {account}.{service}.{suffix} host.
 const (
+	StorageServiceBlob  = "blob"
 	StorageServiceQueue = "queue"
 	StorageServiceTable = "table"
 )
+
+// StorageBareHostGroup is the route group of the storage services on a host
+// that names no service: Table and Queue claim the shapes they serve, reading
+// which accounts exist, and Blob takes the rest.
+const StorageBareHostGroup = "azure-storage-bare-host"
 
 // restype values of the account-level storage service operations.
 const (
@@ -88,6 +95,56 @@ func IsStorageServiceOp(q url.Values) bool {
 	switch q.Get("restype") {
 	case restypeService, restypeAccount:
 		return true
+	}
+
+	return false
+}
+
+// StorageHostPatterns returns the router host patterns of one storage
+// service: {account}.{service}.{suffix} in every cloud.
+func StorageHostPatterns(service string) []string {
+	hosts := make([]string, len(storageSuffixes))
+	for i, suffix := range storageSuffixes {
+		hosts[i] = "*." + service + suffix
+	}
+
+	return hosts
+}
+
+// OffStorageHost reports whether r is addressed to a host that is not a
+// storage account endpoint.
+func OffStorageHost(r *http.Request) bool {
+	return !IsStorageHost(r.Host)
+}
+
+// OutsideSubscriptions reports whether r's path is outside the
+// /subscriptions/ tree of Resource Manager.
+func OutsideSubscriptions(r *http.Request) bool {
+	return !strings.HasPrefix(r.URL.Path, "/subscriptions/")
+}
+
+// serviceZones are the DNS zones of Azure's service endpoints in the public,
+// China and US Gov clouds: storage, Key Vault, Managed HSM, Cosmos DB,
+// Service Bus, Event Grid, Search, Resource Manager, Container Registry,
+// App Configuration and Databricks.
+//
+//nolint:gochecknoglobals // read-only lookup table, not mutable state
+var serviceZones = []string{
+	".windows.net", ".azure.net", ".azure.com", ".azure.cn", ".azure.us",
+	".chinacloudapi.cn", ".usgovcloudapi.net",
+	".azurecr.io", ".azurecr.cn", ".azurecr.us", ".azconfig.io", ".azuredatabricks.net",
+}
+
+// IsServiceHost reports whether host, matched case-insensitively and without
+// a port, is the endpoint of an Azure service. Only that service answers
+// there, so a fallback route never claims it.
+func IsServiceHost(host string) bool {
+	host, _, _ = strings.Cut(strings.ToLower(host), ":")
+
+	for _, zone := range serviceZones {
+		if strings.HasSuffix(host, zone) {
+			return true
+		}
 	}
 
 	return false

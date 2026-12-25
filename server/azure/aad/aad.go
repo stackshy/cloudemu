@@ -22,11 +22,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"path"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 // metadataPath is the ARM environment-discovery path azurerm fetches from the
 // host given in ARM_METADATA_HOSTNAME / metadata_host.
 const metadataPath = "/metadata/endpoints"
+
+// entraService names the Microsoft Entra ID endpoints in routes.
+const entraService = "Microsoft.Entra"
 
 // contentTypeJSON is the response content type for both endpoints.
 const contentTypeJSON = "application/json"
@@ -58,13 +63,25 @@ func NewMetadata() *MetadataHandler {
 	return &MetadataHandler{}
 }
 
-// Matches claims GET /metadata/endpoints. The path is cleaned first because
+// Matches reports whether the handler serves r.
+func (h *MetadataHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts GET /metadata/endpoints. The path is cleaned first because
 // go-azure-sdk's metadata client sometimes joins its base and path into a
 // doubled leading slash (//metadata/endpoints); path.Clean collapses that to the
 // canonical form so the discovery request is served on the first try instead of
 // forcing the SDK to retry a 501.
-func (*MetadataHandler) Matches(r *http.Request) bool {
+func (*MetadataHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && path.Clean(r.URL.Path) == metadataPath
+}
+
+// Routes declares the cloud metadata document.
+func (h *MetadataHandler) Routes() []server.Route {
+	return []server.Route{{
+		Service: entraService, Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP writes the environment-discovery document, self-referential to the

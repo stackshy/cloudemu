@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const maxBodyBytes = 1 << 20
@@ -61,11 +63,23 @@ func New() *Handler {
 	}
 }
 
-// Matches claims /api/{ver}/git-credentials[/...] paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /api/{ver}/git-credentials[/...] paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) >= minResourceSegs && parts[0] == "api" && parts[2] == resourceSegment
+}
+
+// Routes declares the Git credentials API.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{{
+		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resourceSegment + "/**"}, Owns: h.claims,
+	}}
 }
 
 // ServeHTTP routes by HTTP method and the presence of a {credential_id} segment.

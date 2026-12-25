@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -163,14 +164,24 @@ func moreSpecific(a, b lockprov.Lock) bool {
 	return a.Name < b.Name
 }
 
-// Matches claims any path carrying the /providers/Microsoft.Authorization/locks
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts any path carrying the /providers/Microsoft.Authorization/locks
 // segment (case-insensitive), whether a collection URL or a named lock. It does
 // not claim sibling Microsoft.Authorization resources such as roleAssignments or
 // roleDefinitions; those keep their own handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, _, ok := parseLockPath(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.Authorization", h.claims, "locks")
 }
 
 // ServeHTTP routes by whether the URL names a lock (CRUD) or is a collection
