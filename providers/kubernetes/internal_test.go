@@ -5,6 +5,7 @@
 package kubernetes
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,6 +24,7 @@ import (
 
 // clusterHandler serves /k8s/<uid>/... the way server/kubernetes does once
 // it has found the cluster: the cluster sees the path without the prefix.
+// The generic registry verbs go to the engine, so tests call Do for them.
 // Tests in this package cannot import server/kubernetes, which imports it.
 func clusterHandler(api *APIServer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +38,9 @@ func clusterHandler(api *APIServer) http.Handler {
 		}
 
 		r.URL.Path = "/" + rest
-		state.ServeHTTP(w, r)
+		if !state.Serve(w, r) {
+			http.Error(w, "generic registry verb: call APIServer.Do", http.StatusNotImplemented)
+		}
 	})
 }
 
@@ -281,7 +285,12 @@ func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	post("/buildconfigs", `{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`)
+	if _, err := api.Do(context.Background(), uid, Request{
+		Verb: VerbCreate, Group: apiGroupOSBuild, Version: "v1", Resource: "buildconfigs", Namespace: "default",
+		Body: []byte(`{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`),
+	}); err != nil {
+		t.Fatalf("create buildconfig: %v", err)
+	}
 
 	sub := cs.reg.getStore(apiGroupOSBuild, "v1", "buildconfigs").watch.subscribe("default")
 

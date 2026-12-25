@@ -1,0 +1,207 @@
+package kubernetes
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+// Verbs of an engine request, as the apiserver names them.
+const (
+	VerbGet              = "get"
+	VerbList             = "list"
+	VerbCreate           = "create"
+	VerbUpdate           = "update"
+	VerbPatch            = "patch"
+	VerbDelete           = "delete"
+	VerbDeleteCollection = "deletecollection"
+)
+
+// Request is one call on the Kubernetes API. A method with no verb travels
+// as its lowercase name, so the 405 the engine answers can name it.
+type Request struct {
+	Verb                                                   string
+	Group, Version, Resource, Subresource, Namespace, Name string
+	Options                                                Options
+	// PatchType is the media type of a patch body.
+	PatchType string
+	// Body is the object or patch, JSON or a Kubernetes protobuf frame.
+	Body []byte
+}
+
+// Options are the query and body options a request states.
+type Options struct {
+	// DryRun is the dryRun values; "All" is the only one the apiserver accepts.
+	DryRun       []string
+	FieldManager string
+	Force        bool
+	// UserAgent names the manager of an update that states no FieldManager,
+	// as the apiserver derives it from the client binary.
+	UserAgent string
+	// Delete holds the DeleteOptions of a delete or deletecollection.
+	Delete        metav1.DeleteOptions
+	LabelSelector string
+	FieldSelector string
+	Limit         int
+	Continue      string
+	// Accept and IncludeObject ask for a meta.k8s.io Table. The engine renders
+	// the Table until the presentation moves to the server.
+	Accept        string
+	IncludeObject string
+}
+
+// Result is the answer to a request: a typed object, an unstructured object
+// or list, a Table or a Scale. Created marks a new object.
+type Result struct {
+	Object  any
+	Created bool
+}
+
+// StatusDetails are the details of an engine error, the apiserver's own
+// metav1.StatusDetails: the object, its group and kind, and the field causes.
+type StatusDetails = metav1.StatusDetails
+
+// Cause is one field-level cause of an engine error.
+type Cause = metav1.StatusCause
+
+// Do runs one request against a cluster. Errors are *cerrors.Error with the
+// apiserver's StatusReason as Reason and StatusDetails as Details.
+//
+//nolint:gocritic // hugeParam: the engine API takes a request by value, so a caller's stays its own.
+func (a *APIServer) Do(_ context.Context, cluster string, req Request) (*Result, error) {
+	s := a.Lookup(cluster)
+	if s == nil {
+		return nil, notFound("k8s api: unknown cluster " + cluster)
+	}
+
+	return s.do(&req)
+}
+
+// do serves the generic registry verbs. Deletions whose grace period ran
+// out, or whose dependents are gone, complete before the request reads and
+// after it writes.
+func (s *ClusterState) do(req *Request) (*Result, error) {
+	s.settleVersion()
+
+	if err := validateWriteDryRun(req.Verb, req.Options.DryRun); err != nil {
+		return nil, err
+	}
+
+	s.settle()
+
+	if req.Verb != VerbGet && req.Verb != VerbList {
+		defer s.settle()
+	}
+
+	st := s.reg.getStore(req.Group, req.Version, req.Resource)
+	if st == nil {
+		return nil, notFound("k8s api: resource not implemented: " + req.Resource)
+	}
+
+	if req.Verb == VerbDelete || req.Verb == VerbDeleteCollection {
+		if err := validateDeleteOptions(&req.Options.Delete); err != nil {
+			return nil, err
+		}
+	}
+
+	return s.doRegistry(st, req)
+}
+
+// route is the request's resource path.
+func (r *Request) route() *Route {
+	return &Route{
+		APIGroup: r.Group, APIVersion: r.Version, Namespace: r.Namespace,
+		Resource: r.Resource, Name: r.Name, Subresource: r.Subresource,
+	}
+}
+
+// dryRun reports a server-side dry run, stated in the query or, for a
+// delete, in its DeleteOptions.
+func (r *Request) dryRun() bool {
+	return dryRunAll(r.Options.DryRun) || slices.Contains(r.Options.Delete.DryRun, metav1.DryRunAll)
+}
+
+// method is the HTTP method a verb arrives as, for the messages that name it.
+func (r *Request) method() string {
+	switch r.Verb {
+	case VerbGet, VerbList:
+		return "GET"
+	case VerbCreate:
+		return "POST"
+	case VerbUpdate:
+		return "PUT"
+	case VerbPatch:
+		return "PATCH"
+	case VerbDelete, VerbDeleteCollection:
+		return "DELETE"
+	default:
+		return strings.ToUpper(r.Verb)
+	}
+}
+
+// statusError is the engine error for an apiserver Status.
+func statusError(st *metav1.Status) error {
+	e := &cerrors.Error{Code: codeOfStatus(st.Code), Reason: string(st.Reason), Message: st.Message}
+	if st.Details != nil {
+		e.Details = *st.Details
+	}
+
+	return e
+}
+
+// codeOfStatus is the cloudemu code the Kubernetes error table maps back to
+// an HTTP status.
+func codeOfStatus(status int32) cerrors.Code {
+	switch status {
+	case 400, 405, 410, 422: //nolint:mnd // HTTP statuses the reason picks.
+		return cerrors.InvalidArgument
+	case 401: //nolint:mnd // HTTP status.
+		return cerrors.Unauthenticated
+	case 403: //nolint:mnd // HTTP status.
+		return cerrors.PermissionDenied
+	case 404: //nolint:mnd // HTTP status.
+		return cerrors.NotFound
+	case 409: //nolint:mnd // HTTP status.
+		return cerrors.FailedPrecondition
+	case 429: //nolint:mnd // HTTP status.
+		return cerrors.Throttled
+	case 503: //nolint:mnd // HTTP status.
+		return cerrors.Unavailable
+	default:
+		return cerrors.Internal
+	}
+}
+
+func notFound(msg string) error {
+	return cerrors.NewReason(cerrors.NotFound, string(metav1.StatusReasonNotFound), msg)
+}
+
+func alreadyExists(msg string) error {
+	return cerrors.NewReason(cerrors.AlreadyExists, string(metav1.StatusReasonAlreadyExists), msg)
+}
+
+func badRequest(msg string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonBadRequest), msg)
+}
+
+func methodNotAllowed(msg string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonMethodNotAllowed), msg)
+}
+
+func conflict(msg string) error {
+	return cerrors.NewReason(cerrors.FailedPrecondition, string(metav1.StatusReasonConflict), msg)
+}
+
+func expired(msg string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonExpired), msg)
+}
+
+// invalid is the 422 the apiserver answers when validation fails.
+func invalid(kind, name, msg string, causes []Cause) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonInvalid), msg).
+		WithDetails(StatusDetails{Kind: kind, Name: name, Causes: causes})
+}

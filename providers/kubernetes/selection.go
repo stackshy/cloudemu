@@ -162,12 +162,18 @@ type selection struct {
 func (s *ClusterState) parseSelection(r *http.Request) (selection, error) {
 	q := r.URL.Query()
 
-	labelSel, err := labels.Parse(q.Get("labelSelector"))
+	return s.selectionFor(q.Get("labelSelector"), q.Get("fieldSelector"), parseRoute(r.URL.Path))
+}
+
+// selectionFor parses a label and a field selector for the kind at route
+// (nil for none).
+func (s *ClusterState) selectionFor(labelSelector, fieldSelector string, route *Route) (selection, error) {
+	labelSel, err := labels.Parse(labelSelector)
 	if err != nil {
 		return selection{}, err
 	}
 
-	fieldSel, err := fields.ParseSelector(q.Get("fieldSelector"))
+	fieldSel, err := fields.ParseSelector(fieldSelector)
 	if err != nil {
 		return selection{}, err
 	}
@@ -179,7 +185,7 @@ func (s *ClusterState) parseSelection(r *http.Request) (selection, error) {
 	}
 
 	rules := kindRules(schema.GroupResource{})
-	if route := parseRoute(r.URL.Path); route != nil {
+	if route != nil {
 		rules = s.fieldRules(route)
 	}
 

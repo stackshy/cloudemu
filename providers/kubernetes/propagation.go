@@ -44,7 +44,13 @@ func propagationFor(opts *metav1.DeleteOptions, group, kind string, finalizers [
 // Callers hold s.mu.
 func (s *ClusterState) applyPropagationLocked(r *http.Request, group, kind string, obj metav1.Object) {
 	opts := deleteOptionsFrom(r)
-	policy := propagationFor(&opts, group, kind, obj.GetFinalizers())
+	s.propagateLocked(&opts, group, kind, obj)
+}
+
+// propagateLocked is applyPropagationLocked for the engine's DeleteOptions.
+// Callers hold s.mu.
+func (s *ClusterState) propagateLocked(opts *metav1.DeleteOptions, group, kind string, obj metav1.Object) {
+	policy := propagationFor(opts, group, kind, obj.GetFinalizers())
 	finalizers := slices.DeleteFunc(slices.Clone(obj.GetFinalizers()), isGCFinalizer)
 
 	switch policy {
@@ -298,9 +304,19 @@ func (s *ClusterState) finishForeground() bool {
 // name in the meantime is left alone.
 func (s *ClusterState) deleteReleasedOwner(owner *releasedOwner) {
 	background := metav1.DeletePropagationBackground
-	ctx := context.WithValue(context.Background(), deleteOptionsKey{}, metav1.DeleteOptions{
-		PropagationPolicy: &background, Preconditions: &metav1.Preconditions{UID: &owner.uid},
-	})
+	opts := metav1.DeleteOptions{PropagationPolicy: &background, Preconditions: &metav1.Preconditions{UID: &owner.uid}}
+
+	if st := s.reg.lookup(&owner.route); st != nil && s.typedHandler(owner.route.Resource) == nil {
+		route := &owner.route
+		_, _ = s.doRegistry(st, &Request{
+			Verb: VerbDelete, Group: route.APIGroup, Version: route.APIVersion, Resource: route.Resource,
+			Namespace: route.Namespace, Name: route.Name, Options: Options{Delete: opts},
+		})
+
+		return
+	}
+
+	ctx := WithDeleteOptions(context.Background(), &opts, nil)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "/", http.NoBody)
 	if err != nil {

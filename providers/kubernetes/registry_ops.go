@@ -1,14 +1,9 @@
 package kubernetes
 
 import (
-	"net/http"
-	"strings"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // reapRegistryObjectLocked deletes one registry object with the same
@@ -42,104 +37,110 @@ func ownedBy(refs []metav1.OwnerReference, owner types.UID) bool {
 
 // registrySubresource serves the /status and /scale subresources for a
 // registry-backed kind that declares them.
-func (s *ClusterState) registrySubresource(w http.ResponseWriter, r *http.Request, route *Route, st *registryStore) {
-	switch route.Subresource {
+func (s *ClusterState) registrySubresource(st *registryStore, req *Request) (*Result, error) {
+	switch req.Subresource {
 	case subresourceStatus:
 		if !st.def.hasStatus {
-			k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" has no status subresource")
-
-			return
+			return nil, notFound("k8s api: " + st.def.kind + " has no status subresource")
 		}
 
-		s.registryStatus(w, r, st, route.Namespace, route.Name)
+		return s.registryStatus(st, req)
 	case subresourceScale:
 		if !st.def.hasScale {
-			k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" has no scale subresource")
-
-			return
+			return nil, notFound("k8s api: " + st.def.kind + " has no scale subresource")
 		}
 
-		s.registryScale(w, r, st, route.Namespace, route.Name)
+		return s.registryScale(st, req)
 	default:
-		k8sstatus.WriteNotFound(w, "k8s api: subresource not implemented: "+route.Subresource)
+		return nil, notFound("k8s api: subresource not implemented: " + req.Subresource)
 	}
 }
 
-func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
+// lockedItem takes s.mu and returns the named object, or 404 with the lock
+// released. On success the caller releases s.mu.
+func (s *ClusterState) lockedItem(st *registryStore, req *Request) (*unstructured.Unstructured, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
-	cur, ok := st.items[objKey(namespace, name)]
+	cur, ok := st.items[objKey(req.Namespace, req.Name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+		s.mu.Unlock()
 
-		return
+		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(req.Namespace, req.Name))
 	}
 
-	if isDryRun(r) && r.Method != http.MethodGet {
-		s.dryRunSubresourceLocked(w, r, cur)
-
-		return
-	}
-
-	switch r.Method {
-	case http.MethodGet:
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(cur))
-	case http.MethodPut:
-		in := &unstructured.Unstructured{}
-		if !readJSON(w, r, in) {
-			return
-		}
-
-		if rejectURLMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
-			return
-		}
-		// Only the status stanza is persisted through /status.
-		status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
-		_ = unstructured.SetNestedField(cur.Object, status, "status")
-		s.stampRegistryRVLocked(cur)
-		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(cur))
-	case http.MethodPatch:
-		patched, pok := s.applyUnstructuredPatch(w, r, cur)
-		if !pok {
-			return
-		}
-		// Keep spec/metadata from cur; only status moves through this endpoint.
-		status, _, _ := unstructured.NestedFieldCopy(patched.Object, "status")
-		_ = unstructured.SetNestedField(cur.Object, status, "status")
-		s.stampRegistryRVLocked(cur)
-		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(cur))
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: status subresource: method not allowed: "+r.Method)
-	}
+	return cur, nil
 }
 
-func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
-	s.mu.Lock()
+func (s *ClusterState) registryStatus(st *registryStore, req *Request) (*Result, error) {
+	cur, err := s.lockedItem(st, req)
+	if err != nil {
+		return nil, err
+	}
 	defer s.mu.Unlock()
 
-	cur, ok := st.items[objKey(namespace, name)]
-	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
-
-		return
+	if req.dryRun() && req.Verb != VerbGet {
+		return dryRunSubresource(req, cur)
 	}
 
-	if isDryRun(r) && r.Method != http.MethodGet {
-		s.dryRunSubresourceLocked(w, r, cur)
+	var in *unstructured.Unstructured
 
-		return
+	switch req.Verb {
+	case VerbGet:
+		return &Result{Object: st.present(cur)}, nil
+	case VerbUpdate:
+		if in, err = statusUpdate(req); err != nil {
+			return nil, err
+		}
+	case VerbPatch:
+		if in, err = applyUnstructuredPatch(req, cur); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, methodNotAllowed("k8s api: status subresource: method not allowed: " + req.method())
 	}
 
-	switch r.Method {
-	case http.MethodGet:
-		k8sstatus.WriteJSON(w, http.StatusOK, scaleFor(cur))
-	case http.MethodPut, http.MethodPatch:
-		replicas, perr := s.scaleReplicasFromRequest(w, r, cur)
-		if perr {
-			return
+	// Only the status stanza moves through /status; spec and metadata stay.
+	status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
+	_ = unstructured.SetNestedField(cur.Object, status, "status")
+	s.stampRegistryRVLocked(cur)
+	st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
+
+	return &Result{Object: st.present(cur)}, nil
+}
+
+// statusUpdate decodes the object a PUT to /status carries, whose name and
+// namespace must be the URL's.
+func statusUpdate(req *Request) (*unstructured.Unstructured, error) {
+	in := &unstructured.Unstructured{}
+	if err := DecodeObject(req.Body, in); err != nil {
+		return nil, err
+	}
+
+	if err := urlMismatch(in.GetName(), in.GetNamespace(), req.Name, req.Namespace); err != nil {
+		return nil, err
+	}
+
+	return in, nil
+}
+
+func (s *ClusterState) registryScale(st *registryStore, req *Request) (*Result, error) {
+	cur, err := s.lockedItem(st, req)
+	if err != nil {
+		return nil, err
+	}
+	defer s.mu.Unlock()
+
+	if req.dryRun() && req.Verb != VerbGet {
+		return dryRunSubresource(req, cur)
+	}
+
+	switch req.Verb {
+	case VerbGet:
+		return &Result{Object: scaleFor(cur)}, nil
+	case VerbUpdate, VerbPatch:
+		replicas, err := scaleReplicas(req, cur)
+		if err != nil {
+			return nil, err
 		}
 
 		prev, _, _ := unstructured.NestedInt64(cur.Object, "spec", "replicas")
@@ -156,9 +157,10 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 		s.reconcileRegistryLocked(st, cur)
 
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, scaleFor(cur))
+
+		return &Result{Object: scaleFor(cur)}, nil
 	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: scale subresource: method not allowed: "+r.Method)
+		return nil, methodNotAllowed("k8s api: scale subresource: method not allowed: " + req.method())
 	}
 }
 
@@ -184,34 +186,32 @@ func scaleFor(obj *unstructured.Unstructured) *unstructured.Unstructured {
 	return scale
 }
 
-// scaleReplicasFromRequest reads the desired replica count from a PUT (a full
-// Scale object) or a PATCH (merged onto the current Scale). The bool return is
-// true when a wire error was already written and the caller must early-return.
-func (s *ClusterState) scaleReplicasFromRequest(w http.ResponseWriter, r *http.Request, cur *unstructured.Unstructured) (int64, bool) {
-	if r.Method == http.MethodPut {
+// scaleReplicas reads the desired replica count from an update (a full Scale
+// object) or a patch (merged onto the current Scale).
+func scaleReplicas(req *Request, cur *unstructured.Unstructured) (int64, error) {
+	if req.Verb == VerbUpdate {
 		in := &unstructured.Unstructured{}
-		if !readJSON(w, r, in) {
-			return 0, true
+		if err := DecodeObject(req.Body, in); err != nil {
+			return 0, err
 		}
 
-		if rejectURLMismatch(w, in.GetName(), in.GetNamespace(), cur.GetName(), cur.GetNamespace()) {
-			return 0, true
+		if err := urlMismatch(in.GetName(), in.GetNamespace(), cur.GetName(), cur.GetNamespace()); err != nil {
+			return 0, err
 		}
 
 		replicas, _, _ := unstructured.NestedInt64(in.Object, "spec", "replicas")
 
-		return replicas, false
+		return replicas, nil
 	}
 
-	// PATCH: merge the body onto the current Scale, then read replicas.
-	merged, ok := s.applyUnstructuredPatch(w, r, scaleFor(cur))
-	if !ok {
-		return 0, true
+	merged, err := applyUnstructuredPatch(req, scaleFor(cur))
+	if err != nil {
+		return 0, err
 	}
 
 	replicas, _, _ := unstructured.NestedInt64(merged.Object, "spec", "replicas")
 
-	return replicas, false
+	return replicas, nil
 }
 
 // reconcileRegistryLocked runs the kind's controller, which creates nothing
@@ -222,40 +222,41 @@ func (s *ClusterState) reconcileRegistryLocked(st *registryStore, obj *unstructu
 	}
 }
 
-// dryRunSubresourceLocked answers a dry-run write to /status or /scale with
-// the result on a copy, persisting nothing. Callers hold s.mu.
-func (s *ClusterState) dryRunSubresourceLocked(w http.ResponseWriter, r *http.Request, cur *unstructured.Unstructured) {
+// dryRunSubresource answers a dry-run write to /status or /scale with the
+// result on a copy, persisting nothing. Callers hold s.mu.
+func dryRunSubresource(req *Request, cur *unstructured.Unstructured) (*Result, error) {
 	out := cur.DeepCopy()
 
-	if r.Method != http.MethodPut && r.Method != http.MethodPatch {
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: subresource: method not allowed: "+r.Method)
-
-		return
+	if req.Verb != VerbUpdate && req.Verb != VerbPatch {
+		return nil, methodNotAllowed("k8s api: subresource: method not allowed: " + req.method())
 	}
 
-	if strings.HasSuffix(r.URL.Path, "/"+subresourceScale) {
-		replicas, failed := s.scaleReplicasFromRequest(w, r, out)
-		if !failed {
-			_ = unstructured.SetNestedField(out.Object, replicas, "spec", "replicas")
-			k8sstatus.WriteJSON(w, http.StatusOK, scaleFor(out))
+	if req.Subresource == subresourceScale {
+		replicas, err := scaleReplicas(req, out)
+		if err != nil {
+			return nil, err
 		}
 
-		return
+		_ = unstructured.SetNestedField(out.Object, replicas, "spec", "replicas")
+
+		return &Result{Object: scaleFor(out)}, nil
 	}
 
 	in := &unstructured.Unstructured{}
-	if r.Method == http.MethodPut {
-		if !readJSON(w, r, in) {
-			return
+
+	if req.Verb == VerbUpdate {
+		if err := DecodeObject(req.Body, in); err != nil {
+			return nil, err
 		}
 	} else {
-		var ok bool
-		if in, ok = s.applyUnstructuredPatch(w, r, out); !ok {
-			return
+		var err error
+		if in, err = applyUnstructuredPatch(req, out); err != nil {
+			return nil, err
 		}
 	}
 
 	status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
 	_ = unstructured.SetNestedField(out.Object, status, "status")
-	k8sstatus.WriteJSON(w, http.StatusOK, out)
+
+	return &Result{Object: out}, nil
 }

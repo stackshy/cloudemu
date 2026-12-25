@@ -2,14 +2,10 @@ package kubernetes
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Patch content types kubectl and client-go send. JSON-merge-patch (RFC 7396)
@@ -24,97 +20,70 @@ const (
 	contentTypeApplyPatch     = "application/apply-patch+yaml"
 )
 
-// applyJSONPatch reads a patch body of the request's content type, applies it
-// to current, and returns a freshly-decoded T containing the result. The
-// stored object is never mutated; callers swap the returned value into their
-// store explicitly.
+// patchTyped applies the request's patch body to current and returns a
+// freshly decoded T holding the result. The stored object is never mutated;
+// callers swap the returned value into their store explicitly.
 //
 // All four patch content types kubectl and client-go use are supported:
 // JSON-merge-patch (RFC 7396), strategic-merge-patch (real strategic merge
 // against T's struct tags, so `kubectl set image` merges the container list by
 // name rather than replacing it), JSONPatch (RFC 6902), and server-side apply
 // (treated as a merge; the mock has no field managers).
-//
-// On any wire-level failure (bad content-type, body read error, patch error,
-// or final unmarshal mismatch), the function writes a metav1.Status-shaped 400
-// response to w and returns (nil, false). Callers must early-return without
-// touching w.
-func applyJSONPatch[T any](w http.ResponseWriter, r *http.Request, current *T) (*T, bool) {
-	patch, err := io.ReadAll(r.Body)
-	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: read patch body: "+err.Error())
-
-		return nil, false
-	}
-
+func patchTyped[T any](req *Request, current *T) (*T, error) {
 	curBytes, err := json.Marshal(current)
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: marshal current object: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: marshal current object: " + err.Error())
 	}
 
-	merged, ok := applyPatchBytes(w, r.Header.Get("Content-Type"), curBytes, patch, current)
-	if !ok {
-		return nil, false
+	merged, err := applyPatchBytes(req.PatchType, curBytes, req.Body, current)
+	if err != nil {
+		return nil, err
 	}
 
 	var patched T
 	if err := json.Unmarshal(merged, &patched); err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode patched object: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: decode patched object: " + err.Error())
 	}
 
-	return &patched, true
+	return &patched, nil
 }
 
 // applyPatchBytes applies patch to curBytes per the given content type,
 // returning the patched JSON. dataStruct is a zero value of the target type,
 // used for strategic-merge's struct-tag-aware list/map merging.
-func applyPatchBytes[T any](w http.ResponseWriter, ct string, curBytes, patch []byte, dataStruct *T) ([]byte, bool) {
+func applyPatchBytes[T any](ct string, curBytes, patch []byte, dataStruct *T) ([]byte, error) {
 	switch ct {
 	case "", contentTypeJSON, contentTypeJSONMergePatch, contentTypeApplyPatch:
 		merged, err := mergePatch(curBytes, patch)
 		if err != nil {
-			k8sstatus.WriteBadRequest(w, "k8s api: apply merge patch: "+err.Error())
-
-			return nil, false
+			return nil, badRequest("k8s api: apply merge patch: " + err.Error())
 		}
 
-		return merged, true
+		return merged, nil
 
 	case contentTypeStrategicMerge:
 		merged, err := strategicpatch.StrategicMergePatch(curBytes, patch, dataStruct)
 		if err != nil {
-			k8sstatus.WriteBadRequest(w, "k8s api: apply strategic-merge patch: "+err.Error())
-
-			return nil, false
+			return nil, badRequest("k8s api: apply strategic-merge patch: " + err.Error())
 		}
 
-		return merged, true
+		return merged, nil
 
 	case contentTypeJSONPatch:
 		p, err := jsonpatch.DecodePatch(patch)
 		if err != nil {
-			k8sstatus.WriteBadRequest(w, "k8s api: decode json patch: "+err.Error())
-
-			return nil, false
+			return nil, badRequest("k8s api: decode json patch: " + err.Error())
 		}
 
 		merged, err := p.Apply(curBytes)
 		if err != nil {
-			k8sstatus.WriteBadRequest(w, "k8s api: apply json patch: "+err.Error())
-
-			return nil, false
+			return nil, badRequest("k8s api: apply json patch: " + err.Error())
 		}
 
-		return merged, true
+		return merged, nil
 
 	default:
-		k8sstatus.WriteBadRequest(w, "k8s api: unsupported patch content-type: "+ct)
-
-		return nil, false
+		return nil, badRequest("k8s api: unsupported patch content-type: " + ct)
 	}
 }
 

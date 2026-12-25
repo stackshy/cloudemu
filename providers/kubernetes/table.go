@@ -58,7 +58,11 @@ const (
 // meta.k8s.io Table (`Accept: application/json;as=Table;v=v1;g=meta.k8s.io`),
 // which kubectl sends for `kubectl get`.
 func wantsTable(r *http.Request) bool {
-	for _, media := range strings.Split(r.Header.Get("Accept"), ",") {
+	return wantsTableMedia(r.Header.Get("Accept"))
+}
+
+func wantsTableMedia(accept string) bool {
+	for _, media := range strings.Split(accept, ",") {
 		if !strings.Contains(media, "as=Table") {
 			continue
 		}
@@ -75,11 +79,15 @@ func wantsTable(r *http.Request) bool {
 // may ride the Accept header params or the query string; default is Object (the
 // full object embedded in each row), matching apiserver defaulting.
 func includeObjectMode(r *http.Request) string {
-	if q := r.URL.Query().Get("includeObject"); q != "" {
-		return q
+	return includeObjectModeOf(r.URL.Query().Get("includeObject"), r.Header.Get("Accept"))
+}
+
+func includeObjectModeOf(query, accept string) string {
+	if query != "" {
+		return query
 	}
 
-	for _, media := range strings.Split(r.Header.Get("Accept"), ",") {
+	for _, media := range strings.Split(accept, ",") {
 		if v := acceptParam(media, "includeObject"); v != "" {
 			return v
 		}
@@ -122,12 +130,24 @@ func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	k8sstatus.WriteJSON(w, http.StatusOK, s.listTable(list, override, includeObjectMode(r)))
+}
+
+// listAsTable is the list, or its Table when the options ask for one.
+func (s *ClusterState) listAsTable(list any, override *tableProjector, opts *Options) any {
+	if !wantsTableMedia(opts.Accept) {
+		return list
+	}
+
+	return s.listTable(list, override, includeObjectModeOf(opts.IncludeObject, opts.Accept))
+}
+
+// listTable renders a list as a Table. A list it cannot convert stays a
+// plain list: never 500 a `kubectl get`.
+func (s *ClusterState) listTable(list any, override *tableProjector, mode string) any {
 	ul, err := asUnstructuredList(list)
 	if err != nil {
-		// Never 500 a `kubectl get`: fall back to the plain list encoding.
-		k8sstatus.WriteJSON(w, http.StatusOK, list)
-
-		return
+		return list
 	}
 
 	kind := strings.TrimSuffix(ul.GetKind(), "List")
@@ -142,8 +162,6 @@ func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Reque
 		ColumnDefinitions: proj.columns,
 	}
 
-	mode := includeObjectMode(r)
-
 	for i := range ul.Items {
 		item := &ul.Items[i]
 		item.SetAPIVersion(ul.GetAPIVersion())
@@ -151,7 +169,7 @@ func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Reque
 		table.Rows = append(table.Rows, s.tableRow(item, proj, mode))
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, table)
+	return table
 }
 
 // writeObject renders a single object, as a one-row Table when the client asks
@@ -167,23 +185,33 @@ func (s *ClusterState) writeObjectWithColumns(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	k8sstatus.WriteJSON(w, http.StatusOK, s.objectTable(obj, override, includeObjectMode(r)))
+}
+
+// objectAsTable is the object, or its one-row Table when the options ask
+// for one.
+func (s *ClusterState) objectAsTable(obj any, override *tableProjector, opts *Options) any {
+	if !wantsTableMedia(opts.Accept) {
+		return obj
+	}
+
+	return s.objectTable(obj, override, includeObjectModeOf(opts.IncludeObject, opts.Accept))
+}
+
+func (s *ClusterState) objectTable(obj any, override *tableProjector, mode string) any {
 	u, err := asUnstructured(obj)
 	if err != nil {
-		k8sstatus.WriteJSON(w, http.StatusOK, obj)
-
-		return
+		return obj
 	}
 
 	proj := resolveProjector(u.GetKind(), override)
 
-	table := &metav1.Table{
+	return &metav1.Table{
 		TypeMeta:          metav1.TypeMeta{Kind: "Table", APIVersion: tableAPIVersion},
 		ListMeta:          metav1.ListMeta{ResourceVersion: u.GetResourceVersion()},
 		ColumnDefinitions: proj.columns,
-		Rows:              []metav1.TableRow{s.tableRow(u, proj, includeObjectMode(r))},
+		Rows:              []metav1.TableRow{s.tableRow(u, proj, mode)},
 	}
-
-	k8sstatus.WriteJSON(w, http.StatusOK, table)
 }
 
 // tableRow builds one Table row: the projected cells plus the embedded object

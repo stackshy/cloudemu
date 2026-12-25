@@ -3,8 +3,6 @@ package kubernetes
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"net/http"
 	"sort"
 	"sync"
 
@@ -12,8 +10,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // resourceDef describes a registry-backed resource kind. A generic store and
@@ -35,10 +31,9 @@ type resourceDef struct {
 	// onDelete runs (under s.mu) after a successful delete. Used by the CRD kind
 	// to deregister the custom resource's store and cascade-delete its objects.
 	onDelete func(s *ClusterState, obj *unstructured.Unstructured)
-	// prepareCreate defaults and validates a new object before admission,
-	// writing the error itself when it returns false. prepareUpdate carries
-	// server-generated fields over to a replacement.
-	prepareCreate func(w http.ResponseWriter, obj *unstructured.Unstructured) bool
+	// prepareCreate defaults and validates a new object before admission.
+	// prepareUpdate carries server-generated fields over to a replacement.
+	prepareCreate func(obj *unstructured.Unstructured) error
 	prepareUpdate func(cur, next *unstructured.Unstructured)
 	// tableColumns, when non-nil, defines this kind's server-side Table
 	// projection (the columns `kubectl get` prints). Declared next to the kind
@@ -197,98 +192,64 @@ func (r *registry) allDefs() []*resourceDef {
 
 func objKey(namespace, name string) string { return namespace + "/" + name }
 
-// serveRegistry is the generic handler entry point for a registry-backed kind.
-func (s *ClusterState) serveRegistry(w http.ResponseWriter, r *http.Request, route *Route, st *registryStore) {
-	if route.Subresource != "" {
-		s.registrySubresource(w, r, route, st)
-
-		return
+// doRegistry serves a generic verb on a registry-backed kind.
+func (s *ClusterState) doRegistry(st *registryStore, req *Request) (*Result, error) {
+	if req.Subresource != "" {
+		return s.registrySubresource(st, req)
 	}
 
-	if st.def.namespaced && route.Namespace == "" {
-		// Cluster-wide list/watch across namespaces (GET only).
-		if r.Method != http.MethodGet {
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: "+st.def.plural+" cluster-wide: method not allowed: "+r.Method)
-
-			return
+	if st.def.namespaced && req.Namespace == "" {
+		// Cluster-wide list across namespaces (GET only).
+		if req.Verb != VerbGet && req.Verb != VerbList {
+			return nil, methodNotAllowed("k8s api: " + st.def.plural + " cluster-wide: method not allowed: " + req.method())
 		}
 
-		s.registryList(w, r, st, "")
-
-		return
+		return s.registryList(st, "", req)
 	}
 
-	if st.def.namespaced && !s.namespaceExists(route.Namespace) {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
+	if st.def.namespaced && !s.namespaceExists(req.Namespace) {
+		return nil, notFound("k8s api: namespace not found: " + req.Namespace)
 	}
 
-	if route.Name == "" {
-		switch r.Method {
-		case http.MethodGet:
-			s.registryList(w, r, st, route.Namespace)
-		case http.MethodPost:
-			s.registryCreate(w, r, st, route.Namespace)
-		default:
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: "+st.def.plural+" collection: method not allowed: "+r.Method)
-		}
-
-		return
+	if req.Name == "" {
+		return s.registryCollection(st, req)
 	}
 
-	s.serveRegistryItem(w, r, route, st)
+	return s.registryItem(st, req)
 }
 
-// serveRegistryItem dispatches the single-object (named) methods for a
-// registry-backed kind.
-func (s *ClusterState) serveRegistryItem(w http.ResponseWriter, r *http.Request, route *Route, st *registryStore) {
-	switch r.Method {
-	case http.MethodGet:
-		s.registryGet(w, r, st, route.Namespace, route.Name)
-	case http.MethodPut:
-		s.registryUpdate(w, r, st, route.Namespace, route.Name)
-	case http.MethodPatch:
-		s.registryPatch(w, r, st, route.Namespace, route.Name)
-	case http.MethodDelete:
-		s.registryDelete(w, r, st, route.Namespace, route.Name)
+func (s *ClusterState) registryCollection(st *registryStore, req *Request) (*Result, error) {
+	switch req.Verb {
+	case VerbGet, VerbList:
+		return s.registryList(st, req.Namespace, req)
+	case VerbCreate:
+		return s.registryCreate(st, req)
+	case VerbDeleteCollection:
+		return s.registryDeleteCollection(st, req)
 	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: "+st.def.plural+" item: method not allowed: "+r.Method)
+		return nil, methodNotAllowed("k8s api: " + st.def.plural + " collection: method not allowed: " + req.method())
 	}
 }
 
-func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *registryStore, namespace string) {
-	if r.URL.Query().Get("watch") == watchQueryValue {
-		sel, err := s.parseSelection(r)
-		if err != nil {
-			k8sstatus.WriteBadRequest(w, err.Error())
+func (s *ClusterState) registryItem(st *registryStore, req *Request) (*Result, error) {
+	switch req.Verb {
+	case VerbGet, VerbList:
+		return s.registryGet(st, req)
+	case VerbUpdate:
+		return s.registryUpdate(st, req)
+	case VerbPatch:
+		return s.registryPatch(st, req)
+	case VerbDelete:
+		return s.registryDelete(st, req)
+	default:
+		return nil, methodNotAllowed("k8s api: " + st.def.plural + " item: method not allowed: " + req.method())
+	}
+}
 
-			return
-		}
-
-		initial := watchSendInitialEvents(r)
-		resume := watchResume(r) && !initial
-
-		s.mu.RLock()
-		sub := st.watch.subscribe(namespace)
-		items := st.snapshotLocked(namespace)
-		rv := s.clusterRVLocked()
-		expired := s.watchExpiredLocked(r, resume)
-		s.mu.RUnlock()
-
-		ctx, cancel := watchContext(r)
-		defer cancel()
-
-		streamWatch(ctx, w, sub, items, selectionFilter[unstructured.Unstructured](sel), watchOpts{
-			apiVersion:  st.def.apiVersion(),
-			resume:      resume,
-			expired:     expired,
-			bookmarks:   watchBookmarksEnabled(r) || initial,
-			bookmarkObj: registryBookmark(st, rv, initial),
-			table:       newWatchTable(s, r, st.def.kind, st.def.tableColumns),
-		})
-
-		return
+func (s *ClusterState) registryList(st *registryStore, namespace string, req *Request) (*Result, error) {
+	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
+	if err != nil {
+		return nil, badRequest(err.Error())
 	}
 
 	s.mu.RLock()
@@ -296,9 +257,9 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 
 	// Filter and page before copying, so a chunked list of a large kind does
 	// not deep-copy every object for every page.
-	items, cont, ok := listPage(s, st.refsLocked(namespace), w, r)
-	if !ok {
-		return
+	items, cont, err := pageOf(st.refsLocked(namespace), sel, req.Options.Limit, req.Options.Continue)
+	if err != nil {
+		return nil, err
 	}
 
 	for i := range items {
@@ -309,11 +270,10 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 	list.SetAPIVersion(st.def.apiVersion())
 	list.SetKind(st.def.listKind)
 	list.SetContinue(cont)
+	list.SetResourceVersion(s.clusterRVLocked())
 	list.Items = items
 
-	// writeList stamps the list-level resourceVersion from the cluster counter
-	// and renders server-side Table when the client's Accept asks for it.
-	s.writeListWithColumns(w, r, list, st.def.tableColumns)
+	return &Result{Object: s.listAsTable(list, st.def.tableColumns, &req.Options)}, nil
 }
 
 // registryBookmark builds the minimal object a BOOKMARK watch event carries for
@@ -369,20 +329,18 @@ func (st *registryStore) refsLocked(namespace string) []unstructured.Unstructure
 	return out
 }
 
-func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st *registryStore, namespace string) {
+func (s *ClusterState) registryCreate(st *registryStore, req *Request) (*Result, error) {
 	obj := &unstructured.Unstructured{}
-	if !readJSON(w, r, obj) {
-		return
+	if err := DecodeObject(req.Body, obj); err != nil {
+		return nil, err
 	}
 
 	if obj.GetName() == "" {
-		k8sstatus.WriteBadRequest(w, "k8s api: "+st.def.kind+": metadata.name is required")
-
-		return
+		return nil, badRequest("k8s api: " + st.def.kind + ": metadata.name is required")
 	}
 
-	if !bindURLNamespace(w, st, obj, namespace) {
-		return
+	if err := bindURLNamespace(st, obj, req.Namespace); err != nil {
+		return nil, err
 	}
 
 	key := objKey(obj.GetNamespace(), obj.GetName())
@@ -391,9 +349,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 	defer s.mu.Unlock()
 
 	if _, ok := st.items[key]; ok {
-		k8sstatus.WriteAlreadyExists(w, "k8s api: "+st.def.kind+" already exists: "+key)
-
-		return
+		return nil, alreadyExists("k8s api: " + st.def.kind + " already exists: " + key)
 	}
 
 	obj.SetAPIVersion(st.def.apiVersion())
@@ -402,70 +358,75 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 
-	if !st.prepareNew(w, obj) {
-		return
+	return s.storeNewLocked(st, req, obj)
+}
+
+// storeNewLocked admits and stores a new registry object, for a create and
+// for a server-side apply that creates. Admission (opt-in) is the first gate,
+// before a dry run echoes or quota is reserved, so a denied create leaks
+// neither. Callers hold s.mu.
+func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unstructured.Unstructured) (*Result, error) {
+	if err := st.prepareNew(obj); err != nil {
+		return nil, err
 	}
 
-	// Admission (opt-in) is the first gate, before dry-run echoes or quota is
-	// reserved, so a denied create leaks neither.
-	if handled := s.admit(w, opCreate, st.def.gvr(), obj); handled {
-		return
+	if err := s.admission(opCreate, st.def.gvr(), obj); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		// A dry-run must report the same 403 a real create would when the
+	// Quota counts against the URL's namespace.
+	namespace := req.Namespace
+
+	if req.dryRun() {
+		// A dry run must report the same 403 a real create would when the
 		// namespace is at its quota limit: check (without reserving) before echo.
 		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural); status != nil {
-			k8sstatus.WriteJSON(w, int(status.Code), status)
-
-			return
+			return nil, statusError(status)
 		}
 
 		obj.SetResourceVersion(s.peekClusterRVLocked())
-		k8sstatus.WriteJSON(w, http.StatusCreated, st.present(obj))
 
-		return
+		return &Result{Object: st.present(obj), Created: true}, nil
 	}
 
 	// Quota is reserved only on a real (non-dry-run) create.
 	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural); status != nil {
-		k8sstatus.WriteJSON(w, int(status.Code), status)
-
-		return
+		return nil, statusError(status)
 	}
 
 	s.stampRegistryRVLocked(obj)
 
-	st.items[key] = obj
+	st.items[objKey(obj.GetNamespace(), obj.GetName())] = obj
 
 	s.reconcileRegistryLocked(st, obj)
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusCreated, st.present(obj))
+
+	return &Result{Object: st.present(obj), Created: true}, nil
 }
 
-func (s *ClusterState) registryGet(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
+func (s *ClusterState) registryGet(st *registryStore, req *Request) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	obj, ok := st.items[objKey(namespace, name)]
+	obj, ok := st.items[objKey(req.Namespace, req.Name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
-
-		return
+		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(req.Namespace, req.Name))
 	}
 
-	s.writeObjectWithColumns(w, r, st.present(obj), st.def.tableColumns)
+	return &Result{Object: s.objectAsTable(st.present(obj), st.def.tableColumns, &req.Options)}, nil
 }
 
-func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
+func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result, error) {
+	namespace, name := req.Namespace, req.Name
+
 	in := &unstructured.Unstructured{}
-	if !readJSON(w, r, in) {
-		return
+	if err := DecodeObject(req.Body, in); err != nil {
+		return nil, err
 	}
 
-	if rejectUpdateMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
-		return
+	if err := updateMismatch(in.GetName(), in.GetNamespace(), name, namespace); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
@@ -473,9 +434,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
-
-		return
+		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(namespace, name))
 	}
 
 	in.SetNamespace(cur.GetNamespace())
@@ -495,54 +454,67 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 		in.SetGeneration(cur.GetGeneration())
 	}
 
-	if handled := s.admit(w, opUpdate, st.def.gvr(), in); handled {
-		return
+	if err := s.admission(opUpdate, st.def.gvr(), in); err != nil {
+		return nil, err
 	}
 
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
-	s.stampUpdateOwnership(in, managedFieldsOf(cur), updateFieldManager(r), st.def.apiVersion(), ownedLeaves(in.Object))
+	s.stampUpdateOwnership(in, managedFieldsOf(cur), updateManager(&req.Options), st.def.apiVersion(), ownedLeaves(in.Object))
 
-	if rejectNewFinalizers(w, st.def.group, st.def.kind, cur, in) {
-		return
-	}
-
-	if isDryRun(r) {
-		in.SetResourceVersion(s.peekClusterRVLocked())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(in))
-
-		return
-	}
-
-	s.stampRegistryRVLocked(in)
-
-	// Last finalizer removed on a Terminating object → complete the delete
-	// (same teardown the immediate-delete path runs: cascade + onDelete + quota).
-	if finalizersDrainedUnstructured(in) {
-		s.teardownRegistryObjectLocked(st, objKey(namespace, name), in)
-		st.watch.publish(EventDeleted, in.GetNamespace(), *in.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(in))
-
-		return
-	}
-
-	st.items[objKey(namespace, name)] = in
-
-	s.reconcileRegistryLocked(st, in)
-
-	st.watch.publish(EventModified, in.GetNamespace(), *in.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, st.present(in))
+	return s.storeChangedLocked(st, req, cur, in)
 }
 
-func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
+// storeChangedLocked stores the new state of an existing registry object
+// after an update or patch. Removing the last finalizer of a Terminating
+// object completes the delete, with the same teardown as an immediate delete
+// (cascade, onDelete and quota). Callers hold s.mu.
+func (s *ClusterState) storeChangedLocked(st *registryStore, req *Request, cur, next *unstructured.Unstructured) (*Result, error) {
+	if err := newFinalizersError(st.def.group, st.def.kind, cur, next); err != nil {
+		return nil, err
+	}
+
+	if req.dryRun() {
+		next.SetResourceVersion(s.peekClusterRVLocked())
+
+		return &Result{Object: st.present(next)}, nil
+	}
+
+	s.stampRegistryRVLocked(next)
+
+	key := objKey(req.Namespace, req.Name)
+
+	if finalizersDrainedUnstructured(next) {
+		s.teardownRegistryObjectLocked(st, key, next)
+		st.watch.publish(EventDeleted, next.GetNamespace(), *next.DeepCopy())
+
+		return &Result{Object: st.present(next)}, nil
+	}
+
+	st.items[key] = next
+
+	s.reconcileRegistryLocked(st, next)
+
+	st.watch.publish(EventModified, next.GetNamespace(), *next.DeepCopy())
+
+	return &Result{Object: st.present(next)}, nil
+}
+
+func (s *ClusterState) registryPatch(st *registryStore, req *Request) (*Result, error) {
+	namespace, name := req.Namespace, req.Name
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
-		s.registryPatchOnMissingLocked(w, r, st, namespace, name)
+		// A server-side apply creates a missing target (upstream SSA
+		// semantics); any other patch 404s.
+		if req.PatchType == contentTypeApplyPatch {
+			return s.registryApplyCreateLocked(st, req)
+		}
 
-		return
+		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(namespace, name))
 	}
 
 	// Snapshot server-owned metadata before the patch so an RFC-7396 null-delete
@@ -552,14 +524,14 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
 
-	patched, ok := s.patchRegistryObject(w, r, st, cur)
-	if !ok {
-		return
+	patched, err := s.patchRegistryObject(req, st, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.GetName(), patched.GetNamespace(), name, namespace) {
-		return
+	if err := updateMismatch(patched.GetName(), patched.GetNamespace(), name, namespace); err != nil {
+		return nil, err
 	}
 
 	patched.SetDeletionTimestamp(prevDeletion)
@@ -570,8 +542,8 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	// A non-apply patch takes/shares ownership: record an Update entry for its
 	// fieldManager covering the fields it changed. Apply-patch handled its own
 	// managedFields in serverSideApply.
-	if r.Header.Get("Content-Type") != contentTypeApplyPatch {
-		s.stampUpdateOwnership(patched, managedFieldsOf(cur), updateFieldManager(r),
+	if req.PatchType != contentTypeApplyPatch {
+		s.stampUpdateOwnership(patched, managedFieldsOf(cur), updateManager(&req.Options),
 			st.def.apiVersion(), changedLeaves(cur.Object, patched.Object))
 	}
 
@@ -579,76 +551,32 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 		patched.SetGeneration(cur.GetGeneration() + 1)
 	}
 
-	if handled := s.admit(w, opUpdate, st.def.gvr(), patched); handled {
-		return
+	if err := s.admission(opUpdate, st.def.gvr(), patched); err != nil {
+		return nil, err
 	}
 
-	if rejectNewFinalizers(w, st.def.group, st.def.kind, cur, patched) {
-		return
-	}
-
-	if isDryRun(r) {
-		patched.SetResourceVersion(s.peekClusterRVLocked())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(patched))
-
-		return
-	}
-
-	s.stampRegistryRVLocked(patched)
-
-	// A patch that removes the last finalizer from a Terminating object completes
-	// the delete (the patch was applied onto cur, so it inherits its
-	// deletionTimestamp), running the same teardown as the immediate-delete path.
-	if finalizersDrainedUnstructured(patched) {
-		s.teardownRegistryObjectLocked(st, objKey(namespace, name), patched)
-		st.watch.publish(EventDeleted, patched.GetNamespace(), *patched.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(patched))
-
-		return
-	}
-
-	st.items[objKey(namespace, name)] = patched
-
-	s.reconcileRegistryLocked(st, patched)
-
-	st.watch.publish(EventModified, patched.GetNamespace(), *patched.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, st.present(patched))
-}
-
-// registryPatchOnMissingLocked handles a patch whose target does not exist: a
-// server-side apply creates it (upstream SSA semantics), any other patch 404s.
-// The caller holds s.mu.
-func (s *ClusterState) registryPatchOnMissingLocked(
-	w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string,
-) {
-	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		s.registryApplyCreateLocked(w, r, st, namespace, name)
-
-		return
-	}
-
-	k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+	return s.storeChangedLocked(st, req, cur, patched)
 }
 
 // registryApplyCreateLocked creates a registry object from a server-side apply
 // body whose target name doesn't exist yet (upstream SSA creates on apply). It
 // records an Apply managedFields entry and runs the same admission, quota,
-// reconcile, and watch path as a POST create. The caller holds s.mu.
-func (s *ClusterState) registryApplyCreateLocked(
-	w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string,
-) {
+// reconcile, and watch path as a create. The caller holds s.mu.
+func (s *ClusterState) registryApplyCreateLocked(st *registryStore, req *Request) (*Result, error) {
+	name := req.Name
+
 	base := &unstructured.Unstructured{Object: map[string]any{}}
 	base.SetAPIVersion(st.def.apiVersion())
 	base.SetKind(st.def.kind)
 	base.SetName(name)
 
 	if st.def.namespaced {
-		base.SetNamespace(namespace)
+		base.SetNamespace(req.Namespace)
 	}
 
-	obj, ok := s.serverSideApply(w, r, st.def.apiVersion(), base)
-	if !ok {
-		return
+	obj, err := s.serverSideApply(req, st.def.apiVersion(), base)
+	if err != nil {
+		return nil, err
 	}
 
 	// URL identity and server-owned fields win over anything the apply body set.
@@ -660,83 +588,46 @@ func (s *ClusterState) registryApplyCreateLocked(
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 
-	if !st.prepareNew(w, obj) {
-		return
-	}
-
-	if handled := s.admit(w, opCreate, st.def.gvr(), obj); handled {
-		return
-	}
-
-	if isDryRun(r) {
-		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural); status != nil {
-			k8sstatus.WriteJSON(w, int(status.Code), status)
-
-			return
-		}
-
-		obj.SetResourceVersion(s.peekClusterRVLocked())
-		k8sstatus.WriteJSON(w, http.StatusCreated, st.present(obj))
-
-		return
-	}
-
-	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural); status != nil {
-		k8sstatus.WriteJSON(w, int(status.Code), status)
-
-		return
-	}
-
-	s.stampRegistryRVLocked(obj)
-	st.items[objKey(obj.GetNamespace(), name)] = obj
-
-	s.reconcileRegistryLocked(st, obj)
-
-	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusCreated, st.present(obj))
+	return s.storeNewLocked(st, req, obj)
 }
 
-func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
+func (s *ClusterState) registryDelete(st *registryStore, req *Request) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := objKey(namespace, name)
+	key := objKey(req.Namespace, req.Name)
 
 	obj, ok := st.items[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+key)
-
-		return
+		return nil, notFound("k8s api: " + st.def.kind + " not found: " + key)
 	}
 
-	if !checkPreconditions(w, r, st.def.kind, obj) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, st.def.kind, obj); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(obj))
-
-		return
+	if req.dryRun() {
+		return &Result{Object: st.present(obj)}, nil
 	}
 
 	// Finalizer-gated deletion: an object with finalizers goes Terminating
 	// (deletionTimestamp stamped) and stays until the last finalizer is removed
 	// via a later update/patch, rather than being deleted now.
-	s.applyPropagationLocked(r, st.def.group, st.def.kind, obj)
+	s.propagateLocked(&req.Options.Delete, st.def.group, st.def.kind, obj)
 
 	if s.markForDeletionUnstructured(obj) {
 		s.stampRegistryRVLocked(obj)
 		st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, st.present(obj))
 
-		return
+		return &Result{Object: st.present(obj)}, nil
 	}
 
 	s.stampRegistryRVLocked(obj)
 	s.teardownRegistryObjectLocked(st, key, obj)
 
 	st.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, st.present(obj))
+
+	return &Result{Object: st.present(obj)}, nil
 }
 
 // teardownRegistryObjectLocked performs the final removal of a registry object
@@ -763,54 +654,35 @@ func (s *ClusterState) teardownRegistryObjectLocked(st *registryStore, key strin
 	s.releaseQuotaLocked(obj.GetNamespace(), st.def.kind, st.def.plural)
 }
 
-// applyUnstructuredPatch merges a JSON-merge-patch body into cur and returns the
-// result. Strategic-merge and apply patches are accepted and treated as a merge
-// (a documented emulation: the mock has no strategic metadata / field managers).
-func (*ClusterState) applyUnstructuredPatch(
-	w http.ResponseWriter, r *http.Request, cur *unstructured.Unstructured,
-) (*unstructured.Unstructured, bool) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: read patch body: "+err.Error())
-
-		return nil, false
-	}
-
+// applyUnstructuredPatch applies a patch body to cur and returns the result.
+// JSONPatch (RFC 6902) is op-based; merge, strategic-merge and apply are
+// applied as an RFC 7396 merge: unstructured has no struct tags for real
+// strategic merging, so strategic degrades to merge (documented).
+func applyUnstructuredPatch(req *Request, cur *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	curBytes, err := json.Marshal(cur.Object)
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: marshal current object: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: marshal current object: " + err.Error())
 	}
 
-	// JSONPatch (RFC 6902) is op-based; everything else (merge, strategic-merge,
-	// apply) is applied as an RFC 7396 merge. unstructured has no struct tags
-	// for real strategic merging, so strategic degrades to merge (documented).
-	var merged []byte
-
-	switch ct := r.Header.Get("Content-Type"); ct {
+	switch ct := req.PatchType; ct {
 	case contentTypeJSONPatch:
-		m, jok := applyRFC6902(w, curBytes, body)
-		if !jok {
-			return nil, false
+		merged, err := applyRFC6902(curBytes, req.Body)
+		if err != nil {
+			return nil, err
 		}
 
-		return decodeUnstructured(w, m)
+		return decodeUnstructured(merged)
 	case "", contentTypeJSON, contentTypeJSONMergePatch,
 		contentTypeStrategicMerge, contentTypeApplyPatch:
-		merged, err = mergePatch(curBytes, body)
+		merged, err := mergePatch(curBytes, req.Body)
 		if err != nil {
-			k8sstatus.WriteBadRequest(w, "k8s api: apply patch: "+err.Error())
-
-			return nil, false
+			return nil, badRequest("k8s api: apply patch: " + err.Error())
 		}
+
+		return decodeUnstructured(merged)
 	default:
-		k8sstatus.WriteBadRequest(w, "k8s api: unsupported patch content-type: "+ct)
-
-		return nil, false
+		return nil, badRequest("k8s api: unsupported patch content-type: " + ct)
 	}
-
-	return decodeUnstructured(w, merged)
 }
 
 // decodeUnstructured decodes patched JSON via Unstructured (not plain
@@ -819,34 +691,28 @@ func (*ClusterState) applyUnstructuredPatch(
 // accepts only int64, so a float64 would make every integer field (notably
 // spec.replicas) read as 0, and a merge-patch to scale up would silently scale
 // the workload to zero.
-func decodeUnstructured(w http.ResponseWriter, merged []byte) (*unstructured.Unstructured, bool) {
+func decodeUnstructured(merged []byte) (*unstructured.Unstructured, error) {
 	out := &unstructured.Unstructured{}
 	if err := out.UnmarshalJSON(merged); err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode patched object: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: decode patched object: " + err.Error())
 	}
 
-	return out, true
+	return out, nil
 }
 
 // applyRFC6902 applies a JSONPatch (RFC 6902) op array to curBytes.
-func applyRFC6902(w http.ResponseWriter, curBytes, patch []byte) ([]byte, bool) {
+func applyRFC6902(curBytes, patch []byte) ([]byte, error) {
 	p, err := jsonpatch.DecodePatch(patch)
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode json patch: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: decode json patch: " + err.Error())
 	}
 
 	merged, err := p.Apply(curBytes)
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: apply json patch: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: apply json patch: " + err.Error())
 	}
 
-	return merged, true
+	return merged, nil
 }
 
 // specChanged reports whether the two objects' spec differ (used to decide
@@ -860,8 +726,12 @@ func specChanged(a, b *unstructured.Unstructured) bool {
 	return !bytes.Equal(ab, bb)
 }
 
-func (st *registryStore) prepareNew(w http.ResponseWriter, obj *unstructured.Unstructured) bool {
-	return st.def.prepareCreate == nil || st.def.prepareCreate(w, obj)
+func (st *registryStore) prepareNew(obj *unstructured.Unstructured) error {
+	if st.def.prepareCreate == nil {
+		return nil
+	}
+
+	return st.def.prepareCreate(obj)
 }
 
 func (st *registryStore) carryOver(cur, next *unstructured.Unstructured) {
@@ -878,31 +748,31 @@ func (st *registryStore) present(obj *unstructured.Unstructured) *unstructured.U
 	return out
 }
 
-// bindURLNamespace sets a namespaced object's namespace to the URL's, writing
-// a 400 and returning false when the body names a different one.
-func bindURLNamespace(w http.ResponseWriter, st *registryStore, obj *unstructured.Unstructured, namespace string) bool {
+// bindURLNamespace sets a namespaced object's namespace to the URL's, or
+// answers 400 when the body names a different one.
+func bindURLNamespace(st *registryStore, obj *unstructured.Unstructured, namespace string) error {
 	if !st.def.namespaced {
-		return true
+		return nil
 	}
 
-	if rejectURLMismatch(w, "", obj.GetNamespace(), "", namespace) {
-		return false
+	if err := urlMismatch("", obj.GetNamespace(), "", namespace); err != nil {
+		return err
 	}
 
 	obj.SetNamespace(namespace)
 
-	return true
+	return nil
 }
 
-// patchRegistryObject applies a PATCH body to cur. Server-side apply tracks
+// patchRegistryObject applies a patch body to cur. Server-side apply tracks
 // field ownership and conflicts (managedFields); every other content type is a
 // plain merge, strategic or JSON patch.
 func (s *ClusterState) patchRegistryObject(
-	w http.ResponseWriter, r *http.Request, st *registryStore, cur *unstructured.Unstructured,
-) (*unstructured.Unstructured, bool) {
-	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		return s.serverSideApply(w, r, st.def.apiVersion(), cur)
+	req *Request, st *registryStore, cur *unstructured.Unstructured,
+) (*unstructured.Unstructured, error) {
+	if req.PatchType == contentTypeApplyPatch {
+		return s.serverSideApply(req, st.def.apiVersion(), cur)
 	}
 
-	return s.applyUnstructuredPatch(w, r, cur)
+	return applyUnstructuredPatch(req, cur)
 }

@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"maps"
-	"net/http"
 	"slices"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -11,8 +10,6 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Job defaulting and selector generation (pkg/apis/batch/v1 defaults and
@@ -26,8 +23,8 @@ const (
 )
 
 // prepareJob defaults a new Job, generates its selector and validates it. It
-// writes a 422 and returns false for an invalid one.
-func prepareJob(w http.ResponseWriter, obj *unstructured.Unstructured) bool {
+// answers 422 for an invalid one.
+func prepareJob(obj *unstructured.Unstructured) error {
 	defaultJobSpec(obj)
 
 	if !manualJobSelector(obj) {
@@ -36,20 +33,17 @@ func prepareJob(w http.ResponseWriter, obj *unstructured.Unstructured) bool {
 
 	errs := validateJobSelector(obj)
 	if len(errs) == 0 {
-		return true
+		return nil
 	}
 
-	causes := make([]metav1.StatusCause, 0, len(errs))
+	causes := make([]Cause, 0, len(errs))
 	for _, e := range errs {
-		causes = append(causes, metav1.StatusCause{
+		causes = append(causes, Cause{
 			Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody(),
 		})
 	}
 
-	k8sstatus.WriteInvalid(w, kindJob, obj.GetName(),
-		"Job.batch \""+obj.GetName()+"\" is invalid: "+errs.ToAggregate().Error(), causes)
-
-	return false
+	return invalid(kindJob, obj.GetName(), "Job.batch \""+obj.GetName()+"\" is invalid: "+errs.ToAggregate().Error(), causes)
 }
 
 // defaultJobSpec fills the JobSpec fields the apiserver defaults.

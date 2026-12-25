@@ -3,8 +3,6 @@ package kubernetes
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -13,8 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Server-side apply with field ownership. Each apply request carries a
@@ -58,24 +54,13 @@ var ssaSkipMeta = map[string]bool{
 }
 
 // serverSideApply handles an apply-patch: it detects conflicts against other
-// field managers, merges the applied config, and rewrites managedFields. Returns
-// (merged, true) on success; on conflict or wire error it has already written
-// the response and returns (nil, false).
+// field managers, merges the applied config, and rewrites managedFields.
 func (s *ClusterState) serverSideApply(
-	w http.ResponseWriter, r *http.Request, apiVersion string, cur *unstructured.Unstructured,
-) (*unstructured.Unstructured, bool) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: read apply body: "+err.Error())
-
-		return nil, false
-	}
-
+	req *Request, apiVersion string, cur *unstructured.Unstructured,
+) (*unstructured.Unstructured, error) {
 	applied := map[string]any{}
-	if err := utiljson.Unmarshal(body, &applied); err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode apply body: "+err.Error())
-
-		return nil, false
+	if err := utiljson.Unmarshal(req.Body, &applied); err != nil {
+		return nil, badRequest("k8s api: decode apply body: " + err.Error())
 	}
 
 	// The applied body's identity must match the target's (the URL's).
@@ -83,8 +68,8 @@ func (s *ClusterState) serverSideApply(
 		bodyName, _ := meta["name"].(string)
 		bodyNamespace, _ := meta["namespace"].(string)
 
-		if rejectURLMismatch(w, bodyName, bodyNamespace, cur.GetName(), cur.GetNamespace()) {
-			return nil, false
+		if err := urlMismatch(bodyName, bodyNamespace, cur.GetName(), cur.GetNamespace()); err != nil {
+			return nil, err
 		}
 	}
 
@@ -95,27 +80,23 @@ func (s *ClusterState) serverSideApply(
 	prevCreation := cur.GetCreationTimestamp()
 	prevDeletion, prevGrace := cur.GetDeletionTimestamp(), cur.GetDeletionGracePeriodSeconds()
 
-	manager := r.URL.Query().Get("fieldManager")
+	manager := req.Options.FieldManager
 	if manager == "" {
 		manager = defaultFieldManager
 	}
 
-	force := r.URL.Query().Get("force") == "true"
 	appliedLeaves := ownedLeaves(applied)
 	prevLeaves := managerApplyLeaves(cur, manager)
 
-	if conflicts := s.applyConflicts(cur, applied, appliedLeaves, manager); len(conflicts) > 0 && !force {
-		k8sstatus.WriteStatus(w, http.StatusConflict, metav1.StatusReasonConflict,
-			"Apply failed with conflicts: fields managed by another manager: "+strings.Join(conflicts, ", "))
-
-		return nil, false
+	if conflicts := s.applyConflicts(cur, applied, appliedLeaves, manager); len(conflicts) > 0 && !req.Options.Force {
+		return nil, conflict("Apply failed with conflicts: fields managed by another manager: " + strings.Join(conflicts, ", "))
 	}
 
 	// Merge into a copy: cur may be the stored object, which a refused or
 	// dry-run apply must leave as it was and which the caller compares against.
-	merged, mok := decodeUnstructuredMap(w, mergeRFC7396(cur.DeepCopy().Object, applied))
-	if !mok {
-		return nil, false
+	merged, err := decodeUnstructuredMap(mergeRFC7396(cur.DeepCopy().Object, applied))
+	if err != nil {
+		return nil, err
 	}
 
 	// Server-owned identity metadata is never settable by an apply. Re-assert the
@@ -134,7 +115,7 @@ func (s *ClusterState) serverSideApply(
 	// unless another manager still owns them.
 	removeDroppedLeaves(merged, diffLeaves(prevLeaves, appliedLeaves))
 
-	return merged, true
+	return merged, nil
 }
 
 // managerApplyLeaves returns the leaves currently owned by manager's Apply entry.
@@ -373,15 +354,16 @@ func unionLeaves(a, b map[string]bool) map[string]bool {
 	return out
 }
 
-// updateFieldManager resolves the fieldManager for a plain PUT/PATCH: the query
-// param when present, else the leading component of the User-Agent (matching real
-// k8s deriving the manager from the client binary), else the default.
-func updateFieldManager(r *http.Request) string {
-	if m := r.URL.Query().Get("fieldManager"); m != "" {
-		return m
+// updateManager resolves the fieldManager for a plain update or patch: the
+// stated one when present, else the leading component of the User-Agent
+// (matching real k8s deriving the manager from the client binary), else the
+// default.
+func updateManager(opts *Options) string {
+	if opts.FieldManager != "" {
+		return opts.FieldManager
 	}
 
-	if ua := r.UserAgent(); ua != "" {
+	if ua := opts.UserAgent; ua != "" {
 		if i := strings.IndexAny(ua, "/ "); i > 0 {
 			return ua[:i]
 		}
@@ -482,56 +464,47 @@ func objectMap(v any) map[string]any {
 	return m
 }
 
-// applyOrPatchTyped dispatches a typed PATCH: an `application/apply-patch+yaml`
-// body runs through the server-side-apply engine (field ownership + conflicts),
+// applyOrPatch runs a typed patch: an `application/apply-patch+yaml` body
+// runs through the server-side-apply engine (field ownership + conflicts),
 // every other content type is a plain merge/strategic/JSONPatch. apiVersion
 // labels the managedFields entry SSA records. This mirrors registryPatch's
 // content-type branch for the typed core kinds.
-func applyOrPatchTyped[T any](
-	s *ClusterState, w http.ResponseWriter, r *http.Request, apiVersion string, cur *T,
-) (*T, bool) {
-	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		return serverSideApplyTyped(s, w, r, apiVersion, cur)
+func applyOrPatch[T any](s *ClusterState, req *Request, apiVersion string, cur *T) (*T, error) {
+	if req.PatchType == contentTypeApplyPatch {
+		return applyTypedObject(s, req, apiVersion, cur)
 	}
 
-	return applyJSONPatch(w, r, cur)
+	return patchTyped(req, cur)
 }
 
-// serverSideApplyTyped runs server-side apply for a typed core kind by
+// applyTypedObject runs server-side apply for a typed core kind by
 // round-tripping the current object through the unstructured SSA engine, which
 // carries all the field-ownership and conflict logic. It returns the merged
-// typed object (managedFields set), or (nil, false) after the engine has
-// already written a 409/400 response.
-func serverSideApplyTyped[T any](
-	s *ClusterState, w http.ResponseWriter, r *http.Request, apiVersion string, cur *T,
-) (*T, bool) {
+// typed object (managedFields set).
+func applyTypedObject[T any](s *ClusterState, req *Request, apiVersion string, cur *T) (*T, error) {
 	curMap := objectMap(cur)
 	if curMap == nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: encode current object for apply")
-
-		return nil, false
+		return nil, badRequest("k8s api: encode current object for apply")
 	}
 
-	merged, ok := s.serverSideApply(w, r, apiVersion, &unstructured.Unstructured{Object: curMap})
-	if !ok {
-		return nil, false
+	merged, err := s.serverSideApply(req, apiVersion, &unstructured.Unstructured{Object: curMap})
+	if err != nil {
+		return nil, err
 	}
 
-	return typedFromUnstructured[T](w, merged)
+	return typedFromUnstructured[T](merged)
 }
 
 // typedFromUnstructured decodes an unstructured object back into a typed T via
 // the canonical converter, which errors on a shape mismatch rather than
 // silently dropping fields a json round-trip would.
-func typedFromUnstructured[T any](w http.ResponseWriter, u *unstructured.Unstructured) (*T, bool) {
+func typedFromUnstructured[T any](u *unstructured.Unstructured) (*T, error) {
 	out := new(T)
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, out); err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode merged typed object: "+err.Error())
-
-		return nil, false
+		return nil, badRequest("k8s api: decode merged typed object: " + err.Error())
 	}
 
-	return out, true
+	return out, nil
 }
 
 // typedEntryLeaves returns the leaf set recorded in a typed managedFields entry.
@@ -653,13 +626,11 @@ func jsonEqual(a, b any) bool {
 	return bytes.Equal(ab, bb)
 }
 
-func decodeUnstructuredMap(w http.ResponseWriter, merged any) (*unstructured.Unstructured, bool) {
+func decodeUnstructuredMap(merged any) (*unstructured.Unstructured, error) {
 	m, ok := merged.(map[string]any)
 	if !ok {
-		k8sstatus.WriteBadRequest(w, "k8s api: apply produced a non-object result")
-
-		return nil, false
+		return nil, badRequest("k8s api: apply produced a non-object result")
 	}
 
-	return &unstructured.Unstructured{Object: m}, true
+	return &unstructured.Unstructured{Object: m}, nil
 }

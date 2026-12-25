@@ -730,3 +730,12 @@ func mustDecode(t *testing.T, body io.ReadCloser, v any) {
 		t.Fatalf("decode: %v", err)
 	}
 }
+
+func decodeMap(t *testing.T, body io.ReadCloser) map[string]any {
+	t.Helper()
+
+	out := map[string]any{}
+	mustDecode(t, body, &out)
+
+	return out
+}

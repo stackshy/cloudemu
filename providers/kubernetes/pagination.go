@@ -3,13 +3,9 @@ package kubernetes
 import (
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"sort"
-	"strconv"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // keySeparator joins namespace and name into the sort key every list path
@@ -73,53 +69,42 @@ func resumeIndex[T any](items []T, lastKey string) int {
 	})
 }
 
-// listPage applies the request's selectors, then slices items for a `?limit=&continue=` list request (client-go's
-// chunked pager / kubectl chunked listing). When limit is absent or non-positive
-// the full slice is returned with an empty token, preserving the unpaginated
-// default. The returned string is the value for list metadata.continue ("" on
-// the final (or only) page). Items MUST already be sorted by key; every list path
-// here sorts by namespace/name before calling this.
+// pageOf applies the selection, then slices items for a `?limit=&continue=`
+// list request (client-go's chunked pager / kubectl chunked listing). When
+// limit is non-positive the full slice is returned with an empty token,
+// preserving the unpaginated default. The returned string is the value for
+// list metadata.continue ("" on the final (or only) page). Items MUST already
+// be sorted by key; every list path here sorts by namespace/name first.
 //
-// Resume is anchored to the token's last-emitted key: the next page skips to the
-// first item whose key is strictly greater, so a mutation before that key cannot
-// skip or duplicate a later item. A malformed continue token (bad base64/JSON or
-// wrong shape) writes a 410 Gone Status and returns ok=false, matching the
-// client-go contract, instead of silently returning the full list. A well-formed token
+// Resume is anchored to the token's last-emitted key: the next page skips to
+// the first item whose key is strictly greater, so a mutation before that key
+// cannot skip or duplicate a later item. A malformed continue token (bad
+// base64/JSON or wrong shape) answers 410 Gone, matching the client-go
+// contract, instead of silently returning the full list. A well-formed token
 // whose key was since deleted is NOT an error: resume proceeds from the next
 // greater key.
-func listPage[T any](s *ClusterState, items []T, w http.ResponseWriter, r *http.Request) (page []T, cont string, ok bool) {
-	sel, err := s.parseSelection(r)
-	if err != nil {
-		k8sstatus.WriteBadRequest(w, err.Error())
-
-		return nil, "", false
-	}
-
+func pageOf[T any](items []T, sel selection, limit int, cont string) (page []T, next string, err error) {
 	// Filter before paging so limit counts matching objects only.
 	items = filterSelected(items, sel)
 
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
-		return items, "", true
+		return items, "", nil
 	}
 
 	// Elements that aren't metav1.Object can't be key-paginated, so return the
 	// full list. All elements share type T, so probing the first suffices.
 	if len(items) > 0 {
 		if _, keyed := objectKey(&items[0]); !keyed {
-			return items, "", true
+			return items, "", nil
 		}
 	}
 
 	start := 0
 
-	if raw := r.URL.Query().Get("continue"); raw != "" {
-		tok, err := decodePageToken(raw)
+	if cont != "" {
+		tok, err := decodePageToken(cont)
 		if err != nil {
-			k8sstatus.WriteStatus(w, http.StatusGone, metav1.StatusReasonExpired,
-				"k8s api: continue token is expired or malformed: "+err.Error())
-
-			return nil, "", false
+			return nil, "", expired("k8s api: continue token is expired or malformed: " + err.Error())
 		}
 
 		start = resumeIndex(items, tok.LastKey)
@@ -127,10 +112,10 @@ func listPage[T any](s *ClusterState, items []T, w http.ResponseWriter, r *http.
 
 	end := start + limit
 	if end >= len(items) {
-		return items[start:], "", true
+		return items[start:], "", nil
 	}
 
 	nextKey, _ := objectKey(&items[end-1])
 
-	return items[start:end], encodePageToken(nextKey), true
+	return items[start:end], encodePageToken(nextKey), nil
 }

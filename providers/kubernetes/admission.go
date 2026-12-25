@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
@@ -395,27 +396,37 @@ func buildAdmissionReview(op string, gvr metav1.GroupVersionResource, obj *unstr
 // or a *unstructured.Unstructured for the registry path) and is mutated in
 // place when a mutating webhook returned a patch. Callers hold s.mu.
 func (s *ClusterState) admit(w http.ResponseWriter, op string, gvr metav1.GroupVersionResource, obj any) bool {
+	err := s.admission(op, gvr, obj)
+	if err != nil {
+		k8sstatus.WriteError(w, err)
+	}
+
+	return err != nil
+}
+
+// admission is admit for the engine: it answers the webhook's denial as an
+// error that carries the Status, so it is written with the webhook's own code.
+func (s *ClusterState) admission(op string, gvr metav1.GroupVersionResource, obj any) error {
 	if !s.admissionEnabled {
-		return false
+		return nil
 	}
 
 	u, ok := toAdmissionUnstructured(obj)
 	if !ok {
-		return false
+		return nil
 	}
 
 	mutated, denied := s.runAdmission(op, gvr, u)
 	if denied != nil {
-		k8sstatus.WriteStatus(w, int(denied.Code), denied.Reason, denied.Message)
-
-		return true
+		return cerrors.NewReason(codeOfStatus(denied.Code), string(denied.Reason), denied.Message).
+			WithDetails(&metav1.Status{Code: denied.Code, Reason: denied.Reason, Message: denied.Message})
 	}
 
 	if mutated != nil {
 		applyAdmissionResult(obj, mutated)
 	}
 
-	return false
+	return nil
 }
 
 func toAdmissionUnstructured(obj any) (*unstructured.Unstructured, bool) {

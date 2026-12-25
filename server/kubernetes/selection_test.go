@@ -19,13 +19,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
-	clientset "k8s.io/client-go/kubernetes"
+	k8sclient "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
 
 const selectorNS = "default"
 
-func selectorClients(t *testing.T) (clientset.Interface, dynamic.Interface) {
+func selectorClients(t *testing.T) (k8sclient.Interface, dynamic.Interface) {
 	t.Helper()
 
 	base, done := newFixture(t)
@@ -33,7 +33,7 @@ func selectorClients(t *testing.T) (clientset.Interface, dynamic.Interface) {
 
 	cfg := &rest.Config{Host: base, QPS: -1}
 
-	cs, err := clientset.NewForConfig(cfg)
+	cs, err := k8sclient.NewForConfig(cfg)
 	requireNoErr(t, err)
 
 	dyn, err := dynamic.NewForConfig(cfg)
@@ -89,7 +89,7 @@ func podSpec() corev1.PodSpec {
 	return corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "nginx"}}}
 }
 
-func selectorKinds(cs clientset.Interface) map[string]kindClient {
+func selectorKinds(cs k8sclient.Interface) map[string]kindClient {
 	create := metav1.CreateOptions{}
 	del := metav1.DeleteOptions{}
 	core, apps := cs.CoreV1(), cs.AppsV1()

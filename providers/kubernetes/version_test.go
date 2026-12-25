@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -247,9 +247,6 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	api := NewAPIServer()
 
-	srv := httptest.NewServer(clusterHandler(api))
-	defer srv.Close()
-
 	uid, _ := api.RegisterCluster()
 	if !api.SetClusterVersion(uid, DistributionAKS, "1.30") ||
 		!api.SetClusterVersionAt(uid, DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
@@ -257,19 +254,19 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	}
 
 	kubelet := func() string {
-		resp, err := http.Get(srv.URL + "/k8s/" + uid + "/api/v1/nodes") //nolint:noctx // loopback test server
+		res, err := api.Do(context.Background(), uid, Request{Verb: VerbList, Version: "v1", Resource: "nodes"})
 		if err != nil {
 			t.Fatalf("list nodes: %v", err)
 		}
 
-		defer resp.Body.Close()
-
-		var list corev1.NodeList
-		if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Items) != 1 {
-			t.Fatalf("nodes = %d, err %v", len(list.Items), err)
+		list, _ := res.Object.(*unstructured.UnstructuredList)
+		if list == nil || len(list.Items) != 1 {
+			t.Fatalf("nodes = %v", res.Object)
 		}
 
-		return list.Items[0].Status.NodeInfo.KubeletVersion
+		v, _, _ := unstructured.NestedString(list.Items[0].Object, "status", "nodeInfo", "kubeletVersion")
+
+		return v
 	}
 
 	if got := kubelet(); got != "v1.30.0" {

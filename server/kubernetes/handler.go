@@ -1,8 +1,9 @@
 // Package kubernetes serves the HTTP API of the shared Kubernetes data plane.
 // The clusters and their state live in providers/kubernetes. This package
-// takes the cluster UID off the URL, answers the OpenAPI documents and hands
-// the rest of the request to the cluster. Under --enforce-auth the listeners
-// put the authenticate stage (Gate) in front of it.
+// takes the cluster UID off the URL, answers the OpenAPI documents, parses
+// the generic registry verbs into engine requests and hands the rest of the
+// request to the cluster. Under --enforce-auth the listeners put the
+// authenticate stage (Gate) in front of it.
 package kubernetes
 
 import (
@@ -108,5 +109,5 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state.ServeHTTP(w, r)
+	h.serveCluster(w, r, uid, state)
 }

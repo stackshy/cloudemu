@@ -55,10 +55,35 @@ func Errors() wire.Table[Entry] {
 	}
 }
 
-// WriteError writes err as a Status through the error table.
+// WriteError writes err as a Status through the error table, with the
+// error's metav1.StatusDetails. An error that carries a whole Status, such as
+// an admission webhook's denial, is written with that Status's code and
+// reason.
 func WriteError(w http.ResponseWriter, err error) {
+	if st, ok := cerrors.DetailOf[*metav1.Status](err); ok {
+		WriteStatus(w, int(st.Code), st.Reason, st.Message)
+
+		return
+	}
+
 	e := Errors().Resolve(err)
-	WriteStatus(w, e.Status, e.Reason, cerrors.Message(err))
+
+	d, ok := cerrors.DetailOf[metav1.StatusDetails](err)
+	if !ok {
+		WriteStatus(w, e.Status, e.Reason, cerrors.Message(err))
+
+		return
+	}
+
+	wire.NoteError(w, string(e.Reason), cerrors.Message(err))
+	WriteJSON(w, e.Status, &metav1.Status{
+		TypeMeta: statusMeta(),
+		Status:   metav1.StatusFailure,
+		Code:     int32(e.Status), //nolint:gosec // HTTP status codes fit in int32 trivially.
+		Reason:   e.Reason,
+		Message:  cerrors.Message(err),
+		Details:  &d,
+	})
 }
 
 // WriteJSON marshals v and writes it as a JSON response with the given

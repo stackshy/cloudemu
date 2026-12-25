@@ -23,23 +23,32 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 
-	// Kubernetes protobuf frames begin with the magic prefix "k8s\x00".
-	// kubectl and client-go send built-in kinds as protobuf on writes (their
-	// Accept header still allows JSON, which is why reads worked while writes
-	// arrived protobuf-framed). Decode them rather than rejecting: kubectl does
-	// NOT retry a write as JSON on 415. It surfaces the error, so a 415 here
-	// means `kubectl create/scale/apply` simply cannot write to the emulator.
-	if bytes.HasPrefix(body, protobufMagic) {
-		return decodeProtobufBody(w, body, v)
-	}
-
-	if err := json.Unmarshal(body, v); err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode body: "+err.Error())
+	if err := DecodeObject(body, v); err != nil {
+		k8sstatus.WriteError(w, err)
 
 		return false
 	}
 
 	return true
+}
+
+// DecodeObject decodes a JSON or Kubernetes protobuf request body into v.
+// kubectl and client-go send built-in kinds as protobuf on writes (their
+// Accept header still allows JSON, which is why reads worked while writes
+// arrived protobuf-framed). Decode them rather than rejecting: kubectl does
+// NOT retry a write as JSON on 415. It surfaces the error, so a 415 here
+// means `kubectl create/scale/apply` simply cannot write to the emulator.
+func DecodeObject(body []byte, v any) error {
+	// Kubernetes protobuf frames begin with the magic prefix "k8s\x00".
+	if bytes.HasPrefix(body, protobufMagic) {
+		return decodeProtobufBody(body, v)
+	}
+
+	if err := json.Unmarshal(body, v); err != nil {
+		return badRequest("k8s api: decode body: " + err.Error())
+	}
+
+	return nil
 }
 
 // protobufMagic is the 4-byte prefix on every Kubernetes protobuf frame
@@ -56,25 +65,21 @@ var protobufMagic = []byte{'k', '8', 's', 0x00}
 // into their object, while the registry handlers (which work in unstructured)
 // get the decoded object converted. Responses stay JSON: the callers' Accept
 // header includes application/json, so no protobuf encoder is needed.
-func decodeProtobufBody(w http.ResponseWriter, body []byte, v any) bool {
+func decodeProtobufBody(body []byte, v any) error {
 	obj, gvk, err := clientgoscheme.Codecs.UniversalDeserializer().Decode(body, nil, typedTarget(v))
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: decode protobuf body: "+err.Error())
-
-		return false
+		return badRequest("k8s api: decode protobuf body: " + err.Error())
 	}
 
 	dst, ok := v.(*unstructured.Unstructured)
 	if !ok {
 		// A concrete typed object (e.g. *corev1.Pod) was decoded in place.
-		return true
+		return nil
 	}
 
 	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: convert protobuf object: "+err.Error())
-
-		return false
+		return badRequest("k8s api: convert protobuf object: " + err.Error())
 	}
 
 	dst.Object = m
@@ -86,7 +91,7 @@ func decodeProtobufBody(w http.ResponseWriter, body []byte, v any) bool {
 		dst.SetKind(gvk.Kind)
 	}
 
-	return true
+	return nil
 }
 
 // typedTarget returns v as the in-place decode target when it is a concrete

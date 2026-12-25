@@ -1,7 +1,10 @@
 package kubernetes
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -369,28 +372,30 @@ func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 	obj.SetResourceVersion(s.nextClusterRVLocked())
 }
 
-// ServeHTTP dispatches a Kubernetes REST request into the per-resource
-// handlers. The request's URL has already been stripped of the /k8s/<uid>
-// prefix by server/kubernetes, so r.URL.Path here starts with /api/v1/...
-// or /apis/<group>/<version>/...
-func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// Serve answers a Kubernetes REST request on the paths that have not moved
+// to the engine. It returns false, having written nothing, when r is a
+// generic verb on a registry-backed kind, which the caller sends to
+// APIServer.Do. The request's URL has already been stripped of the
+// /k8s/<uid> prefix by server/kubernetes, so r.URL.Path here starts with
+// /api/v1/... or /apis/<group>/<version>/...
+func (s *ClusterState) Serve(w http.ResponseWriter, r *http.Request) bool {
 	// A scheduled version switch that has come due applies before the request
 	// reads, so the seeded nodes report the new version too.
 	s.settleVersion()
 
 	if serveHealth(w, r) {
-		return
+		return true
 	}
 
 	// OpenShift-only pseudo-endpoints (whoami, project requests, build
 	// instantiate, processed templates, authorization reviews) have no registry
 	// store or Route shape, so they are intercepted before discovery/routing.
 	if s.serveOpenShiftIntercept(w, r) {
-		return
+		return true
 	}
 
 	if !validWriteDryRun(w, r) {
-		return
+		return true
 	}
 
 	// Deletions whose grace period ran out, or whose dependents are now gone,
@@ -401,18 +406,42 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer s.settle()
 	}
 
+	if s.serveNonResource(w, r) {
+		return true
+	}
+
+	route := parseRoute(r.URL.Path)
+	if route == nil {
+		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
+
+		return true
+	}
+
+	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
+		var ok bool
+		if r, ok = withDeleteOptions(w, r); !ok {
+			return true
+		}
+	}
+
+	return s.serveRoute(w, r, route)
+}
+
+// serveNonResource answers the paths that are no resource: discovery,
+// metrics and SubjectAccessReview.
+func (s *ClusterState) serveNonResource(w http.ResponseWriter, r *http.Request) bool {
 	// Discovery first: /api, /apis and the group-version lists are not
 	// resource paths and parseRoute cannot represent them.
 	if s.serveDiscovery(w, r) {
-		return
+		return true
 	}
 
 	// metrics.k8s.io is an aggregated API, not a registry-backed kind: it has
-	// no persisted objects, so it can't go through parseRoute/serveRegistry.
+	// no persisted objects, so it can't go through parseRoute and the registry.
 	if strings.HasPrefix(r.URL.Path, metricsAPIPrefix) {
 		s.serveMetrics(w, r)
 
-		return
+		return true
 	}
 
 	// SubjectAccessReview is a POST-only, non-persisted "review" API: it has
@@ -421,80 +450,240 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && r.URL.Path == pathSubjectAccessReviews {
 		s.serveSubjectAccessReview(w, r)
 
-		return
+		return true
 	}
 
-	route := parseRoute(r.URL.Path)
-	if route == nil {
-		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
+	return false
+}
 
-		return
-	}
-
-	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
-		var ok bool
-		if r, ok = withDeleteOptions(w, r, route); !ok {
-			return
-		}
-	}
-
-	// Subresources (/status, /scale, …) are handled separately so the object
-	// handlers below never mis-parse them as a write against the parent.
-	// Registry-backed kinds serve their own subresources; typed kinds go
-	// through serveSubresource.
+// serveRoute serves a resource path. Subresources (/status, /scale, …) are
+// handled separately so the object handlers never mis-parse them as a write
+// against the parent. Registry-backed kinds go to the engine, except a watch.
+func (s *ClusterState) serveRoute(w http.ResponseWriter, r *http.Request, route *Route) bool {
 	if route.Subresource != "" {
-		if st := s.reg.lookup(route); st != nil {
-			s.serveRegistry(w, r, route, st)
-
-			return
+		if s.reg.lookup(route) != nil {
+			return false
 		}
 
 		s.serveSubresource(w, r, route)
 
-		return
+		return true
 	}
 
-	s.dispatchResource(w, r, route)
+	st := s.reg.lookup(route)
+	if s.typedHandler(route.Resource) != nil {
+		st = nil
+	}
+
+	if s.isDeleteCollection(r, route) {
+		if st != nil {
+			return false
+		}
+
+		s.deleteCollection(w, r, route)
+
+		return true
+	}
+
+	if st == nil {
+		s.dispatchResource(w, r, route)
+
+		return true
+	}
+
+	if r.Method == http.MethodGet && route.Name == "" && r.URL.Query().Get(queryWatch) == watchQueryValue {
+		s.serveRegistryWatch(w, r, st, route.Namespace)
+
+		return true
+	}
+
+	return false
+}
+
+// withDeleteOptions answers the error the server's parse of the request's
+// DeleteOptions gave, or 422 for invalid ones. A dryRun stated in the body is
+// copied to the query, where isDryRun reads it.
+func withDeleteOptions(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	opts, err := deleteOptionsOf(r.Context())
+	if err == nil {
+		err = validateDeleteOptions(&opts)
+	}
+
+	if err != nil {
+		k8sstatus.WriteError(w, err)
+
+		return nil, false
+	}
+
+	if slices.Contains(opts.DryRun, metav1.DryRunAll) {
+		u := *r.URL
+		q := u.Query()
+		q.Set(queryDryRun, dryRunQueryValue)
+		u.RawQuery = q.Encode()
+
+		out := r.WithContext(r.Context())
+		out.URL = &u
+
+		return out, true
+	}
+
+	return r, true
+}
+
+// validWriteDryRun answers 422 to a write whose dryRun is not "All".
+func validWriteDryRun(w http.ResponseWriter, r *http.Request) bool {
+	verb := map[string]string{http.MethodPost: VerbCreate, http.MethodPut: VerbUpdate, http.MethodPatch: VerbPatch}[r.Method]
+	if err := validateWriteDryRun(verb, r.URL.Query()[queryDryRun]); err != nil {
+		k8sstatus.WriteError(w, err)
+
+		return false
+	}
+
+	return true
 }
 
 // dispatchResource routes an object (non-subresource) request to the typed
-// handler for its resource, falling back to the registry for registry-backed
-// kinds.
-//
-//nolint:gocyclo // flat per-resource dispatch switch; one arm per typed kind.
+// handler for its resource.
 func (s *ClusterState) dispatchResource(w http.ResponseWriter, r *http.Request, route *Route) {
-	if s.isDeleteCollection(r, route) {
-		s.deleteCollection(w, r, route)
+	if serve := s.typedHandler(route.Resource); serve != nil {
+		serve(w, r, route)
 
 		return
 	}
 
-	switch route.Resource {
-	case "namespaces":
-		s.serveNamespaces(w, r, route)
+	k8sstatus.WriteNotFound(w, "k8s api: resource not implemented: "+route.Resource)
+}
+
+// typedHandler is the hand-written handler of a typed resource, whatever its
+// group, or nil for the rest.
+func (s *ClusterState) typedHandler(resource string) func(http.ResponseWriter, *http.Request, *Route) {
+	switch resource {
+	case namespacesSegment:
+		return s.serveNamespaces
 	case "configmaps":
-		s.serveConfigMaps(w, r, route)
+		return s.serveConfigMaps
 	case resourcePods:
-		s.servePods(w, r, route)
+		return s.servePods
 	case "secrets":
-		s.serveSecrets(w, r, route)
+		return s.serveSecrets
 	case "serviceaccounts":
-		s.serveServiceAccounts(w, r, route)
+		return s.serveServiceAccounts
 	case "services":
-		s.serveServices(w, r, route)
+		return s.serveServices
 	case resourceDeployments:
-		s.serveDeployments(w, r, route)
+		return s.serveDeployments
 	case "poddisruptionbudgets":
-		s.servePDBs(w, r, route)
-	case "endpoints":
-		s.serveEndpoints(w, r, route)
+		return s.servePDBs
+	case resourceEndpoints:
+		return s.serveEndpoints
 	default:
-		if st := s.reg.lookup(route); st != nil {
-			s.serveRegistry(w, r, route, st)
+		return nil
+	}
+}
+
+// bufferedResponse captures the response of an internally dispatched request.
+type bufferedResponse struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func newBufferedResponse() *bufferedResponse {
+	return &bufferedResponse{header: http.Header{}, status: http.StatusOK}
+}
+
+func (b *bufferedResponse) Header() http.Header         { return b.header }
+func (b *bufferedResponse) WriteHeader(status int)      { b.status = status }
+func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
+
+func (b *bufferedResponse) replay(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.WriteHeader(b.status)
+	_, _ = w.Write(b.body.Bytes())
+}
+
+// isDeleteCollection reports whether r is a deletecollection served here: only
+// within one namespace for a namespaced kind, never for namespaces (the
+// apiserver has none), and not for Endpoints, which this emulator keeps
+// read-only because its controller owns them.
+func (s *ClusterState) isDeleteCollection(r *http.Request, route *Route) bool {
+	if r.Method != http.MethodDelete || route.Name != "" || route.Resource == namespacesSegment || route.Resource == resourceEndpoints {
+		return false
+	}
+
+	if route.Namespace != "" {
+		return true
+	}
+
+	st := s.reg.lookup(route)
+
+	return st != nil && !st.def.namespaced
+}
+
+// deleteCollection lists the objects of a typed kind the selectors match and
+// deletes each one through the kind's own delete handler, so finalizers,
+// cascades and watch events behave as they do for a single delete. Each
+// delete receives the request's DeleteOptions. It answers with the list.
+func (s *ClusterState) deleteCollection(w http.ResponseWriter, r *http.Request, route *Route) {
+	list := s.dispatchInternal(internalRequest(r, http.MethodGet), route)
+	if list.status != http.StatusOK {
+		list.replay(w)
+
+		return
+	}
+
+	var items struct {
+		Items []struct {
+			Metadata metav1.ObjectMeta `json:"metadata"`
+		} `json:"items"`
+	}
+
+	if err := json.Unmarshal(list.body.Bytes(), &items); err != nil {
+		k8sstatus.WriteStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
+			"k8s api: decode collection: "+err.Error())
+
+		return
+	}
+
+	for i := range items.Items {
+		target := *route
+		target.Name = items.Items[i].Metadata.Name
+
+		// NotFound means an earlier delete in this loop already cascaded to it.
+		res := s.dispatchInternal(internalRequest(r, http.MethodDelete), &target)
+		if res.status >= http.StatusBadRequest && res.status != http.StatusNotFound {
+			res.replay(w)
 
 			return
 		}
-
-		k8sstatus.WriteNotFound(w, "k8s api: resource not implemented: "+route.Resource)
 	}
+
+	list.replay(w)
+}
+
+func (s *ClusterState) dispatchInternal(req *http.Request, route *Route) *bufferedResponse {
+	res := newBufferedResponse()
+	s.dispatchResource(res, req, route)
+
+	return res
+}
+
+// internalRequest derives one JSON list or delete from a deletecollection
+// request. It keeps r's selectors and delete options (query and context) but
+// not its paging, so the whole collection is deleted.
+func internalRequest(r *http.Request, method string) *http.Request {
+	req := r.Clone(r.Context())
+	req.Method = method
+	req.Body = http.NoBody
+	req.ContentLength = 0
+	req.Header.Set("Accept", contentTypeJSON)
+
+	q := req.URL.Query()
+	for _, param := range []string{queryWatch, queryLimit, queryContinue} {
+		q.Del(param)
+	}
+
+	req.URL.RawQuery = q.Encode()
+
+	return req
 }

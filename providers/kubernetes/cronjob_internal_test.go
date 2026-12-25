@@ -4,10 +4,8 @@
 package kubernetes
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -24,11 +22,8 @@ func TestTickCronJobs_MaterializesJob(t *testing.T) {
 	// TickCronJobs self-gates on progression (opt-in time-driven firing).
 	api.SetLifecycleProgression(true)
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(clusterHandler(api))
 
-	defer ts.Close()
-
-	// Create a CronJob via the HTTP path.
+	// Create a CronJob through the engine.
 	cj := map[string]any{
 		"apiVersion": "batch/v1", "kind": "CronJob",
 		"metadata": map[string]any{"name": "backup"},
@@ -47,18 +42,12 @@ func TestTickCronJobs_MaterializesJob(t *testing.T) {
 	}
 
 	body, _ := json.Marshal(cj)
-	req, _ := http.NewRequest(http.MethodPost,
-		ts.URL+"/k8s/"+uid+"/apis/batch/v1/namespaces/default/cronjobs", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
+	res, err := api.Do(context.Background(), uid, Request{
+		Verb: VerbCreate, Group: "batch", Version: "v1", Resource: "cronjobs", Namespace: "default", Body: body,
+	})
+	if err != nil || !res.Created {
 		t.Fatalf("create cronjob: %v", err)
-	}
-	resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create cronjob: status %d", resp.StatusCode)
 	}
 
 	// No Jobs yet (no scheduler has fired).

@@ -694,3 +694,42 @@ func encodeWatchEvent(enc *json.Encoder, flusher http.Flusher, table *watchTable
 
 	return true
 }
+
+// serveRegistryWatch streams a watch on a registry-backed kind, in one
+// namespace or ("" ) across all of them.
+func (s *ClusterState) serveRegistryWatch(w http.ResponseWriter, r *http.Request, st *registryStore, namespace string) {
+	if st.def.namespaced && namespace != "" && !s.namespaceExists(namespace) {
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+namespace)
+
+		return
+	}
+
+	sel, err := s.parseSelection(r)
+	if err != nil {
+		k8sstatus.WriteBadRequest(w, err.Error())
+
+		return
+	}
+
+	initial := watchSendInitialEvents(r)
+	resume := watchResume(r) && !initial
+
+	s.mu.RLock()
+	sub := st.watch.subscribe(namespace)
+	items := st.snapshotLocked(namespace)
+	rv := s.clusterRVLocked()
+	expired := s.watchExpiredLocked(r, resume)
+	s.mu.RUnlock()
+
+	ctx, cancel := watchContext(r)
+	defer cancel()
+
+	streamWatch(ctx, w, sub, items, selectionFilter[unstructured.Unstructured](sel), watchOpts{
+		apiVersion:  st.def.apiVersion(),
+		resume:      resume,
+		expired:     expired,
+		bookmarks:   watchBookmarksEnabled(r) || initial,
+		bookmarkObj: registryBookmark(st, rv, initial),
+		table:       newWatchTable(s, r, st.def.kind, st.def.tableColumns),
+	})
+}
