@@ -544,10 +544,33 @@ func (h *Handler) action(
 	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
 }
 
+const (
+	minSerialPort = 1
+	maxSerialPort = 4
+)
+
+func parseSerialPort(raw string) error {
+	if raw == "" {
+		return nil
+	}
+
+	port, err := strconv.Atoi(raw)
+	if err != nil || port < minSerialPort || port > maxSerialPort {
+		return invalidField("port", raw, "Valid serial port numbers are 1 through 4.")
+	}
+
+	return nil
+}
+
 // getSerialPortOutput handles GET .../instances/{name}/serialPort.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if err := parseSerialPort(r.URL.Query().Get("port")); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)

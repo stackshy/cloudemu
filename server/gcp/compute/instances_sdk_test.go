@@ -359,6 +359,48 @@ func TestSDKGCEInstanceAttachDiskWrongZone(t *testing.T) {
 	}
 }
 
+// TestSDKGCEInstanceSerialPortValidation checks that getSerialPortOutput only
+// accepts port numbers 1 through 4 (or omitted, defaulting to 1).
+func TestSDKGCEInstanceSerialPortValidation(t *testing.T) {
+	client, _, ctx := newInstancesEnv(t)
+
+	mustInsert(t, client, testZone, &computepb.Instance{
+		Name:        ptrStr("sp-vm"),
+		MachineType: ptrStr("zones/" + testZone + "/machineTypes/n1-standard-1"),
+	})
+
+	for _, port := range []int32{0, 5, 99, -1} {
+		_, err := client.GetSerialPortOutput(ctx, &computepb.GetSerialPortOutputInstanceRequest{
+			Project:  testProject,
+			Zone:     testZone,
+			Instance: "sp-vm",
+			Port:     &port,
+		})
+		if err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "'port'") {
+			t.Errorf("port=%d: err=%v, want 400 naming 'port'", port, err)
+		}
+	}
+
+	if _, err := client.GetSerialPortOutput(ctx, &computepb.GetSerialPortOutputInstanceRequest{
+		Project:  testProject,
+		Zone:     testZone,
+		Instance: "sp-vm",
+	}); err != nil {
+		t.Errorf("omitted port: err=%v, want nil", err)
+	}
+
+	for _, port := range []int32{1, 4} {
+		if _, err := client.GetSerialPortOutput(ctx, &computepb.GetSerialPortOutputInstanceRequest{
+			Project:  testProject,
+			Zone:     testZone,
+			Instance: "sp-vm",
+			Port:     &port,
+		}); err != nil {
+			t.Errorf("port=%d: err=%v, want nil", port, err)
+		}
+	}
+}
+
 func hasDevice(disks []*computepb.AttachedDisk, device string) bool {
 	for _, d := range disks {
 		if d.GetDeviceName() == device {
