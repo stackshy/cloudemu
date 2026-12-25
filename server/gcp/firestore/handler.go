@@ -619,17 +619,22 @@ func cloneStringMap(v any) map[string]any {
 // endpoint (never the single-document GET verb), so it (not getDocument) is
 // the read path that must feed the transaction registry.
 type batchGetRequest struct {
-	Documents   []string `json:"documents"`
-	Transaction string   `json:"transaction,omitempty"`
-	Mask        *struct {
+	readSelector
+
+	Documents []string `json:"documents"`
+	Mask      *struct {
 		FieldPaths []string `json:"fieldPaths"`
 	} `json:"mask,omitempty"`
 }
 
+// batchGetResponseEntry mirrors google.firestore.v1.BatchGetDocumentsResponse.
+// Transaction is set only on the first entry, and only when the request
+// started a transaction with newTransaction.
 type batchGetResponseEntry struct {
-	Found    *document `json:"found,omitempty"`
-	Missing  string    `json:"missing,omitempty"`
-	ReadTime string    `json:"readTime"`
+	Found       *document `json:"found,omitempty"`
+	Missing     string    `json:"missing,omitempty"`
+	Transaction string    `json:"transaction,omitempty"`
+	ReadTime    string    `json:"readTime"`
 }
 
 func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) {
@@ -645,8 +650,9 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
-	if req.Transaction != "" && !h.txns.open(req.Transaction, scope.namespacePrefix()) {
-		errUnknownTransaction().write(w)
+	txn, started, aerr := h.readTransaction(req.readSelector, scope.namespacePrefix())
+	if aerr != nil {
+		aerr.write(w)
 		return
 	}
 
@@ -662,13 +668,13 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 
 		item, gerr := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: id})
 		if gerr != nil {
-			h.txns.recordRead(req.Transaction, docName, false, time.Time{})
+			h.txns.recordRead(txn, docName, false, time.Time{})
 			entries = append(entries, batchGetResponseEntry{Missing: docName, ReadTime: now})
 
 			continue
 		}
 
-		h.txns.recordRead(req.Transaction, docName, true, existingUpdateTime(item))
+		h.txns.recordRead(txn, docName, true, existingUpdateTime(item))
 
 		doc := mapToDocument(item, p, id)
 		if req.Mask != nil {
@@ -676,6 +682,14 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 		}
 
 		entries = append(entries, batchGetResponseEntry{Found: &doc, ReadTime: now})
+	}
+
+	if started {
+		if len(entries) == 0 {
+			entries = append(entries, batchGetResponseEntry{ReadTime: now})
+		}
+
+		entries[0].Transaction = txn
 	}
 
 	writeJSON(w, http.StatusOK, entries)
@@ -687,6 +701,8 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 const allResults = 1 << 30
 
 type runQueryRequest struct {
+	readSelector
+
 	StructuredQuery structuredQuery `json:"structuredQuery"`
 }
 
@@ -863,9 +879,13 @@ func (o *unaryOp) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// runQueryResponseEntry mirrors google.firestore.v1.RunQueryResponse.
+// Transaction is set only on the first entry, and only when the request
+// started a transaction with newTransaction.
 type runQueryResponseEntry struct {
-	Document *document `json:"document,omitempty"`
-	ReadTime string    `json:"readTime"`
+	Transaction string    `json:"transaction,omitempty"`
+	Document    *document `json:"document,omitempty"`
+	ReadTime    string    `json:"readTime"`
 }
 
 func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) {
@@ -909,69 +929,57 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
-	// A collection-group query (allDescendants) matches every collection with the
-	// given id at any depth beneath the request's parent, not just the single
-	// collection directly under it, so it scans across driver tables.
-	if from.AllDescendants {
-		h.runGroupQuery(w, r, p, from.CollectionID, node, &req.StructuredQuery)
-		return
-	}
-
-	p.collection = joinPath(p.parentPath(), from.CollectionID)
-	p.documentID = ""
-
-	// Fetch the full collection and evaluate the where clause here with full
-	// grammar fidelity (type-aware, AND/OR/NOT, IN/array-contains, unary). A
-	// never-written collection has no driver table; real Firestore returns an
-	// empty result set rather than an error, so treat NotFound as empty.
-	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: p.tableKey(), Limit: allResults})
+	matched, err := h.queryMatches(r.Context(), p, from.CollectionID, from.AllDescendants, node)
 	if err != nil {
-		if cerrors.IsNotFound(err) {
-			streamQueryResults(w, nil, p, h.readTime())
-			return
-		}
-
 		writeErr(w, err)
-		return
-	}
-
-	matched, merr := filterDocuments(tagItems(result.Items, p.collection), node)
-	if merr != nil {
-		writeErr(w, merr)
 		return
 	}
 
 	// Shape the matched set: order by, cursors, offset/limit, then select.
 	matched = shapeResults(matched, &req.StructuredQuery)
 
-	streamQueryResults(w, matched, p, h.readTime())
+	txn, started, aerr := h.readTransaction(req.readSelector, p.namespacePrefix())
+	if aerr != nil {
+		aerr.write(w)
+		return
+	}
+
+	h.recordQueryReads(txn, p, matched)
+
+	if !started {
+		txn = ""
+	}
+
+	streamQueryResults(w, matched, p, h.readTime(), txn)
 }
 
-// runGroupQuery serves a collection-group runQuery (from.allDescendants=true).
-// It scans every collection in the request's (project, database) namespace whose
-// final path segment equals collectionID and that is a descendant of the request
-// base, tags each matched document with its owning collection path, then filters,
-// shapes, and streams the combined set. base carries the project/database and the
-// parent path the group is scoped under (empty at the documents root).
-func (h *Handler) runGroupQuery(
-	w http.ResponseWriter, r *http.Request, base firestorePath,
-	collectionID string, node expr.Node, q *structuredQuery,
-) {
-	items, err := h.scanCollectionGroup(r.Context(), base, collectionID)
+// queryMatches returns the documents of the queried collection that match
+// node, each tagged with its owning collection path. A collection-group query
+// (allDescendants) matches every collection with the given id at any depth
+// beneath base, not just the single collection directly under it, so it scans
+// across driver tables. The where clause is evaluated here with full grammar
+// fidelity (type-aware, AND/OR/NOT, IN/array-contains, unary).
+func (h *Handler) queryMatches(
+	ctx context.Context, base firestorePath, collectionID string, allDescendants bool, node expr.Node,
+) ([]map[string]any, error) {
+	var (
+		items []map[string]any
+		err   error
+	)
+
+	if allDescendants {
+		items, err = h.scanCollectionGroup(ctx, base, collectionID)
+	} else {
+		coll := joinPath(base.parentPath(), collectionID)
+		items, err = h.scanCollectionItems(ctx, base.namespacePrefix()+coll)
+		items = tagItems(items, coll)
+	}
+
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, err
 	}
 
-	matched, merr := filterDocuments(items, node)
-	if merr != nil {
-		writeErr(w, merr)
-		return
-	}
-
-	matched = shapeResults(matched, q)
-
-	streamGroupResults(w, matched, base.project, base.database, h.readTime())
+	return filterDocuments(items, node)
 }
 
 // scanCollectionItems returns every document in a single collection table. A
@@ -1085,33 +1093,19 @@ func filterDocuments(items []map[string]any, node expr.Node) ([]map[string]any, 
 	return out, nil
 }
 
-func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firestorePath, now string) {
+// streamQueryResults streams runQuery results as one JSON array. Each item was
+// tagged (in queryMatches) with fieldCollPath, its owning collection path, so
+// a collection-group result's resource name is rebuilt from its own
+// subcollection rather than a single shared collection. A non-empty txn goes
+// on the first entry, which carries no document when nothing matched.
+func streamQueryResults(w http.ResponseWriter, items []map[string]any, base firestorePath, now, txn string) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
 
-	for i, item := range items {
-		if i > 0 {
-			w.Write([]byte(",")) //nolint:errcheck // best-effort
-		}
-
-		id, _ := item[fieldID].(string)
-		doc := mapToDocument(item, p, id)
-
-		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Document: &doc, ReadTime: now})
+	if len(items) == 0 && txn != "" {
+		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Transaction: txn, ReadTime: now})
 	}
-
-	w.Write([]byte("]")) //nolint:errcheck // best-effort
-}
-
-// streamGroupResults streams collection-group query results. Each item was
-// tagged (in runGroupQuery) with fieldCollPath (its owning collection path)
-// so every document's resource name is rebuilt from its own subcollection
-// rather than a single shared collection.
-func streamGroupResults(w http.ResponseWriter, items []map[string]any, project, database, now string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
 
 	for i, item := range items {
 		if i > 0 {
@@ -1120,10 +1114,15 @@ func streamGroupResults(w http.ResponseWriter, items []map[string]any, project, 
 
 		coll, _ := item[fieldCollPath].(string)
 		id, _ := item[fieldID].(string)
-		p := firestorePath{project: project, database: database, collection: coll}
+		p := firestorePath{project: base.project, database: base.database, collection: coll}
 		doc := mapToDocument(item, p, id)
 
-		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Document: &doc, ReadTime: now})
+		entry := runQueryResponseEntry{Document: &doc, ReadTime: now}
+		if i == 0 {
+			entry.Transaction = txn
+		}
+
+		_ = json.NewEncoder(w).Encode(entry)
 	}
 
 	w.Write([]byte("]")) //nolint:errcheck // best-effort

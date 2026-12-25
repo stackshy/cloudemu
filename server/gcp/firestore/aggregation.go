@@ -13,6 +13,8 @@ import (
 // an underlying structured query plus a set of aggregations to compute over its
 // results.
 type runAggregationQueryRequest struct {
+	readSelector
+
 	StructuredAggregationQuery structuredAggregationQuery `json:"structuredAggregationQuery"`
 }
 
@@ -63,9 +65,12 @@ func (a *aggInt64) UnmarshalJSON(b []byte) error {
 
 // aggregationResponseEntry mirrors google.firestore.v1.RunAggregationQueryResponse.
 // Firestore aggregation has no GROUP BY, so exactly one entry is streamed.
+// Transaction is set only when the request started a transaction with
+// newTransaction.
 type aggregationResponseEntry struct {
-	Result   aggregationResultBody `json:"result"`
-	ReadTime string                `json:"readTime"`
+	Result      aggregationResultBody `json:"result"`
+	Transaction string                `json:"transaction,omitempty"`
+	ReadTime    string                `json:"readTime"`
 }
 
 type aggregationResultBody struct {
@@ -106,10 +111,25 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
-	writeJSON(w, http.StatusOK, []aggregationResponseEntry{{
+	scope := requestScope(base)
+
+	txn, started, aerr := h.readTransaction(req.readSelector, scope.namespacePrefix())
+	if aerr != nil {
+		aerr.write(w)
+		return
+	}
+
+	h.recordQueryReads(txn, scope, docs)
+
+	entry := aggregationResponseEntry{
 		Result:   aggregationResultBody{AggregateFields: fields},
 		ReadTime: h.readTime(),
-	}})
+	}
+	if started {
+		entry.Transaction = txn
+	}
+
+	writeJSON(w, http.StatusOK, []aggregationResponseEntry{entry})
 }
 
 // aggregationMatches resolves the underlying structured query to the set of

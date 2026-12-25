@@ -32,6 +32,57 @@ func (h *Handler) beginTransaction(w http.ResponseWriter, base string) {
 	writeJSON(w, http.StatusOK, beginTransactionResponse{Transaction: id})
 }
 
+// transactionOptions mirrors google.firestore.v1.TransactionOptions. As on
+// :beginTransaction, its readOnly/readWrite mode is accepted but not modeled.
+type transactionOptions struct{}
+
+// readSelector is the transaction part of the consistency selector that
+// batchGet, runQuery and runAggregationQuery share: the id of an open
+// transaction, or newTransaction options asking the read to start one. The
+// Node client starts every read-write transaction this way instead of calling
+// :beginTransaction.
+type readSelector struct {
+	Transaction    string              `json:"transaction,omitempty"`
+	NewTransaction *transactionOptions `json:"newTransaction,omitempty"`
+}
+
+// readTransaction resolves sel to the transaction a read belongs to: "" for a
+// plain read, sel.Transaction once it is checked as open in scope, or a newly
+// begun id for newTransaction. started reports the last case, where the read
+// must return the id in its first response entry.
+func (h *Handler) readTransaction(sel readSelector, scope string) (id string, started bool, aerr *apiError) {
+	switch {
+	case sel.Transaction != "" && sel.NewTransaction != nil:
+		return "", false, invalidArgument("Only one of transaction and newTransaction may be set.")
+	case sel.NewTransaction != nil:
+		id = newTransactionID()
+		h.txns.begin(id, scope)
+
+		return id, true, nil
+	case sel.Transaction != "" && !h.txns.open(sel.Transaction, scope):
+		return "", false, errUnknownTransaction()
+	default:
+		return sel.Transaction, false, nil
+	}
+}
+
+// recordQueryReads adds the documents a query returned within transaction id
+// to its read-set, so :commit aborts if one of them changes first. items are
+// tagged with fieldCollPath (see tagItems). A document that only starts
+// matching the query later is not tracked.
+func (h *Handler) recordQueryReads(id string, base firestorePath, items []map[string]any) {
+	if id == "" {
+		return
+	}
+
+	for _, item := range items {
+		coll, _ := item[fieldCollPath].(string)
+		docID, _ := item[fieldID].(string)
+		p := firestorePath{project: base.project, database: base.database, collection: coll, documentID: docID}
+		h.txns.recordRead(id, p.documentName(), true, existingUpdateTime(item))
+	}
+}
+
 // rollbackRequest mirrors the subset of google.firestore.v1.RollbackRequest we
 // need: the transaction id whose read-set should be discarded.
 type rollbackRequest struct {
