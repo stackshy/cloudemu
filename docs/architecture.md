@@ -205,12 +205,16 @@ Ratchet guards read a file in `internal/archguard/testdata/`. Each line is `path
 
 | Guard | Rule | File | Added by |
 |---|---|---|---|
+| `TestGuardCLIEnvHasNoRealCloudSettings` | `servetest.CLIEnv` builds a real CLI's environment from scratch: no `AWS_*`, `AZURE_*`, `ARM_*`, `GOOGLE_*`, `OCI_*` or `CLOUDSDK_*` value from the parent, and always a private `CLOUDSDK_CONFIG` | `internal/servetest/servetest_test.go` | W0-03 |
+| `TestGuardDocsNameEveryGuard` | this table lists every `TestGuard<Name>` of the root module and `contrib/terraform` with its file, both ways, sorted; `AGENTS.md` links this document; every ratchet `allow` line has a reason | `internal/archguard/contract_test.go` | W0-03 |
+| `TestGuardKnownIssueIDs` | every `servetest.Gap` literal and every `debt` or `lock` ratchet line names an `open` issue of the table above; every Deferrals row names an issue that exists | `internal/archguard/issue_ids_test.go` | W0-03 |
+| `TestGuardLeanBuildsHaveNoTestSupport` | the lean binary, the root package and `contrib/server` link none of `internal/servetest`, `internal/sdkconfig`, `internal/compat`, `internal/drivertest`, `internal/archguard` | `cmd/cloudemu/lean_deps_test.go` | W0-03 |
+| `TestGuardOneServeLauncher` | tests start serve only through `servetest.Start`: no `"serve"` as the first element of a `[]string` literal or the first argument after the binary in `exec.Command`/`exec.CommandContext` (except `internal/servetest`, `contrib/testcontainers`, `contrib/server`) | `internal/archguard/launcher_test.go` | W0-03 |
 
 ## Planned guards
 
 Guards that later commits add. This list is not parsed. Each guard moves to the table above in the commit that adds it.
 
-- W0-03: `TestGuardOneServeLauncher`, `TestGuardKnownIssueIDs`, `TestGuardDocsNameEveryGuard`, `TestGuardLeanBuildsHaveNoTestSupport`, `TestGuardCLIEnvHasNoRealCloudSettings`.
 - W0-04: `TestGuardRealUserLegs`. W0-05: `TestGuardDockerfileDataDir`.
 - W0-06: `TestGuardClock`, `TestGuardGoroutines`, `TestGuardServerImportsDriver`, `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`, `TestGuardOneErrorMapperPerCodec`, `TestGuardHandlersCallNoOtherService`, `TestGuardStructure`, `TestGuardWiringParityAWS`, `TestGuardWiringParityAzure`, `TestGuardWiringParityGCP`, `TestGuardWiringParityOCI`.
 - W0-07: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`, `TestGuardPackageState`, `TestGuardNoWriteThroughGet`, `TestGuardNoServiceCallUnderLock`, `TestGuardDriverMethodsOnlyGrow`, `TestGuardSnapshotKeys`.
@@ -257,6 +261,8 @@ Real-user tests drive CloudEmu the way a user does: real SDKs, real CLIs and rea
 | `CLOUDEMU_DOCKER_MODES=all` | image mode runs every round-trip mode (nightly); unset: AdminRestore, Crash, Volume |
 
 The serve process gets only `PATH` and a temporary `HOME`, so no real cloud setting reaches it. CLI tests build their environment from scratch (`servetest.CLIEnv`): fake credentials, private config folders, a dead proxy, and `CLOUDSDK_CONFIG` on every `gcloud` call. Tests talk to 127.0.0.1 only.
+
+Each instance gets its own run dir `<temp>/.cloudemu` holding the endpoints file and the admin token. Host verbs run with `HOME=<temp>` (`Instance.CLI`), so `cloudemu snapshot save s` finds the instance the way it finds a user's daemon in `~/.cloudemu`. The Azure listener serves a harness certificate (SANs `127.0.0.1`, `localhost`, `host.docker.internal`, `*.<shard>.azuredatabricks.net`, `*.<region>.kusto.windows.net`) unless the test asks for serve's default one with `WithDefaultTLS`. The harness runs on Linux and macOS, like the verbs it drives.
 
 ### Legs
 

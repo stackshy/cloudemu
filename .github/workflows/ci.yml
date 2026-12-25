@@ -612,7 +612,8 @@ jobs:
             go-${{ runner.os }}-race-
       # On PRs: a fast race signal over the concurrency-heavy Bedrock packages
       # (guardrail versions, evaluation-job stop, etc.) — the same subset that
-      # previously rode along in the Test job. Nightly (schedule): the full
+      # previously rode along in the Test job — plus the real-user harness
+      # (internal/servetest) and the static guards. Nightly (schedule): the full
       # whole-tree race detector. The per-entity-mutex idiom (see SQS
       # queueData.mu / EC2 instanceData.mu; use memstore.Update, never Get+Set)
       # keeps the tree race-clean; -race is 2-10x slower, hence the timeout.
@@ -623,8 +624,8 @@ jobs:
             echo "nightly: full-tree race detector"
             go test -race -timeout 20m ./...
           else
-            echo "PR: fast race subset (Bedrock)"
-            go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/...
+            echo "PR: fast race subset (Bedrock, real-user harness, guards)"
+            go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard
           fi
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.

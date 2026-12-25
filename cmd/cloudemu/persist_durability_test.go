@@ -1,154 +1,37 @@
+//go:build unix
+
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
-	"cloud.google.com/go/storage"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// buildServeBinary compiles the cloudemu binary once for a durability test.
-func buildServeBinary(t *testing.T) string {
+// startDurable runs serve with the AWS, Azure, GCP and OCI providers and the
+// given persistence settings.
+func startDurable(t *testing.T, leg servetest.Leg, strategy, interval string) *servetest.Instance {
 	t.Helper()
 
-	bin := filepath.Join(t.TempDir(), "cloudemu")
-	build := exec.Command("go", "build", "-o", bin, ".")
-
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-
-	return bin
-}
-
-// durabilityPorts is one run's endpoint ports plus its persistent state file.
-type durabilityPorts struct {
-	aws, gcp, azure, oci, state string
-}
-
-// startServe launches `cloudemu serve` with the given persistence settings and
-// waits for the AWS endpoint to answer. The caller must terminate the process.
-func startServe(t *testing.T, bin string, p durabilityPorts, strategy, interval string) *exec.Cmd {
-	t.Helper()
-
-	cmd := exec.Command(bin, "serve",
-		"--host", "127.0.0.1",
-		"--providers", "aws,azure,gcp,oci",
-		"--aws-port", p.aws,
-		"--gcp-port", p.gcp,
-		"--azure-port", p.azure,
-		"--oci-port", p.oci,
-		"--k8s-port", "",
-		"--quiet",
-		"--persist",
-		"--state-file", p.state,
-		"--persist-strategy", strategy,
-		"--persist-interval", interval,
+	return servetest.Start(t,
+		servetest.WithLeg(leg),
+		servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI),
+		servetest.WithPersist(strategy),
+		servetest.WithFlags("--persist-interval", interval),
 	)
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start serve: %v", err)
-	}
-
-	if !waitReady("http://127.0.0.1:"+p.aws+"/", 15*time.Second) {
-		_ = cmd.Process.Kill()
-		t.Fatal("AWS endpoint never became ready")
-	}
-
-	return cmd
-}
-
-// killHard sends SIGKILL: a hard crash with no graceful shutdown, so only saves
-// that already reached disk survive. This is the scenario today's --persist fails.
-func killHard(t *testing.T, cmd *exec.Cmd) {
-	t.Helper()
-
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
-}
-
-// waitFileContains polls the state file until it holds substr, proving a
-// background save landed before we crash the process.
-func waitFileContains(t *testing.T, path, substr string, timeout time.Duration) {
-	t.Helper()
-
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(path); err == nil && bytes.Contains(b, []byte(substr)) {
-			return
-		}
-
-		time.Sleep(20 * time.Millisecond)
-	}
-
-	t.Fatalf("state file %s never contained %q within %s", path, substr, timeout)
-}
-
-func s3Client(t *testing.T, port string) *s3.Client {
-	t.Helper()
-
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return s3.NewFromConfig(cfg, func(o *s3.Options) {
-		o.BaseEndpoint = aws.String("http://127.0.0.1:" + port)
-		o.UsePathStyle = true
-	})
-}
-
-func iamClient(t *testing.T, port string) *iam.Client {
-	t.Helper()
-
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return iam.NewFromConfig(cfg, func(o *iam.Options) {
-		o.BaseEndpoint = aws.String("http://127.0.0.1:" + port)
-	})
-}
-
-func gcsClient(t *testing.T, port string) *storage.Client {
-	t.Helper()
-
-	c, err := storage.NewClient(context.Background(),
-		option.WithEndpoint("http://127.0.0.1:"+port+"/storage/v1/"),
-		option.WithoutAuthentication())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return c
 }
 
 const durableBucketPolicy = `{"Version":"2012-10-17","Statement":[{"Sid":"AllowGet","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::durable/*"}]}`
@@ -167,11 +50,11 @@ const (
 // createDurableResources drives real SDK mutations across AWS/GCP/Azure,
 // including the S3 and IAM Get-then-mutate sub-resource writes the request seam
 // must catch (they never call a memstore mutator).
-func createDurableResources(t *testing.T, p durabilityPorts) {
+func createDurableResources(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
 	ctx := context.Background()
-	s3c := s3Client(t, p.aws)
+	s3c := awsS3(inst)
 
 	if _, err := s3c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("durable")}); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
@@ -210,7 +93,7 @@ func createDurableResources(t *testing.T, p durabilityPorts) {
 		t.Fatalf("PutObject: %v", err)
 	}
 
-	iamc := iamClient(t, p.aws)
+	iamc := awsIAM(inst)
 	if _, err := iamc.CreateRole(ctx, &iam.CreateRoleInput{
 		RoleName:                 aws.String("durable-role"),
 		AssumeRolePolicyDocument: aws.String(durableRolePolicy),
@@ -226,25 +109,23 @@ func createDurableResources(t *testing.T, p durabilityPorts) {
 		t.Fatalf("PutRolePolicy: %v", err)
 	}
 
-	gcs := gcsClient(t, p.gcp)
-	defer gcs.Close()
-
+	gcs := gcpStorage(t, inst)
 	if err := gcs.Bucket("gcp-durable").Create(ctx, "cloudemu-local", nil); err != nil {
 		t.Fatalf("GCS Bucket.Create: %v", err)
 	}
 
-	createAzureContainer(t, p.azure)
-	createAzureRG(t, p.azure)
-	createOCIVCN(t, p.oci)
+	createAzureContainer(t, inst)
+	createAzureRG(t, inst)
+	createOCIVCN(t, inst)
 }
 
 // assertDurableResourcesSurvive re-reads every resource after a crash+restart and
 // fails if any is missing: the crux of #447.
-func assertDurableResourcesSurvive(t *testing.T, p durabilityPorts) {
+func assertDurableResourcesSurvive(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
 	ctx := context.Background()
-	s3c := s3Client(t, p.aws)
+	s3c := awsS3(inst)
 
 	if _, err := s3c.GetBucketTagging(ctx, &s3.GetBucketTaggingInput{Bucket: aws.String("durable")}); err != nil {
 		t.Fatalf("bucket tagging did not survive the crash: %v", err)
@@ -260,23 +141,21 @@ func assertDurableResourcesSurvive(t *testing.T, p durabilityPorts) {
 
 	assertDurableObjectBodySurvives(t, s3c)
 
-	iamc := iamClient(t, p.aws)
+	iamc := awsIAM(inst)
 	if _, err := iamc.GetRolePolicy(ctx, &iam.GetRolePolicyInput{
 		RoleName: aws.String("durable-role"), PolicyName: aws.String("inline-durable"),
 	}); err != nil {
 		t.Fatalf("IAM inline role policy did not survive the crash: %v", err)
 	}
 
-	gcs := gcsClient(t, p.gcp)
-	defer gcs.Close()
-
+	gcs := gcpStorage(t, inst)
 	if _, err := gcs.Bucket("gcp-durable").Attrs(ctx); err != nil {
 		t.Fatalf("GCP bucket did not survive the crash: %v", err)
 	}
 
-	assertAzureContainerExists(t, p.azure)
-	assertAzureRGExists(t, p.azure)
-	assertOCIVCNExists(t, p.oci)
+	assertAzureContainerExists(t, inst)
+	assertAzureRGExists(t, inst)
+	assertOCIVCNExists(t, inst)
 }
 
 // assertDurableObjectBodySurvives is the FIX-1 check: the restored object must
@@ -339,14 +218,14 @@ func assertDurableObjectBodySurvives(t *testing.T, s3c *s3.Client) {
 // createOCIVCN creates a VCN through the OCI wire REST API. It's the 4th wired
 // provider, whose wrapDirty + SnapshotServices path was previously untested for
 // SIGKILL durability.
-func createOCIVCN(t *testing.T, port string) {
+func createOCIVCN(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
 	// The seeded root tenancy compartment always exists, so the create clears
 	// the compartment-existence gate; a bogus compartment would (correctly) 404.
 	body := `{"compartmentId":"` + config.DefaultTenancyOCID + `","cidrBlock":"10.77.0.0/16","displayName":"oci-durable-vcn"}`
 
-	resp, err := http.Post("http://127.0.0.1:"+port+"/20160918/vcns", "application/json", strings.NewReader(body)) //nolint:noctx // short-lived test call
+	resp, err := http.Post(inst.URL[servetest.OCI]+"/20160918/vcns", "application/json", strings.NewReader(body)) //nolint:noctx // short-lived test call
 	if err != nil {
 		t.Fatalf("OCI CreateVcn: %v", err)
 	}
@@ -361,10 +240,10 @@ func createOCIVCN(t *testing.T, port string) {
 // assertOCIVCNExists lists VCNs in the durable compartment and fails if the one
 // created before the crash is gone. Compartment scope is itself persisted, so the
 // scoped list resolves after a restart.
-func assertOCIVCNExists(t *testing.T, port string) {
+func assertOCIVCNExists(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
-	url := "http://127.0.0.1:" + port + "/20160918/vcns?compartmentId=" + config.DefaultTenancyOCID
+	url := inst.URL[servetest.OCI] + "/20160918/vcns?compartmentId=" + config.DefaultTenancyOCID
 
 	resp, err := http.Get(url) //nolint:noctx // short-lived test call
 	if err != nil {
@@ -394,38 +273,18 @@ func assertOCIVCNExists(t *testing.T, port string) {
 	t.Fatal("OCI VCN did not survive the crash")
 }
 
-// azblobClient builds an azblob service client for the emulator's self-signed
-// HTTPS endpoint, using anonymous credentials (the emulator does not verify SAS
-// or SharedKey signatures).
-func azblobClient(t *testing.T, port string) *azblob.Client {
+func createAzureContainer(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
-	httpClient := &http.Client{Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed emulator cert
-	}}
-
-	c, err := azblob.NewClientWithNoCredential("https://127.0.0.1:"+port+"/", &azblob.ClientOptions{
-		ClientOptions: policy.ClientOptions{Transport: httpClient, Retry: policy.RetryOptions{MaxRetries: -1}},
-	})
-	if err != nil {
-		t.Fatalf("azblob client: %v", err)
-	}
-
-	return c
-}
-
-func createAzureContainer(t *testing.T, port string) {
-	t.Helper()
-
-	if _, err := azblobClient(t, port).CreateContainer(context.Background(), "durable-container", nil); err != nil {
+	if _, err := azureBlob(t, inst).CreateContainer(context.Background(), "durable-container", nil); err != nil {
 		t.Fatalf("Azure CreateContainer: %v", err)
 	}
 }
 
-func assertAzureContainerExists(t *testing.T, port string) {
+func assertAzureContainerExists(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
-	cc := azblobClient(t, port).ServiceClient().NewContainerClient("durable-container")
+	cc := azureBlob(t, inst).ServiceClient().NewContainerClient("durable-container")
 	if _, err := cc.GetProperties(context.Background(), nil); err != nil {
 		t.Fatalf("Azure blob container did not survive the crash: %v", err)
 	}
@@ -438,49 +297,20 @@ const (
 	durableUAI    = durableRGPath + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/durable-uai"
 )
 
-// armRequest sends one ARM request to the emulator's self-signed HTTPS
-// endpoint and fails the test unless it answers want.
-func armRequest(t *testing.T, port, method, path, body string, want int) {
-	t.Helper()
-
-	client := &http.Client{Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed emulator cert
-	}}
-
-	req, err := http.NewRequestWithContext(context.Background(), method,
-		"https://127.0.0.1:"+port+path+"?api-version=2023-01-31", strings.NewReader(body))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != want {
-		b, _ := io.ReadAll(resp.Body)
-		t.Fatalf("%s %s = %d, want %d: %s", method, path, resp.StatusCode, want, b)
-	}
-}
-
 // createAzureRG creates an ARM resource group and a resource inside it, so a
 // restart that loses the group shows up as ResourceGroupNotFound on the child.
-func createAzureRG(t *testing.T, port string) {
+func createAzureRG(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
-	armRequest(t, port, http.MethodPut, durableRGPath, `{"location":"westeurope"}`, http.StatusCreated)
-	armRequest(t, port, http.MethodPut, durableUAI, `{"location":"westeurope"}`, http.StatusCreated)
+	azureARM(t, inst, http.MethodPut, durableRGPath, `{"location":"westeurope"}`, http.StatusCreated)
+	azureARM(t, inst, http.MethodPut, durableUAI, `{"location":"westeurope"}`, http.StatusCreated)
 }
 
-func assertAzureRGExists(t *testing.T, port string) {
+func assertAzureRGExists(t *testing.T, inst *servetest.Instance) {
 	t.Helper()
 
-	armRequest(t, port, http.MethodGet, durableRGPath, "", http.StatusOK)
-	armRequest(t, port, http.MethodGet, durableUAI, "", http.StatusOK)
+	azureARM(t, inst, http.MethodGet, durableRGPath, "", http.StatusOK)
+	azureARM(t, inst, http.MethodGet, durableUAI, "", http.StatusOK)
 }
 
 // TestPersistCrashDurability is the #447 acceptance test: with an always-on
@@ -493,39 +323,19 @@ func TestPersistCrashDurability(t *testing.T) {
 		t.Skip("builds and execs a binary; skipped in -short")
 	}
 
-	bin := buildServeBinary(t)
-
 	for _, strategy := range []string{"scheduled", "on-request"} {
 		t.Run(strategy, func(t *testing.T) {
-			p := durabilityPorts{
-				aws:   freePort(t),
-				gcp:   freePort(t),
-				azure: freePort(t),
-				oci:   freePort(t),
-				state: filepath.Join(t.TempDir(), "state.json"),
-			}
+			inst := startDurable(t, servetest.LegOther, strategy, "150ms")
 
-			cmd := startServe(t, bin, p, strategy, "150ms")
-			createDurableResources(t, p)
+			since := time.Now()
+			createDurableResources(t, inst)
 
-			// Wait for a background save to land BEFORE the hard kill: this is the
-			// durability window under test. Both the bucket and the IAM inline
-			// policy must be on disk.
-			// Wait for a marker from every provider's last-created resource, so the
-			// save that landed captured them all before the hard kill.
-			waitFileContains(t, p.state, durableObjectKey, 5*time.Second)    // AWS (S3 object body)
-			waitFileContains(t, p.state, "inline-durable", 5*time.Second)    // AWS (S3 + IAM)
-			waitFileContains(t, p.state, "gcp-durable", 5*time.Second)       // GCP
-			waitFileContains(t, p.state, "durable-container", 5*time.Second) // Azure
-			waitFileContains(t, p.state, "durable-uai", 5*time.Second)       // Azure (ARM RG + child)
-			waitFileContains(t, p.state, "oci-durable-vcn", 5*time.Second)   // OCI
+			// Wait for a background save that holds every write to land BEFORE
+			// the hard kill: this is the durability window under test.
+			inst.WaitSaved(since)
+			inst.Restart(servetest.StopCrash)
 
-			killHard(t, cmd)
-
-			cmd2 := startServe(t, bin, p, strategy, "150ms")
-			defer killHard(t, cmd2)
-
-			assertDurableResourcesSurvive(t, p)
+			assertDurableResourcesSurvive(t, inst)
 		})
 	}
 }
@@ -539,18 +349,9 @@ func TestPersistManualDoesNotAutoSave(t *testing.T) {
 		t.Skip("builds and execs a binary; skipped in -short")
 	}
 
-	bin := buildServeBinary(t)
-	p := durabilityPorts{
-		aws:   freePort(t),
-		gcp:   freePort(t),
-		azure: freePort(t),
-		oci:   freePort(t),
-		state: filepath.Join(t.TempDir(), "state.json"),
-	}
+	inst := startDurable(t, servetest.LegAWS, "manual", "50ms")
 
-	cmd := startServe(t, bin, p, "manual", "50ms")
-
-	s3c := s3Client(t, p.aws)
+	s3c := awsS3(inst)
 	if _, err := s3c.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String("manual-bucket")}); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
 	}
@@ -559,10 +360,9 @@ func TestPersistManualDoesNotAutoSave(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 
 	// Graceful shutdown: manual must still NOT save.
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-	_ = cmd.Wait()
+	inst.Stop(servetest.StopGraceful)
 
-	if b, err := os.ReadFile(p.state); err == nil && strings.Contains(string(b), "manual-bucket") {
+	if b, err := os.ReadFile(inst.StateFile); err == nil && strings.Contains(string(b), "manual-bucket") {
 		t.Fatalf("manual strategy saved state to disk (bucket present); it must never auto-save")
 	}
 }
@@ -576,41 +376,38 @@ func TestPersistAdminRestoreSurvivesCrash(t *testing.T) {
 		t.Skip("builds and execs a binary; skipped in -short")
 	}
 
-	bin := buildServeBinary(t)
-	p := durabilityPorts{
-		aws:   freePort(t),
-		gcp:   freePort(t),
-		azure: freePort(t),
-		oci:   freePort(t),
-		state: filepath.Join(t.TempDir(), "state.json"),
-	}
-
-	cmd := startServe(t, bin, p, "scheduled", "150ms")
-	awsBase := "http://127.0.0.1:" + p.aws
+	ctx := context.Background()
+	inst := startDurable(t, servetest.LegAWS, "scheduled", "150ms")
+	admin := inst.Admin()
 
 	// Seed a bucket, then capture the whole-emulator snapshot JSON.
-	s3c := s3Client(t, p.aws)
-	if _, err := s3c.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String("restore-src")}); err != nil {
+	s3c := awsS3(inst)
+	if _, err := s3c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("restore-src")}); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
 	}
 
-	snapshot := httpGet(t, awsBase+"/_cloudemu/snapshot")
+	snapshot, err := admin.Export(ctx)
+	if err != nil {
+		t.Fatalf("GET /_cloudemu/snapshot: %v", err)
+	}
 
 	// Wipe, then restore from the captured snapshot. The restore is the LAST
 	// state-mutating call: no provider request follows it.
-	httpPost(t, awsBase+"/_cloudemu/reset", nil)
-	httpPost(t, awsBase+"/_cloudemu/snapshot", snapshot)
+	if err := admin.Reset(ctx); err != nil {
+		t.Fatalf("POST /_cloudemu/reset: %v", err)
+	}
+
+	since := time.Now()
+
+	if code, body, err := admin.Restore(ctx, snapshot); err != nil || code != http.StatusOK {
+		t.Fatalf("POST /_cloudemu/snapshot = %d %s, %v", code, body, err)
+	}
 
 	// The restore marked state dirty, so the scheduled tick persists it.
-	waitFileContains(t, p.state, "restore-src", 5*time.Second)
+	inst.WaitSaved(since)
+	inst.Restart(servetest.StopCrash)
 
-	killHard(t, cmd)
-
-	cmd2 := startServe(t, bin, p, "scheduled", "150ms")
-	defer killHard(t, cmd2)
-
-	s3c2 := s3Client(t, p.aws)
-	out, err := s3c2.ListBuckets(context.Background(), &s3.ListBucketsInput{})
+	out, err := awsS3(inst).ListBuckets(ctx, &s3.ListBucketsInput{})
 	if err != nil {
 		t.Fatalf("ListBuckets after restart: %v", err)
 	}
@@ -625,37 +422,5 @@ func TestPersistAdminRestoreSurvivesCrash(t *testing.T) {
 
 	if !found {
 		t.Fatal("restored bucket did not survive the crash; App.restore did not mark state dirty")
-	}
-}
-
-func httpGet(t *testing.T, url string) []byte {
-	t.Helper()
-
-	resp, err := http.Get(url) //nolint:noctx // short-lived in-process test call
-	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
-	defer resp.Body.Close()
-
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET %s = %d: %s", url, resp.StatusCode, b)
-	}
-
-	return b
-}
-
-func httpPost(t *testing.T, url string, body []byte) {
-	t.Helper()
-
-	resp, err := http.Post(url, "application/json", bytes.NewReader(body)) //nolint:noctx // short-lived in-process test call
-	if err != nil {
-		t.Fatalf("POST %s: %v", url, err)
-	}
-	defer resp.Body.Close()
-
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST %s = %d: %s", url, resp.StatusCode, b)
 	}
 }

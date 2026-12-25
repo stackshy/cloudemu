@@ -1,0 +1,110 @@
+package servetest
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Leg is one job of the CI real-user matrix.
+type Leg string
+
+// The CI legs. They stay these four for the whole PR.
+const (
+	LegAWS   Leg = "aws"
+	LegAzure Leg = "azure"
+	LegGCP   Leg = "gcp"
+	LegOther Leg = "other"
+)
+
+// Legs returns the CI matrix. A guard compares it with ci.yml.
+func Legs() []Leg { return []Leg{LegAWS, LegAzure, LegGCP, LegOther} }
+
+// Environment variables the harness reads.
+const (
+	envLeg           = "CLOUDEMU_LEG"
+	envServe         = "CLOUDEMU_SERVE"
+	envHeavy         = "CLOUDEMU_HEAVY"
+	envScale         = "CLOUDEMU_SCALE"
+	envRequireTools  = "CLOUDEMU_REQUIRE_TOOLS"
+	envBin           = "CLOUDEMU_BIN"
+	envImage         = "CLOUDEMU_IMAGE"
+	envServeRace     = "CLOUDEMU_SERVE_RACE"
+	envPortBase      = "CLOUDEMU_PORT_BASE"
+	envPortCount     = "CLOUDEMU_PORT_COUNT"
+	serveGuardsValue = "guards"
+)
+
+// Skip markers. Every skip servetest emits starts with one of them.
+const (
+	markerOtherLeg    = "servetest-skip(other-leg)"
+	markerOtherMode   = "servetest-skip(other-mode)"
+	markerRealUserJob = "servetest-skip(real-user-job)"
+	markerHeavy       = "servetest-skip(heavy)"
+	markerToolMissing = "servetest-skip(tool-missing)"
+)
+
+func skipf(tb testing.TB, marker, format string, args ...any) {
+	tb.Helper()
+	tb.Skipf(marker+": "+format, args...)
+}
+
+// Heavy skips the test unless CLOUDEMU_HEAVY=1. The real-user legs, the
+// nightly run and local runs on demand set it.
+func Heavy(tb testing.TB) {
+	tb.Helper()
+
+	if os.Getenv(envHeavy) != "1" {
+		skipf(tb, markerHeavy, "set %s=1 to run it", envHeavy)
+	}
+}
+
+// Size returns large under CLOUDEMU_SCALE=1 (nightly and manual dispatch) and
+// pr otherwise.
+func Size(pr, large int) int {
+	if os.Getenv(envScale) == "1" {
+		return large
+	}
+
+	return pr
+}
+
+// admit applies the leg and job rules before an instance starts.
+func admit(tb testing.TB, leg Leg, inTestJob bool) {
+	tb.Helper()
+
+	if leg == "" {
+		tb.Fatalf("servetest: declare the CI leg with servetest.WithLeg(...)")
+	}
+
+	if os.Getenv(envServe) == serveGuardsValue && !inTestJob {
+		skipf(tb, markerRealUserJob, "runs in the Real-user job, not the Test job")
+	}
+
+	if want := Leg(os.Getenv(envLeg)); want != "" && want != leg {
+		skipf(tb, markerOtherLeg, "leg %s, this job runs %s", leg, want)
+	}
+}
+
+// requiredTools returns the tools CLOUDEMU_REQUIRE_TOOLS lists.
+func requiredTools() map[string]bool {
+	out := map[string]bool{}
+
+	for _, name := range strings.Split(os.Getenv(envRequireTools), ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out[name] = true
+		}
+	}
+
+	return out
+}
+
+func envInt(name string) (int, bool) {
+	v, err := strconv.Atoi(os.Getenv(name))
+	if err != nil {
+		return 0, false
+	}
+
+	return v, true
+}

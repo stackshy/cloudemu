@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -21,7 +22,7 @@ func startEnforceAuthServer(t *testing.T, dir string) {
 	app, err := serverkit.New(&serverkit.Config{
 		Providers:      []string{"aws"},
 		Host:           "127.0.0.1",
-		Ports:          map[string]string{"aws": freePort(t)},
+		Ports:          map[string]string{"aws": servetest.Port(t)},
 		Admin:          true,
 		EnforceAuth:    true,
 		AdminTokenFile: adminTokenPath(dir),

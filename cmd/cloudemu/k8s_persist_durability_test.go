@@ -1,75 +1,22 @@
+//go:build unix
+
 package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
-
-// k8sDurabilityPorts is one run's endpoints plus its persistent state file, with
-// the shared Kubernetes data-plane port enabled (the plain durability harness
-// disables it).
-type k8sDurabilityPorts struct {
-	aws, k8s, state string
-}
-
-// startServeK8s launches `cloudemu serve` with the AWS provider and the shared
-// Kubernetes data plane enabled, under an always-on persistence strategy. The
-// caller must terminate the process.
-func startServeK8s(t *testing.T, bin string, p k8sDurabilityPorts, strategy, interval string, extra ...string) *exec.Cmd {
-	t.Helper()
-
-	args := []string{
-		"serve",
-		"--host", "127.0.0.1",
-		"--providers", "aws",
-		"--aws-port", p.aws,
-		"--k8s-port", p.k8s,
-		"--quiet",
-		"--persist",
-		"--state-file", p.state,
-		"--persist-strategy", strategy,
-		"--persist-interval", interval,
-	}
-	args = append(args, extra...)
-
-	cmd := exec.Command(bin, args...)
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start serve: %v", err)
-	}
-
-	if !waitReady("http://127.0.0.1:"+p.aws+"/", 15*time.Second) {
-		_ = cmd.Process.Kill()
-		t.Fatal("AWS endpoint never became ready")
-	}
-
-	return cmd
-}
-
-// insecureK8sClient dials the emulator's self-signed HTTPS data plane, skipping
-// verification (the data plane serves an eksprov-generated cert; a real client
-// would trust the advertised CA, but this test only cares about payload durability).
-func insecureK8sClient() *http.Client {
-	return &http.Client{Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed emulator cert
-	}}
-}
 
 func k8sDo(t *testing.T, c *http.Client, method, url, body string) (int, []byte) {
 	t.Helper()
@@ -97,21 +44,6 @@ func k8sDo(t *testing.T, c *http.Client, method, url, body string) (int, []byte)
 	b, _ := io.ReadAll(resp.Body)
 
 	return resp.StatusCode, b
-}
-
-func newEKSClientMain(t *testing.T, baseURL string) *awseks.Client {
-	t.Helper()
-
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("k", "s", "")))
-	if err != nil {
-		t.Fatalf("awsconfig: %v", err)
-	}
-
-	return awseks.NewFromConfig(cfg, func(o *awseks.Options) {
-		o.BaseEndpoint = aws.String(baseURL)
-	})
 }
 
 const persistDeploymentBody = `{"apiVersion":"apps/v1","kind":"Deployment",` +
@@ -163,32 +95,28 @@ func TestK8sDataPlanePersistsAcrossCrash(t *testing.T) {
 		t.Skip("builds and execs a binary; skipped in -short")
 	}
 
-	bin := buildServeBinary(t)
-
 	for _, strategy := range []string{"scheduled", "on-request"} {
 		t.Run(strategy, func(t *testing.T) {
-			k8sDataPlaneCrashCase(t, bin, strategy)
+			k8sDataPlaneCrashCase(t, strategy)
 		})
 	}
 }
 
 // k8sDataPlaneCrashCase runs one strategy's crash/restore cycle.
-func k8sDataPlaneCrashCase(t *testing.T, bin, strategy string) {
+func k8sDataPlaneCrashCase(t *testing.T, strategy string) {
 	t.Helper()
 
-	p := k8sDurabilityPorts{
-		aws:   freePort(t),
-		k8s:   freePort(t),
-		state: filepath.Join(t.TempDir(), "state.json"),
-	}
+	inst := servetest.Start(t,
+		servetest.WithLeg(servetest.LegOther),
+		servetest.WithProviders(servetest.AWS, servetest.K8s),
+		servetest.WithPersist(strategy),
+		servetest.WithFlags("--persist-interval", "150ms"),
+	)
 
-	cmd := startServeK8s(t, bin, p, strategy, "150ms")
-
-	eks := newEKSClientMain(t, "http://127.0.0.1:"+p.aws)
+	eks := awsEKS(inst)
 	endpoint := describeK8sEndpoint(t, eks, "persist-cluster", true)
-	uid := uidFromEndpoint(t, endpoint)
 
-	k8s := insecureK8sClient()
+	k8s := k8sClient(t, inst)
 
 	// Apply a Deployment + Service ONLY over the k8s data plane, with no provider
 	// mutation, so a save proves the pure-kubectl dirty seam.
@@ -196,6 +124,8 @@ func k8sDataPlaneCrashCase(t *testing.T, bin, strategy string) {
 		endpoint+"/apis/apps/v1/namespaces/default/deployments", persistDeploymentBody); code != http.StatusCreated {
 		t.Fatalf("create Deployment = %d, want 201: %s", code, b)
 	}
+
+	since := time.Now()
 
 	if code, b := k8sDo(t, k8s, http.MethodPost,
 		endpoint+"/api/v1/namespaces/default/services", persistServiceBody); code != http.StatusCreated {
@@ -205,17 +135,10 @@ func k8sDataPlaneCrashCase(t *testing.T, bin, strategy string) {
 	// The synchronous reconciler brings the Pods up Running immediately.
 	waitPodsRunning(t, k8s, endpoint, 2, 5*time.Second)
 
-	// Wait for a background save capturing the cluster UID, the Deployment and the
+	// Wait for a background save holding the cluster, the Deployment and the
 	// Service to land BEFORE the hard kill: that's the durability window under test.
-	// A save can run between the two creates, so check for both.
-	waitFileContains(t, p.state, uid, 5*time.Second)
-	waitFileContains(t, p.state, "persist-deploy", 5*time.Second)
-	waitFileContains(t, p.state, "persist-svc", 5*time.Second)
-
-	killHard(t, cmd)
-
-	cmd2 := startServeK8s(t, bin, p, strategy, "150ms")
-	defer killHard(t, cmd2)
+	inst.WaitSaved(since)
+	inst.Restart(servetest.StopCrash)
 
 	// (a) DescribeCluster returns the SAME endpoint/UID after the restart.
 	endpoint2 := describeK8sEndpoint(t, eks, "persist-cluster", false)
@@ -224,7 +147,7 @@ func k8sDataPlaneCrashCase(t *testing.T, bin, strategy string) {
 	}
 
 	// (b)+(c) The OLD kubeconfig endpoint still serves the surviving resources.
-	k8s2 := insecureK8sClient()
+	k8s2 := k8sClient(t, inst)
 
 	if code, b := k8sDo(t, k8s2, http.MethodGet,
 		endpoint+"/apis/apps/v1/namespaces/default/deployments/persist-deploy", ""); code != http.StatusOK {
@@ -316,16 +239,4 @@ func assertEndpointsBackPods(t *testing.T, c *http.Client, endpoint string) {
 	if total == 0 {
 		t.Fatal("restored Service Endpoints has no backing addresses; endpoint wiring did not survive")
 	}
-}
-
-// uidFromEndpoint extracts the <uid> segment from a …/k8s/<uid> endpoint.
-func uidFromEndpoint(t *testing.T, endpoint string) string {
-	t.Helper()
-
-	i := strings.LastIndex(endpoint, "/k8s/")
-	if i < 0 {
-		t.Fatalf("endpoint %q has no /k8s/<uid> segment", endpoint)
-	}
-
-	return endpoint[i+len("/k8s/"):]
 }
