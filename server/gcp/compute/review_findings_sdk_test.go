@@ -35,6 +35,14 @@ func expectCode(t *testing.T, ts *httptest.Server, want int, method, path, body 
 	return out
 }
 
+// errorMessage returns error.message of a Compute Engine error body.
+func errorMessage(out map[string]any) string {
+	body, _ := out["error"].(map[string]any)
+	msg, _ := body["message"].(string)
+
+	return msg
+}
+
 func toJSON(t *testing.T, v any) string {
 	t.Helper()
 

@@ -44,6 +44,24 @@ func (m *Mock) orDefault(project string) string {
 	return project
 }
 
+// The size field of an insert or patch body and the size parameter of a resize,
+// as errors name them.
+const (
+	fieldTargetSize = "resource.targetSize"
+	fieldResizeSize = "size"
+)
+
+// validateTargetSize rejects a negative group size; zero scales the group in to
+// no instances.
+func validateTargetSize(field string, size int) error {
+	if size >= 0 {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field '%s': '%d'. Must be greater than or equal to 0", field, size)
+}
+
 // Scope returns the zone of a zonal group or the region of a regional one.
 func (igm *InstanceGroupManager) Scope() string {
 	if igm.Zone != "" {
@@ -65,6 +83,10 @@ func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
 
 	if igm.Scope() == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance group manager zone or region is required")
+	}
+
+	if err := validateTargetSize(fieldTargetSize, igm.TargetSize); err != nil {
+		return err
 	}
 
 	if igm.CreatedAt == "" {
@@ -164,8 +186,8 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
 func (m *Mock) PatchInstanceGroupManagerGCP(project, scope, name string, patched InstanceGroupManager) error {
-	if patched.TargetSize < 0 {
-		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
+	if err := validateTargetSize(fieldTargetSize, patched.TargetSize); err != nil {
+		return err
 	}
 
 	updated := m.migs.Update(migKey(m.orDefault(project), scope, name), func(igm InstanceGroupManager) InstanceGroupManager {
@@ -187,8 +209,8 @@ func (m *Mock) PatchInstanceGroupManagerGCP(project, scope, name string, patched
 // ResizeInstanceGroupManagerGCP sets a MIG's targetSize (instanceGroupManagers.
 // resize / setTargetSize). Returns NotFound when the group does not exist.
 func (m *Mock) ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error {
-	if size < 0 {
-		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
+	if err := validateTargetSize(fieldResizeSize, size); err != nil {
+		return err
 	}
 
 	updated := m.migs.Update(migKey(m.orDefault(project), zone, name), func(igm InstanceGroupManager) InstanceGroupManager {
