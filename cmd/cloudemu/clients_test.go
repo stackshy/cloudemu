@@ -32,6 +32,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/databricks/databricks-sdk-go"
+	"github.com/databricks/databricks-sdk-go/apierr"
 	"github.com/googleapis/gax-go/v2/apierror"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
@@ -115,6 +117,15 @@ func azureOpts(inst *servetest.Instance) *arm.ClientOptions {
 func azureEnsureSubscription(ctx context.Context, inst *servetest.Instance) error {
 	return sdkconfig.EnsureAzureSubscription(ctx, inst.URL[servetest.Azure], inst.HTTPClient(),
 		sdkconfig.AdminTarget{Endpoint: inst.URL[servetest.Azure], Token: inst.AdminToken}, azureSubscription)
+}
+
+// databricksToken is the personal access token the Databricks rows send.
+const databricksToken = "dapi-servetest"
+
+// databricksClient talks to the Databricks workspace at host through the
+// instance's Azure listener, trusting the chain it presents now.
+func databricksClient(inst *servetest.Instance, host string) (*databricks.WorkspaceClient, error) {
+	return databricks.NewWorkspaceClient(sdkconfig.Databricks(inst.URL[servetest.Azure], host, databricksToken, []byte(inst.AzureCA)))
 }
 
 // ociNoRetry makes the OCI SDK return the first answer, so a 404 after a
@@ -225,6 +236,7 @@ func notFound(err error, awsCodes ...string) error {
 		azErr   *azcore.ResponseError
 		gErr    *googleapi.Error
 		gaxErr  *apierror.APIError
+		dbxErr  *apierr.APIError
 	)
 
 	switch {
@@ -235,7 +247,8 @@ func notFound(err error, awsCodes ...string) error {
 		errors.As(err, &gErr) && gErr.Code == http.StatusNotFound,
 		errors.As(err, &gaxErr) && (gaxErr.HTTPCode() == http.StatusNotFound || gaxErr.GRPCStatus().Code() == codes.NotFound),
 		status.Code(err) == codes.NotFound,
-		errors.Is(err, storage.ErrBucketNotExist), errors.Is(err, storage.ErrObjectNotExist):
+		errors.Is(err, storage.ErrBucketNotExist), errors.Is(err, storage.ErrObjectNotExist),
+		errors.As(err, &dbxErr) && dbxErr.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("%w: %w", servetest.ErrNotFound, err)
 	default:
 		return err

@@ -77,7 +77,6 @@ azure/communication T1
 azure/containerapps T1
 azure/containerinstances T1
 azure/cosmospostgresql T1
-azure/databricks T1
 azure/datafactory T1
 azure/devcenter T1
 azure/digitaltwins T1

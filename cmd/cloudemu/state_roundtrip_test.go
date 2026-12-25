@@ -114,7 +114,7 @@ func readLines(t *testing.T, path string) []string {
 // stateRows is every round-trip table; Run checks that the names are unique
 // across them.
 func stateRows() []servetest.Case {
-	return slices.Concat(awsRows(), azureRows(), gcpRows(), ociRows(), k8sRows())
+	return slices.Concat(awsRows(), azureRows(), databricksRows(), gcpRows(), ociRows(), k8sRows())
 }
 
 // modesWithoutCLI is every mode but cross-process-restore. Rows whose
