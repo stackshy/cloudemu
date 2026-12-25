@@ -1,12 +1,11 @@
 package identity
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // segAPIKeys is the API key collection below a user.
@@ -14,14 +13,6 @@ const segAPIKeys = "apiKeys"
 
 // kindAPIKey names an API key in error messages.
 const kindAPIKey = "API key"
-
-// APIKeys is a user's API signing keys, the public keys its request
-// signatures verify against. *providers/oci/identity.Mock satisfies it.
-type APIKeys interface {
-	UploadAPIKey(ctx context.Context, userID, keyPEM string) (*identityprovider.APIKeyInfo, error)
-	ListAPIKeys(ctx context.Context, userID string) ([]identityprovider.APIKeyInfo, error)
-	DeleteAPIKey(ctx context.Context, userID, fingerprint string) error
-}
 
 // apiKeyJSON is OCI's ApiKey.
 type apiKeyJSON struct {
@@ -116,7 +107,7 @@ func (h *Handler) listAPIKeys(w http.ResponseWriter, r *http.Request, userID str
 	ocirest.WriteJSON(w, r, http.StatusOK, out)
 }
 
-func toAPIKeyJSON(k *identityprovider.APIKeyInfo) apiKeyJSON {
+func toAPIKeyJSON(k *iamdriver.APIKeyInfo) apiKeyJSON {
 	return apiKeyJSON{
 		KeyID: k.KeyID, KeyValue: k.KeyValue, Fingerprint: k.Fingerprint, UserID: k.UserID,
 		TimeCreated: k.TimeCreated, LifecycleState: k.LifecycleState,

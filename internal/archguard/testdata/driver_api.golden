@@ -2111,6 +2111,10 @@ services/iam/driver.IAM.ListUsers(context.Context) ([]UserInfo, error)
 services/iam/driver.IAM.RemoveRoleFromInstanceProfile(context.Context, string, string) error
 services/iam/driver.IAM.RemoveUserFromGroup(context.Context, string, string) error
 services/iam/driver.IAM.SetDefaultPolicyVersion(context.Context, string, string) error
+services/iam/driver.OCIAPIKeys.DeleteAPIKey(context.Context, string, string) error
+services/iam/driver.OCIAPIKeys.ListAPIKeys(context.Context, string) ([]APIKeyInfo, error)
+services/iam/driver.OCIAPIKeys.SigningKey(context.Context, string) (*rsa.PublicKey, bool)
+services/iam/driver.OCIAPIKeys.UploadAPIKey(context.Context, string, string) (*APIKeyInfo, error)
 services/iam/driver.PermissionEvaluator.EvaluatePermission(context.Context, EvalRequest) Decision
 services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, string, string, map[string]string) Decision
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool

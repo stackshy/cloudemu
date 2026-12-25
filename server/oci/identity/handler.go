@@ -174,7 +174,7 @@ type Handler struct {
 	dynamicGroups DynamicGroups
 	compartments  Compartments
 	policies      StatementPolicies
-	apiKeys       APIKeys
+	apiKeys       iamdriver.OCIAPIKeys
 	work          *workrequest.Store
 }
 
@@ -186,7 +186,7 @@ func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 	h.dynamicGroups, _ = drv.(DynamicGroups)
 	h.compartments, _ = drv.(Compartments)
 	h.policies, _ = drv.(StatementPolicies)
-	h.apiKeys, _ = drv.(APIKeys)
+	h.apiKeys, _ = drv.(iamdriver.OCIAPIKeys)
 
 	return h
 }

@@ -24,6 +24,7 @@ import (
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	ociidentity "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const ociAdminToken = "oci-admin"
@@ -390,6 +391,25 @@ func TestEnforcedOCITakesTheAdminToken(t *testing.T) {
 	host, _ := newEnforcedHost(t)
 
 	assert.Equal(t, http.StatusOK, rawStatus(t, host+"/20160918/vcns?compartmentId="+config.DefaultTenancyOCID, "Bearer "+ociAdminToken))
+}
+
+// TestEnforcedOCINeedsSigningKeys: under EnforceAuth an identity driver that
+// cannot look up API signing keys would refuse every signature, so assembly
+// fails instead of serving a cloud nobody can sign in to.
+func TestEnforcedOCINeedsSigningKeys(t *testing.T) {
+	p := ociprovider.New(config.WithEnforceAuth())
+
+	d := ociserver.DriversFrom(p)
+	d.Identity = struct{ iamdriver.IAM }{p.Identity}
+	assert.Panics(t, func() { ociserver.New(d) }, "an identity driver without OCIAPIKeys")
+
+	d.Identity = nil
+	assert.Panics(t, func() { ociserver.New(d) }, "no identity driver")
+
+	d = ociserver.DriversFrom(p)
+	d.Identity = struct{ iamdriver.IAM }{p.Identity}
+	d.EnforceAuth = false
+	assert.NotPanics(t, func() { ociserver.New(d) }, "auth off needs no signing keys")
 }
 
 func TestOCIWithoutEnforceAuthTakesAnything(t *testing.T) {

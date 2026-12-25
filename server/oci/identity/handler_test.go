@@ -37,7 +37,7 @@ var (
 	_ identity.DynamicGroups     = (*ociidentity.Mock)(nil)
 	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
 	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
-	_ identity.APIKeys           = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIAPIKeys       = (*ociidentity.Mock)(nil)
 )
 
 func newHandler(drv iamdriver.IAM) *identity.Handler {

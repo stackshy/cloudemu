@@ -16,6 +16,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // testPublicKey returns a new RSA key's PKIX DER and PEM.
@@ -174,7 +175,7 @@ func TestAPIKeysSurviveSnapshot(t *testing.T) {
 
 	keys, err := restored.ListAPIKeys(ctx, userID)
 	require.NoError(t, err)
-	assert.Equal(t, []APIKeyInfo{*info}, keys)
+	assert.Equal(t, []driver.APIKeyInfo{*info}, keys)
 }
 
 func TestAPIKeysConcurrent(t *testing.T) {

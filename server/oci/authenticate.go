@@ -2,8 +2,6 @@ package oci
 
 import (
 	"bytes"
-	"context"
-	"crypto/rsa"
 	"crypto/subtle"
 	"io"
 	"net/http"
@@ -13,16 +11,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // notAuthenticatedMsg is OCI's 401 message for a missing or bad signature.
 const notAuthenticatedMsg = "The required information to complete authentication was not provided or was incorrect."
-
-// SigningKeys finds the public key of the API key a request signature names.
-// *providers/oci/identity.Mock satisfies it.
-type SigningKeys interface {
-	SigningKey(ctx context.Context, keyID string) (*rsa.PublicKey, bool)
-}
 
 // newAuthGate is the OCI adapter of the authenticate stage. Under
 // --enforce-auth a request needs an OCI request signature made with an API key
@@ -30,7 +23,7 @@ type SigningKeys interface {
 // 401 NotAuthenticated. A pre-authenticated request URL needs neither: its
 // token is the credential. An object read without credentials goes on marked
 // anonymous, for a public bucket to serve.
-func newAuthGate(keys SigningKeys, adminToken string, clock config.Clock) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
+func newAuthGate(keys iamdriver.OCIAPIKeys, adminToken string, clock config.Clock) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if adminToken != "" && subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(adminToken)) == 1 {
 			return r, true
@@ -55,9 +48,9 @@ func newAuthGate(keys SigningKeys, adminToken string, clock config.Clock) func(h
 
 // signedByKnownKey reports whether r carries a valid signature by a key a user
 // holds. It buffers and restores the body when the signature covers its hash.
-func signedByKnownKey(r *http.Request, keys SigningKeys, clock config.Clock) bool {
+func signedByKnownKey(r *http.Request, keys iamdriver.OCIAPIKeys, clock config.Clock) bool {
 	sig, err := ocirest.ParseSignature(r)
-	if err != nil || keys == nil || clock == nil {
+	if err != nil || clock == nil {
 		return false
 	}
 

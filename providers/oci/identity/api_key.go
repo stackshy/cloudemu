@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
@@ -19,21 +20,12 @@ const (
 	pemPublicKey = "PUBLIC KEY"
 )
 
+// Mock holds the users' API signing keys.
+var _ driver.OCIAPIKeys = (*Mock)(nil)
+
 // apiKey is a user's API signing key: the public half of the RSA key pair a
 // client signs OCI requests with.
 type apiKey struct {
-	KeyID          string
-	Fingerprint    string
-	KeyValue       string
-	UserID         string
-	TimeCreated    string
-	LifecycleState string
-}
-
-// APIKeyInfo is an API signing key as OCI reports it. KeyID is
-// "<tenancy OCID>/<user OCID>/<fingerprint>", the keyId a request signature
-// names.
-type APIKeyInfo struct {
 	KeyID          string
 	Fingerprint    string
 	KeyValue       string
@@ -47,7 +39,7 @@ func apiKeyStoreKey(userID, fingerprint string) string { return userID + "/" + f
 
 // UploadAPIKey adds the PEM public key keyPEM to user userID and returns it
 // with its fingerprint.
-func (m *Mock) UploadAPIKey(_ context.Context, userID, keyPEM string) (*APIKeyInfo, error) {
+func (m *Mock) UploadAPIKey(_ context.Context, userID, keyPEM string) (*driver.APIKeyInfo, error) {
 	pub, err := parseAPIPublicKey(keyPEM)
 	if err != nil {
 		return nil, err
@@ -87,7 +79,7 @@ func (m *Mock) UploadAPIKey(_ context.Context, userID, keyPEM string) (*APIKeyIn
 }
 
 // ListAPIKeys returns the API keys of user userID.
-func (m *Mock) ListAPIKeys(_ context.Context, userID string) ([]APIKeyInfo, error) {
+func (m *Mock) ListAPIKeys(_ context.Context, userID string) ([]driver.APIKeyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -95,7 +87,7 @@ func (m *Mock) ListAPIKeys(_ context.Context, userID string) ([]APIKeyInfo, erro
 		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", userID)
 	}
 
-	var out []APIKeyInfo
+	var out []driver.APIKeyInfo
 
 	for _, k := range m.apiKeys.SortedValues() {
 		if k.UserID == userID {
@@ -203,8 +195,8 @@ func fingerprint(der []byte) string {
 	return strings.Join(parts, ":")
 }
 
-func toAPIKeyInfo(k *apiKey) *APIKeyInfo {
-	return &APIKeyInfo{
+func toAPIKeyInfo(k *apiKey) *driver.APIKeyInfo {
+	return &driver.APIKeyInfo{
 		KeyID: k.KeyID, Fingerprint: k.Fingerprint, KeyValue: k.KeyValue, UserID: k.UserID,
 		TimeCreated: k.TimeCreated, LifecycleState: k.LifecycleState,
 	}

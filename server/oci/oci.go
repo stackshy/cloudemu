@@ -8,6 +8,7 @@ package oci
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -83,6 +84,7 @@ type Drivers struct {
 	// EnforceAuth turns on OCI request authentication: every request needs a
 	// request signature made with an API key a user holds (UploadApiKey), or
 	// AdminToken as a bearer token, and the rest get 401 NotAuthenticated.
+	// Identity must then implement iam driver.OCIAPIKeys, or New panics.
 	EnforceAuth bool
 	// AdminToken is the bearer token that bootstraps the first user and API
 	// key under EnforceAuth. Empty leaves signatures as the only way in.
@@ -105,7 +107,11 @@ func New(d Drivers) *server.Server {
 	checker := compartmentChecker(d.Identity)
 
 	if d.EnforceAuth {
-		keys, _ := d.Identity.(SigningKeys)
+		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)
+		if !ok {
+			panic(fmt.Sprintf("oci: EnforceAuth needs Drivers.Identity (%T) to implement iam driver.OCIAPIKeys to verify signatures", d.Identity))
+		}
+
 		srv.SetPreDispatch(newAuthGate(keys, d.AdminToken, d.Clock))
 	}
 
