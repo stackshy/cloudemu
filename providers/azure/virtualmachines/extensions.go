@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -23,7 +22,7 @@ func extensionKey(instanceID, name string) string {
 func (m *Mock) liveInstance(instanceID string) bool {
 	inst, ok := m.instances.Get(instanceID)
 
-	return ok && inst.State != compute.StateTerminated
+	return ok && inst.State != driver.StateTerminated
 }
 
 // PutVMExtension creates or replaces an extension on a VM.

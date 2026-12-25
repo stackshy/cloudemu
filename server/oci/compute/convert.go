@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // internalTagPrefix marks the tags CloudEmu keeps on a resource to carry OCI
@@ -53,19 +53,19 @@ func ocidType(id string) string {
 // instanceLifecycle maps a portable instance state onto OCI's.
 func instanceLifecycle(state string) string {
 	switch state {
-	case compute.StatePending:
+	case computedriver.StatePending:
 		return lifecycleProvisioning
-	case compute.StateRunning:
+	case computedriver.StateRunning:
 		return lifecycleRunning
-	case compute.StateRestarting:
+	case computedriver.StateRestarting:
 		return lifecycleStarting
-	case compute.StateStopping:
+	case computedriver.StateStopping:
 		return lifecycleStopping
-	case compute.StateStopped:
+	case computedriver.StateStopped:
 		return lifecycleStopped
-	case compute.StateShuttingDown:
+	case computedriver.StateShuttingDown:
 		return lifecycleTerminating
-	case compute.StateTerminated:
+	case computedriver.StateTerminated:
 		return lifecycleTerminated
 	default:
 		return strings.ToUpper(state)

@@ -1,5 +1,4 @@
-// Package compute provides a portable compute API with cross-cutting concerns.
-package compute
+package driver
 
 import "github.com/stackshy/cloudemu/v2/internal/statemachine"
 

@@ -25,7 +25,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -97,47 +96,47 @@ var (
 	zeroMetricValues    = []float64{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}                    //nolint:gochecknoglobals // fixtures
 
 	startTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StatePending,
-		finalState:            compute.StateRunning,
+		intermediateState:     driver.StatePending,
+		finalState:            driver.StateRunning,
 		metricValues:          runningMetricValues,
 		errVerb:               "start",
 		powerState:            powerStateRunning,
 		idempotentPowerStates: []string{powerStateRunning},
 	}
 	stopTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StateStopping,
-		finalState:            compute.StateStopped,
+		intermediateState:     driver.StateStopping,
+		finalState:            driver.StateStopped,
 		metricValues:          zeroMetricValues,
 		errVerb:               "stop",
 		powerState:            powerStateDeallocated,
 		idempotentPowerStates: []string{powerStateDeallocated},
 	}
 	powerOffTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StateStopping,
-		finalState:            compute.StateStopped,
+		intermediateState:     driver.StateStopping,
+		finalState:            driver.StateStopped,
 		metricValues:          zeroMetricValues,
 		errVerb:               "power off",
 		powerState:            powerStateStopped,
 		idempotentPowerStates: []string{powerStateStopped, powerStateDeallocated},
 	}
 	deallocateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StateStopping,
-		finalState:            compute.StateStopped,
+		intermediateState:     driver.StateStopping,
+		finalState:            driver.StateStopped,
 		metricValues:          zeroMetricValues,
 		errVerb:               "deallocate",
 		powerState:            powerStateDeallocated,
 		idempotentPowerStates: []string{powerStateDeallocated},
 	}
 	rebootTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateRestarting,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StateRestarting,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
 		powerState:        powerStateRunning,
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateShuttingDown,
-		finalState:        compute.StateTerminated,
+		intermediateState: driver.StateShuttingDown,
+		finalState:        driver.StateTerminated,
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 	}
@@ -357,7 +356,7 @@ func New(opts *config.Options) *Mock {
 		galleryImages:        memstore.New[*driver.AzureGalleryImage](),
 		galleryImageVersions: memstore.New[*driver.AzureGalleryImageVersion](),
 
-		sm:   statemachine.New(compute.VMTransitions()),
+		sm:   statemachine.New(driver.VMTransitions()),
 		opts: opts,
 	}
 }
@@ -477,7 +476,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: compute.StatePending, PrivateIP: m.nextIP(), SubnetID: cfg.SubnetID,
+			State: driver.StatePending, PrivateIP: m.nextIP(), SubnetID: cfg.SubnetID,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime:    m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 			OSType:        cfg.OSType,
@@ -515,9 +514,9 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 		// Settle to running before publishing the record: once it is in the
 		// store, only Update and Mutate may change it.
-		m.sm.SetState(id, compute.StatePending)
-		_ = m.sm.Transition(id, compute.StateRunning)
-		inst.State = compute.StateRunning
+		m.sm.SetState(id, driver.StatePending)
+		_ = m.sm.Transition(id, driver.StateRunning)
+		inst.State = driver.StateRunning
 
 		m.instances.Set(id, inst)
 		results = append(results, toInstance(inst))
@@ -734,7 +733,7 @@ func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t 
 func (m *Mock) applyTransition(inst *instanceData, t *lifecycleTransition) (bool, error) {
 	// The lifecycle state machine is already settled at this action's target
 	// state (e.g. Start on an already-running VM, or PowerOff after
-	// Deallocate, both settle at compute.StateStopped). Walking the FSM again
+	// Deallocate, both settle at driver.StateStopped). Walking the FSM again
 	// would hit an illegal same-state edge, but real Azure treats the action
 	// as idempotent, so short-circuit instead of erroring.
 	if inst.State == t.finalState && isIdempotentPowerState(t) {
@@ -1125,7 +1124,7 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 // modifyStopped applies a ModifyInstance input to inst, which must be
 // stopped.
 func modifyStopped(inst *instanceData, instanceID string, input driver.ModifyInstanceInput) error {
-	if inst.State != compute.StateStopped {
+	if inst.State != driver.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 	}
 

@@ -4,7 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // checkBootVolumeSize rejects a boot volume size outside OCI's bounds.
@@ -299,7 +299,7 @@ func (m *Mock) AttachBootVolume(_ context.Context, instanceID, bootVolumeID, dis
 		return nil, instanceNotFound(instanceID)
 	}
 
-	if inst.State != compute.StateStopped {
+	if inst.State != driver.StateStopped {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"instance %q must be stopped to attach a boot volume", instanceID)
 	}
@@ -338,7 +338,7 @@ func (m *Mock) DetachBootVolume(_ context.Context, attachmentID string) error {
 		return notFoundf("boot volume attachment %q not found", attachmentID)
 	}
 
-	if inst, ok := m.instances.Get(a.InstanceID); ok && inst.State != compute.StateStopped {
+	if inst, ok := m.instances.Get(a.InstanceID); ok && inst.State != driver.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"instance %q must be stopped to detach its boot volume", a.InstanceID)
 	}

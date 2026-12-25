@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -711,7 +710,7 @@ func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*Inst
 	case PoolActionStop:
 		// A pool action applies to the pool, so members already stopped are
 		// skipped rather than failing the whole pool on STOP's IncorrectState.
-		err, state = m.StopInstances(ctx, m.membersInState(members, compute.StateRunning)), poolStopped
+		err, state = m.StopInstances(ctx, m.membersInState(members, driver.StateRunning)), poolStopped
 	case PoolActionReset:
 		err, state = m.RebootInstances(ctx, members), poolRunning
 	default:

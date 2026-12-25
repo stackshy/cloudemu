@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
@@ -67,7 +66,7 @@ func TestRunInstances(t *testing.T) {
 				require.Len(t, instances, tt.count)
 
 				for _, inst := range instances {
-					assert.Equal(t, compute.StateRunning, inst.State)
+					assert.Equal(t, driver.StateRunning, inst.State)
 					assert.Equal(t, "img-123", inst.ImageID)
 					assert.Equal(t, "Standard_B1s", inst.InstanceType)
 					assert.NotEmpty(t, inst.ID)
@@ -155,7 +154,7 @@ func TestStartInstances(t *testing.T) {
 
 				result, _ := m.DescribeInstances(ctx, tt.ids, nil)
 				require.Len(t, result, 1)
-				assert.Equal(t, compute.StateRunning, result[0].State)
+				assert.Equal(t, driver.StateRunning, result[0].State)
 			}
 		})
 	}
@@ -195,7 +194,7 @@ func TestStopInstances(t *testing.T) {
 
 				result, _ := m.DescribeInstances(ctx, tt.ids, nil)
 				require.Len(t, result, 1)
-				assert.Equal(t, compute.StateStopped, result[0].State)
+				assert.Equal(t, driver.StateStopped, result[0].State)
 			}
 		})
 	}
@@ -215,7 +214,7 @@ func TestRebootInstances(t *testing.T) {
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
 		require.Len(t, result, 1)
-		assert.Equal(t, compute.StateRunning, result[0].State)
+		assert.Equal(t, driver.StateRunning, result[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -239,7 +238,7 @@ func TestTerminateInstances(t *testing.T) {
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
 		require.Len(t, result, 1)
-		assert.Equal(t, compute.StateTerminated, result[0].State)
+		assert.Equal(t, driver.StateTerminated, result[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -294,7 +293,7 @@ func TestMatchesFilters(t *testing.T) {
 	inst := &instanceData{
 		ID:           "vm-123",
 		InstanceType: "Standard_B1s",
-		State:        compute.StateRunning,
+		State:        driver.StateRunning,
 		Tags:         map[string]string{"env": "prod", "team": "backend"},
 	}
 
@@ -578,7 +577,7 @@ func TestCancelSpotRequests(t *testing.T) {
 		// Instance should be terminated
 		instances, _ := m.DescribeInstances(ctx, []string{reqs[0].InstanceID}, nil)
 		require.Len(t, instances, 1)
-		assert.Equal(t, compute.StateTerminated, instances[0].State)
+		assert.Equal(t, driver.StateTerminated, instances[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -703,7 +702,7 @@ func TestDeleteAutoScalingGroup(t *testing.T) {
 		for _, id := range asg.InstanceIDs {
 			instances, _ := m.DescribeInstances(ctx, []string{id}, nil)
 			require.Len(t, instances, 1)
-			assert.Equal(t, compute.StateTerminated, instances[0].State)
+			assert.Equal(t, driver.StateTerminated, instances[0].State)
 		}
 	})
 
@@ -1327,7 +1326,7 @@ func TestCancelSpotRequestPersistentType(t *testing.T) {
 	// Instance should still be running (not terminated)
 	instances, _ := m.DescribeInstances(ctx, []string{reqs[0].InstanceID}, nil)
 	require.Len(t, instances, 1)
-	assert.Equal(t, compute.StateRunning, instances[0].State)
+	assert.Equal(t, driver.StateRunning, instances[0].State)
 }
 
 func TestCreateAutoScalingGroupWithAvailabilityZones(t *testing.T) {

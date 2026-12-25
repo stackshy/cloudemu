@@ -13,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -43,13 +42,13 @@ const (
 // gcpTransitions is the shared VM state machine plus GCE's suspend/resume
 // edges.
 func gcpTransitions() []statemachine.Transition {
-	return append(compute.VMTransitions(),
-		statemachine.Transition{From: compute.StateRunning, To: stateSuspending},
+	return append(driver.VMTransitions(),
+		statemachine.Transition{From: driver.StateRunning, To: stateSuspending},
 		statemachine.Transition{From: stateSuspending, To: stateSuspended},
 		statemachine.Transition{From: stateSuspended, To: stateResuming},
-		statemachine.Transition{From: stateResuming, To: compute.StateRunning},
-		statemachine.Transition{From: stateSuspended, To: compute.StateStopping},
-		statemachine.Transition{From: stateSuspended, To: compute.StateShuttingDown},
+		statemachine.Transition{From: stateResuming, To: driver.StateRunning},
+		statemachine.Transition{From: stateSuspended, To: driver.StateStopping},
+		statemachine.Transition{From: stateSuspended, To: driver.StateShuttingDown},
 	)
 }
 
@@ -71,22 +70,22 @@ var (
 	zeroMetricValues    = []float64{0.0, 0.0, 0.0, 0.0, 0.0}          //nolint:gochecknoglobals // package-level test fixtures
 
 	startTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StatePending,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StatePending,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "start",
-		idempotentStates:  []string{compute.StateRunning, compute.StatePending},
+		idempotentStates:  []string{driver.StateRunning, driver.StatePending},
 	}
 	stopTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateStopping,
-		finalState:        compute.StateStopped,
+		intermediateState: driver.StateStopping,
+		finalState:        driver.StateStopped,
 		metricValues:      zeroMetricValues,
 		errVerb:           "stop",
-		idempotentStates:  []string{compute.StateStopped, compute.StateStopping},
+		idempotentStates:  []string{driver.StateStopped, driver.StateStopping},
 	}
 	rebootTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateRestarting,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StateRestarting,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
 	}
@@ -98,13 +97,13 @@ var (
 	}
 	resumeTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
 		intermediateState: stateResuming,
-		finalState:        compute.StateRunning,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "resume",
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateShuttingDown,
-		finalState:        compute.StateTerminated,
+		intermediateState: driver.StateShuttingDown,
+		finalState:        driver.StateTerminated,
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 	}
@@ -386,7 +385,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: compute.StatePending, PrivateIP: privateIP, SubnetID: cfg.SubnetID,
+			State: driver.StatePending, PrivateIP: privateIP, SubnetID: cfg.SubnetID,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 			LeasedIP:   leased, LeaseHolder: holder,
@@ -413,9 +412,9 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		// concurrent reader (e.g. disks.list ranging DescribeInstances) never
 		// observes an in-place field write on the stored pointer. The state machine
 		// is keyed by id, independent of the record pointer.
-		m.sm.SetState(id, compute.StatePending)
-		_ = m.sm.Transition(id, compute.StateRunning)
-		inst.State = compute.StateRunning
+		m.sm.SetState(id, driver.StatePending)
+		_ = m.sm.Transition(id, driver.StateRunning)
+		inst.State = driver.StateRunning
 
 		m.instances.Set(id, inst)
 		results = append(results, toInstance(inst))
@@ -783,7 +782,7 @@ func containsValue(values []string, target string) bool {
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		inst := *p
-		if inst.State != compute.StateStopped {
+		if inst.State != driver.StateStopped {
 			return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 		}
 

@@ -8,7 +8,7 @@ package pricing
 import (
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // HoursPerMonth turns an hourly rate into a monthly estimate (~730h).
@@ -268,7 +268,7 @@ func ComputeInstanceBillable(service, resourceType, state string) bool {
 	}
 
 	switch strings.ToLower(state) {
-	case compute.StateStopping, compute.StateStopped, compute.StateShuttingDown, compute.StateTerminated:
+	case computedriver.StateStopping, computedriver.StateStopped, computedriver.StateShuttingDown, computedriver.StateTerminated:
 		return false
 	default:
 		return true

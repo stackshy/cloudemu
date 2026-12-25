@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -158,7 +157,7 @@ func TestComputeLifecycle(t *testing.T) {
 		t.Fatalf("expected 1 instance, got %d", len(instances))
 	}
 	id := instances[0].ID
-	if instances[0].State != compute.StateRunning {
+	if instances[0].State != computedriver.StateRunning {
 		t.Errorf("expected running, got %s", instances[0].State)
 	}
 
@@ -169,7 +168,7 @@ func TestComputeLifecycle(t *testing.T) {
 
 	// Verify stopped
 	descs, _ := p.EC2.DescribeInstances(ctx, []string{id}, nil)
-	if descs[0].State != compute.StateStopped {
+	if descs[0].State != computedriver.StateStopped {
 		t.Errorf("expected stopped, got %s", descs[0].State)
 	}
 
@@ -470,7 +469,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 
 	// 3. List running instances, like a real dashboard would
 	allInstances, err := aws.EC2.DescribeInstances(ctx, nil, []computedriver.DescribeFilter{
-		{Name: "instance-state-name", Values: []string{compute.StateRunning}},
+		{Name: "instance-state-name", Values: []string{computedriver.StateRunning}},
 	})
 	if err != nil {
 		t.Fatalf("DescribeInstances: %v", err)
@@ -484,7 +483,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 		t.Fatalf("StopInstances: %v", err)
 	}
 	desc, _ := aws.EC2.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-	if desc[0].State != compute.StateStopped {
+	if desc[0].State != computedriver.StateStopped {
 		t.Errorf("expected stopped, got %s", desc[0].State)
 	}
 
@@ -505,7 +504,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 	if desc[0].InstanceType != "t3.xlarge" {
 		t.Errorf("expected t3.xlarge, got %s", desc[0].InstanceType)
 	}
-	if desc[0].State != compute.StateRunning {
+	if desc[0].State != computedriver.StateRunning {
 		t.Errorf("expected running, got %s", desc[0].State)
 	}
 
@@ -669,7 +668,7 @@ func TestRealWorldAzure_InfraSetup(t *testing.T) {
 		t.Fatalf("StartInstances: %v", err)
 	}
 	desc, _ := az.VirtualMachines.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-	if desc[0].State != compute.StateRunning {
+	if desc[0].State != computedriver.StateRunning {
 		t.Errorf("expected running after restart, got %s", desc[0].State)
 	}
 }

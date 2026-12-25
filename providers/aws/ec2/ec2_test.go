@@ -16,7 +16,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -100,7 +99,7 @@ func TestRunInstances(t *testing.T) {
 			assertEqual(t, tc.expectLen, len(instances))
 
 			for _, inst := range instances {
-				assertEqual(t, compute.StateRunning, inst.State)
+				assertEqual(t, driver.StateRunning, inst.State)
 				assertEqual(t, "ami-12345", inst.ImageID)
 				assertEqual(t, "t2.micro", inst.InstanceType)
 				assertNotEmpty(t, inst.ID)
@@ -176,7 +175,7 @@ func TestStartInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateRunning, result[0].State)
+		assertEqual(t, driver.StateRunning, result[0].State)
 	})
 
 	t.Run("idempotent on already running", func(t *testing.T) {
@@ -186,7 +185,7 @@ func TestStartInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateRunning, result[0].State)
+		assertEqual(t, driver.StateRunning, result[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -218,7 +217,7 @@ func TestStopInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateStopped, result[0].State)
+		assertEqual(t, driver.StateStopped, result[0].State)
 	})
 
 	t.Run("idempotent on already stopped", func(t *testing.T) {
@@ -228,7 +227,7 @@ func TestStopInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateStopped, result[0].State)
+		assertEqual(t, driver.StateStopped, result[0].State)
 	})
 
 	t.Run("rejects stop on terminated", func(t *testing.T) {
@@ -255,7 +254,7 @@ func TestRebootInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateRunning, result[0].State)
+		assertEqual(t, driver.StateRunning, result[0].State)
 	})
 }
 
@@ -271,7 +270,7 @@ func TestTerminateInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateTerminated, result[0].State)
+		assertEqual(t, driver.StateTerminated, result[0].State)
 	})
 
 	t.Run("cannot terminate terminated", func(t *testing.T) {
@@ -380,22 +379,22 @@ func TestLifecycleStateMachine(t *testing.T) {
 	// running -> stop -> stopped
 	requireNoError(t, m.StopInstances(ctx, []string{id}))
 	desc, _ := m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateStopped, desc[0].State)
+	assertEqual(t, driver.StateStopped, desc[0].State)
 
 	// stopped -> start -> running
 	requireNoError(t, m.StartInstances(ctx, []string{id}))
 	desc, _ = m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateRunning, desc[0].State)
+	assertEqual(t, driver.StateRunning, desc[0].State)
 
 	// running -> reboot -> running
 	requireNoError(t, m.RebootInstances(ctx, []string{id}))
 	desc, _ = m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateRunning, desc[0].State)
+	assertEqual(t, driver.StateRunning, desc[0].State)
 
 	// running -> terminate -> terminated
 	requireNoError(t, m.TerminateInstances(ctx, []string{id}))
 	desc, _ = m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateTerminated, desc[0].State)
+	assertEqual(t, driver.StateTerminated, desc[0].State)
 }
 
 // Volume Tests

@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +23,7 @@ func TestPowerOffKeepsAllocated(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "stopped", got[0].PowerState)
 }
 
@@ -42,7 +41,7 @@ func TestDeallocateReleasesCompute(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
@@ -65,7 +64,7 @@ func TestStartInstancesIdempotentOnRunning(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateRunning, got[0].State)
+	assert.Equal(t, driver.StateRunning, got[0].State)
 	assert.Equal(t, "running", got[0].PowerState)
 }
 
@@ -87,7 +86,7 @@ func TestPowerOffIdempotentOnStopped(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "stopped", got[0].PowerState)
 }
 
@@ -109,13 +108,13 @@ func TestDeallocateIdempotentOnDeallocated(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
 // TestDeallocateAfterPowerOffReleasesCompute checks the cross-action case:
 // the lifecycle FSM settles both PowerOff and Deallocate at the same
-// compute.StateStopped, so calling Deallocate on a VM already PowerOff'd
+// driver.StateStopped, so calling Deallocate on a VM already PowerOff'd
 // must not hit the (illegal) same-state FSM edge, and must still perform
 // its real effect of releasing the allocated compute.
 func TestDeallocateAfterPowerOffReleasesCompute(t *testing.T) {
@@ -133,7 +132,7 @@ func TestDeallocateAfterPowerOffReleasesCompute(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
@@ -156,7 +155,7 @@ func TestPowerOffAfterDeallocateStaysDeallocated(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 

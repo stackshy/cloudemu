@@ -7,7 +7,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpvpc "github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -131,7 +130,7 @@ func TestRunInstances(t *testing.T) {
 			default:
 				require.NoError(t, err)
 				require.Len(t, instances, tt.count)
-				assert.Equal(t, compute.StateRunning, instances[0].State)
+				assert.Equal(t, driver.StateRunning, instances[0].State)
 				assert.Equal(t, tt.cfg.ImageID, instances[0].ImageID)
 				assert.Equal(t, tt.cfg.InstanceType, instances[0].InstanceType)
 				assert.NotEmpty(t, instances[0].ID)
@@ -209,7 +208,7 @@ func TestStartInstances(t *testing.T) {
 				require.NoError(t, err)
 				desc, descErr := m.DescribeInstances(ctx, tt.ids, nil)
 				require.NoError(t, descErr)
-				assert.Equal(t, compute.StateRunning, desc[0].State)
+				assert.Equal(t, driver.StateRunning, desc[0].State)
 			}
 		})
 	}
@@ -247,7 +246,7 @@ func TestStopInstances(t *testing.T) {
 				require.NoError(t, err)
 				desc, descErr := m.DescribeInstances(ctx, tt.ids, nil)
 				require.NoError(t, descErr)
-				assert.Equal(t, compute.StateStopped, desc[0].State)
+				assert.Equal(t, driver.StateStopped, desc[0].State)
 			}
 		})
 	}
@@ -282,7 +281,7 @@ func TestRebootInstances(t *testing.T) {
 				require.NoError(t, err)
 				desc, descErr := m.DescribeInstances(ctx, tt.ids, nil)
 				require.NoError(t, descErr)
-				assert.Equal(t, compute.StateRunning, desc[0].State)
+				assert.Equal(t, driver.StateRunning, desc[0].State)
 			}
 		})
 	}
@@ -318,7 +317,7 @@ func TestTerminateInstances(t *testing.T) {
 				desc, descErr := m.DescribeInstances(ctx, []string{id}, nil)
 				require.NoError(t, descErr)
 				require.Len(t, desc, 1)
-				assert.Equal(t, compute.StateTerminated, desc[0].State)
+				assert.Equal(t, driver.StateTerminated, desc[0].State)
 			}
 		})
 	}
@@ -1382,7 +1381,7 @@ func TestCancelSpotRequestsPersistentType(t *testing.T) {
 	desc, err := m.DescribeInstances(ctx, []string{instID}, nil)
 	require.NoError(t, err)
 	require.Len(t, desc, 1)
-	assert.Equal(t, compute.StateRunning, desc[0].State)
+	assert.Equal(t, driver.StateRunning, desc[0].State)
 }
 
 func TestCreateVolume(t *testing.T) {

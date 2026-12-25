@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -196,7 +195,7 @@ func TestRestoreDropsTerminatedVMs(t *testing.T) {
 		t.Error("terminated VM was restored")
 	}
 
-	if inst, ok := dst.instances.Get(live); !ok || inst.State == compute.StateTerminated {
+	if inst, ok := dst.instances.Get(live); !ok || inst.State == driver.StateTerminated {
 		t.Error("running VM was not restored")
 	}
 }

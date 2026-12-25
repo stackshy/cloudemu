@@ -1,3 +1,4 @@
+// Package compute provides a portable compute API with cross-cutting concerns.
 package compute
 
 import (

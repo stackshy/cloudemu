@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -39,7 +38,7 @@ func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error 
 			return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 		}
 
-		if inst.State != compute.StateTerminated {
+		if inst.State != driver.StateTerminated {
 			live = append(live, id)
 		}
 	}
@@ -52,7 +51,7 @@ func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error 
 	// Drop only the VMs that reached terminated: a failed transition leaves
 	// the VM in place so the caller can retry.
 	for _, id := range instanceIDs {
-		if inst, ok := m.instances.Get(id); ok && inst.State == compute.StateTerminated {
+		if inst, ok := m.instances.Get(id); ok && inst.State == driver.StateTerminated {
 			m.instances.Delete(id)
 			m.sm.Remove(id)
 		}

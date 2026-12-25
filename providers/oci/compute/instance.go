@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -302,7 +301,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 		ID:              id,
 		ImageID:         imageID,
 		Shape:           cfg.InstanceType,
-		State:           compute.StateRunning,
+		State:           driver.StateRunning,
 		PrivateIP:       at.PrivateIP,
 		PublicIP:        at.PublicIP,
 		SubnetID:        at.SubnetID,
@@ -367,20 +366,20 @@ func launchMetadata(userData string) map[string]string {
 // StartInstances starts stopped instances. Starting a running one is a no-op,
 // as OCI's START action is.
 func (m *Mock) StartInstances(ctx context.Context, instanceIDs []string) error {
-	return m.transition(ctx, instanceIDs, compute.StateRunning, "start",
-		[]string{compute.StateRunning}, runningMetrics)
+	return m.transition(ctx, instanceIDs, driver.StateRunning, "start",
+		[]string{driver.StateRunning}, runningMetrics)
 }
 
 // StopInstances stops running instances. OCI's STOP action on an already
 // stopped instance is an IncorrectState conflict rather than the no-op START
 // is, so a stopped instance is rejected instead of skipped.
 func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
-	return m.transition(ctx, instanceIDs, compute.StateStopped, "stop", nil, stoppedMetrics)
+	return m.transition(ctx, instanceIDs, driver.StateStopped, "stop", nil, stoppedMetrics)
 }
 
 // RebootInstances resets instances, OCI's RESET and SOFTRESET actions.
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
-	return m.transition(ctx, instanceIDs, compute.StateRunning, "reset", nil, runningMetrics)
+	return m.transition(ctx, instanceIDs, driver.StateRunning, "reset", nil, runningMetrics)
 }
 
 // TerminateInstances terminates instances, taking their boot volumes with
@@ -524,7 +523,7 @@ func (m *Mock) removeInstance(id string, preserveBootVolume bool) (vnicID string
 
 // vmTransitions are the portable VM lifecycle's legal moves, the one source of
 // truth EC2 and Azure VMs check against too.
-var vmTransitions = statemachine.NewTransitionMap(compute.VMTransitions()) //nolint:gochecknoglobals // immutable table
+var vmTransitions = statemachine.NewTransitionMap(driver.VMTransitions()) //nolint:gochecknoglobals // immutable table
 
 // reachable reports whether an instance can move from one state to another,
 // directly or through the transient state OCI passes on the way (STOPPING,

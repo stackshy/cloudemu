@@ -30,7 +30,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -142,30 +141,30 @@ var (
 	zeroMetricValues    = []float64{0.0, 0.0, 0.0, 0.0, 0.0}          //nolint:gochecknoglobals // package-level test fixtures
 
 	startTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StatePending,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StatePending,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "start",
 		emitsStateEvents:  true,
-		idempotentStates:  []string{compute.StateRunning, compute.StatePending},
+		idempotentStates:  []string{driver.StateRunning, driver.StatePending},
 	}
 	stopTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateStopping,
-		finalState:        compute.StateStopped,
+		intermediateState: driver.StateStopping,
+		finalState:        driver.StateStopped,
 		metricValues:      zeroMetricValues,
 		errVerb:           "stop",
 		emitsStateEvents:  true,
-		idempotentStates:  []string{compute.StateStopped, compute.StateStopping},
+		idempotentStates:  []string{driver.StateStopped, driver.StateStopping},
 	}
 	rebootTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateRestarting,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StateRestarting,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateShuttingDown,
-		finalState:        compute.StateTerminated,
+		intermediateState: driver.StateShuttingDown,
+		finalState:        driver.StateTerminated,
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 		emitsStateEvents:  true,
@@ -466,7 +465,7 @@ func New(opts *config.Options) *Mock {
 		keyPairs:               memstore.New[*driver.KeyPairInfo](),
 		placementGroups:        memstore.New[*driver.PlacementGroup](),
 		iamProfileAssociations: memstore.New[*iamProfileAssociation](),
-		sm:                     statemachine.New(compute.VMTransitions()),
+		sm:                     statemachine.New(driver.VMTransitions()),
 		opts:                   opts,
 
 		managedResourceVisibility: visibilityVisible,
@@ -715,7 +714,7 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: compute.StatePending, PrivateIP: m.allocatePrivateIP(subnetID, subnetCIDR),
+			State: driver.StatePending, PrivateIP: m.allocatePrivateIP(subnetID, subnetCIDR),
 			SubnetID: subnetID, VPCID: vpcID,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime:         m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
@@ -747,10 +746,10 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 			inst.engineBacked = true
 		}
 
-		m.sm.SetState(id, compute.StatePending)
-		_ = m.sm.Transition(id, compute.StateRunning)
-		inst.State = compute.StateRunning
-		inst.settle = settle.Pending(compute.StatePending, m.opts.Clock.Now(),
+		m.sm.SetState(id, driver.StatePending)
+		_ = m.sm.Transition(id, driver.StateRunning)
+		inst.State = driver.StateRunning
+		inst.settle = settle.Pending(driver.StatePending, m.opts.Clock.Now(),
 			m.opts.SettleDuration(settle.DefaultInstanceSettle))
 		// Publish only after the instance is fully initialized so a concurrent
 		// Describe can never observe a half-written State/settle.
@@ -792,7 +791,7 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 	// Managed instances stay unobservable, as with their metrics.
 	for _, inst := range created {
 		if !isManaged(inst) {
-			m.emitStateChanges(ctx, inst.ID, compute.StatePending, compute.StateRunning)
+			m.emitStateChanges(ctx, inst.ID, driver.StatePending, driver.StateRunning)
 		}
 	}
 
@@ -1452,7 +1451,7 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
 
-	if inst.State != compute.StateStopped {
+	if inst.State != driver.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 	}
 
@@ -1843,7 +1842,7 @@ func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device stri
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	if state := inst.readState(); state != compute.StateRunning && state != compute.StateStopped {
+	if state := inst.readState(); state != driver.StateRunning && state != driver.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"instance %q is in state %q; a volume can only attach to a running or stopped instance",
 			instanceID, state)
@@ -2173,7 +2172,7 @@ func (m *Mock) createImage(
 
 	// Real EC2 reboots a running instance before snapshotting so its filesystem
 	// is flushed, unless NoReboot is set. A stopped instance is never rebooted.
-	if !noReboot && inst.readState() == compute.StateRunning {
+	if !noReboot && inst.readState() == driver.StateRunning {
 		if err := m.transitionInstances(ctx, []string{cfg.InstanceID}, rebootTransition); err != nil {
 			return nil, err
 		}
