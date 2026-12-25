@@ -292,7 +292,7 @@ func renderField(rec *fieldRecord) map[string]any {
 	}
 
 	if rec.ttlEnabled {
-		out[jsonTTLConfig] = map[string]any{"state": ttlStateActive}
+		out[jsonTTLConfig] = map[string]any{jsonState: ttlStateActive}
 	}
 
 	return out
@@ -305,7 +305,7 @@ func renderFieldIndex(fi *fieldIndexRec) map[string]any {
 	return map[string]any{
 		"queryScope": fi.queryScope,
 		"fields":     renderIndexFields(fi.fields),
-		"state":      indexStateReady,
+		jsonState:    indexStateReady,
 	}
 }
 

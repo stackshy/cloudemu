@@ -41,7 +41,7 @@ const (
 	dataAccessDisabled = "DATA_ACCESS_MODE_DISABLED"
 )
 
-// JSON names of the Database and Field properties, used as request body keys,
+// JSON names of the Database, Field and Index properties, used as request body keys,
 // canonical updateMask paths and response keys.
 const (
 	jsonName                     = "name"
@@ -62,6 +62,7 @@ const (
 	jsonUpdateTime               = "updateTime"
 	jsonIndexConfig              = "indexConfig"
 	jsonTTLConfig                = "ttlConfig"
+	jsonState                    = "state"
 )
 
 //nolint:gochecknoglobals // static enum lookup tables (int→name) shared by request normalization.
