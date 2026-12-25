@@ -9,16 +9,25 @@ import (
 )
 
 // fakeGoList prints the import path of every package argument of go list,
-// as if each held tests, and logs nothing else.
-const fakeGoList = `if [ "$1" = list ]; then
-  for a in "$@"; do case "$a" in ./*) echo "example.com/m/${a#./}" ;; esac; done
+// as if each held tests, and logs nothing else. With -C <dir> the paths are
+// under example.com/m/<dir>.
+const fakeGoList = `mod=example.com/m
+if [ "$1" = -C ]; then mod="$mod/$2"; shift 2; fi
+if [ "$1" = list ]; then
+  for a in "$@"; do case "$a" in ./*) echo "$mod/${a#./}" ;; esac; done
 fi`
 
+// contribRaceSkip is how the Race step leaves the tofu lifecycle rows out of
+// a contrib module's race run: Contrib (terraform) runs them.
+const contribRaceSkip = "-skip ^TestTerraformLifecycle$"
+
 // TestGuardRaceOnChangedPackages runs the Race step on a pull request that
-// changes a package, a root-level file, a contrib module and a testdata
-// file: it must race-test the changed root-module packages, with -race and
-// -count=1, and leave contrib and testdata out. Nightly and on manual
-// dispatch it must race-test the whole tree.
+// changes a package, a root-level file, a package of a contrib module, a
+// contrib directory without a go.mod and a testdata file: it must race-test
+// the changed root-module packages, with -race and -count=1, and the changed
+// packages of the contrib module in its own directory, without the tofu
+// lifecycle rows, and leave testdata out. Nightly and on manual dispatch it
+// must race-test the whole tree.
 func TestGuardRaceOnChangedPackages(t *testing.T) {
 	t.Parallel()
 
@@ -42,8 +51,10 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 
 	dir, ids := gitRepo(t,
 		map[string]string{"go.mod": "module example.com/m\n", "root.go": "package m", "a/a.go": "package a", "b/b.go": "package b",
-			"contrib/x/x.go": "package x", "a/testdata/t.go": "package t"},
+			"contrib/x/go.mod": "module example.com/m/contrib/x\n", "contrib/x/x.go": "package x", "contrib/x/s/s.go": "package s",
+			"contrib/x/testdata/t.go": "package t", "contrib/y/y.go": "package y", "a/testdata/t.go": "package t"},
 		map[string]string{"root.go": "package m // changed", "b/b.go": "package b // changed", "contrib/x/x.go": "package x // changed",
+			"contrib/x/testdata/t.go": "package t // changed", "contrib/y/y.go": "package y // changed",
 			"a/testdata/t.go": "package t // changed"})
 
 	exprs := map[string]string{"github.event_name": "pull_request"}
@@ -68,8 +79,11 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		}
 	}
 
+	out = append(out, checkContribRace(r.calls)...)
+
 	for _, c := range r.calls {
-		if strings.HasPrefix(c, "go test") && (!strings.Contains(c, " -race") || !strings.Contains(c, " -count=1")) {
+		if (strings.HasPrefix(c, "go test") || strings.HasPrefix(c, "go -C ") && strings.Contains(c, " test ")) &&
+			(!strings.Contains(c, " -race") || !strings.Contains(c, " -count=1")) {
 			out = append(out, fmt.Sprintf("the Race step runs %q without -race or -count=1", c))
 		}
 	}
@@ -81,6 +95,48 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 			tools: map[string]string{"go": fakeGoList}}.run(t)
 		if r.code != 0 || !slices.Contains(r.calls, "go "+strings.TrimPrefix(nightlyRaceRun, "go ")) {
 			out = append(out, fmt.Sprintf("on %s the Race step must run %s, ran %v", event, nightlyRaceRun, r.calls))
+		}
+	}
+
+	return out
+}
+
+// checkContribRace wants the changed package of contrib/x race-tested by one
+// go -C contrib/x test -race call without the tofu lifecycle rows, and
+// nothing else of contrib/x or of contrib/y (no go.mod) raced.
+func checkContribRace(calls []string) []string {
+	var (
+		out    []string
+		raced  []string
+		prefix = "go -C contrib/x test "
+	)
+
+	for _, c := range calls {
+		switch {
+		case strings.HasPrefix(c, prefix):
+			if !strings.Contains(c, " "+contribRaceSkip+" ") {
+				out = append(out, fmt.Sprintf("the Race step runs %q without %s: the tofu lifecycle rows are slow and "+
+					"Contrib (terraform) runs them", c, contribRaceSkip))
+			}
+
+			for _, a := range strings.Fields(strings.TrimPrefix(c, prefix)) {
+				if strings.HasPrefix(a, "example.com/") {
+					raced = append(raced, a)
+				}
+			}
+		case strings.HasPrefix(c, "go -C contrib/y "):
+			out = append(out, fmt.Sprintf("the Race step runs %q in contrib/y, which has no go.mod", c))
+		}
+	}
+
+	if !slices.Contains(raced, "example.com/m/contrib/x/.") {
+		out = append(out, fmt.Sprintf("the Race step does not race-test changed contrib package contrib/x on a pull request; "+
+			"it tests %v there", raced))
+	}
+
+	for _, p := range raced {
+		if p != "example.com/m/contrib/x/." {
+			out = append(out, fmt.Sprintf("the Race step race-tests %s, which the pull request did not change", p))
 		}
 	}
 
@@ -123,6 +179,12 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"fixed-list-only":  {"go test -race -count=1 -timeout 40m $pkgs", "true", "does not race-test changed package example.com/m/b"},
 		"contrib-included": {`awk '!/^contrib\// && !/\/testdata\//'`, "cat", "which the pull request did not change"},
 		"no-race":          {"go test -race -count=1 -timeout 40m $pkgs", "go test -count=1 -timeout 40m $pkgs", "does not race-test"},
+		"contrib-dropped": {`go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs`, "true",
+			"does not race-test changed contrib package contrib/x"},
+		"contrib-no-race":        {`go -C "contrib/$m" test -race -count=1`, `go -C "contrib/$m" test -count=1`, "without -race or -count=1"},
+		"contrib-lifecycle-rows": {`-skip '^TestTerraformLifecycle$' $mpkgs`, "$mpkgs", "without " + contribRaceSkip},
+		"contrib-testdata":       {`"contrib/$m/*.go" | awk '!/\/testdata\//'`, `"contrib/$m/*.go" | cat`, "did not change"},
+		"contrib-no-gomod":       {`[ -f "contrib/$m/go.mod" ] || continue`, "true", "which has no go.mod"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wf := readCI(t, path)

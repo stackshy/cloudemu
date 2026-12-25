@@ -1277,8 +1277,17 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-race-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-race-
-      # On PRs: every root-module package the PR changes (a .go file in its
-      # directory; contract 3: -race on changed packages), plus a fast race
+      # The contrib/server and contrib/realengine races start embedded
+      # Postgres; its binary cache uses the Contrib (server) job's key.
+      - name: embedded Postgres cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.embedded-postgres-go
+          key: embedded-postgres-${{ runner.os }}
+      # On PRs: every package the PR changes (a .go file in its directory;
+      # contract 3: -race on changed packages), in the root module and in each
+      # contrib module, whose packages race without the tofu lifecycle rows
+      # (Contrib (terraform) runs those), plus a fast race
       # signal over the concurrency-heavy Bedrock packages (guardrail versions,
       # evaluation-job stop, etc.), the real-user harness (internal/servetest)
       # and the static guards. TestGuardRaceOnChangedPackages runs this script
@@ -1316,6 +1325,22 @@ jobs:
                 go test -race -count=1 -timeout 40m $pkgs
               fi
             fi
+            # Each contrib module with a changed .go file: its changed packages
+            # that hold tests, the same way, in the module's own directory.
+            mods="$(git diff --name-only "$BASE_SHA...HEAD" -- 'contrib/*.go' | awk -F/ 'NF > 2 && !/\/testdata\// { print $2 }' | sort -u)"
+            for m in $mods; do
+              [ -f "contrib/$m/go.mod" ] || continue
+              mdirs="$(git diff --name-only "$BASE_SHA...HEAD" -- "contrib/$m/*.go" | awk '!/\/testdata\//' | sed -e "s|^contrib/$m/||" -e '/\//!s|.*|.|' -e 's|/[^/]*$||' | sort -u)"
+              mchanged=""
+              for d in $mdirs; do [ -d "contrib/$m/$d" ] && mchanged="$mchanged ./$d"; done
+              [ -n "$mchanged" ] || continue
+              # shellcheck disable=SC2086 # word-splitting the package list is intended
+              mpkgs="$(go -C "contrib/$m" list -e -f '{{if and (not .Error) (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' $mchanged)"
+              [ -n "$mpkgs" ] || continue
+              echo "PR: race on the $(echo "$mpkgs" | wc -l | tr -d ' ') changed packages of contrib/$m"
+              # shellcheck disable=SC2086 # word-splitting the package list is intended
+              go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
+            done
           fi
           echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute, background workers)"
           go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
