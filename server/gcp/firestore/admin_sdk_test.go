@@ -684,3 +684,34 @@ func TestSDKFirestoreAdminCreateDatabaseValidation(t *testing.T) {
 			`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	}
 }
+
+// TestSDKFirestoreOmitEmptyRepeatedFields verifies proto3 JSON behavior: empty
+// repeated fields are omitted rather than emitted as JSON null.
+func TestSDKFirestoreOmitEmptyRepeatedFields(t *testing.T) {
+	ts := newParityServer(t)
+
+	const base = "/v1/projects/emptyproj/databases"
+
+	for _, tc := range []struct {
+		name, method, path, body, forbidden string
+	}{
+		{"databases", http.MethodGet, base, "", "databases"},
+		{"indexes", http.MethodGet, base + "/(default)/collectionGroups/empty-cg/indexes", "", "indexes"},
+		{"fields", http.MethodGet, base + "/(default)/collectionGroups/empty-cg/fields", "", "fields"},
+		{"operations", http.MethodGet, base + "/(default)/operations", "", "operations"},
+		{"collectionIds", http.MethodPost, base + "/(default)/documents:listCollectionIds", `{}`, "collectionIds"},
+		{"commit", http.MethodPost, base + "/(default)/documents:commit", `{"writes":[]}`, "writeResults"},
+		{"batchWrite", http.MethodPost, base + "/(default)/documents:batchWrite", `{"writes":[]}`, "writeResults"},
+		{"export", http.MethodPost, base + "/(default):exportDocuments",
+			`{"outputUriPrefix":"gs://exports/empty-run"}`, "collectionIds"},
+	} {
+		out := expectREST(t, ts, tc.method, tc.path, tc.body, http.StatusOK, "")
+		if strings.Contains(out, "null") {
+			t.Errorf("%s emitted JSON null: %s", tc.name, out)
+		}
+
+		if strings.Contains(out, `"`+tc.forbidden+`"`) {
+			t.Errorf("%s should omit empty %q field: %s", tc.name, tc.forbidden, out)
+		}
+	}
+}

@@ -418,7 +418,12 @@ func (h *AdminHandler) listDatabases(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"databases": out})
+	resp := map[string]any{}
+	if len(out) > 0 {
+		resp["databases"] = out
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, resp)
 }
 
 // patchDatabase implements FirestoreAdmin.UpdateDatabase (an LRO). Fields named

@@ -135,7 +135,12 @@ func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"fields": out})
+	resp := map[string]any{}
+	if len(out) > 0 {
+		resp["fields"] = out
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, resp)
 }
 
 // patchField implements FirestoreAdmin.UpdateField (an LRO). The database must

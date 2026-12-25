@@ -178,7 +178,12 @@ func (h *AdminHandler) listIndexes(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"indexes": out})
+	resp := map[string]any{}
+	if len(out) > 0 {
+		resp["indexes"] = out
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, resp)
 }
 
 // deleteIndex implements FirestoreAdmin.DeleteIndex. Real DeleteIndex returns an
