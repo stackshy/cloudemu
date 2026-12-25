@@ -23,6 +23,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/msi/armmsi"
@@ -30,6 +31,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 
@@ -60,7 +62,21 @@ func azureRows() []servetest.Case {
 		{Name: "azure/monitor/diagnostic-setting", Modes: m, Create: azDiagnosticCreate, Read: azDiagnosticRead},
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Modes: m, Create: azAlertsCreate, Read: azAlertsRead},
 		{Name: "azure/monitor/notification-ids", Modes: m, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck},
+		{
+			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Modes: m, Gap: lostOnRestore(),
+			Create: azEventHubCreate, Read: azEventHubRead,
+		},
+		{
+			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Modes: m, Gap: lostOnRestore(),
+			Create: azSynapseCreate, Read: azSynapseRead,
+		},
 	}
+}
+
+// lostOnRestore is the A2 gap of a handler whose state no snapshot carries:
+// the resource reads 404 after every round trip.
+func lostOnRestore() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"A2"}, Symptom: `read after [a-z-]+: servetest: not found`}
 }
 
 const (
@@ -1172,4 +1188,282 @@ func deref64(p *int64) int64 {
 	}
 
 	return *p
+}
+
+const (
+	ehGroup     = "rt-rg-eventhub"
+	ehNamespace = "rtehnamespace"
+	ehHub       = "rt-hub"
+	ehConsumer  = "rt-workers"
+	ehRule      = "rt-send"
+	ehRootRule  = "RootManageSharedAccessKey"
+)
+
+func azEventHubCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, ehGroup, nil); err != nil {
+		return nil, err
+	}
+
+	ns, err := armeventhub.NewNamespacesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := ns.BeginCreateOrUpdate(ctx, ehGroup, ehNamespace, armeventhub.EHNamespace{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+		SKU: &armeventhub.SKU{
+			Name: to.Ptr(armeventhub.SKUNameStandard), Tier: to.Ptr(armeventhub.SKUTierStandard), Capacity: to.Ptr[int32](2),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	hubs, err := armeventhub.NewEventHubsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := hubs.CreateOrUpdate(ctx, ehGroup, ehNamespace, ehHub, armeventhub.Eventhub{
+		Properties: &armeventhub.Properties{PartitionCount: to.Ptr[int64](3), MessageRetentionInDays: to.Ptr[int64](2)},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	if _, err := hubs.CreateOrUpdateAuthorizationRule(ctx, ehGroup, ehNamespace, ehHub, ehRule, armeventhub.AuthorizationRule{
+		Properties: &armeventhub.AuthorizationRuleProperties{Rights: []*armeventhub.AccessRights{to.Ptr(armeventhub.AccessRightsListen)}},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	cgs, err := armeventhub.NewConsumerGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := cgs.CreateOrUpdate(ctx, ehGroup, ehNamespace, ehHub, ehConsumer, armeventhub.ConsumerGroup{
+		Properties: &armeventhub.ConsumerGroupProperties{UserMetadata: to.Ptr("team-a")},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	if _, err := ns.CreateOrUpdateAuthorizationRule(ctx, ehGroup, ehNamespace, ehRule, armeventhub.AuthorizationRule{
+		Properties: &armeventhub.AuthorizationRuleProperties{Rights: []*armeventhub.AccessRights{to.Ptr(armeventhub.AccessRightsSend)}},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": ehGroup}, nil
+}
+
+// azEventHubRead reads every resource of the row, and the keys of the
+// namespace rules and the hub rule: generated keys must survive too.
+func azEventHubRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	g := r["group"]
+
+	ns, err := armeventhub.NewNamespacesClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	hubs, err := armeventhub.NewEventHubsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	cgs, err := armeventhub.NewConsumerGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	reads := []modelRead{
+		{"namespace", func() (any, error) {
+			v, err := ns.Get(ctx, g, ehNamespace, nil)
+			return v.EHNamespace, err
+		}},
+		{"hub", func() (any, error) {
+			v, err := hubs.Get(ctx, g, ehNamespace, ehHub, nil)
+			return v.Eventhub, err
+		}},
+		{"consumerGroup", func() (any, error) {
+			v, err := cgs.Get(ctx, g, ehNamespace, ehHub, ehConsumer, nil)
+			return v.ConsumerGroup, err
+		}},
+		{"rule", func() (any, error) {
+			v, err := ns.GetAuthorizationRule(ctx, g, ehNamespace, ehRule, nil)
+			return v.AuthorizationRule, err
+		}},
+		{"rule.keys", func() (any, error) {
+			v, err := ns.ListKeys(ctx, g, ehNamespace, ehRule, nil)
+			return v.AccessKeys, err
+		}},
+		{"rootRule.keys", func() (any, error) {
+			v, err := ns.ListKeys(ctx, g, ehNamespace, ehRootRule, nil)
+			return v.AccessKeys, err
+		}},
+		{"hubRule.keys", func() (any, error) {
+			v, err := hubs.ListKeys(ctx, g, ehNamespace, ehHub, ehRule, nil)
+			return v.AccessKeys, err
+		}},
+	}
+
+	return observeAll(reads)
+}
+
+// modelRead is one SDK read of a row: get returns the model, whose leaves
+// go into the row's Observed under prefix.
+type modelRead struct {
+	prefix string
+	get    func() (any, error)
+}
+
+// observeAll runs each read and adds its model under its prefix; the first
+// failed read ends it, as not found when it is a 404.
+func observeAll(reads []modelRead) (servetest.Observed, error) {
+	obs := servetest.Observed{}
+
+	for _, rd := range reads {
+		v, err := rd.get()
+		if err != nil {
+			return nil, notFound(err)
+		}
+
+		if err := observe(obs, rd.prefix, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return obs, nil
+}
+
+const (
+	synGroup     = "rt-rg-synapse"
+	synWorkspace = "rtsynapsews"
+	synSQLPool   = "rtdwpool"
+	synSpark     = "rtspark"
+	synRuntime   = "rt-managed-ir"
+)
+
+func azSynapseCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, synGroup, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ws, err := f.NewWorkspacesClient().BeginCreateOrUpdate(ctx, synGroup, synWorkspace, armsynapse.Workspace{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+		Properties: &armsynapse.WorkspaceProperties{
+			DefaultDataLakeStorage: &armsynapse.DataLakeStorageAccountDetails{
+				AccountURL: to.Ptr("https://rtlake.dfs.core.windows.net"), Filesystem: to.Ptr("synapsefs"),
+			},
+			SQLAdministratorLogin: to.Ptr("sqladmin"),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ws.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	if err := azSynapseChildren(ctx, f); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": synGroup}, nil
+}
+
+// azSynapseChildren makes a paused SQL pool, a Spark pool and a managed
+// integration runtime under the row's workspace.
+func azSynapseChildren(ctx context.Context, f *armsynapse.ClientFactory) error {
+	pools := f.NewSQLPoolsClient()
+
+	sp, err := pools.BeginCreate(ctx, synGroup, synWorkspace, synSQLPool, armsynapse.SQLPool{
+		Location:   to.Ptr(azLocation),
+		SKU:        &armsynapse.SKU{Name: to.Ptr("DW100c"), Tier: to.Ptr("DataWarehouse")},
+		Properties: &armsynapse.SQLPoolResourceProperties{Collation: to.Ptr("SQL_Latin1_General_CP1_CI_AS")},
+	}, nil)
+	if err != nil {
+		return err
+	}
+
+	if _, err := sp.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return err
+	}
+
+	pause, err := pools.BeginPause(ctx, synGroup, synWorkspace, synSQLPool, nil)
+	if err != nil {
+		return err
+	}
+
+	if _, err := pause.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return err
+	}
+
+	spark, err := f.NewBigDataPoolsClient().BeginCreateOrUpdate(ctx, synGroup, synWorkspace, synSpark, armsynapse.BigDataPoolResourceInfo{
+		Location: to.Ptr(azLocation),
+		Properties: &armsynapse.BigDataPoolResourceProperties{
+			NodeCount: to.Ptr[int32](3), NodeSize: to.Ptr(armsynapse.NodeSizeSmall),
+			NodeSizeFamily: to.Ptr(armsynapse.NodeSizeFamilyMemoryOptimized), SparkVersion: to.Ptr("3.3"),
+		},
+	}, nil)
+	if err != nil {
+		return err
+	}
+
+	if _, err := spark.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return err
+	}
+
+	ir, err := f.NewIntegrationRuntimesClient().BeginCreate(ctx, synGroup, synWorkspace, synRuntime, armsynapse.IntegrationRuntimeResource{
+		Properties: &armsynapse.ManagedIntegrationRuntime{
+			Type: to.Ptr(armsynapse.IntegrationRuntimeTypeManaged), Description: to.Ptr("managed IR"),
+		},
+	}, nil)
+	if err != nil {
+		return err
+	}
+
+	_, err = ir.PollUntilDone(ctx, azPollOpts())
+
+	return err
+}
+
+func azSynapseRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	g := r["group"]
+
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	reads := []modelRead{
+		{"workspace", func() (any, error) {
+			v, err := f.NewWorkspacesClient().Get(ctx, g, synWorkspace, nil)
+			return v.Workspace, err
+		}},
+		{"sqlPool", func() (any, error) {
+			v, err := f.NewSQLPoolsClient().Get(ctx, g, synWorkspace, synSQLPool, nil)
+			return v.SQLPool, err
+		}},
+		{"sparkPool", func() (any, error) {
+			v, err := f.NewBigDataPoolsClient().Get(ctx, g, synWorkspace, synSpark, nil)
+			return v.BigDataPoolResourceInfo, err
+		}},
+		{"integrationRuntime", func() (any, error) {
+			v, err := f.NewIntegrationRuntimesClient().Get(ctx, g, synWorkspace, synRuntime, nil)
+			return v.IntegrationRuntimeResource, err
+		}},
+	}
+
+	return observeAll(reads)
 }
