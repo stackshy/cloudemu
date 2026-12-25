@@ -20,10 +20,24 @@ providers/<cloud>/<service>/     # in-memory mock for one cloud
 server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
 ```
 
-- `<cloud>` is one of `aws`, `azure`, `gcp`.
+- `<cloud>` is one of `aws`, `azure`, `gcp`, `oci`, `openshift`.
+- Cloud-neutral providers: `kubernetes`, `operations`. They belong to no single cloud.
+  `providers/kubernetes` is the in-memory Kubernetes data plane (API server and its state);
+  EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it. `providers/operations` is
+  the one registry of long-running operation records that every cloud renders in its own wire shape.
 - Not every service has all three layers. A product-specific mock (e.g. `bedrock`)
   may have no cross-cloud `services/` abstraction, and some services have no wire
   handler yet. The naming rules below still apply to whichever layers exist.
+
+### Folder rules
+
+- A directory directly under `providers/` is a `<cloud>` or a cloud-neutral provider
+  (`kubernetes`, `operations`).
+- A directory directly under `server/` is a `<cloud>`, `kubernetes`, or a shared package:
+  `admin`, `authctx`, `grpc`, `serveflags`, `serverkit`, `wire`.
+- The top-level folders are fixed: `cmd`, `compat`, `config`, `contrib`, `docs`, `errors`,
+  `examples`, `features`, `internal`, `persist`, `providers`, `seed`, `server`, `services`.
+  New code, test suites included, goes inside one of them; there is no new `tests/` or `e2e/` root.
 
 ### Sibling modules under `contrib/`
 
@@ -155,7 +169,6 @@ types.go                # wire DTOs + mapping to/from the driver
 Every portable-API service in `services/` puts its interface in a `driver/`
 subpackage. These are not portable-API services, so they have no `driver/`:
 
-- `services/kubernetes`: a self-contained data-plane engine with its own HTTP surface.
 - `services/resourcediscovery`: a cross-service engine that consumes other drivers.
 - `services/cost`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`pricing` is the rate-table lookup that feeds the `cost` estimate model).
 
@@ -228,5 +241,33 @@ little at a time, not all at once:
   every branch edits the factory and wire files, so a repo-wide rename would conflict
   with everything.
 
-The `Structure` CI job fails on a new cloud-prefixed directory, and an advisory step
-flags a feature whose filename differs between the provider and wire layers.
+The `Structure` CI job runs `TestGuardStructure` (`internal/archguard`). It fails on
+a cloud-prefixed directory under any of the five cloud trees (aws, azure, gcp, oci,
+openshift), on a directory under `providers/` or `server/` that is not a cloud or a
+listed shared package, on a new top-level folder, on any file left at a moved package
+path, on a new file named `misc` or `common` or starting with `e2e_` or `audit_`, and
+on a new provider file with no same-named file in its cloud's wire layer. The files
+that predate the last two rules are `drift` lines in
+`internal/archguard/testdata/file_names.txt` and `same_file_name.txt`; the lists only
+shrink, so a rename removes its line and no line is added.
+
+---
+
+## 8. Where tests live
+
+| Kind | Where |
+|---|---|
+| Serve harness: start the binary or the image, ports, TLS, admin client, CLI environment, gaps, issue parser, listeners, legs and skip markers, round-trip runner | `internal/servetest/` (standard library only, so `contrib/terraform` can import it) |
+| CI row check: fails a real-user `go test -json` step on a failure, an unexpected skip or too few rows, with the minimum rows per step and leg | `internal/servetest/runcheck/` (`runcheck.go`, `rows.txt`) |
+| SDK client builders, `EnsureGCPProject`, `EnsureAzureSubscription` | `internal/sdkconfig/` |
+| Real-user tests against serve and the image | `cmd/cloudemu/<feature>_test.go`, one file per feature, named like the feature's source file where it has one (`snapshot.go` and `snapshot_test.go`) |
+| Thin client wrappers for rows | `cmd/cloudemu/clients_test.go` (calls `internal/sdkconfig` only) |
+| Error goldens | `cmd/cloudemu/testdata/errors/<row>.golden` |
+| Terraform | `contrib/terraform/` |
+| Typed Go library rows | root package: `library_features_test.go`, `concurrency_test.go`, `reset_test.go`, `latency_test.go` |
+| In-process SDK-compat server | `internal/compat` (the compat suite) and the Terraform `inprocess` backend |
+| Static guards | `internal/archguard/` (`doc.go` and `_test.go` files only) |
+| Snapshot key golden | `persist/snapshot_keys_test.go`, `persist/testdata/snapshot_keys.golden` |
+
+How to run them, and the rules for rows and gaps, are in
+[architecture.md: Testing like a real user](architecture.md#testing-like-a-real-user).

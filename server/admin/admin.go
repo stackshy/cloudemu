@@ -18,6 +18,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -83,6 +84,10 @@ type Control struct {
 	restore  func(snapshot []byte) error
 	extra    http.Handler
 
+	// healthCheck says why serve is unhealthy; nil (or a nil result) means
+	// healthy. Set through SetHealthCheck.
+	healthCheck func() map[string]string
+
 	// tokenSum is the SHA-256 of the admin bearer token, or nil when the
 	// control plane is open. Set through RequireToken.
 	tokenSum []byte
@@ -103,6 +108,13 @@ func NewControl(
 	extra http.Handler,
 ) *Control {
 	return &Control{backend: backend, reset: reset, seed: seed, snapshot: snapshot, restore: restore, extra: extra}
+}
+
+// SetHealthCheck makes health answer 503 with {"status":"unhealthy"} and the
+// fields check returns whenever they are non-nil, such as the state file and
+// the error of a failed save. Call it before serving.
+func (c *Control) SetHealthCheck(check func() map[string]string) {
+	c.healthCheck = check
 }
 
 // RequireToken makes every control endpoint except health demand
@@ -170,7 +182,7 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 		c.reset()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
 	case healthEndpoint:
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		c.serveHealth(w)
 	case "seed":
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{errorKey: "seed requires POST"})
@@ -207,6 +219,25 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 
 		writeJSON(w, http.StatusNotFound, map[string]string{errorKey: "unknown control endpoint"})
 	}
+}
+
+// serveHealth answers 200 {"status":"ok"}, or 503 with the health check's
+// fields while it reports a problem.
+func (c *Control) serveHealth(w http.ResponseWriter) {
+	var problem map[string]string
+	if c.healthCheck != nil {
+		problem = c.healthCheck()
+	}
+
+	if problem == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+
+		return
+	}
+
+	body := map[string]string{"status": "unhealthy"}
+	maps.Copy(body, problem)
+	writeJSON(w, http.StatusServiceUnavailable, body)
 }
 
 // serveSnapshot handles GET /_cloudemu/snapshot (export the whole-emulator state

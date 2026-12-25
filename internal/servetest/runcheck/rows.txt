@@ -1,0 +1,61 @@
+# The minimum number of rows (tests with no subtests) that must pass in each
+# CI step that runcheck checks, by step and leg: <step>/<leg> <minimum>.
+#
+# The Real-user and nightly minimums were counted on 579a7b31 with the cloud
+# CLIs and tofu off PATH, so the rows that need them are not in the count and
+# the minimums sit below what CI runs. The Terraform minimums are the rows of
+# TestTerraformLifecycle times their steps (10 on serve, 8 in process), as
+# CI run 51803638312 measured them. For the terraform and realuser-terraform
+# steps runcheck counts only TestTerraformLifecycle rows (countedTests), so
+# the module's guard and unit tests cannot hide a fixture that lost steps.
+# Raise a minimum when rows are added. A minimum never goes down:
+# TestGuardRowFloorsOnlyRise compares this file with the base branch.
+
+# Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
+realuser-binary/aws 244
+realuser-binary/azure 294
+realuser-binary/gcp 232
+realuser-binary/other 211
+
+# Real-user (<leg>): the same packages on the Docker image.
+realuser-image/aws 222
+realuser-image/azure 242
+realuser-image/gcp 200
+realuser-image/other 205
+
+# Real-user (<leg>): the leg's Terraform fixtures on the image (serve steps).
+realuser-terraform/aws 10
+realuser-terraform/azure 10
+realuser-terraform/gcp 10
+realuser-terraform/other 20
+
+# Real-user (other): the contrib/server engine rows, and real kubectl and oc.
+realuser-engine/other 1
+realuser-kubectl/other 3
+
+# Terraform (<leg>): every lifecycle step of the leg's fixtures.
+terraform/aws-inprocess 64
+terraform/aws-serve 80
+terraform/azure 30
+terraform/gcp 30
+terraform/k8s 10
+terraform/oci 10
+
+# Real-user nightly (<leg>): ./cmd/cloudemu at large sizes, every round-trip
+# mode on the image, and the load rows on a race-built serve.
+nightly-binary/aws 143
+nightly-binary/azure 192
+nightly-binary/gcp 132
+nightly-binary/other 107
+nightly-image/aws 120
+nightly-image/azure 140
+nightly-image/gcp 100
+nightly-image/other 100
+nightly-race/aws 1
+nightly-race/other 1
+
+# Contrib (realengine) and Contrib (dockerengine): every test of the module,
+# with the real engines and real Docker containers. A step without a matrix
+# names its leg "all".
+contrib-realengine/all 31
+contrib-dockerengine/all 17

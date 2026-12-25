@@ -58,24 +58,24 @@ const (
 
 // catalog is the in-memory state for a single catalog.
 type catalog struct {
-	name    string
-	comment string
+	Name    string
+	Comment string
 }
 
 // schema is the in-memory state for a single schema, keyed by "catalog.schema".
 type schema struct {
-	name        string
-	catalogName string
-	comment     string
+	Name        string
+	CatalogName string
+	Comment     string
 }
 
 // table is the in-memory state for a single table, keyed by
 // "catalog.schema.table".
 type table struct {
-	name        string
-	catalogName string
-	schemaName  string
-	comment     string
+	Name        string
+	CatalogName string
+	SchemaName  string
+	Comment     string
 }
 
 // Handler serves the Unity Catalog core REST API backed by in-memory maps.

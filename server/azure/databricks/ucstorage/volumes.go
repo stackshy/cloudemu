@@ -10,18 +10,18 @@ const defaultVolumeType = "MANAGED"
 // volume is the in-memory state for a single Unity Catalog volume. It is keyed
 // in the handler by its dotted three-level full_name catalog.schema.name.
 type volume struct {
-	catalogName     string
-	schemaName      string
-	name            string
-	volumeType      string
-	comment         string
-	storageLocation string
-	createdAt       int64
-	updatedAt       int64
+	CatalogName     string
+	SchemaName      string
+	Name            string
+	VolumeType      string
+	Comment         string
+	StorageLocation string
+	CreatedAt       int64
+	UpdatedAt       int64
 }
 
 func (v *volume) fullName() string {
-	return v.catalogName + "." + v.schemaName + "." + v.name
+	return v.CatalogName + "." + v.SchemaName + "." + v.Name
 }
 
 type volumeView struct {
@@ -58,17 +58,17 @@ type listVolumesResponse struct {
 
 func (v *volume) view() volumeView {
 	return volumeView{
-		CatalogName:     v.catalogName,
-		SchemaName:      v.schemaName,
-		Name:            v.name,
+		CatalogName:     v.CatalogName,
+		SchemaName:      v.SchemaName,
+		Name:            v.Name,
 		FullName:        v.fullName(),
 		VolumeID:        "volume-" + v.fullName(),
-		VolumeType:      v.volumeType,
-		Comment:         v.comment,
-		StorageLocation: v.storageLocation,
+		VolumeType:      v.VolumeType,
+		Comment:         v.Comment,
+		StorageLocation: v.StorageLocation,
 		MetastoreID:     stubMetastoreID,
-		CreatedAt:       v.createdAt,
-		UpdatedAt:       v.updatedAt,
+		CreatedAt:       v.CreatedAt,
+		UpdatedAt:       v.UpdatedAt,
 	}
 }
 
@@ -119,14 +119,14 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now().UnixMilli()
 	v := &volume{
-		catalogName:     in.CatalogName,
-		schemaName:      in.SchemaName,
-		name:            in.Name,
-		volumeType:      volType,
-		comment:         in.Comment,
-		storageLocation: in.StorageLocation,
-		createdAt:       now,
-		updatedAt:       now,
+		CatalogName:     in.CatalogName,
+		SchemaName:      in.SchemaName,
+		Name:            in.Name,
+		VolumeType:      volType,
+		Comment:         in.Comment,
+		StorageLocation: in.StorageLocation,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	h.mu.Lock()
@@ -188,11 +188,11 @@ func (h *Handler) listVolumes(w http.ResponseWriter, r *http.Request) {
 	out := make([]volumeView, 0, len(h.volumes))
 
 	for _, v := range h.volumes {
-		if catalog != "" && v.catalogName != catalog {
+		if catalog != "" && v.CatalogName != catalog {
 			continue
 		}
 
-		if schema != "" && v.schemaName != schema {
+		if schema != "" && v.SchemaName != schema {
 			continue
 		}
 
@@ -220,17 +220,17 @@ func (h *Handler) updateVolume(w http.ResponseWriter, r *http.Request, fullName 
 	}
 
 	if in.Comment != "" {
-		v.comment = in.Comment
+		v.Comment = in.Comment
 	}
 
-	if in.NewName != "" && in.NewName != v.name {
-		v.name = in.NewName
+	if in.NewName != "" && in.NewName != v.Name {
+		v.Name = in.NewName
 
 		delete(h.volumes, fullName)
 		h.volumes[v.fullName()] = v
 	}
 
-	v.updatedAt = time.Now().UnixMilli()
+	v.UpdatedAt = time.Now().UnixMilli()
 
 	writeJSON(w, v.view())
 }

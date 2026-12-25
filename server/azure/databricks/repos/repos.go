@@ -14,8 +14,10 @@
 package repos
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,13 +38,13 @@ const (
 
 // repo is the in-memory state for a single Git folder (repo).
 type repo struct {
-	id       int64
-	url      string
-	provider string
-	path     string
-	branch   string
-	tag      string
-	headSHA  string
+	ID       int64
+	URL      string
+	Provider string
+	Path     string
+	Branch   string
+	Tag      string
+	HeadSHA  string
 }
 
 // Handler serves the Databricks Repos data-plane REST API backed by an
@@ -165,12 +167,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	id := h.nextID
 	h.nextID++
 	rp := &repo{
-		id:       id,
-		url:      req.URL,
-		provider: req.Provider,
-		path:     defaultPath(req.Path, req.URL, id),
-		branch:   defaultBranch,
-		headSHA:  stubCommit,
+		ID:       id,
+		URL:      req.URL,
+		Provider: req.Provider,
+		Path:     defaultPath(req.Path, req.URL, id),
+		Branch:   defaultBranch,
+		HeadSHA:  stubCommit,
 	}
 	h.repos[id] = rp
 	h.mu.Unlock()
@@ -201,6 +203,12 @@ func (h *Handler) list(w http.ResponseWriter) {
 	}
 	h.mu.RUnlock()
 
+	// The map has no order. List in path order, the order paging with
+	// next_page_token needs, so two lists of the same repos match.
+	slices.SortFunc(views, func(a, b repoView) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), cmp.Compare(a.ID, b.ID))
+	})
+
 	writeJSON(w, listResponse{Repos: views})
 }
 
@@ -223,13 +231,13 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, id int64) {
 	// branch and tag are mutually exclusive checkout refs: setting one detaches
 	// from the other (a tag checkout clears the branch, and vice versa).
 	if req.Branch != "" {
-		rp.branch = req.Branch
-		rp.tag = ""
+		rp.Branch = req.Branch
+		rp.Tag = ""
 	}
 
 	if req.Tag != "" {
-		rp.tag = req.Tag
-		rp.branch = ""
+		rp.Tag = req.Tag
+		rp.Branch = ""
 	}
 
 	out := view(rp)
@@ -283,13 +291,13 @@ func lastSegment(url string) string {
 
 func view(rp *repo) repoView {
 	return repoView{
-		ID:           rp.id,
-		URL:          rp.url,
-		Provider:     rp.provider,
-		Path:         rp.path,
-		Branch:       rp.branch,
-		Tag:          rp.tag,
-		HeadCommitID: rp.headSHA,
+		ID:           rp.ID,
+		URL:          rp.URL,
+		Provider:     rp.Provider,
+		Path:         rp.Path,
+		Branch:       rp.Branch,
+		Tag:          rp.Tag,
+		HeadCommitID: rp.HeadSHA,
 	}
 }
 

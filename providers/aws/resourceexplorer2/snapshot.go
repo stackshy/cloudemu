@@ -1,0 +1,55 @@
+package resourceexplorer2
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+)
+
+var _ snapshot.Snapshottable = (*Mock)(nil)
+
+type rxSnapshot struct {
+	Views       map[string]*View  `json:"views,omitempty"`
+	Indexes     map[string]*Index `json:"indexes"` // kept when empty, so a deleted index stays deleted
+	DefaultView string            `json:"defaultView,omitempty"`
+}
+
+// Snapshot captures the views, indexes and default view. includeAssets is
+// unused: there are no bulk bodies.
+func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return json.Marshal(rxSnapshot{Views: m.views, Indexes: m.indexes, DefaultView: m.defaultView})
+}
+
+// Restore replaces the state with a snapshot. A snapshot without indexes, from
+// before this state was saved, leaves the region with a fresh LOCAL index, as
+// New does.
+func (m *Mock) Restore(_ context.Context, raw json.RawMessage) error {
+	var snap rxSnapshot
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &snap); err != nil {
+			return fmt.Errorf("resourceexplorer2: restore: %w", err)
+		}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.reset()
+
+	if snap.Indexes != nil {
+		m.indexes = snap.Indexes
+	}
+
+	if snap.Views != nil {
+		m.views = snap.Views
+	}
+
+	m.defaultView = snap.DefaultView
+
+	return nil
+}

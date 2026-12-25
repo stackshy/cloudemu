@@ -87,9 +87,22 @@ func (m *Mock) StartLiveTail(ctx context.Context, in *driver.StartLiveTailInput)
 	m.liveTails[t.id] = t
 	m.liveTailMu.Unlock()
 
-	go m.runLiveTail(ctx, t)
+	started := m.sessions.Start(func(stop context.Context) { m.runLiveTail(ctx, stop.Done(), t) })
+	if !started {
+		m.liveTailMu.Lock()
+		delete(m.liveTails, t.id)
+		m.liveTailMu.Unlock()
+
+		return nil, errors.New(errors.Unavailable, "The service is shutting down")
+	}
 
 	return t, nil
+}
+
+// Close ends every open Live Tail session: the state it tails is being
+// replaced or shut down.
+func (m *Mock) Close() error {
+	return m.sessions.Close()
 }
 
 // newLiveTail validates a request and builds its session.
@@ -211,10 +224,10 @@ func validateLiveTailStreams(field string, names []string) error {
 }
 
 // runLiveTail sends one update per interval until the session's context
-// ends, it is closed, or it reaches the session timeout. Session age is read
-// from opts.Clock; the cadence is wall-clock time, since a fake clock's After
-// fires at once.
-func (m *Mock) runLiveTail(ctx context.Context, t *liveTail) {
+// ends, it is closed, the provider stops it, or it reaches the session
+// timeout. Session age is read from opts.Clock; the cadence is wall-clock
+// time, since a fake clock's After fires at once.
+func (m *Mock) runLiveTail(ctx context.Context, stop <-chan struct{}, t *liveTail) {
 	ticker := time.NewTicker(liveTailUpdateInterval)
 
 	defer func() {
@@ -230,6 +243,8 @@ func (m *Mock) runLiveTail(ctx context.Context, t *liveTail) {
 		case <-ctx.Done():
 			return
 		case <-t.done:
+			return
+		case <-stop:
 			return
 		case <-ticker.C:
 			if m.opts.Clock.Since(t.started) >= liveTailSessionTimeout {

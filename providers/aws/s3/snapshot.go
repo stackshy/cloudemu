@@ -204,10 +204,15 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
 	bs := &bucketSnapshot{
 		Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt,
-		Tags: bkt.tags, Lifecycle: bkt.lifecycle, Policy: bkt.policy,
-		CORS: bkt.corsConfig, Encryption: bkt.encryption, Notifications: bkt.notifications,
 		Objects: make(map[string]*objectSnapshot, bkt.objects.Len()),
 	}
+
+	// Writers replace each configuration value whole, so the values read
+	// under the lock stay as they are while the snapshot is encoded.
+	bkt.configMu.RLock()
+	bs.Tags, bs.Lifecycle, bs.Policy = bkt.tags, bkt.lifecycle, bkt.policy
+	bs.CORS, bs.Encryption, bs.Notifications = bkt.corsConfig, bkt.encryption, bkt.notifications
+	bkt.configMu.RUnlock()
 
 	for key, obj := range bkt.objects.All() {
 		bs.Objects[key] = &objectSnapshot{

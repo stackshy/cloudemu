@@ -24,17 +24,19 @@ const (
 	testLocation = "us-central1"
 )
 
-// newServer assembles a GCP server with BOTH Filestore (always registered) and
+// newServer assembles a GCP server with BOTH Filestore and
 // Memorystore wired, so every test exercises the dispatch disambiguation
 // between the two on their shared /instances path grammar.
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	clock := config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC))
+	cloud := cloudemu.NewGCP(config.WithClock(clock))
 	srv := gcpserver.New(gcpserver.Drivers{
+		Filestore:   cloud.Filestore,
 		Memorystore: cloud.Memorystore,
 		Firestore:   cloud.Firestore,
-		Clock:       config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)),
+		Clock:       clock,
 	})
 
 	ts := httptest.NewServer(srv)

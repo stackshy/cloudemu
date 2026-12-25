@@ -87,7 +87,7 @@ func TestCoexistsWithSavingsPlans(t *testing.T) {
 	cloud := cloudemu.NewAWS()
 	srv := awsserver.New(awsserver.Drivers{
 		KinesisVideo: cloud.KinesisVideo,
-		SavingsPlans: true,
+		SavingsPlans: cloud.SavingsPlans,
 		AccountID:    "000000000000",
 		Region:       "us-east-1",
 	})

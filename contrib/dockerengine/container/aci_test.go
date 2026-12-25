@@ -45,6 +45,8 @@ func TestACIContainerGroupE2E(t *testing.T) {
 		marker        = "cloudemu-aci-marker-7"
 	)
 
+	dtest.CreateResourceGroup(t, ts, subID, rg)
+
 	groupsClient, err := armcontainerinstance.NewContainerGroupsClient(subID, dtest.FakeCred{}, dtest.ARMOptions(ts))
 	if err != nil {
 		t.Fatalf("groups client: %v", err)

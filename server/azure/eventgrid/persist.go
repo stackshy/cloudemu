@@ -52,7 +52,7 @@ type persistedScopedSub struct {
 }
 
 // ExportState captures the handler-owned Event Grid state for a snapshot.
-func (h *Handler) ExportState() (json.RawMessage, error) {
+func (h *Handler) ExportState(_ bool) (json.RawMessage, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 

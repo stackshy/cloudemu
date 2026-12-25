@@ -1,12 +1,25 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
 // waitFor polls cond until it is true or the deadline passes, returning whether
@@ -52,7 +65,9 @@ func TestFlusherScheduledSavesOnlyWhenDirty(t *testing.T) {
 	}
 
 	before := saves.Load()
-	f.Stop(context.Background())
+	if err := f.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 
 	// Stop performs one deterministic final save (non-manual).
 	if got := saves.Load(); got != before+1 {
@@ -76,7 +91,9 @@ func TestFlusherManualNeverSaves(t *testing.T) {
 	f.markDirty()
 	time.Sleep(50 * time.Millisecond)
 
-	f.Stop(context.Background())
+	if err := f.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 
 	if got := saves.Load(); got != 0 {
 		t.Fatalf("manual strategy saved %d times, want 0 (including on shutdown)", got)
@@ -103,7 +120,9 @@ func TestFlusherOnShutdownSavesOnlyAtStop(t *testing.T) {
 		t.Fatalf("on-shutdown saved %d times while running, want 0", got)
 	}
 
-	f.Stop(context.Background())
+	if err := f.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 
 	if got := saves.Load(); got != 1 {
 		t.Fatalf("on-shutdown Stop saves = %d, want 1", got)
@@ -143,7 +162,9 @@ func TestFlusherOnRequestCapFiresUnderContinuousWrites(t *testing.T) {
 
 	got := waitFor(func() bool { return saves.Load() >= 1 }, time.Second)
 	close(stop)
-	f.Stop(context.Background())
+	if err := f.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 
 	if !got {
 		t.Fatal("on-request cap never fired under a sustained write loop")
@@ -190,7 +211,9 @@ func TestFlusherSingleFlightAndFinalIsNewest(t *testing.T) {
 	}
 
 	final := version.Load()
-	f.Stop(context.Background())
+	if err := f.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -239,5 +262,129 @@ func TestFlusherReDirtiesOnSaveError(t *testing.T) {
 		t.Fatal("dirty flag never cleared after a successful save")
 	}
 
-	f.Stop(context.Background())
+	if err := f.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
+// lockedBuffer is an io.Writer the flusher and the test share.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
+}
+
+// getHealth returns the status and body of /_cloudemu/health.
+func getHealth(t *testing.T, base string) (int, map[string]string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, base+admin.Prefix+"health", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	var body map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, body
+}
+
+// TestFailedSaveIsLoud (owner decision 5): while the state directory is
+// read-only every failed save logs an error naming the file and health is 503
+// naming it; once the directory is writable the next save succeeds and health
+// is 200 again. A final save that fails on stop is returned, so serve exits
+// non-zero.
+func TestFailedSaveIsLoud(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	stateFile := filepath.Join(dir, "state.json")
+	out := &lockedBuffer{}
+
+	cfg := persistConfig(stateFile)
+	cfg.PersistStrategy = StrategyScheduled
+	cfg.PersistInterval = 10 * time.Millisecond
+	cfg.Out = out
+	cfg.Quiet = true
+	app := newTestApp(t, *cfg)
+
+	srv := httptest.NewServer(app.handlerFor(app.backends["aws"], app.seedFor("aws")))
+	t.Cleanup(srv.Close)
+
+	var stop sync.Once
+
+	stopFlusher := func() error {
+		var err error
+
+		stop.Do(func() { err = app.flusher.Stop(ctx) })
+
+		return err
+	}
+
+	app.flusher.Start()
+	t.Cleanup(func() { _ = stopFlusher() })
+
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	if _, err := s3ClientFor(t, srv.URL).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("loud-save")}); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	logLine := "error: save state file " + stateFile + ": "
+	if !waitFor(func() bool { return strings.Count(out.String(), logLine) >= 3 }, 5*time.Second) {
+		t.Fatalf("failed saves did not each log an error naming the file:\n%s", out.String())
+	}
+
+	if code, body := getHealth(t, srv.URL); code != http.StatusServiceUnavailable ||
+		body["status"] != "unhealthy" || body["stateFile"] != stateFile || body["error"] == "" {
+		t.Fatalf("health while saves fail = %d %v, want 503 naming %s with the error", code, body, stateFile)
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if !waitFor(func() bool { code, _ := getHealth(t, srv.URL); return code == http.StatusOK }, 5*time.Second) {
+		t.Fatalf("health stayed unhealthy after the directory became writable:\n%s", out.String())
+	}
+
+	if _, err := persist.ReadFile(stateFile); err != nil {
+		t.Fatalf("health is 200 but the state file is not saved: %v", err)
+	}
+
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := stopFlusher(); err == nil || !strings.Contains(err.Error(), stateFile) {
+		t.Fatalf("Stop with a failed final save = %v, want an error naming %s", err, stateFile)
+	}
 }

@@ -39,10 +39,11 @@ const intBase = 10
 
 // credential is the in-memory record for a stored Git credential.
 type credential struct {
-	id          int64
-	gitProvider string
-	gitUsername string
-	token       string
+	ID          int64
+	GitProvider string
+	GitUsername string
+	// Token is write-only: no read returns it, so no snapshot keeps it.
+	Token string `json:"-"`
 }
 
 // Handler serves the Databricks Git Credentials data-plane REST API.
@@ -139,9 +140,9 @@ type listResponse struct {
 
 func toResponse(c *credential) credentialResponse {
 	return credentialResponse{
-		CredentialID: c.id,
-		GitProvider:  c.gitProvider,
-		GitUsername:  c.gitUsername,
+		CredentialID: c.ID,
+		GitProvider:  c.GitProvider,
+		GitUsername:  c.GitUsername,
 	}
 }
 
@@ -159,12 +160,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 
 	h.mu.Lock()
 	c := &credential{
-		id:          h.nextID,
-		gitProvider: req.GitProvider,
-		gitUsername: req.GitUsername,
-		token:       req.PersonalAccessToken,
+		ID:          h.nextID,
+		GitProvider: req.GitProvider,
+		GitUsername: req.GitUsername,
+		Token:       req.PersonalAccessToken,
 	}
-	h.store[c.id] = c
+	h.store[c.ID] = c
 	h.nextID++
 	h.mu.Unlock()
 
@@ -213,11 +214,11 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, id int64) {
 	c, ok := h.store[id]
 
 	if ok {
-		c.gitProvider = req.GitProvider
-		c.gitUsername = req.GitUsername
+		c.GitProvider = req.GitProvider
+		c.GitUsername = req.GitUsername
 
 		if req.PersonalAccessToken != "" {
-			c.token = req.PersonalAccessToken
+			c.Token = req.PersonalAccessToken
 		}
 	}
 	h.mu.Unlock()

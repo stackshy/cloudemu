@@ -14,36 +14,26 @@ import (
 // unzip limit, so a crafted layer zip can't expand without bound during merge.
 const maxLayerFileBytes = 64 << 20 // 64 MiB
 
-// layerKey identifies a stored layer version's content by name and version.
-func layerKey(name string, version int) string {
-	return name + ":" + strconv.Itoa(version)
+// layerContentReader is implemented by a Lambda backend that keeps each layer
+// version's zip bytes, so they survive snapshot, restore and restart.
+type layerContentReader interface {
+	LayerVersionContent(name string, version int) []byte
 }
 
-// putLayerContent stages a published layer version's zip bytes so a function
-// that imports the layer can have its files overlaid into the deployment
-// package. Empty content (an S3-sourced layer we did not fetch) is not stored.
-func (h *Handler) putLayerContent(name string, version int, content []byte) {
-	if len(content) == 0 {
-		return
+// layerContentFor returns the published content for a layer version ARN, or
+// nil when the layer was not published to this emulator.
+func (h *Handler) layerContentFor(arn string) []byte {
+	reader, ok := h.fn.(layerContentReader)
+	if !ok {
+		return nil
 	}
 
-	h.mu.Lock()
-	h.layerContent[layerKey(name, version)] = content
-	h.mu.Unlock()
-}
-
-// layerContentFor returns the staged content for a layer version ARN, or nil
-// when the layer was not published to this emulator.
-func (h *Handler) layerContentFor(arn string) []byte {
 	name, version, ok := parseLayerARN(arn)
 	if !ok {
 		return nil
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	return h.layerContent[layerKey(name, version)]
+	return reader.LayerVersionContent(name, version)
 }
 
 // parseLayerARN extracts the layer name and version from a layer-version ARN
@@ -71,7 +61,7 @@ func parseLayerARN(arn string) (name string, version int, ok bool) {
 	return rest[:j], version, true
 }
 
-// overlayLayers merges each configured layer version's staged zip content into
+// overlayLayers merges each configured layer version's published zip content into
 // the function's deployment package so imports from a pure-code layer resolve at
 // real invoke. Real Lambda extracts layers under /opt; the subprocess engine
 // runs the function from a single directory, so layer files are overlaid

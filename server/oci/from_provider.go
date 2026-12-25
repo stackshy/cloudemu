@@ -34,5 +34,7 @@ func DriversFrom(p *ociprovider.Provider) Drivers {
 		CompartmentID:     p.CompartmentID,
 		Realm:             p.Realm,
 		Region:            p.Region,
+		EnforceAuth:       p.EnforceAuth,
+		Clock:             p.Clock,
 	}
 }

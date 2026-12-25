@@ -52,6 +52,8 @@ func TestAzureMySQLFlexE2E(t *testing.T) {
 		pass   = "Sup3rs3cret1"
 	)
 
+	dtest.CreateResourceGroup(t, ts, "sub-1", rg)
+
 	// 1. Create the server, like `az mysql flexible-server create`.
 	createPoller, err := client.BeginCreate(ctx, rg, server, armmysqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),

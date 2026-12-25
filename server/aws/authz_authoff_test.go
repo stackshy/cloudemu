@@ -127,7 +127,7 @@ func TestAuthOffResponsesUnchanged(t *testing.T) {
 		{"as PutScalingPolicy", form("autoscaling",
 			"Action=PutScalingPolicy&AutoScalingGroupName=g&PolicyName=p&ScalingAdjustment=1&AdjustmentType=ChangeInCapacity")},
 		{"as ExecutePolicy", form("autoscaling", "Action=ExecutePolicy&AutoScalingGroupName=g&PolicyName=p")},
-		{"as DeletePolicy (served by IAM)", form("autoscaling", "Action=DeletePolicy&AutoScalingGroupName=g&PolicyName=p")},
+		{"as DeletePolicy", form("autoscaling", "Action=DeletePolicy&AutoScalingGroupName=g&PolicyName=p")},
 		{"as DeleteAutoScalingGroup", form("autoscaling", "Action=DeleteAutoScalingGroup&AutoScalingGroupName=g")},
 		{"iam ListUsers", form("iam", "Action=ListUsers&Version=2010-05-08")},
 		{"sts GetCallerIdentity", form("sts", "Action=GetCallerIdentity&Version=2011-06-15")},

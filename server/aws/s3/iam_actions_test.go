@@ -63,6 +63,8 @@ func iamCases() []iamCase {
 		{name: "list objects", method: g, target: "/b", op: opListObjects, want: []string{"s3:ListBucket " + arnB}},
 		{name: "list objects v2", method: g, target: "/b?list-type=2&prefix=a", op: opListObjects, want: []string{"s3:ListBucket " + arnB}},
 		{name: "bucket bad method", method: http.MethodPatch, target: "/b", op: opNotAllowed, unknown: true},
+		{name: "unknown bucket sub-resource", method: d, target: "/b?analytics&id=x", op: opNotImplemented, unknown: true},
+		{name: "unknown bucket sub-resource write", method: p, target: "/b?metrics&id=x", op: opNotImplemented, unknown: true},
 		{name: "list object versions", method: g, target: "/b?versions", op: opListObjectVersions, want: []string{"s3:ListBucketVersions " + arnB}},
 		{name: "versions bad method", method: p, target: "/b?versions", op: opNotAllowed, unknown: true},
 		{name: "list multipart uploads", method: g, target: "/b?uploads", op: opListMultipartUploads,
@@ -202,14 +204,14 @@ func TestIAMChecksPerOperation(t *testing.T) {
 }
 
 // TestEveryDispatchedOperationHasIAMChecks keeps the dispatch and IAM tables
-// in step: every operation that runs has checks, and only the 405 answers
-// are unknown to IAM.
+// in step: every operation that runs has checks, and only the 405 and 501
+// answers are unknown to IAM.
 func TestEveryDispatchedOperationHasIAMChecks(t *testing.T) {
 	for op := range dispatchTable {
 		_, hasRule := iamRules[op]
-		notAllowed := op == opNotAllowed || op == opNotificationNotAllowed
+		errorOnly := op == opNotAllowed || op == opNotificationNotAllowed || op == opNotImplemented
 
-		if hasRule == notAllowed {
+		if hasRule == errorOnly {
 			t.Errorf("%s: has IAM rule = %v", op, hasRule)
 		}
 	}

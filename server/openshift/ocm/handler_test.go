@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestOCMHandler_RosaLifecycle drives the OCM REST API the way `rosa` does:

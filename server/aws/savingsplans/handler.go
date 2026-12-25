@@ -5,39 +5,32 @@
 // runs against an in-memory backend.
 //
 // Savings Plans speaks REST-JSON with path-based operation dispatch: each
-// operation is POST /{OperationName} with a JSON body (no X-Amz-Target). Plan
-// state lives only in the wire server (no portable driver represents Savings
-// Plans), so the handler owns a self-contained store rather than a three-layer
-// provider driver. A purchased plan lands active immediately, or queued when its
-// purchaseTime is in the future; DeleteQueuedSavingsPlan retires a queued plan to
-// queued-deleted.
-//
-// The store also satisfies services/cost.Commitments (Commitments()), so a later
-// Cost Explorer coverage/utilization handler reads the real purchased commitments
-// the billing engine amortizes.
+// operation is POST /{OperationName} with a JSON body (no X-Amz-Target). The
+// account's plans live in the provider (providers/aws/savingsplans); this
+// handler translates the protocol. A purchased plan lands active immediately,
+// or queued when its purchaseTime is in the future; DeleteQueuedSavingsPlan
+// retires a queued plan to queued-deleted.
 package savingsplans
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
-// Handler serves Savings Plans REST-JSON requests backed by an in-memory store.
+// Handler serves Savings Plans REST-JSON requests over the account's plans.
 type Handler struct {
-	store  *store
+	sp     *spprov.Mock
 	routes map[string]http.HandlerFunc
 }
 
-// New returns a Savings Plans handler. accountID shapes generated plan ARNs
-// (which are global, with no region segment); region tags purchased plans; clock
-// (nil = real clock) drives the queued/active timeline for deterministic tests.
-func New(accountID, region string, clock config.Clock) *Handler {
-	h := &Handler{store: newStore(accountID, region, clock)}
+// New returns a Savings Plans handler over the account's plans in sp.
+func New(sp *spprov.Mock) *Handler {
+	h := &Handler{sp: sp}
 	h.routes = map[string]http.HandlerFunc{
 		"/CreateSavingsPlan":                 h.createSavingsPlan,
 		"/DeleteQueuedSavingsPlan":           h.deleteQueuedSavingsPlan,
@@ -52,15 +45,6 @@ func New(accountID, region string, clock config.Clock) *Handler {
 
 	return h
 }
-
-// Commitments exposes the store as a cost.Commitments source so the billing
-// engine can amortize the real Savings Plans purchased here.
-func (h *Handler) Commitments() cost.Commitments { return h.store }
-
-// RangeCommitments exposes the store as a cost.RangeCommitments source: the Cost
-// Explorer Savings Plans coverage/utilization operations read the plans that
-// overlap a past reporting window through it.
-func (h *Handler) RangeCommitments() cost.RangeCommitments { return h.store }
 
 // Matches returns true for Savings Plans requests: a POST to one of the known
 // /{OperationName} paths. The exact-path set keeps dispatch disjoint from the S3
@@ -101,18 +85,18 @@ func (h *Handler) createSavingsPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := createInput{
-		savingsPlanOfferingID: req.SavingsPlanOfferingID,
-		commitment:            req.Commitment,
-		clientToken:           req.ClientToken,
-		upfrontPaymentAmount:  req.UpfrontPaymentAmount,
-		tags:                  req.Tags,
+	in := spprov.CreateInput{
+		OfferingID:           req.SavingsPlanOfferingID,
+		Commitment:           req.Commitment,
+		ClientToken:          req.ClientToken,
+		UpfrontPaymentAmount: req.UpfrontPaymentAmount,
+		Tags:                 req.Tags,
 	}
 	if req.PurchaseTime != nil {
-		in.purchaseTime = epochToTime(*req.PurchaseTime)
+		in.PurchaseTime = epochToTime(*req.PurchaseTime)
 	}
 
-	id, err := h.store.create(&in)
+	id, err := h.sp.Create(&in)
 	if err != nil {
 		writeErr(w, err)
 
@@ -131,7 +115,7 @@ func (h *Handler) deleteQueuedSavingsPlan(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := h.store.deleteQueued(req.SavingsPlanID); err != nil {
+	if err := h.sp.DeleteQueued(req.SavingsPlanID); err != nil {
 		writeErr(w, err)
 
 		return
@@ -142,19 +126,19 @@ func (h *Handler) deleteQueuedSavingsPlan(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) describeSavingsPlans(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Filters         []wireFilter `json:"filters"`
-		SavingsPlanIDs  []string     `json:"savingsPlanIds"`
-		SavingsPlanArns []string     `json:"savingsPlanArns"`
-		States          []string     `json:"states"`
-		MaxResults      *int         `json:"maxResults"`
-		NextToken       string       `json:"nextToken"`
+		Filters         []spprov.Filter `json:"filters"`
+		SavingsPlanIDs  []string        `json:"savingsPlanIds"`
+		SavingsPlanArns []string        `json:"savingsPlanArns"`
+		States          []string        `json:"states"`
+		MaxResults      *int            `json:"maxResults"`
+		NextToken       string          `json:"nextToken"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	f := newPlanFilter(req.SavingsPlanIDs, req.SavingsPlanArns, req.States, req.Filters)
+	f := &spprov.PlanFilter{IDs: req.SavingsPlanIDs, ARNs: req.SavingsPlanArns, States: req.States, Attrs: req.Filters}
 
 	// DescribeSavingsPlans documents maxResults 1-1000, so an explicit 0 is
 	// invalid; omitted returns every plan.
@@ -163,7 +147,7 @@ func (h *Handler) describeSavingsPlans(w http.ResponseWriter, r *http.Request) {
 		pr.maxResults, pr.set = *req.MaxResults, true
 	}
 
-	plans, next, err := paginate(h.store.describe(f), func(p *savingsPlan) string { return p.ID }, pr)
+	plans, next, err := paginate(h.sp.Describe(f), func(p *spprov.Plan) string { return p.ID }, pr)
 	if err != nil {
 		writeErr(w, err)
 
@@ -180,40 +164,38 @@ func (h *Handler) describeSavingsPlans(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) describeOfferings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		OfferingIDs    []string     `json:"offeringIds"`
-		PaymentOptions []string     `json:"paymentOptions"`
-		ProductType    string       `json:"productType"`
-		PlanTypes      []string     `json:"planTypes"`
-		Durations      []int64      `json:"durations"`
-		Currencies     []string     `json:"currencies"`
-		Descriptions   []string     `json:"descriptions"`
-		ServiceCodes   []string     `json:"serviceCodes"`
-		UsageTypes     []string     `json:"usageTypes"`
-		Operations     []string     `json:"operations"`
-		Filters        []wireFilter `json:"filters"`
-		MaxResults     int          `json:"maxResults"`
-		NextToken      string       `json:"nextToken"`
+		OfferingIDs    []string        `json:"offeringIds"`
+		PaymentOptions []string        `json:"paymentOptions"`
+		ProductType    string          `json:"productType"`
+		PlanTypes      []string        `json:"planTypes"`
+		Durations      []int64         `json:"durations"`
+		Currencies     []string        `json:"currencies"`
+		Descriptions   []string        `json:"descriptions"`
+		ServiceCodes   []string        `json:"serviceCodes"`
+		UsageTypes     []string        `json:"usageTypes"`
+		Operations     []string        `json:"operations"`
+		Filters        []spprov.Filter `json:"filters"`
+		MaxResults     int             `json:"maxResults"`
+		NextToken      string          `json:"nextToken"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	f := &offeringFilter{
-		ids:            toSet(req.OfferingIDs),
-		planTypes:      toSet(req.PlanTypes),
-		paymentOptions: toSet(req.PaymentOptions),
-		durations:      toSet(int64sToStrings(req.Durations)),
-		currencies:     toSet(req.Currencies),
-		descriptions:   toSet(req.Descriptions),
-		serviceCodes:   toSet(req.ServiceCodes),
-		usageTypes:     toSet(req.UsageTypes),
-		operations:     toSet(req.Operations),
-		productType:    req.ProductType,
-		attrs:          req.Filters,
-	}
-
-	matched, err := h.store.describeOfferings(f)
+	matched, err := h.sp.DescribeOfferings(&spprov.OfferingFilter{
+		IDs:            req.OfferingIDs,
+		PlanTypes:      req.PlanTypes,
+		PaymentOptions: req.PaymentOptions,
+		Durations:      req.Durations,
+		Currencies:     req.Currencies,
+		Descriptions:   req.Descriptions,
+		ServiceCodes:   req.ServiceCodes,
+		UsageTypes:     req.UsageTypes,
+		Operations:     req.Operations,
+		ProductType:    req.ProductType,
+		Attrs:          req.Filters,
+	})
 	if err != nil {
 		writeErr(w, err)
 
@@ -221,7 +203,7 @@ func (h *Handler) describeOfferings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// DescribeSavingsPlansOfferings documents maxResults 0-1000 (0 = all).
-	offerings, next, err := paginate(matched, func(o *offering) string { return o.id }, pageRequest{
+	offerings, next, err := paginate(matched, func(o *spprov.Offering) string { return o.ID }, pageRequest{
 		maxResults: req.MaxResults, set: true, nextToken: req.NextToken,
 	})
 	if err != nil {
@@ -259,17 +241,14 @@ func (h *Handler) describeOfferingRates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	ids := toSet(req.SavingsPlanOfferingIDs)
+	offerings := h.sp.Offerings()
+	rates := make([]map[string]any, 0, len(offerings))
 
-	rates := make([]map[string]any, 0, len(h.store.offerings))
+	for i := range offerings {
+		o := &offerings[i]
 
-	for i := range h.store.offerings {
-		o := &h.store.offerings[i]
-
-		if len(ids) > 0 {
-			if _, ok := ids[o.id]; !ok {
-				continue
-			}
+		if len(req.SavingsPlanOfferingIDs) > 0 && !slices.Contains(req.SavingsPlanOfferingIDs, o.ID) {
+			continue
 		}
 
 		rates = append(rates, offeringRateToWire(o))
@@ -287,9 +266,7 @@ func (h *Handler) describePlanRates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f := newPlanFilter([]string{req.SavingsPlanID}, nil, nil, nil)
-
-	plans := h.store.describe(f)
+	plans := h.sp.Describe(&spprov.PlanFilter{IDs: []string{req.SavingsPlanID}})
 	if len(plans) == 0 {
 		writeErr(w, cerrors.Newf(cerrors.NotFound, "savings plan not found: %s", req.SavingsPlanID))
 
@@ -311,7 +288,7 @@ func (h *Handler) listTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tags, ok := h.store.tagsOf(req.ResourceArn)
+	tags, ok := h.sp.Tags(req.ResourceArn)
 	if !ok {
 		writeErr(w, cerrors.Newf(cerrors.NotFound, "savings plan not found: %s", req.ResourceArn))
 
@@ -335,7 +312,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.store.tag(req.ResourceArn, req.Tags); err != nil {
+	if err := h.sp.Tag(req.ResourceArn, req.Tags); err != nil {
 		writeErr(w, err)
 
 		return
@@ -354,7 +331,7 @@ func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.store.untag(req.ResourceArn, req.TagKeys); err != nil {
+	if err := h.sp.Untag(req.ResourceArn, req.TagKeys); err != nil {
 		writeErr(w, err)
 
 		return

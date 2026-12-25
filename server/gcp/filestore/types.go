@@ -135,12 +135,6 @@ func operationName(project, location, opID string) string {
 	return "projects/" + project + "/locations/" + location + "/operations/" + opID
 }
 
-// locationPrefix is the resource-name prefix shared by every instance in a
-// (project, location).
-func locationPrefix(project, location string) string {
-	return "projects/" + project + "/locations/" + location + "/instances/"
-}
-
 // --- time helper ---
 
 // rfc3339 formats t as the RFC 3339 UTC timestamp Filestore emits.

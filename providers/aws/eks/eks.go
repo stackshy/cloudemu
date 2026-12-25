@@ -28,7 +28,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -807,6 +807,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	if m.k8sAPI != nil {
 		uid, _ := m.k8sAPI.RegisterCluster()
 		m.k8sUIDs[cfg.Name] = uid
+		// The EKS authenticate stage binds a token to this name.
+		m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionEKS, cfg.Name)
 		m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionEKS, serverPatchVersion(version))
 	}
 

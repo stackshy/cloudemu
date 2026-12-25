@@ -198,3 +198,35 @@ func TestASGCreateNoLaunchSource(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, "ValidationError", apiErr.ErrorCode())
 }
+
+// TestASGTagActionsNotEC2 checks that Auto Scaling DescribeTags and
+// DeleteTags, which share their names with EC2 actions, are not answered by
+// the EC2 tag operations: the SDK gets an Auto Scaling InvalidAction error,
+// not an EC2 tag set it cannot parse.
+func TestASGTagActionsNotEC2(t *testing.T) {
+	asc := newASGTestClient(t)
+	ctx := context.Background()
+
+	calls := map[string]func() error{
+		"DescribeTags": func() error {
+			_, err := asc.DescribeTags(ctx, &autoscaling.DescribeTagsInput{})
+			return err
+		},
+		"DeleteTags": func() error {
+			_, err := asc.DeleteTags(ctx, &autoscaling.DeleteTagsInput{Tags: []astypes.Tag{{
+				ResourceId: aws.String("asg"), ResourceType: aws.String("auto-scaling-group"), Key: aws.String("k"),
+			}}})
+			return err
+		},
+	}
+
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			var apiErr smithy.APIError
+
+			err := call()
+			require.ErrorAs(t, err, &apiErr, "want an API error, got %v", err)
+			assert.Equal(t, "InvalidAction", apiErr.ErrorCode())
+		})
+	}
+}

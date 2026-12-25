@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+
+	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
 // runEnv prints shell `export` lines that point real SDKs/CLIs at a running
@@ -33,9 +35,11 @@ func runEnv(args []string) error {
 		return err
 	}
 
-	aws := "http://" + net.JoinHostPort(*host, *awsPort)
-	gcp := "http://" + net.JoinHostPort(*host, *gcpPort)
-	azure := "https://" + net.JoinHostPort(*host, *azrPort)
+	// The same --host as serve's works: a bind-all host is dialed on loopback.
+	dial := serverkit.DialHost(*host)
+	aws := "http://" + net.JoinHostPort(dial, *awsPort)
+	gcp := "http://" + net.JoinHostPort(dial, *gcpPort)
+	azure := "https://" + net.JoinHostPort(dial, *azrPort)
 
 	w := os.Stdout
 	fmt.Fprintf(w, "export AWS_ENDPOINT_URL=%s\n", aws)

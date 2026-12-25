@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func TestSetK8sAPI_CreateClusterRegistersWithAPIServer(t *testing.T) {

@@ -40,12 +40,7 @@ func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispa
 		return sharedpath.Rewrite
 	}
 
-	var dir oauth.Directory
-	if iamH != nil {
-		dir = iamH
-	}
-
-	gate := newAuthGate(oauth.NewAuthenticator(tokens, dir, d.AdminToken, d.Clock))
+	gate := newAuthGate(newAuthenticator(d, tokens, iamH))
 
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		r, ok := gate(w, r)
@@ -55,6 +50,17 @@ func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispa
 
 		return sharedpath.Rewrite(w, r)
 	}
+}
+
+// newAuthenticator resolves bearer tokens: the admin token, tokens issued by
+// the token endpoint, and self-signed service-account JWTs checked against IAM.
+func newAuthenticator(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) *oauth.Authenticator {
+	var dir oauth.Directory
+	if iamH != nil {
+		dir = iamH
+	}
+
+	return oauth.NewAuthenticator(tokens, dir, d.AdminToken, d.Clock)
 }
 
 // newAuthGate authenticates each request's bearer token and attaches the caller

@@ -52,10 +52,10 @@ const millisPerSecond = 1000
 
 // tokenInfo is the stored metadata for a single personal access token.
 type tokenInfo struct {
-	tokenID      string
-	comment      string
-	creationTime int64
-	expiryTime   int64
+	TokenID      string
+	Comment      string
+	CreationTime int64
+	ExpiryTime   int64
 }
 
 // Handler serves the Databricks token data-plane REST API backed by an
@@ -153,7 +153,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.nextID++
 	id := strconv.FormatInt(h.nextID, 10)
-	info := tokenInfo{tokenID: id, comment: in.Comment, creationTime: now, expiryTime: expiry}
+	info := tokenInfo{TokenID: id, Comment: in.Comment, CreationTime: now, ExpiryTime: expiry}
 	h.tokens[id] = info
 	h.mu.Unlock()
 
@@ -221,10 +221,10 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 
 func toJSON(info tokenInfo) tokenInfoJSON {
 	return tokenInfoJSON{
-		TokenID:      info.tokenID,
-		Comment:      info.comment,
-		CreationTime: info.creationTime,
-		ExpiryTime:   info.expiryTime,
+		TokenID:      info.TokenID,
+		Comment:      info.Comment,
+		CreationTime: info.CreationTime,
+		ExpiryTime:   info.ExpiryTime,
 	}
 }
 

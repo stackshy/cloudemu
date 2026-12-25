@@ -237,6 +237,43 @@ func WriteXMLError(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
+// queryErrorResponse is the error body of the awsQuery protocol (SQS, SNS,
+// IAM, STS and the other services that speak it): ErrorResponse at the root,
+// one Error with its fault type, and the RequestId.
+type queryErrorResponse struct {
+	XMLName   xml.Name        `xml:"ErrorResponse"`
+	Namespace string          `xml:"xmlns,attr,omitempty"`
+	Error     queryErrorEntry `xml:"Error"`
+	RequestID string          `xml:"RequestId"`
+}
+
+type queryErrorEntry struct {
+	Type    string `xml:"Type"`
+	Code    string `xml:"Code"`
+	Message string `xml:"Message"`
+}
+
+// Fault types of an awsQuery error.
+const (
+	FaultSender   = "Sender"
+	FaultReceiver = "Receiver"
+)
+
+// WriteErrorResponse writes an awsQuery error in the service's XML namespace,
+// with fault FaultSender for an error of the caller or FaultReceiver for one of
+// the service.
+func WriteErrorResponse(w http.ResponseWriter, status int, namespace, fault, code, message string) {
+	w.Header().Set("Content-Type", "text/xml")
+	w.WriteHeader(status)
+	fmt.Fprint(w, xml.Header)
+
+	_ = xml.NewEncoder(w).Encode(queryErrorResponse{
+		Namespace: namespace,
+		Error:     queryErrorEntry{Type: fault, Code: code, Message: message},
+		RequestID: RequestID,
+	})
+}
+
 // CredentialScopeService extracts the service name from a SigV4 Authorization
 // header's credential scope: "Credential=AKID/20260101/us-east-1/<service>/aws4_request".
 // It returns "" when the header is absent or malformed. Handlers use it to

@@ -57,7 +57,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
+	fsprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -76,9 +76,10 @@ const (
 	restItem       = 2 // [instances, {name}]   : a named item
 )
 
-// Handler serves file.googleapis.com v1 instance requests against its own store.
+// Handler serves file.googleapis.com v1 instance requests against the
+// provider's Filestore backend.
 type Handler struct {
-	store *store
+	fs *fsprov.Mock
 
 	// ops records created operations with the shared poller so a client that
 	// polls the returned operation name gets the typed response. Nil in a
@@ -91,10 +92,9 @@ type Handler struct {
 	shared bool
 }
 
-// New returns a Filestore handler. clock stamps createTime; pass a
-// config.FakeClock for deterministic tests, or nil for the real clock.
-func New(clock config.Clock) *Handler {
-	return &Handler{store: newStore(clock)}
+// New returns a Filestore handler over the provider's Filestore backend.
+func New(fs *fsprov.Mock) *Handler {
+	return &Handler{fs: fs}
 }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
@@ -169,7 +169,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 	// Item request: claim only when this store owns the instance.
 	if rt.name != "" {
-		return h.store.owns(instanceName(rt.project, rt.location, rt.name))
+		return h.fs.Owns(instanceName(rt.project, rt.location, rt.name))
 	}
 
 	// Collection request.
@@ -177,7 +177,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 	case http.MethodPost:
 		return bodyLooksLikeFilestore(r)
 	case http.MethodGet:
-		return h.store.ownsAnyIn(rt.project, rt.location)
+		return h.fs.OwnsAnyIn(rt.project, rt.location)
 	default:
 		return false
 	}

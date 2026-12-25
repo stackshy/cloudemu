@@ -63,15 +63,15 @@ const scopeBackendDatabricks = "DATABRICKS"
 
 // scope holds the secrets and ACLs for a single secret scope.
 type scope struct {
-	backendType string
-	secrets     map[string]secretEntry
-	acls        map[string]string
+	BackendType string
+	Secrets     map[string]secretEntry
+	ACLs        map[string]string
 }
 
 // secretEntry is a stored secret value plus its last-updated timestamp.
 type secretEntry struct {
-	value       string
-	lastUpdated int64
+	Value       string
+	LastUpdated int64
 }
 
 // Handler serves the Databricks Secrets data-plane REST API from in-memory
@@ -244,9 +244,9 @@ func (h *Handler) createScope(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.scopes[in.Scope] = &scope{
-		backendType: backend,
-		secrets:     make(map[string]secretEntry),
-		acls:        make(map[string]string),
+		BackendType: backend,
+		Secrets:     make(map[string]secretEntry),
+		ACLs:        make(map[string]string),
 	}
 
 	writeJSON(w, struct{}{})
@@ -290,7 +290,7 @@ func (h *Handler) listScopes(w http.ResponseWriter, _ *http.Request) {
 
 	out := make([]secretScopeJSON, 0, len(h.scopes))
 	for name, sc := range h.scopes {
-		out = append(out, secretScopeJSON{Name: name, BackendType: sc.backendType})
+		out = append(out, secretScopeJSON{Name: name, BackendType: sc.BackendType})
 	}
 
 	writeJSON(w, listScopesResponse{Scopes: out})
@@ -324,7 +324,7 @@ func (h *Handler) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sc.secrets[in.Key] = secretEntry{value: in.StringValue, lastUpdated: time.Now().UnixMilli()}
+	sc.Secrets[in.Key] = secretEntry{Value: in.StringValue, LastUpdated: time.Now().UnixMilli()}
 
 	writeJSON(w, struct{}{})
 }
@@ -341,7 +341,7 @@ func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deleteMember(w, h, in.Scope, in.Key, "secret", func(sc *scope) map[string]secretEntry {
-		return sc.secrets
+		return sc.Secrets
 	})
 }
 
@@ -365,9 +365,9 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := make([]secretMetadataJSON, 0, len(sc.secrets))
-	for key, entry := range sc.secrets {
-		out = append(out, secretMetadataJSON{Key: key, LastUpdatedTimestamp: entry.lastUpdated})
+	out := make([]secretMetadataJSON, 0, len(sc.Secrets))
+	for key, entry := range sc.Secrets {
+		out = append(out, secretMetadataJSON{Key: key, LastUpdatedTimestamp: entry.LastUpdated})
 	}
 
 	writeJSON(w, listSecretsResponse{Secrets: out})
@@ -390,14 +390,14 @@ func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, ok := sc.secrets[key]
+	entry, ok := sc.Secrets[key]
 	if !ok {
 		writeError(w, http.StatusNotFound, codeNotFound, "no such secret: "+key)
 
 		return
 	}
 
-	encoded := base64.StdEncoding.EncodeToString([]byte(entry.value))
+	encoded := base64.StdEncoding.EncodeToString([]byte(entry.Value))
 	writeJSON(w, getSecretResponse{Key: key, Value: encoded})
 }
 
@@ -429,7 +429,7 @@ func (h *Handler) putACL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sc.acls[in.Principal] = in.Permission
+	sc.ACLs[in.Principal] = in.Permission
 
 	writeJSON(w, struct{}{})
 }
@@ -446,7 +446,7 @@ func (h *Handler) deleteACL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deleteMember(w, h, in.Scope, in.Principal, "acl", func(sc *scope) map[string]string {
-		return sc.acls
+		return sc.ACLs
 	})
 }
 
@@ -467,7 +467,7 @@ func (h *Handler) getACL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	perm, ok := sc.acls[principal]
+	perm, ok := sc.ACLs[principal]
 	if !ok {
 		writeError(w, http.StatusNotFound, codeNotFound, "no such acl: "+principal)
 
@@ -492,8 +492,8 @@ func (h *Handler) listACLs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := make([]aclItemJSON, 0, len(sc.acls))
-	for principal, perm := range sc.acls {
+	out := make([]aclItemJSON, 0, len(sc.ACLs))
+	for principal, perm := range sc.ACLs {
 		out = append(out, aclItemJSON{Principal: principal, Permission: perm})
 	}
 

@@ -278,3 +278,29 @@ func TestLiveTailConcurrentSessionLimit(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, errors.ResourceExhausted, errors.GetCode(err))
 }
+
+// TestLiveTailEndsOnClose: closing the provider, as a reset or shutdown does,
+// ends every open session, and no new one starts afterwards.
+func TestLiveTailEndsOnClose(t *testing.T) {
+	m, _ := newLiveTailMock(t)
+	in := &driver.StartLiveTailInput{LogGroupIdentifiers: []string{liveTailTestARN + "lt-a"}}
+
+	a, err := m.StartLiveTail(context.Background(), in)
+	require.NoError(t, err)
+
+	b, err := m.StartLiveTail(context.Background(), in)
+	require.NoError(t, err)
+
+	require.NoError(t, m.Close())
+	waitEnded(t, a)
+	waitEnded(t, b)
+
+	m.liveTailMu.Lock()
+	open := len(m.liveTails)
+	m.liveTailMu.Unlock()
+	assert.Zero(t, open, "a closed provider keeps no session")
+
+	_, err = m.StartLiveTail(context.Background(), in)
+	require.Error(t, err)
+	assert.Equal(t, errors.Unavailable, errors.GetCode(err))
+}

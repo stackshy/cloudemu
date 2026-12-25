@@ -7,7 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 const (

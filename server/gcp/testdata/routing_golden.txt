@@ -1,0 +1,337 @@
+# Routing golden of the GCP server as serve builds it: the handler type
+# srv.Match picks for each request, after the /<api>.googleapis.com/ alias is
+# stripped. [empty] rows run on a fresh server, [seeded] rows on one holding a
+# resource of each colliding service (TestRoutingGolden seeds it through
+# ServeHTTP). Format: internal/servetest/routing.go. -update rewrites rows
+# without an expected-after value; those are pinned by hand.
+
+# clusters group: GKE, Managed Kafka (AlloyDB is not mounted beside GKE).
+[empty]
+GET - /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
+GET - /v1/projects/demo/locations/-/clusters -> *gke.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters body={"cluster":{"name":"g9"}} -> *gke.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=k9 body={"capacityConfig":{"vcpuCount":"3","memoryBytes":"3221225472"},"gcpConfig":{"accessConfig":{"networkConfigs":[{"subnet":"projects/demo/regions/us-central1/subnetworks/s"}]}}} -> *managedkafka.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=a9 body={"networkConfig":{"network":"projects/demo/global/networks/default"}} -> *alloydb.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters:restore body={} -> *alloydb.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters:createsecondary body={} -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-central1/backups -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/serverConfig -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/operations -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/operations/nope -> *lro.Handler
+POST - /v1/projects/demo/locations/us-central1/operations/nope:cancel body={} -> *lro.Handler
+GET - /v1/projects/demo/zones/us-central1-a/clusters -> *gke.Handler
+GET - /v1/projects/demo/aggregated/usableSubnetworks -> *firestore.Handler
+GET - /v1beta1/projects/demo/locations/us-central1/clusters -> *gke.Handler
+[seeded]
+GET - /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
+GET - /v1/projects/demo/locations/europe-west1/clusters -> *managedkafka.Handler
+GET - /v1/projects/demo/locations/-/clusters -> *gke.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=k3 body={} -> *managedkafka.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1 -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/k3 -> *managedkafka.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/nope -> *gke.Handler
+GET - /v1/projects/demo/locations/europe-west1/clusters/k2 -> *managedkafka.Handler
+PATCH - /v1/projects/demo/locations/us-central1/clusters/k3 body={"labels":{"a":"b"}} -> *managedkafka.Handler
+PATCH - /v1/projects/demo/locations/us-central1/clusters/c1 body={"labels":{"a":"b"}} -> *alloydb.Handler
+PATCH - /v1/projects/demo/locations/us-central1/clusters/nope?updateMask=labels body={"labels":{"a":"b"}} -> *managedkafka.Handler
+PATCH - /v1/projects/demo/locations/us-central1/clusters/nope:upgrade body={} -> *alloydb.Handler
+PUT - /v1/projects/demo/locations/us-central1/clusters/c1 body={"update":{}} -> *gke.Handler
+DELETE - /v1/projects/demo/locations/us-central1/clusters/c1 -> *gke.Handler
+DELETE - /v1/projects/demo/locations/us-central1/clusters/k3 -> *managedkafka.Handler
+DELETE - /v1/projects/demo/locations/us-central1/clusters/nope -> *gke.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters/c1:setLogging body={} -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1:checkAutopilotCompatibility -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1:fetchClusterUpgradeInfo -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools/np1 -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools/np1:fetchNodePoolUpgradeInfo -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/jwks -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/.well-known/openid-configuration -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/bogus -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/topics -> *managedkafka.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/topics/t1 -> *managedkafka.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/acls -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/a1/instances -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/a1/users -> *alloydb.Handler
+
+# GKE must not shadow the v1beta1 location operations space of other services.
+[empty]
+GET - /v1beta1/projects/demo/locations/us-central1/operations -> <nil>
+GET - /v1beta1/projects/demo/locations/us-central1/operations/nope -> <nil>
+GET container.googleapis.com /v1beta1/projects/demo/locations/us-central1/operations -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/operations -> *gke.Handler
+GET - /v1beta/projects/demo/locations/us-central1/clusters -> <nil>
+
+# AlloyDB beside GKE and Managed Kafka.
+[empty]
+POST - /v1/projects/demo/locations/us-central1/clusters:restoreFromCloudSQL body={} -> *alloydb.Handler
+[seeded]
+GET - /v1/projects/demo/locations/us-central1/clusters/a1 -> *alloydb.Handler
+DELETE - /v1/projects/demo/locations/us-central1/clusters/a1 -> *alloydb.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters/a1:promote body={} -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-east1/clusters/a1 -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/a1/instances/i1 -> *alloydb.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters/a1/instances?instanceId=i1 body={"instanceType":"PRIMARY"} -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/a1/nodePools -> *alloydb.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=c1 body={"networkConfig":{"network":"projects/demo/global/networks/default"}} -> *gke.Handler
+# F2
+POST - /v1/projects/demo/locations/us-east1/clusters?clusterId=c1 body={"networkConfig":{"network":"projects/demo/global/networks/default"}} -> *gke.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters body={"cluster":{"name":"a1"}} -> *gke.Handler
+POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=a1 body={"networkConfig":{"network":"projects/demo/global/networks/default"}} -> *alloydb.Handler
+# N2
+POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=a1 body={"capacityConfig":{"vcpuCount":"3","memoryBytes":"3221225472"},"gcpConfig":{"accessConfig":{"networkConfigs":[{"subnet":"projects/demo/regions/us-central1/subnetworks/s"}]}}} -> *managedkafka.Handler
+# F1
+PATCH - /v1/projects/demo/locations/us-central1/clusters/a1?updateMask=labels body={"labels":{"a":"b"}} -> *alloydb.Handler
+PATCH - /v1/projects/demo/locations/us-central1/clusters/a1:upgrade body={} -> *alloydb.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/jwks -> *gke.Handler
+GET - /v1/projects/demo/locations/us-central1/backups/b1 -> *alloydb.Handler
+GET - /container.googleapis.com/v1/projects/demo/locations/us-central1/clusters/a1 -> *gke.Handler
+GET - /alloydb.googleapis.com/v1/projects/demo/locations/us-central1/clusters/c1 -> *alloydb.Handler
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/a1 -> *managedkafka.Handler
+
+# instances group: Data Fusion, Secure Source Manager, Filestore, Memorystore.
+[empty]
+GET - /v1/projects/demo/locations/us-central1/instances -> *memorystore.Handler
+GET - /v1/projects/demo/locations/us-central1-a/instances -> *filestore.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"BASIC_HDD","fileShares":[{"name":"s","capacityGb":"1024"}],"networks":[{"network":"default"}]} -> *filestore.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"BASIC","memorySizeGb":1} -> *memorystore.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"type":"BASIC"} -> *datafusion.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={} -> *securesourcemanager.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"NOPE"} -> *filestore.Handler
+GET - /v1/projects/demo/locations/us-central1/repositories/nope:getIamPolicy -> *artifactregistry.Handler
+[seeded]
+GET - /v1/projects/demo/locations/us-central1/instances -> *datafusion.Handler
+GET - /v1/projects/demo/locations/us-central1-a/instances -> *filestore.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/f1 -> *filestore.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/r1 -> *memorystore.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/d1 -> *datafusion.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/s1 -> *securesourcemanager.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/nope -> *memorystore.Handler
+DELETE - /v1/projects/demo/locations/us-central1/instances/nope -> *memorystore.Handler
+PATCH - /v1/projects/demo/locations/us-central1/instances/f1 body={"labels":{"a":"b"}} -> *filestore.Handler
+PATCH - /v1/projects/demo/locations/us-central1/instances/r1 body={"labels":{"a":"b"}} -> *memorystore.Handler
+POST - /v1/projects/demo/locations/us-central1/instances/d1:restart body={} -> *datafusion.Handler
+POST - /v1/projects/demo/locations/us-central1/instances/nope:restart body={} -> *datafusion.Handler
+POST - /v1/projects/demo/locations/us-central1/instances/r1:failover body={} -> *memorystore.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/s1:getIamPolicy -> *securesourcemanager.Handler
+POST - /v1/projects/demo/locations/us-central1/instances/s1:setIamPolicy body={"policy":{}} -> *securesourcemanager.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/r1:getIamPolicy -> *memorystore.Handler
+GET - /v1/projects/demo/locations/us-central1/instances/nope:getIamPolicy -> *memorystore.Handler
+POST - /v1/projects/demo/locations/us-central1/repositories/nope:setIamPolicy body={"policy":{}} -> *artifactregistry.Handler
+
+# repositories group: Secure Source Manager, Dataform, Artifact Registry.
+[empty]
+GET - /v1/projects/demo/locations/us-central1/repositories -> *artifactregistry.Handler
+POST - /v1/projects/demo/locations/us-central1/repositories?repositoryId=x body={"format":"DOCKER"} -> *artifactregistry.Handler
+POST - /v1/projects/demo/locations/us-central1/repositories?repositoryId=x body={"instance":"projects/demo/locations/us-central1/instances/s1"} -> *securesourcemanager.Handler
+# x"}}`, "*dataform.Handler"},
+POST - /v1/projects/demo/locations/us-central1/repositories?repositoryId=x body={"gitRemoteSettings":{"url":"https://x"}} -> *dataform.Handler
+GET - /v1/projects/demo/locations/us-central1/repositories/nope -> *artifactregistry.Handler
+GET - /v1beta1/projects/demo/locations/us-central1/repositories -> *dataform.Handler
+
+# endpoints group: Cloud IDS, Vertex AI.
+[empty]
+GET - /v1/projects/demo/locations/us-central1/endpoints -> *vertexai.Handler
+POST - /v1/projects/demo/locations/us-central1/endpoints?endpointId=x body={"severity":"INFORMATIONAL","network":"n"} -> *cloudids.Handler
+POST - /v1/projects/demo/locations/us-central1/endpoints body={"displayName":"x"} -> *vertexai.Handler
+GET - /v1/projects/demo/locations/us-central1/endpoints/nope -> *vertexai.Handler
+POST - /v1/projects/demo/locations/us-central1/endpoints/111:predict body={} -> *vertexai.Handler
+POST - /v1/projects/demo/locations/us-central1/publishers/google/models/gemini:generateContent body={} -> *vertexai.Handler
+GET - /v1/projects/demo/locations/us-central1/models -> *vertexai.Handler
+GET - /v1/projects/demo/locations/us-central1/datasets -> *vertexai.Handler
+
+# backupPlans group: GKE Backup, Backup and DR.
+[empty]
+GET - /v1/projects/demo/locations/us-central1/backupPlans -> *gkebackup.Handler
+POST - /v1/projects/demo/locations/us-central1/backupPlans?backupPlanId=x body={"cluster":"projects/demo/locations/us-central1/clusters/c1"} -> *gkebackup.Handler
+POST - /v1/projects/demo/locations/us-central1/backupPlans?backupPlanId=x body={"backupVault":"v","resourceType":"compute.googleapis.com/Instance"} -> *backupdr.Handler
+GET - /v1/projects/demo/locations/us-central1/backupVaults -> *backupdr.Handler
+
+# W1-B content and ownership rows.
+[empty]
+POST - /v1/projects/demo/locations/us-central1/endpoints body={} -> *vertexai.Handler
+POST - /v1beta1/projects/demo/locations/us-central1/publishers/google/models/gemini:generateContent body={} -> *vertexai.Handler
+POST - /v1/publishers/google/models/gemini:generateContent body={} -> *vertexai.Handler
+GET - /v1/projects/demo/instances?pageSize=10 -> *spanner.Handler
+GET - /spanner.googleapis.com/v1/projects/demo/instances -> *spanner.Handler
+POST - /v1/projects/demo/instances/nope/databases `body={"createStatement":"CREATE DATABASE d"}` -> *spanner.Handler
+POST - /v1/projects/demo/instances/nope/databases body={"name":"d","charset":"utf8"} -> *cloudsql.Handler
+GET - /v1/projects/demo/instances/i1/backups -> *spanner.Handler
+POST - /v1/projects/demo/instances/i1:setIamPolicy body={} -> *spanner.Handler
+GET - /v1/projects/demo/instances/i1/users -> *cloudsql.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"STANDARD"} -> *filestore.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"STANDARD_HA","memorySizeGb":1} -> *memorystore.Handler
+POST - /v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"NOPE","memorySizeGb":1} -> *memorystore.Handler
+POST - /v1/projects/demo/locations/us-central1-a/instances?instanceId=x body={"tier":"BASIC","memorySizeGb":1} -> *filestore.Handler
+GET - /v1/projects/demo/locations/us-central1/backupPlans/nope -> *gkebackup.Handler
+GET - /backupdr.googleapis.com/v1/projects/demo/locations/us-central1/backupPlans -> *backupdr.Handler
+GET - /v1/projects/demo/locations/us-central1/managementServers -> *backupdr.Handler
+GET - /v1/projects/demo/locations/us-central1/restorePlans -> *gkebackup.Handler
+GET - /dataform.googleapis.com/v1/projects/demo/locations/us-central1/repositories -> *dataform.Handler
+POST - /v1beta1/projects/demo/locations/us-central1/repositories?repositoryId=x body={"format":"DOCKER"} -> *dataform.Handler
+[seeded]
+GET - /v1/projects/demo/locations/us-central1/endpoints -> *cloudids.Handler
+GET - /v1/projects/demo/locations/us-central1/endpoints/ids1 -> *cloudids.Handler
+POST - /v1/projects/demo/locations/us-central1/endpoints?endpointId=ids1 body={"displayName":"x"} -> *cloudids.Handler
+POST - /v1/projects/demo/locations/us-central1/endpoints?endpointId=x body={"network":"default"} -> *cloudids.Handler
+GET - /ids.googleapis.com/v1/projects/demo/locations/us-central1/endpoints/nope -> *cloudids.Handler
+GET - /us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1/endpoints/ids1 -> *vertexai.Handler
+GET - /v1/projects/demo/instances -> *spanner.Handler
+GET - /sqladmin.googleapis.com/v1/projects/demo/instances -> *cloudsql.Handler
+GET - /v1/projects/demo/locations/us-central1/repositories -> *dataform.Handler
+GET - /v1/projects/demo/locations/us-central1/repositories/df1 -> *dataform.Handler
+
+# Spanner and Cloud SQL v1 share /v1/projects/{p}/instances.
+[empty]
+GET - /v1/projects/demo/instances -> *cloudsql.Handler
+GET - /v1/projects/demo/instances/i1 -> *cloudsql.Handler
+GET - /v1/projects/demo/instances/i1/databases -> *cloudsql.Handler
+GET - /v1/projects/demo/instances/i1/operations -> *spanner.Handler
+GET - /v1/projects/demo/instances/i1/databases/db1/sessions -> *spanner.Handler
+GET - /v1/projects/demo/instanceConfigs -> *spanner.Handler
+
+# Other /v1/projects/ handlers.
+[empty]
+GET - /v1/projects/demo/topics -> *pubsub.Handler
+GET - /v1/projects/demo/subscriptions -> *pubsub.Handler
+GET - /v1/projects/demo/secrets -> *secretmanager.Handler
+GET - /v1/projects/demo/locations/us-central1/secrets -> *secretmanager.Handler
+GET - /v1/projects/demo/locations/us-central1/secrets/s1/versions/latest:access -> *secretmanager.Handler
+POST - /v1/projects/demo/locations/us-central1/secrets?secretId=s1 body={} -> *secretmanager.Handler
+GET - /v1/projects/demo/serviceAccounts -> *iam.Handler
+GET - /v1/projects/demo/locations/us-central1/functions -> *cloudfunctions.Handler
+GET - /v1/projects/demo/locations/us-central1/services -> *metastore.Handler
+GET - /v1/projects/demo/locations/us-central1/jobs -> *scheduler.Handler
+GET - /v1/projects/demo/locations/us-central1/keyRings -> *kms.Handler
+GET - /v1/projects/demo/locations/us-central1/queues -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/workflows -> *workflows.Handler
+GET - /v1/projects/demo/locations/us-central1/environments -> *composer.Handler
+GET - /v1/projects/demo/locations/us-central1/connectors -> *vpcaccess.Handler
+GET - /v1/projects/demo/locations/us-central1/triggers -> *eventarc.Handler
+GET - /v1/projects/demo/locations/us-central1/namespaces -> *servicedirectory.Handler
+GET - /v1/projects/demo/locations/us-central1/memberships -> *gkehub.Handler
+GET - /v1/projects/demo/locations/us-central1/lakes -> *dataplex.Handler
+GET - /v1/projects/demo/locations/us-central1/streams -> *datastream.Handler
+GET - /v1/projects/demo/locations/us-central1/certificates -> *certificatemanager.Handler
+GET - /v1/projects/demo/locations/us-central1/caPools -> *privateca.Handler
+GET - /v1/projects/demo/locations/us-central1/deliveryPipelines -> *clouddeploy.Handler
+GET - /v1/projects/demo/locations/us-central1/apis -> *apigateway.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1:getIamPolicy -> *gke.Handler
+GET - /v1/projects/demo/locations/global/hubs -> *networkconnectivity.Handler
+GET - /v1/projects/demo/locations/us-central1/regions/us-central1/clusters -> *firestore.Handler
+GET - /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
+GET - /v1/projects/demo/databases -> *firestore.AdminHandler
+GET - /v1/projects/demo -> *resourcemanager.Handler
+GET - /v1/operations/sn-x -> *servicenetworking.Handler
+GET - /v1/operations/x -> *cloudfunctions.Handler
+GET - /v1/operations/pc.1000000001 -> *resourcemanager.Handler
+GET - /v1/operations/pcx -> *cloudfunctions.Handler
+GET - /v1/operations/operation-1 -> *cloudfunctions.Handler
+GET - /v3/operations/cp.1000000001 -> *resourcemanager.Handler
+GET - /v3/operations/nope -> <nil>
+GET - /v1/projects -> *resourcemanager.Handler
+POST - /v1/projects body={} -> *resourcemanager.Handler
+POST - /v1/projects/demo:undelete body={} -> *resourcemanager.Handler
+GET - /v3/projects:search -> *resourcemanager.Handler
+POST - /v3/projects body={} -> *resourcemanager.Handler
+GET - /v1/projects/demo/billingInfo -> *cloudbilling.Handler
+GET - /v1/projects/demo/topics -> *pubsub.Handler
+GET - /v1/projects/demo/secrets -> *secretmanager.Handler
+GET - /v1/projects/demo/serviceAccounts/sa:getIamPolicy -> *iam.Handler
+GET - /v3/projects/demo/metricDescriptors -> *monitoring.Handler
+GET - /v1/projects/demo/locations -> *cloudfunctions.Handler
+GET secretmanager.googleapis.com /v1/projects/demo/locations -> *secretmanager.Handler
+GET - /secretmanager.googleapis.com/v1/projects/demo/locations -> *secretmanager.Handler
+GET - /v1/projects/demo/policy -> *binaryauthorization.Handler
+GET - /v1/projects/demo/logs -> *firestore.Handler
+GET - /v1/entries:list -> <nil>
+GET - /v1/billingAccounts -> *cloudbilling.Handler
+
+# Non-/v1 roots.
+[empty]
+GET - /v2/projects/demo/locations/us-central1/services -> *cloudrun.Handler
+GET - /v3/projects/demo -> *resourcemanager.Handler
+GET - /v3/projects/demo/timeSeries -> *monitoring.Handler
+GET - /bigquery/v2/projects/demo/datasets -> *bigquery.Handler
+GET - /sql/v1beta4/projects/demo/instances -> *cloudsql.Handler
+GET - /storage/v1/b?project=demo -> *gcs.Handler
+GET - /storage/v1/b/bkt/o -> *gcs.Handler
+POST - /upload/storage/v1/b/bkt/o?uploadType=media&name=x body=x -> *gcs.Handler
+GET - /download/storage/v1/b/bkt/o/x -> *gcs.Handler
+GET - /bkt/obj -> *gcs.Handler
+GET - /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Handler
+GET - /compute/v1/projects/demo/global/networks -> *vpc.Handler
+GET - /dns/v1/projects/demo/managedZones -> *clouddns.Handler
+GET - /_cloudemu/snapshot -> <nil>
+POST - /_cloudemu/reset -> <nil>
+GET - / -> <nil>
+
+# API hint: Host header and /<api>.googleapis.com/ path alias.
+[empty]
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/operations/nope -> *lro.Handler
+POST - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"NOPE"} -> *filestore.Handler
+POST - /securesourcemanager.googleapis.com/v1/projects/demo/locations/us-central1/repositories?repositoryId=x body={} -> *securesourcemanager.Handler
+GET - /artifactregistry.googleapis.com/v1/projects/demo/locations/us-central1/repositories -> *artifactregistry.Handler
+GET - /storage.googleapis.com/storage/v1/b?project=demo -> *gcs.Handler
+GET - /secretmanager.googleapis.com/v1/projects/demo/secrets -> *secretmanager.Handler
+GET storage.googleapis.com /storage/v1/b?project=demo -> *gcs.Handler
+GET container.googleapis.com /_cloudemu/snapshot -> <nil>
+[seeded]
+GET managedkafka.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *managedkafka.Handler
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters -> *managedkafka.Handler
+GET container.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
+GET - /container.googleapis.com/v1/projects/demo/locations/europe-west1/clusters -> *gke.Handler
+GET - /container.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3 -> *gke.Handler
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/c1 -> *managedkafka.Handler
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler
+GET - /alloydb.googleapis.com/v1/projects/demo/locations/us-central1/clusters -> *alloydb.Handler
+GET us-central1-aiplatform.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
+GET www.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
+GET redis.googleapis.com /v1/projects/demo/locations/us-central1/instances -> *memorystore.Handler
+GET - /redis.googleapis.com/v1/projects/demo/locations/us-central1/instances -> *memorystore.Handler
+GET - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances -> *filestore.Handler
+GET - /datafusion.googleapis.com/v1/projects/demo/locations/us-central1/instances -> *datafusion.Handler
+GET - /securesourcemanager.googleapis.com/v1/projects/demo/locations/us-central1/instances -> *securesourcemanager.Handler
+DELETE datafusion.googleapis.com /v1/projects/demo/locations/us-central1/instances/nope -> *datafusion.Handler
+DELETE - /datafusion.googleapis.com/v1/projects/demo/locations/us-central1/instances/nope -> *datafusion.Handler
+GET - /redis.googleapis.com/v1/projects/demo/locations/us-central1/instances/f1 -> *memorystore.Handler
+GET - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances/r1 -> *filestore.Handler
+
+# Services no row above reaches.
+[empty]
+GET - /v1/accessPolicies -> *accesscontextmanager.Handler
+GET - /v2/projects/demo/instances -> *bigtable.Handler
+GET - /v1/projects/demo/feeds -> *cloudasset.Handler
+POST - /v1/projects/demo:exportAssets body={} -> *cloudasset.Handler
+POST - /v2/entries:write body={} -> *cloudlogging.Handler
+POST - /v2/entries:list body={} -> *cloudlogging.Handler
+GET - /v2/projects/demo/sinks -> *cloudlogging.Handler
+GET - /v2/projects/demo/locations/us-central1/queues -> *cloudtasks.Handler
+GET - /v1/projects/demo/locations/us-central1/entryGroups -> *datacatalog.Handler
+GET - /v1/projects/demo/regions/us-central1/clusters -> *dataproc.Handler
+POST - /v1/projects/demo/messages:send body={} -> *fcm.Handler
+GET - /compute/v1/projects/demo/global/backendServices -> *loadbalancer.Handler
+GET - /compute/v1/projects/demo/global/frobs -> *compute.Fallback
+POST - /token Content-Type:application/x-www-form-urlencoded body=grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer -> *oauth.Handler
+GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
+
+# Requests to a real API host (the Host header names the service).
+GET pubsub.googleapis.com /v1/projects/demo/topics -> *pubsub.Handler
+GET sqladmin.googleapis.com /v1/projects/demo/instances -> *cloudsql.Handler
+GET spanner.googleapis.com /v1/projects/demo/instances -> *spanner.Handler
+GET compute.googleapis.com /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Handler
+GET cloudresourcemanager.googleapis.com /v1/projects/demo -> *resourcemanager.Handler
+GET firestore.googleapis.com /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
+
+# Cloud Functions and Cloud Run share the locations list: gcloud names its
+# command in the user agent.
+GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.run.regions.list` -> *cloudrun.Handler
+GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.functions.regions.list` -> *cloudfunctions.Handler
+
+# E1: an API serve does not have. Today Firestore's catch-all answers (404);
+# once the router declares GCP's not-implemented route it answers 501
+# UNIMPLEMENTED.
+GET - /v1/projects/p1/frobs/x -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/p1/locations/us-central1/frobs -> *firestore.Handler expected-after not-implemented

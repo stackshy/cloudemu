@@ -7,18 +7,50 @@ import (
 	"sync"
 )
 
+// Cloner is a stored value that copies itself deeply. internal/clonegen
+// writes the method for the types listed in its types.txt.
+type Cloner[V any] interface{ Clone() V }
+
 // Store is a generic thread-safe in-memory key-value store.
+//
+// Values handed out by Get, All, Filter, Any and SortedValues are shared with
+// the store and with every other reader: they are read-only. A write goes
+// through Set, Update, UpdateOrDelete or Mutate. When V implements Cloner[V],
+// Update, UpdateOrDelete and Mutate give fn a clone, so a reader never sees a
+// value change under it.
 type Store[V any] struct {
 	mu    sync.RWMutex
 	items map[string]V
+	clone func(V) V // nil when V is not a Cloner
 }
 
-// New creates a new empty Store.
+// New creates a new empty Store. It checks once whether V implements
+// Cloner[V].
 func New[V any]() *Store[V] {
-	return &Store[V]{items: make(map[string]V)}
+	return &Store[V]{items: make(map[string]V), clone: clonerOf[V]()}
 }
 
-// Get retrieves a value by key. Returns the value and true if found.
+// clonerOf returns V's Clone as a function, or nil when V has none.
+func clonerOf[V any]() func(V) V {
+	var zero V
+	if _, ok := any(zero).(Cloner[V]); !ok {
+		return nil
+	}
+
+	return func(v V) V { return any(v).(Cloner[V]).Clone() } //nolint:forcetypeassert // checked above for V
+}
+
+// copyOf returns the value a writer may edit: a clone for a Cloner, else v.
+func copyOf[V any](clone func(V) V, v V) V {
+	if clone == nil {
+		return v
+	}
+
+	return clone(v)
+}
+
+// Get retrieves a value by key. Returns the value and true if found. The
+// value is shared and read-only.
 func (s *Store[V]) Get(key string) (V, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -81,7 +113,7 @@ func (s *Store[V]) Keys() []string {
 	return keys
 }
 
-// All returns a copy of all items in the store.
+// All returns a new map of all items. The values are shared and read-only.
 func (s *Store[V]) All() map[string]V {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -95,7 +127,8 @@ func (s *Store[V]) All() map[string]V {
 	return result
 }
 
-// Update atomically reads, modifies, and writes a value. Returns false if key not found.
+// Update atomically reads, modifies, and writes a value. fn gets a clone when
+// V is a Cloner. Returns false if key not found.
 func (s *Store[V]) Update(key string, fn func(V) V) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,14 +138,39 @@ func (s *Store[V]) Update(key string, fn func(V) V) bool {
 		return false
 	}
 
-	s.items[key] = fn(v)
+	s.items[key] = fn(copyOf(s.clone, v))
 
 	return true
 }
 
+// Mutate edits the value at key under the write lock: fn gets a pointer to a
+// copy (a clone when V is a Cloner), and the copy replaces the stored value
+// only when fn returns nil, so a failed edit keeps the old value. Readers
+// holding the old value never see the edit. found is false, and fn is not
+// called, when the key does not exist.
+func (s *Store[V]) Mutate(key string, fn func(*V) error) (found bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	v, ok := s.items[key]
+	if !ok {
+		return false, nil
+	}
+
+	c := copyOf(s.clone, v)
+	if err := fn(&c); err != nil {
+		return true, err
+	}
+
+	s.items[key] = c
+
+	return true, nil
+}
+
 // UpdateOrDelete atomically applies fn to the value at key under the store
 // lock, so the decision and the resulting mutation cannot be split by a
-// concurrent writer. fn returns the replacement value and a keep flag: when keep
+// concurrent writer. fn gets a clone when V is a Cloner. fn returns the
+// replacement value and a keep flag: when keep
 // is false the key is removed, otherwise the returned value is stored. Returns
 // false if the key does not exist (fn is not called). This is the compare-and-
 // act primitive for "delete this entry only if it still satisfies a predicate",
@@ -126,7 +184,7 @@ func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
 		return false
 	}
 
-	if nv, keep := fn(v); keep {
+	if nv, keep := fn(copyOf(s.clone, v)); keep {
 		s.items[key] = nv
 	} else {
 		delete(s.items, key)
@@ -136,7 +194,8 @@ func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
 }
 
 // Any reports whether pred holds for some item, without copying the store.
-// pred runs under the read lock and must not call back into the store.
+// pred runs under the read lock, must not call back into the store and must
+// not change the value it is given.
 func (s *Store[V]) Any(pred func(key string, value V) bool) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -172,7 +231,8 @@ func (s *Store[V]) Clear() {
 	s.items = make(map[string]V)
 }
 
-// Filter returns all values matching the predicate.
+// Filter returns all values matching the predicate. The values are shared
+// and read-only.
 func (s *Store[V]) Filter(fn func(key string, value V) bool) map[string]V {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -216,7 +276,8 @@ func (s *Store[V]) LoadSnapshot(data []byte) error {
 
 // SortedValues returns the values ordered by their keys. List endpoints
 // must iterate this instead of All(): map iteration order is random, and
-// real cloud APIs return deterministic list ordering.
+// real cloud APIs return deterministic list ordering. The values are shared
+// and read-only.
 func (s *Store[V]) SortedValues() []V {
 	s.mu.RLock()
 	keys := make([]string, 0, len(s.items))

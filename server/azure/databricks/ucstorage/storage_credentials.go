@@ -10,13 +10,13 @@ import (
 // azure identity blocks are preserved as raw JSON so any of the documented
 // shapes (managed identity / service principal) round-trips unchanged.
 type storageCredential struct {
-	name                  string
-	comment               string
-	readOnly              bool
-	azureManagedIdentity  json.RawMessage
-	azureServicePrincipal json.RawMessage
-	createdAt             int64
-	updatedAt             int64
+	Name                  string
+	Comment               string
+	ReadOnly              bool
+	AzureManagedIdentity  json.RawMessage `json:",omitempty"` // absent stays nil after a restore, not null
+	AzureServicePrincipal json.RawMessage `json:",omitempty"`
+	CreatedAt             int64
+	UpdatedAt             int64
 }
 
 type storageCredentialView struct {
@@ -54,16 +54,16 @@ type listStorageCredentialsResponse struct {
 
 func (c *storageCredential) view() storageCredentialView {
 	return storageCredentialView{
-		Name:                  c.name,
-		FullName:              c.name,
-		ID:                    "credential-" + c.name,
-		Comment:               c.comment,
-		ReadOnly:              c.readOnly,
-		AzureManagedIdentity:  c.azureManagedIdentity,
-		AzureServicePrincipal: c.azureServicePrincipal,
+		Name:                  c.Name,
+		FullName:              c.Name,
+		ID:                    "credential-" + c.Name,
+		Comment:               c.Comment,
+		ReadOnly:              c.ReadOnly,
+		AzureManagedIdentity:  c.AzureManagedIdentity,
+		AzureServicePrincipal: c.AzureServicePrincipal,
 		MetastoreID:           stubMetastoreID,
-		CreatedAt:             c.createdAt,
-		UpdatedAt:             c.updatedAt,
+		CreatedAt:             c.CreatedAt,
+		UpdatedAt:             c.UpdatedAt,
 	}
 }
 
@@ -121,13 +121,13 @@ func (h *Handler) createStorageCredential(w http.ResponseWriter, r *http.Request
 	}
 
 	c := &storageCredential{
-		name:                  in.Name,
-		comment:               in.Comment,
-		readOnly:              in.ReadOnly,
-		azureManagedIdentity:  in.AzureManagedIdentity,
-		azureServicePrincipal: in.AzureServicePrincipal,
-		createdAt:             now,
-		updatedAt:             now,
+		Name:                  in.Name,
+		Comment:               in.Comment,
+		ReadOnly:              in.ReadOnly,
+		AzureManagedIdentity:  in.AzureManagedIdentity,
+		AzureServicePrincipal: in.AzureServicePrincipal,
+		CreatedAt:             now,
+		UpdatedAt:             now,
 	}
 	h.credentials[in.Name] = c
 
@@ -165,33 +165,33 @@ func storageCredentialUpdateSpec(h *Handler) updateSpec[updateStorageCredentialR
 		kind:  "storage credential",
 		store: h.credentials,
 		apply: applyStorageCredentialUpdate,
-		setAt: func(c *storageCredential, t int64) { c.updatedAt = t },
+		setAt: func(c *storageCredential, t int64) { c.UpdatedAt = t },
 		view:  func(c *storageCredential) any { return c.view() },
 	}
 }
 
 func applyStorageCredentialUpdate(c *storageCredential, in *updateStorageCredentialRequest) string {
 	if in.Comment != "" {
-		c.comment = in.Comment
+		c.Comment = in.Comment
 	}
 
 	if in.ReadOnly != nil {
-		c.readOnly = *in.ReadOnly
+		c.ReadOnly = *in.ReadOnly
 	}
 
 	if len(in.AzureManagedIdentity) > 0 {
-		c.azureManagedIdentity = in.AzureManagedIdentity
+		c.AzureManagedIdentity = in.AzureManagedIdentity
 	}
 
 	if len(in.AzureServicePrincipal) > 0 {
-		c.azureServicePrincipal = in.AzureServicePrincipal
+		c.AzureServicePrincipal = in.AzureServicePrincipal
 	}
 
 	if in.NewName != "" {
-		c.name = in.NewName
+		c.Name = in.NewName
 	}
 
-	return c.name
+	return c.Name
 }
 
 func (h *Handler) deleteStorageCredential(w http.ResponseWriter, name string) {

@@ -185,7 +185,7 @@ type persistedOp struct {
 
 // ExportState captures the registry, oldest first, so a poll for an operation
 // issued before a snapshot still finds it after the restore.
-func (a *asyncOps) ExportState() (json.RawMessage, error) {
+func (a *asyncOps) ExportState(_ bool) (json.RawMessage, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 

@@ -214,8 +214,17 @@ provider "azurerm" {
 }
 ```
 
-`init → apply → plan(no-diff) → destroy` then runs unchanged. This was checked
-with `azurerm` v4 against `azurerm_resource_group` and `azurerm_storage_account`.
+`init → apply → plan(no-diff) → destroy` then runs unchanged.
+
+Two resources reach data-plane hosts instead of Resource Manager:
+
+- `azurerm_storage_account` reads blob, queue and file properties from
+  `<account>.<service>.core.windows.net`. Set
+  `features { storage { data_plane_available = false } }` so the provider reads
+  the account through Resource Manager only.
+- `azurerm_key_vault` waits until `https://<vault>.vault.azure.net/` answers.
+  Run an HTTPS proxy that sends every `CONNECT` to the Azure port, set
+  `HTTPS_PROXY` to it, and use a cert whose SANs include `*.vault.azure.net`.
 
 ### Azure CLI (`az login`)
 
@@ -246,23 +255,25 @@ separate directory first if you also use the CLI against real Azure, or run
 `az config unset core.instance_discovery` and `az cloud set -n AzureCloud` when
 you are done.
 
-> AWS is the most tested provider today and the only one with an automated
-> idempotency suite. The GCP block above works, and the Azure recipe was tested
-> by hand, but neither is covered by the suite yet. Fixtures for either are
-> welcome.
-
 ## What's verified
 
-The `contrib/terraform` suite checks `apply → plan(no-diff) → destroy` against a
-real Terraform binary. It currently covers:
+The `contrib/terraform` suite runs every fixture through apply, plan, an
+in-place update, import of every resource, snapshot and restore, a `--persist`
+restart, destroy and an import of each destroyed object, against a real
+OpenTofu binary and `cloudemu serve`. Every plan must report no changes. The
+Event Hubs, Filestore, Service Networking, Resource Explorer and Kubernetes
+fixtures skip snapshot and restart until their state survives them. The
+fixtures:
 
-- S3: `aws_s3_bucket`
-- DynamoDB: `aws_dynamodb_table` (`PAY_PER_REQUEST` and `PROVISIONED`)
-- IAM: `aws_iam_role`
-- Networking: `aws_vpc`, `aws_subnet`, `aws_security_group`,
-  `aws_route_table`, `aws_route_table_association`
-- The wrapper: the same flow through `cloudemu-tf` with only an empty
-  provider block
+- AWS: S3, DynamoDB, IAM, VPC networking, CloudWatch alarms and logs, KMS,
+  SNS, Secrets Manager, SSM, CodeArtifact, ECR, Resource Explorer, and the
+  `cloudemu-tf` wrapper with only an empty provider block
+- Azure: resource group, storage account, VNet and subnet, Service Bus,
+  Key Vault, Event Hubs, Azure Red Hat OpenShift
+- GCP: Cloud Storage, Pub/Sub, VPC network, subnet and firewall, Cloud SQL,
+  Filestore, Service Networking
+- Kubernetes: namespace, ConfigMap and deployment on an EKS cluster
+- OCI: compartment, VCN and subnet
 
 `contrib/terraform/README.md` lists the known limits (for example, which
 sub-resources are not persisted yet). To run the suite locally:

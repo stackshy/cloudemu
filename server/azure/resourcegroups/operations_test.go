@@ -47,7 +47,7 @@ func TestRecordedOutcomesSurviveExportImportAndUnknownPollIs404(t *testing.T) {
 	src.recordOp("s", "bad", operation{status: http.StatusOK, code: codeDeletionBlocked, message: "locked"})
 	src.recordOp("s", "good", operation{status: http.StatusOK})
 
-	raw, err := src.ExportState()
+	raw, err := src.ExportState(true)
 	if err != nil {
 		t.Fatal(err)
 	}

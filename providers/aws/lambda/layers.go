@@ -1,6 +1,7 @@
 package lambda
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -39,6 +40,14 @@ func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) 
 	ld.mu.Lock()
 	ver := ld.nextVer
 	ld.nextVer++
+
+	if len(cfg.Content) > 0 {
+		if ld.content == nil {
+			ld.content = make(map[int][]byte)
+		}
+
+		ld.content[ver] = bytes.Clone(cfg.Content)
+	}
 	ld.mu.Unlock()
 
 	hash := sha256.Sum256(cfg.Content)
@@ -127,9 +136,24 @@ func (m *Mock) DeleteLayerVersion(_ context.Context, name string, version int) e
 	// referenced again.
 	ld.mu.Lock()
 	delete(ld.permissions, version)
+	delete(ld.content, version)
 	ld.mu.Unlock()
 
 	return nil
+}
+
+// LayerVersionContent returns a copy of a published layer version's zip
+// bytes, or nil when the version is unknown or was published without content.
+func (m *Mock) LayerVersionContent(name string, version int) []byte {
+	ld, ok := m.layers.Get(name)
+	if !ok {
+		return nil
+	}
+
+	ld.mu.Lock()
+	defer ld.mu.Unlock()
+
+	return bytes.Clone(ld.content[version])
 }
 
 // ListLayers returns the latest version of each layer.

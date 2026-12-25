@@ -168,6 +168,25 @@ func waitDrained(t *testing.T, m *Mock) {
 	t.Fatal("deployments still draining")
 }
 
+// TestCloseEndsWaitingDrain: Close of the provider ends the removal that waits
+// for a running invocation, so no drain survives a reset, and the deployment
+// is not removed by the closed state.
+func TestCloseEndsWaitingDrain(t *testing.T) {
+	f := newDrainFixture(t)
+
+	updateCode(t, f.m, "v3")
+	f.advance()
+
+	promptly(t, "Close", f.m.Close)
+
+	f.finish(t)
+	time.Sleep(50 * time.Millisecond)
+
+	if keys := f.eng.keys(); !slices.Contains(keys, "real-fn") {
+		t.Fatalf("a closed provider removed the deployment: %v", keys)
+	}
+}
+
 // TestCodeUpdateDoesNotWaitForRunningInvocation: the update that retires a
 // deployment returns while an invocation still runs on it and leaves the
 // function free for the next operation; the deployment goes once the invocation

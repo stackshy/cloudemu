@@ -38,10 +38,10 @@ const minPathSegs = 4
 
 // object is a stored workspace entry.
 type object struct {
-	content    []byte
-	objectType string
-	language   string
-	objectID   int64
+	Content    []byte
+	ObjectType string
+	Language   string
+	ObjectID   int64
 }
 
 // Handler serves the Databricks workspace filesystem data-plane API.
@@ -56,7 +56,7 @@ type Handler struct {
 func New() *Handler {
 	h := &Handler{objects: make(map[string]*object)}
 	h.nextID++
-	h.objects["/"] = &object{objectType: objectDirectory, objectID: h.nextID}
+	h.objects["/"] = &object{ObjectType: objectDirectory, ObjectID: h.nextID}
 
 	return h
 }

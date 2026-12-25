@@ -83,7 +83,7 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tbl := &table{name: req.Name, catalogName: req.CatalogName, schemaName: req.SchemaName, comment: req.Comment}
+	tbl := &table{Name: req.Name, CatalogName: req.CatalogName, SchemaName: req.SchemaName, Comment: req.Comment}
 	h.tables[full] = tbl
 
 	writeJSON(w, tableToView(tbl))
@@ -142,11 +142,11 @@ func (h *Handler) deleteTable(w http.ResponseWriter, fullName string) {
 }
 
 func tableMatches(tbl *table, catalogName, schemaName string) bool {
-	if catalogName != "" && tbl.catalogName != catalogName {
+	if catalogName != "" && tbl.CatalogName != catalogName {
 		return false
 	}
 
-	if schemaName != "" && tbl.schemaName != schemaName {
+	if schemaName != "" && tbl.SchemaName != schemaName {
 		return false
 	}
 
@@ -155,10 +155,10 @@ func tableMatches(tbl *table, catalogName, schemaName string) bool {
 
 func tableToView(tbl *table) tableView {
 	return tableView{
-		Name:        tbl.name,
-		CatalogName: tbl.catalogName,
-		SchemaName:  tbl.schemaName,
-		FullName:    tbl.catalogName + "." + tbl.schemaName + "." + tbl.name,
-		Comment:     tbl.comment,
+		Name:        tbl.Name,
+		CatalogName: tbl.CatalogName,
+		SchemaName:  tbl.SchemaName,
+		FullName:    tbl.CatalogName + "." + tbl.SchemaName + "." + tbl.Name,
+		Comment:     tbl.Comment,
 	}
 }

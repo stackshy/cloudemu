@@ -17,6 +17,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -109,7 +110,7 @@ func TestCompatAzureClaimsAuthDisabled(t *testing.T) {
 	provider := cloudemu.NewAzure()
 	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM})
 
-	if err := listRoleDefinitions(context.Background(), sess, compat.FakeAzureCred()); err != nil {
+	if err := listRoleDefinitions(context.Background(), sess, sdkconfig.AzureCredential()); err != nil {
 		t.Fatalf("ARM call with auth disabled should succeed, got: %v", err)
 	}
 }

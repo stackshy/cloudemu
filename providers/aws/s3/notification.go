@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -18,9 +19,21 @@ func (m *Mock) PutBucketNotification(_ context.Context, bucket string, configs [
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	configs = slices.Clone(configs)
+
+	bkt.configMu.Lock()
 	bkt.notifications = configs
+	bkt.configMu.Unlock()
 
 	return nil
+}
+
+// notificationConfigs is a copy of the bucket's notification configuration.
+func (b *bucketMeta) notificationConfigs() []BucketNotification {
+	b.configMu.RLock()
+	defer b.configMu.RUnlock()
+
+	return slices.Clone(b.notifications)
 }
 
 // GetBucketNotification returns a bucket's event-notification configuration.
@@ -30,7 +43,7 @@ func (m *Mock) GetBucketNotification(_ context.Context, bucket string) ([]Bucket
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	return bkt.notifications, nil
+	return bkt.notificationConfigs(), nil
 }
 
 // objectEvent carries the object-level facts an S3 event record reports, so the
@@ -86,7 +99,10 @@ func (m *Mock) notifyObjectRemoved(ctx context.Context, bkt *bucketMeta, bucket,
 // (PutObject -> notify -> deliver -> InvokeExternal -> handler -> PutObject ->
 // ...), which the guard in InvokeExternal bounds.
 func (m *Mock) notify(ctx context.Context, bkt *bucketMeta, ev *objectEvent) {
-	if len(bkt.notifications) == 0 {
+	// A copy, so delivery runs outside the lock and a concurrent
+	// PutBucketNotification does not change the targets mid-loop.
+	configs := bkt.notificationConfigs()
+	if len(configs) == 0 {
 		return
 	}
 
@@ -94,8 +110,8 @@ func (m *Mock) notify(ctx context.Context, bkt *bucketMeta, ev *objectEvent) {
 	// notification records, matching real S3.
 	ev.sequencer = m.nextSequencer()
 
-	for i := range bkt.notifications {
-		n := &bkt.notifications[i]
+	for i := range configs {
+		n := &configs[i]
 		if !eventMatches(n.Events, ev.eventName) || !filterMatches(n.Filters, ev.key) {
 			continue
 		}

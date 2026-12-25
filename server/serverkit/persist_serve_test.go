@@ -1,31 +1,115 @@
 package serverkit
 
 import (
-	"context"
+	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/persist"
 )
 
-// TestRestoreStateIgnoresUnreadableFile covers the fail-open half: a corrupt or
-// missing snapshot must not wedge startup. restoreState warns and starts empty
-// rather than returning an error that aborts New.
-func TestRestoreStateIgnoresUnreadableFile(t *testing.T) {
-	dir := t.TempDir()
+// persistConfig is an AWS-only config that restores from and saves to path.
+func persistConfig(path string) *Config {
+	return &Config{
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Admin:     true,
+		Persist:   true,
+		StateFile: path,
+		Out:       io.Discard,
+	}
+}
 
-	corrupt := filepath.Join(dir, "snapshot.json")
-	if err := os.WriteFile(corrupt, []byte("{ not valid json"), 0o600); err != nil {
+// TestStartRefusesUnreadableStateFile: a state file serve cannot read stops
+// the start with an error naming it, and the file keeps its bytes. Starting
+// empty instead would save over the user's state at the next save.
+func TestStartRefusesUnreadableStateFile(t *testing.T) {
+	valid, err := json.Marshal(persist.Snapshot{SchemaVersion: persist.SchemaVersion, Meta: &persist.Meta{Name: "truncated"}})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := restoreState(context.Background(), corrupt, map[string]persist.Services{}, nil, nil); err != nil {
-		t.Fatalf("restoreState(corrupt) = %v, want nil (start empty)", err)
+	cases := []struct {
+		name    string
+		content []byte
+		mode    os.FileMode
+		dir     bool
+	}{
+		{name: "invalid JSON", content: []byte("{ not json"), mode: 0o600},
+		{name: "truncated", content: valid[:len(valid)/2], mode: 0o600},
+		{name: "schema 4", content: []byte(`{"schemaVersion": 4, "providers": {}}`), mode: 0o600},
+		{name: "a directory", dir: true},
+		{name: "mode 000", content: valid, mode: 0},
 	}
 
-	missing := filepath.Join(dir, "does-not-exist.json")
-	if err := restoreState(context.Background(), missing, map[string]persist.Services{}, nil, nil); err != nil {
-		t.Fatalf("restoreState(missing) = %v, want nil", err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.mode == 0 && !tc.dir && os.Geteuid() == 0 {
+				t.Skip("root reads a mode 000 file")
+			}
+
+			path := filepath.Join(t.TempDir(), "state.json")
+
+			write := func() error { return writeMode(path, tc.content, tc.mode) }
+			if tc.dir {
+				write = func() error { return os.Mkdir(path, 0o700) }
+			}
+
+			if err := write(); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := New(persistConfig(path)); err == nil ||
+				!strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "the file was not changed") {
+				t.Fatalf("New error = %v, want one naming %s and saying it was not changed", err, path)
+			}
+
+			if tc.dir {
+				if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+					t.Fatalf("the state directory changed: %v", err)
+				}
+
+				return
+			}
+
+			if err := os.Chmod(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, tc.content) {
+				t.Fatalf("the unreadable state file changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+// writeMode writes content to path and sets mode, whatever the umask.
+func writeMode(path string, content []byte, mode os.FileMode) error {
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		return err
+	}
+
+	return os.Chmod(path, mode)
+}
+
+// TestStartWithMissingOrEmptyStateFile: a first run (no file) and an empty
+// file start empty.
+func TestStartWithMissingOrEmptyStateFile(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.json")
+
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{filepath.Join(dir, "missing.json"), empty} {
+		if _, err := New(persistConfig(path)); err != nil {
+			t.Fatalf("New(%s) = %v, want an empty start", filepath.Base(path), err)
+		}
 	}
 }

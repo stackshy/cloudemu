@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -20,7 +21,7 @@ const seedAccount = "billingAccounts/012345-567890-ABCDEF"
 func newServer(t *testing.T) string {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudBilling: cloudemu.NewGCP().CloudBilling}))
 	t.Cleanup(ts.Close)
 
 	return ts.URL

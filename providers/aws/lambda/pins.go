@@ -56,14 +56,29 @@ func (p *deployPins) busy(key string) bool {
 	return p.count[key] > 0
 }
 
-// wait blocks until no invocation is running on key.
-func (p *deployPins) wait(key string) {
+// wait blocks until no invocation is running on key, and reports false when
+// ctx ends first.
+func (p *deployPins) wait(ctx context.Context, key string) bool {
+	stop := context.AfterFunc(ctx, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+
+		p.idle.Broadcast()
+	})
+	defer stop()
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	for p.count[key] > 0 {
+		if ctx.Err() != nil {
+			return false
+		}
+
 		p.idle.Wait()
 	}
+
+	return ctx.Err() == nil
 }
 
 // servesEngineKey reports whether an invocation of fd can still run under key:

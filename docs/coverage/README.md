@@ -45,8 +45,8 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cache` | [ElastiCache](./aws/elasticache.md) | [Cache](./azure/cache.md) | [Memorystore](./gcp/memorystore.md) | - | 17 |
 | `certificatemanager` | - | - | [CertificateManager](./gcp/certificatemanager.md) | - | 21 |
 | `chaosstudio` | - | [ChaosStudio](./azure/chaosstudio.md) | - | - | 8 |
-| `cloudasset` | - | - | [Cloudasset](./gcp/cloudasset.md) | - | 11 |
-| `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
+| `cloudasset` | - | - | [CloudAsset](./gcp/cloudasset.md) | - | 11 |
+| `cloudbilling` | - | - | [CloudBilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
@@ -149,7 +149,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `recoveryservices` | - | [RecoveryServices](./azure/recoveryservices.md) | - | - | 18 |
 | `redisenterprise` | - | [RedisEnterprise](./azure/redisenterprise.md) | - | - | 12 |
 | `relationaldb` | [Redshift](./aws/redshift.md) | [MySQLFlex](./azure/mysqlflex.md) | [AlloyDB](./gcp/alloydb.md) | - | 21 |
-| `resourceexplorer2` | [Resourceexplorer2](./aws/resourceexplorer2.md) | - | - | - | 17 |
+| `resourceexplorer2` | [ResourceExplorer](./aws/resourceexplorer.md) | - | - | - | 17 |
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
 | `resourcegroups` | - | [Resourcegroups](./azure/resourcegroups.md) | - | - | 7 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
@@ -163,7 +163,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 15 |
 | `serverless` | [Lambda](./aws/lambda.md) | [Functions](./azure/functions.md) | [CloudFunctions](./gcp/cloudfunctions.md) | - | 27 |
 | `servicedirectory` | - | - | [ServiceDirectory](./gcp/servicedirectory.md) | - | 15 |
-| `servicenetworking` | - | - | [Servicenetworking](./gcp/servicenetworking.md) | - | 3 |
+| `servicenetworking` | - | - | [ServiceNetworking](./gcp/servicenetworking.md) | - | 3 |
 | `servicequotas` | [ServiceQuotas](./aws/servicequotas.md) | - | - | - | 6 |
 | `sesv2` | [SESV2](./aws/sesv2.md) | - | - | - | 113 |
 | `sfn` | [SFN](./aws/sfn.md) | - | - | - | 37 |

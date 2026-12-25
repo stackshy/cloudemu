@@ -1,555 +1,548 @@
 package ec2
 
 import (
-	"context"
-	"sort"
-	"sync"
+	"encoding/xml"
+	"net/http"
+	"strconv"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/cost"
+	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
-// Reserved Instance lifecycle states (a subset of the ReservedInstanceState
-// enum). State is never frozen at purchase time. It is derived from the clock
-// on every read (effectiveState): queued before start, active in [start, end),
-// retired at or after end. A source RI retired by a modification is terminally
-// retired and short-circuits the time rule.
-const (
-	riStateActive  = "active"
-	riStateQueued  = "queued"
-	riStateRetired = "retired"
-)
-
-// Reserved Instance scope (Scope enum): whether the reservation applies across a
-// Region or is pinned to a single Availability Zone.
-const (
-	scopeRegion = "Region"
-	scopeAZ     = "Availability Zone"
-)
-
-// Offering classes (OfferingClassType enum).
-const (
-	offeringClassStandard    = "standard"
-	offeringClassConvertible = "convertible"
-)
-
-// Offering types (OfferingTypeValues enum): the modern payment-option-named
-// offering types.
-const (
-	offeringTypeAllUpfront     = "All Upfront"
-	offeringTypePartialUpfront = "Partial Upfront"
-	offeringTypeNoUpfront      = "No Upfront"
-)
-
-// Term durations in seconds: a one-year and a three-year commitment.
-const (
-	riTermOneYear   = int64(365 * 24 * 60 * 60)
-	riTermThreeYear = 3 * riTermOneYear
-)
-
-// riCurrencyUSD is the only currency the seeded catalog prices in (ISO 4217).
-const riCurrencyUSD = "USD"
+// timeLayout is the RFC3339 layout EC2 uses for reservation timestamps.
+const timeLayout = time.RFC3339
 
 // recurringFrequencyHourly is the RecurringCharge frequency for a per-hour charge.
 const recurringFrequencyHourly = "Hourly"
 
-// Default RIProductDescription values the seeded catalog quotes.
+// Reserved Instance describe filter names. filterAvailabilityZone (volume.go)
+// and filterState (networking_common.go) are shared with the other EC2 handlers.
 const (
-	productLinuxUNIX = "Linux/UNIX"
-	productWindows   = "Windows"
+	riFilterProductDescription = "product-description"
+	riFilterInstanceType       = "instance-type"
+	riFilterScope              = "scope"
+	riFilterInstanceTenancy    = "instance-tenancy"
+	riFilterDuration           = "duration"
+	riFilterOfferingClass      = "offering-class"
+	riFilterOfferingType       = "offering-type"
+	riFilterMarketplace        = "marketplace"
+	riFilterClientToken        = "client-token"
 )
 
-// defaultRIRegion tags reservations and Commitment scope when the handler is
-// constructed without an explicit region.
-const defaultRIRegion = "us-east-1"
-
-// reservedInstance is one purchased Reserved Instance. State lives only in the
-// wire server (no portable driver represents RIs; it is a billing instrument,
-// not a compute resource), so the EC2 handler owns this shape directly, just
-// as the Savings Plans handler owns its plan shape.
-type reservedInstance struct {
-	id                 string
-	offeringID         string
-	instanceType       string
-	availabilityZone   string
-	scope              string
-	duration           int64
-	start              time.Time
-	end                time.Time
-	fixedPrice         float64
-	usagePrice         float64
-	recurringHourly    float64
-	instanceCount      int32
-	productDescription string
-	instanceTenancy    string
-	offeringClass      string
-	offeringType       string
-	currencyCode       string
-	tags               map[string]string
-	// retired marks a source RI that a ModifyReservedInstances request replaced.
-	// It is terminal and sticky, short-circuiting the clock-derived state so a
-	// modified reservation never reports active again.
-	retired bool
-}
-
-// effectiveState resolves an RI's current state from now rather than a value
-// frozen at purchase: queued until start, active in [start, end), retired at or
-// after end. A reservation retired by a modification stays retired regardless of
-// the clock.
-func (ri *reservedInstance) effectiveState(now time.Time) string {
-	if ri.retired {
-		return riStateRetired
+// routeReservedInstances dispatches the Reserved Instance billing actions. It is
+// additive: it claims only RI actions and returns false for everything else, so
+// the rest of the EC2 handler is unaffected. A handler built without the
+// region's Reserved Instance state claims none of them.
+func (h *Handler) routeReservedInstances(w http.ResponseWriter, r *http.Request, action string) bool {
+	if h.ri == nil {
+		return false
 	}
 
-	switch {
-	case now.Before(ri.start):
-		return riStateQueued
-	case now.Before(ri.end):
-		return riStateActive
+	switch action {
+	case "DescribeReservedInstancesOfferings":
+		h.describeReservedInstancesOfferings(w, r)
+	case "PurchaseReservedInstancesOffering":
+		h.purchaseReservedInstancesOffering(w, r)
+	case "DescribeReservedInstances":
+		h.describeReservedInstances(w, r)
+	case "ModifyReservedInstances":
+		h.modifyReservedInstances(w, r)
+	case "DescribeReservedInstancesModifications":
+		h.describeReservedInstancesModifications(w, r)
 	default:
-		return riStateRetired
-	}
-}
-
-// riOffering is one entry in the seeded DescribeReservedInstancesOfferings
-// catalog. A PurchaseReservedInstancesOffering request names an offering by id;
-// the purchased reservation inherits the offering's terms.
-type riOffering struct {
-	id                 string
-	instanceType       string
-	availabilityZone   string
-	scope              string
-	duration           int64
-	fixedPrice         float64
-	usagePrice         float64
-	recurringHourly    float64
-	productDescription string
-	instanceTenancy    string
-	offeringClass      string
-	offeringType       string
-	marketplace        bool
-	// pricingTiers are the volume-discount PricingDetail rows (count, price).
-	pricingTiers []pricingTier
-}
-
-// pricingTier is one PricingDetail row: the number of reservations available at
-// the given per-instance price.
-type pricingTier struct {
-	count int32
-	price float64
-}
-
-// riModification is one recorded ModifyReservedInstances request. The emulator
-// settles instantly, so a recorded modification lands "fulfilled" immediately and
-// no request lingers in "processing".
-type riModification struct {
-	id            string
-	clientToken   string
-	status        string
-	createDate    time.Time
-	updateDate    time.Time
-	effectiveDate time.Time
-	sourceIDs     []string
-	results       []modificationResult
-}
-
-// modificationResult links a target configuration to the RI created to satisfy
-// it. reservedInstancesID is populated because the emulator fulfills instantly.
-type modificationResult struct {
-	reservedInstancesID string
-	availabilityZone    string
-	instanceCount       int32
-	instanceType        string
-	platform            string
-	scope               string
-}
-
-// riStore is the in-memory backing state for the EC2 handler's Reserved Instance
-// surface. The purchased set and modification log are memstore.Stores; the
-// offering catalog is static (seeded at construction). It is wire-server state
-// (like the Savings Plans store), not a provider mock, so it needs no persist
-// Snapshottable wiring.
-type riStore struct {
-	mu     sync.Mutex
-	clock  config.Clock
-	region string
-
-	instances     *memstore.Store[*reservedInstance]
-	modifications *memstore.Store[*riModification]
-	offerings     []riOffering
-	byModToken    map[string]string // clientToken -> modificationId, for idempotency
-}
-
-// newRIStore returns a Reserved Instance store with the offering catalog seeded.
-// A nil clock falls back to the real clock so deterministic tests inject a
-// FakeClock; an empty region falls back to defaultRIRegion.
-func newRIStore(region string, clock config.Clock) *riStore {
-	if clock == nil {
-		clock = config.RealClock{}
+		return false
 	}
 
-	if region == "" {
-		region = defaultRIRegion
-	}
-
-	return &riStore{
-		clock:         clock,
-		region:        region,
-		instances:     memstore.New[*reservedInstance](),
-		modifications: memstore.New[*riModification](),
-		offerings:     seedRIOfferings(region),
-		byModToken:    map[string]string{},
-	}
+	return true
 }
 
-// seedRIOfferings returns a representative Reserved Instance offering catalog
-// spanning the standard/convertible offering classes, both term lengths, all
-// three payment (offering) types, Region and AZ scopes, and the Linux/UNIX and
-// Windows product descriptions.
-func seedRIOfferings(region string) []riOffering {
-	az := region + "a"
-
-	return []riOffering{
-		{
-			id: "649fd0c8-1yr-std-noupfront", instanceType: "t3.medium", scope: scopeRegion,
-			duration: riTermOneYear, recurringHourly: 0.0308,
-			productDescription: productLinuxUNIX, instanceTenancy: tenancyDefault,
-			offeringClass: offeringClassStandard, offeringType: offeringTypeNoUpfront,
-			pricingTiers: []pricingTier{{count: 10, price: 0}},
-		},
-		{
-			id: "438012d3-3yr-std-allupfront", instanceType: "m5.large", scope: scopeRegion,
-			duration: riTermThreeYear, fixedPrice: 1200,
-			productDescription: productLinuxUNIX, instanceTenancy: tenancyDefault,
-			offeringClass: offeringClassStandard, offeringType: offeringTypeAllUpfront,
-			pricingTiers: []pricingTier{{count: 10, price: 1200}, {count: 40, price: 1150}},
-		},
-		{
-			id: "7c3e91a0-1yr-conv-partial", instanceType: "m5.large", availabilityZone: az, scope: scopeAZ,
-			duration: riTermOneYear, fixedPrice: 480, recurringHourly: 0.028,
-			productDescription: productLinuxUNIX, instanceTenancy: tenancyDefault,
-			offeringClass: offeringClassConvertible, offeringType: offeringTypePartialUpfront,
-			pricingTiers: []pricingTier{{count: 10, price: 480}},
-		},
-		{
-			id: "b19a44f5-1yr-std-noupfront-win", instanceType: "c5.xlarge", scope: scopeRegion,
-			duration: riTermOneYear, usagePrice: 0.10, recurringHourly: 0.121,
-			productDescription: productWindows, instanceTenancy: tenancyDefault,
-			offeringClass: offeringClassStandard, offeringType: offeringTypeNoUpfront,
-			pricingTiers: []pricingTier{{count: 10, price: 0}},
-		},
-	}
+// riFilter is the parsed DescribeReservedInstances predicate: an explicit id set
+// plus attribute filters. A reservation matches when it satisfies every
+// populated dimension (AND across dimensions, OR within a value list).
+type riFilter struct {
+	ids   []string
+	attrs []awsquery.Filter
 }
 
-// findOffering returns the seeded offering with the given id.
-func (s *riStore) findOffering(id string) (*riOffering, bool) {
-	for i := range s.offerings {
-		if s.offerings[i].id == id {
-			return &s.offerings[i], true
+// matches reports whether ri satisfies the filter. state is the reservation's
+// clock-derived effective state (passed in rather than read from a stored field)
+// so the state filter matches the live lifecycle.
+func (f riFilter) matches(ri *ec2prov.ReservedInstance, state string) bool {
+	if len(f.ids) > 0 && !containsString(f.ids, ri.ID) {
+		return false
+	}
+
+	for _, attr := range f.attrs {
+		if !riAttrMatches(ri, state, attr) {
+			return false
 		}
 	}
 
-	return nil, false
+	return true
 }
 
-// purchaseInput is the decoded PurchaseReservedInstancesOffering request.
-type purchaseInput struct {
-	offeringID    string
-	instanceCount int32
-	limitPrice    *float64
-	purchaseTime  time.Time
+// riAttrMatches reports whether ri satisfies one attribute filter. An unknown
+// filter name is tolerated (matches), mirroring the permissive real API.
+func riAttrMatches(ri *ec2prov.ReservedInstance, state string, attr awsquery.Filter) bool {
+	var got string
+
+	switch attr.Name {
+	case filterAvailabilityZone:
+		got = ri.AvailabilityZone
+	case riFilterDuration:
+		got = strconv.FormatInt(ri.Duration, 10)
+	case riFilterProductDescription:
+		got = ri.ProductDescription
+	case filterState:
+		got = state
+	case riFilterInstanceType:
+		got = ri.InstanceType
+	case riFilterScope:
+		got = ri.Scope
+	case riFilterInstanceTenancy:
+		got = ri.InstanceTenancy
+	case riFilterOfferingClass:
+		got = ri.OfferingClass
+	case riFilterOfferingType:
+		got = ri.OfferingType
+	default:
+		return true
+	}
+
+	return containsString(attr.Values, got)
 }
 
-// purchase buys a Reserved Instance against a seeded offering. A future
-// purchaseTime queues the reservation (state queued, effective from that time);
-// otherwise it is immediately active. A LimitPrice below the offering's total
-// fixed price is rejected (marketplace price protection), matching the real API.
-func (s *riStore) purchase(in *purchaseInput) (string, error) {
-	off, ok := s.findOffering(in.offeringID)
-	if !ok {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "reserved instances offering not found: %s", in.offeringID)
-	}
+// --- DescribeReservedInstancesOfferings -----------------------------------
 
-	count := in.instanceCount
-	if count < 1 {
-		count = 1
-	}
+func (h *Handler) describeReservedInstancesOfferings(w http.ResponseWriter, r *http.Request) {
+	offeringIDs := awsquery.ListStrings(r.Form, "ReservedInstancesOfferingId")
+	instanceType := r.Form.Get("InstanceType")
+	offeringClass := r.Form.Get("OfferingClass")
+	offeringType := r.Form.Get("OfferingType")
+	filters := awsquery.Filters(r.Form)
 
-	if in.limitPrice != nil && off.fixedPrice*float64(count) > *in.limitPrice {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
-			"total price exceeds LimitPrice %.2f", *in.limitPrice)
-	}
+	offerings := h.ri.Offerings()
+	out := make([]riOfferingXML, 0, len(offerings))
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	for i := range offerings {
+		o := &offerings[i]
 
-	now := s.clock.Now().UTC()
-	start := now
-
-	if in.purchaseTime.After(now) {
-		start = in.purchaseTime.UTC()
-	}
-
-	id := idgen.UUID()
-	s.instances.Set(id, &reservedInstance{
-		id:                 id,
-		offeringID:         off.id,
-		instanceType:       off.instanceType,
-		availabilityZone:   off.availabilityZone,
-		scope:              off.scope,
-		duration:           off.duration,
-		start:              start,
-		end:                start.Add(time.Duration(off.duration) * time.Second),
-		fixedPrice:         off.fixedPrice,
-		usagePrice:         off.usagePrice,
-		recurringHourly:    off.recurringHourly,
-		instanceCount:      count,
-		productDescription: off.productDescription,
-		instanceTenancy:    off.instanceTenancy,
-		offeringClass:      off.offeringClass,
-		offeringType:       off.offeringType,
-		currencyCode:       riCurrencyUSD,
-	})
-
-	return id, nil
-}
-
-// describe returns the reservations matching f, in ascending id order for
-// deterministic output. Each returned reservation is a copy carrying its
-// clock-derived effective state resolved at now, so a describe reflects
-// lifecycle transitions without mutating stored state.
-func (s *riStore) describe(f riFilter, now time.Time) []*reservedInstance {
-	all := s.instances.All()
-	out := make([]*reservedInstance, 0, len(all))
-
-	for _, ri := range all {
-		if !f.matches(ri, ri.effectiveState(now)) {
+		if len(offeringIDs) > 0 && !containsString(offeringIDs, o.ID) {
 			continue
 		}
 
-		view := *ri
-		out = append(out, &view)
+		if !offeringMatches(o, instanceType, offeringClass, offeringType, filters) {
+			continue
+		}
+
+		out = append(out, toRIOfferingXML(o))
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+	awsquery.WriteXMLResponse(w, describeRIOfferingsResponse{
+		Xmlns:     awsquery.Namespace,
+		RequestID: awsquery.RequestID,
+		Offerings: out,
+	})
+}
+
+// offeringMatches applies the DescribeReservedInstancesOfferings scalar
+// parameters and Filter.N predicates to one offering.
+func offeringMatches(
+	o *ec2prov.RIOffering, instanceType, offeringClass, offeringType string, filters []awsquery.Filter,
+) bool {
+	if instanceType != "" && o.InstanceType != instanceType {
+		return false
+	}
+
+	if offeringClass != "" && o.OfferingClass != offeringClass {
+		return false
+	}
+
+	if offeringType != "" && o.OfferingType != offeringType {
+		return false
+	}
+
+	for _, filter := range filters {
+		if !offeringAttrMatches(o, filter) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func offeringAttrMatches(o *ec2prov.RIOffering, filter awsquery.Filter) bool {
+	var got string
+
+	switch filter.Name {
+	case riFilterInstanceType:
+		got = o.InstanceType
+	case riFilterProductDescription:
+		got = o.ProductDescription
+	case filterAvailabilityZone:
+		got = o.AvailabilityZone
+	case riFilterScope:
+		got = o.Scope
+	case riFilterMarketplace:
+		got = strconv.FormatBool(o.Marketplace)
+	default:
+		return true
+	}
+
+	return containsString(filter.Values, got)
+}
+
+// --- PurchaseReservedInstancesOffering ------------------------------------
+
+func (h *Handler) purchaseReservedInstancesOffering(w http.ResponseWriter, r *http.Request) {
+	in := &ec2prov.RIPurchaseInput{
+		OfferingID:    r.Form.Get("ReservedInstancesOfferingId"),
+		InstanceCount: parseInt32(r.Form.Get("InstanceCount")),
+	}
+
+	if raw := r.Form.Get("LimitPrice.Amount"); raw != "" {
+		if amt, err := strconv.ParseFloat(raw, 64); err == nil {
+			in.LimitPrice = &amt
+		}
+	}
+
+	if raw := r.Form.Get("PurchaseTime"); raw != "" {
+		if t, err := time.Parse(timeLayout, raw); err == nil {
+			in.PurchaseTime = t
+		}
+	}
+
+	id, err := h.ri.Purchase(in)
+	if err != nil {
+		writeRIErr(w, err)
+
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, purchaseRIResponse{
+		Xmlns:               awsquery.Namespace,
+		RequestID:           awsquery.RequestID,
+		ReservedInstancesID: id,
+	})
+}
+
+// --- DescribeReservedInstances --------------------------------------------
+
+func (h *Handler) describeReservedInstances(w http.ResponseWriter, r *http.Request) {
+	f := riFilter{
+		ids:   awsquery.ListStrings(r.Form, "ReservedInstancesId"),
+		attrs: withScalarFilters(awsquery.Filters(r.Form), r.Form.Get("OfferingClass"), r.Form.Get("OfferingType")),
+	}
+
+	reservations, now := h.ri.List()
+
+	out := make([]reservedInstanceXML, 0, len(reservations))
+
+	for _, ri := range reservations {
+		state := ri.EffectiveState(now)
+		if f.matches(ri, state) {
+			out = append(out, toReservedInstanceXML(ri, state))
+		}
+	}
+
+	awsquery.WriteXMLResponse(w, describeRIResponse{
+		Xmlns:             awsquery.Namespace,
+		RequestID:         awsquery.RequestID,
+		ReservedInstances: out,
+	})
+}
+
+// withScalarFilters folds the OfferingClass/OfferingType scalar parameters into
+// the Filter.N set as offering-class/offering-type predicates when supplied, so
+// they filter through the one attribute-matching path.
+func withScalarFilters(filters []awsquery.Filter, offeringClass, offeringType string) []awsquery.Filter {
+	if offeringClass != "" {
+		filters = append(filters, awsquery.Filter{Name: riFilterOfferingClass, Values: []string{offeringClass}})
+	}
+
+	if offeringType != "" {
+		filters = append(filters, awsquery.Filter{Name: riFilterOfferingType, Values: []string{offeringType}})
+	}
+
+	return filters
+}
+
+// --- ModifyReservedInstances ----------------------------------------------
+
+func (h *Handler) modifyReservedInstances(w http.ResponseWriter, r *http.Request) {
+	in := &ec2prov.RIModifyInput{
+		ClientToken: r.Form.Get("ClientToken"),
+		ReservedIDs: awsquery.ListStrings(r.Form, "ReservedInstancesId"),
+	}
+
+	for _, idx := range awsquery.CollectIndices(r.Form, "ReservedInstancesConfigurationSetItemType") {
+		in.TargetConfigs = append(in.TargetConfigs, parseTargetConfig(r, idx))
+	}
+
+	id, err := h.ri.Modify(in)
+	if err != nil {
+		writeRIErr(w, err)
+
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyRIResponse{
+		Xmlns:                           awsquery.Namespace,
+		RequestID:                       awsquery.RequestID,
+		ReservedInstancesModificationID: id,
+	})
+}
+
+// parseTargetConfig reads one ReservedInstancesConfigurationSetItemType.N group.
+func parseTargetConfig(r *http.Request, idx int) ec2prov.RITargetConfig {
+	base := "ReservedInstancesConfigurationSetItemType." + strconv.Itoa(idx)
+
+	return ec2prov.RITargetConfig{
+		AvailabilityZone: r.Form.Get(base + ".AvailabilityZone"),
+		InstanceType:     r.Form.Get(base + ".InstanceType"),
+		Platform:         r.Form.Get(base + ".Platform"),
+		Scope:            r.Form.Get(base + ".Scope"),
+		InstanceCount:    parseInt32(r.Form.Get(base + ".InstanceCount")),
+	}
+}
+
+// parseInt32 parses a decimal string to int32, returning 0 on any parse error
+// or out-of-range value (the caller treats 0 as "unset").
+func parseInt32(s string) int32 {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		return 0
+	}
+
+	return int32(n)
+}
+
+// --- DescribeReservedInstancesModifications --------------------------------
+
+func (h *Handler) describeReservedInstancesModifications(w http.ResponseWriter, r *http.Request) {
+	ids := awsquery.ListStrings(r.Form, "ReservedInstancesModificationId")
+	clientTokens := filterValues(awsquery.Filters(r.Form), riFilterClientToken)
+
+	mods := h.ri.Modifications(ids, clientTokens)
+
+	out := make([]riModificationXML, 0, len(mods))
+	for _, m := range mods {
+		out = append(out, toRIModificationXML(m))
+	}
+
+	awsquery.WriteXMLResponse(w, describeRIModificationsResponse{
+		Xmlns:         awsquery.Namespace,
+		RequestID:     awsquery.RequestID,
+		Modifications: out,
+	})
+}
+
+// filterValues returns the values of the named filter across the filter set.
+func filterValues(filters []awsquery.Filter, name string) []string {
+	var out []string
+
+	for _, f := range filters {
+		if f.Name == name {
+			out = append(out, f.Values...)
+		}
+	}
 
 	return out
 }
 
-// modifyInput is the decoded ModifyReservedInstances request.
-type modifyInput struct {
-	clientToken   string
-	reservedIDs   []string
-	targetConfigs []targetConfig
+// writeRIErr maps a store/validation error to the closest EC2 RI error code.
+func writeRIErr(w http.ResponseWriter, err error) {
+	writeErrWithNotFound(w, err, "InvalidReservedInstancesId.NotFound", "IncorrectReservedInstancesState")
 }
 
-// targetConfig is one requested ReservedInstancesConfiguration target.
-type targetConfig struct {
-	availabilityZone string
-	instanceCount    int32
-	instanceType     string
-	platform         string
-	scope            string
+// --- XML shapes ------------------------------------------------------------
+
+type recurringChargeXML struct {
+	Amount    float64 `xml:"amount"`
+	Frequency string  `xml:"frequency"`
 }
 
-// modify records a ModifyReservedInstances request and settles it instantly:
-// each target configuration mints a new active reservation (inheriting the
-// source terms, with the AZ/count/type/platform/scope overrides applied) and the
-// source reservations are terminally retired. The net hourly commitment is
-// preserved: the new reservations replace the retired sources in the
-// Commitments feed. A repeated clientToken is idempotent.
-func (s *riStore) modify(in *modifyInput) (string, error) {
-	if len(in.reservedIDs) == 0 || len(in.targetConfigs) == 0 {
-		return "", cerrors.New(cerrors.InvalidArgument,
-			"ModifyReservedInstances requires reserved instance ids and target configurations")
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if in.clientToken != "" {
-		if id, seen := s.byModToken[in.clientToken]; seen {
-			return id, nil
-		}
-	}
-
-	now := s.clock.Now().UTC()
-	sources := make([]*reservedInstance, 0, len(in.reservedIDs))
-
-	for _, id := range in.reservedIDs {
-		ri, ok := s.instances.Get(id)
-		if !ok {
-			return "", cerrors.Newf(cerrors.NotFound, "reserved instance not found: %s", id)
-		}
-
-		if state := ri.effectiveState(now); state != riStateActive {
-			return "", cerrors.Newf(cerrors.FailedPrecondition,
-				"reserved instance %s is %s, only active reservations can be modified", id, state)
-		}
-
-		sources = append(sources, ri)
-	}
-
-	return s.applyModification(in, sources, now), nil
+type pricingDetailXML struct {
+	Count int32   `xml:"count"`
+	Price float64 `xml:"price"`
 }
 
-// applyModification mints the target reservations, retires the sources and
-// records the (instantly fulfilled) modification. The caller holds s.mu.
-func (s *riStore) applyModification(in *modifyInput, sources []*reservedInstance, now time.Time) string {
-	tmpl := sources[0]
-	results := make([]modificationResult, 0, len(in.targetConfigs))
-
-	for _, tc := range in.targetConfigs {
-		newRI := reservationFromTarget(tmpl, tc, now)
-		s.instances.Set(newRI.id, newRI)
-
-		results = append(results, modificationResult{
-			reservedInstancesID: newRI.id,
-			availabilityZone:    newRI.availabilityZone,
-			instanceCount:       newRI.instanceCount,
-			instanceType:        newRI.instanceType,
-			platform:            newRI.productDescription,
-			scope:               newRI.scope,
-		})
-	}
-
-	sourceIDs := make([]string, len(sources))
-
-	for i, src := range sources {
-		src.retired = true
-		s.instances.Set(src.id, src)
-		sourceIDs[i] = src.id
-	}
-
-	modID := idgen.UUID()
-	s.modifications.Set(modID, &riModification{
-		id:            modID,
-		clientToken:   in.clientToken,
-		status:        "fulfilled",
-		createDate:    now,
-		updateDate:    now,
-		effectiveDate: now,
-		sourceIDs:     sourceIDs,
-		results:       results,
-	})
-
-	if in.clientToken != "" {
-		s.byModToken[in.clientToken] = modID
-	}
-
-	return modID
+type riOfferingXML struct {
+	ReservedInstancesOfferingID string               `xml:"reservedInstancesOfferingId"`
+	InstanceType                string               `xml:"instanceType"`
+	AvailabilityZone            string               `xml:"availabilityZone,omitempty"`
+	Duration                    int64                `xml:"duration"`
+	FixedPrice                  float64              `xml:"fixedPrice"`
+	UsagePrice                  float64              `xml:"usagePrice"`
+	ProductDescription          string               `xml:"productDescription"`
+	InstanceTenancy             string               `xml:"instanceTenancy"`
+	CurrencyCode                string               `xml:"currencyCode"`
+	OfferingType                string               `xml:"offeringType"`
+	OfferingClass               string               `xml:"offeringClass"`
+	Scope                       string               `xml:"scope"`
+	Marketplace                 bool                 `xml:"marketplace"`
+	RecurringCharges            []recurringChargeXML `xml:"recurringCharges>item,omitempty"`
+	PricingDetails              []pricingDetailXML   `xml:"pricingDetailsSet>item,omitempty"`
 }
 
-// reservationFromTarget mints a new active reservation from a source template
-// with a target configuration's overrides applied. The new reservation keeps the
-// source's remaining term (same end), so the modification neither extends nor
-// shortens the commitment.
-func reservationFromTarget(tmpl *reservedInstance, tc targetConfig, now time.Time) *reservedInstance {
-	newRI := *tmpl
-	newRI.id = idgen.UUID()
-	newRI.retired = false
-	newRI.start = now
-	newRI.tags = nil
-
-	if tc.availabilityZone != "" {
-		newRI.availabilityZone = tc.availabilityZone
-	}
-
-	if tc.instanceCount > 0 {
-		newRI.instanceCount = tc.instanceCount
-	}
-
-	if tc.instanceType != "" {
-		newRI.instanceType = tc.instanceType
-	}
-
-	if tc.platform != "" {
-		newRI.productDescription = tc.platform
-	}
-
-	if tc.scope != "" {
-		newRI.scope = tc.scope
-	}
-
-	return &newRI
+type describeRIOfferingsResponse struct {
+	XMLName   xml.Name        `xml:"DescribeReservedInstancesOfferingsResponse"`
+	Xmlns     string          `xml:"xmlns,attr"`
+	RequestID string          `xml:"requestId"`
+	Offerings []riOfferingXML `xml:"reservedInstancesOfferingsSet>item"`
 }
 
-// describeModifications returns the recorded modifications matching the id and
-// client-token filters, in ascending id order.
-func (s *riStore) describeModifications(ids, clientTokens []string) []*riModification {
-	idSet := toStringSet(ids)
-	tokenSet := toStringSet(clientTokens)
+type purchaseRIResponse struct {
+	XMLName             xml.Name `xml:"PurchaseReservedInstancesOfferingResponse"`
+	Xmlns               string   `xml:"xmlns,attr"`
+	RequestID           string   `xml:"requestId"`
+	ReservedInstancesID string   `xml:"reservedInstancesId"`
+}
 
-	all := s.modifications.All()
-	out := make([]*riModification, 0, len(all))
+type reservedInstanceXML struct {
+	ReservedInstancesID string               `xml:"reservedInstancesId"`
+	InstanceType        string               `xml:"instanceType"`
+	AvailabilityZone    string               `xml:"availabilityZone,omitempty"`
+	Start               string               `xml:"start"`
+	End                 string               `xml:"end"`
+	Duration            int64                `xml:"duration"`
+	UsagePrice          float64              `xml:"usagePrice"`
+	FixedPrice          float64              `xml:"fixedPrice"`
+	InstanceCount       int32                `xml:"instanceCount"`
+	ProductDescription  string               `xml:"productDescription"`
+	State               string               `xml:"state"`
+	InstanceTenancy     string               `xml:"instanceTenancy"`
+	CurrencyCode        string               `xml:"currencyCode"`
+	OfferingType        string               `xml:"offeringType"`
+	OfferingClass       string               `xml:"offeringClass"`
+	Scope               string               `xml:"scope"`
+	RecurringCharges    []recurringChargeXML `xml:"recurringCharges>item,omitempty"`
+	Tags                []tagItem            `xml:"tagSet>item,omitempty"`
+}
 
-	for _, m := range all {
-		if len(idSet) > 0 {
-			if _, ok := idSet[m.id]; !ok {
-				continue
-			}
-		}
+type describeRIResponse struct {
+	XMLName           xml.Name              `xml:"DescribeReservedInstancesResponse"`
+	Xmlns             string                `xml:"xmlns,attr"`
+	RequestID         string                `xml:"requestId"`
+	ReservedInstances []reservedInstanceXML `xml:"reservedInstancesSet>item"`
+}
 
-		if len(tokenSet) > 0 {
-			if _, ok := tokenSet[m.clientToken]; !ok {
-				continue
-			}
-		}
+type modifyRIResponse struct {
+	XMLName                         xml.Name `xml:"ModifyReservedInstancesResponse"`
+	Xmlns                           string   `xml:"xmlns,attr"`
+	RequestID                       string   `xml:"requestId"`
+	ReservedInstancesModificationID string   `xml:"reservedInstancesModificationId"`
+}
 
-		out = append(out, m)
+type modificationResultXML struct {
+	ReservedInstancesID string `xml:"reservedInstancesId,omitempty"`
+	AvailabilityZone    string `xml:"targetConfiguration>availabilityZone,omitempty"`
+	InstanceCount       int32  `xml:"targetConfiguration>instanceCount"`
+	InstanceType        string `xml:"targetConfiguration>instanceType,omitempty"`
+	Platform            string `xml:"targetConfiguration>platform,omitempty"`
+	Scope               string `xml:"targetConfiguration>scope,omitempty"`
+}
+
+type riModificationXML struct {
+	ReservedInstancesModificationID string                  `xml:"reservedInstancesModificationId"`
+	ClientToken                     string                  `xml:"clientToken,omitempty"`
+	Status                          string                  `xml:"status"`
+	CreateDate                      string                  `xml:"createDate"`
+	UpdateDate                      string                  `xml:"updateDate"`
+	EffectiveDate                   string                  `xml:"effectiveDate"`
+	ReservedInstancesIDs            []string                `xml:"reservedInstancesSet>item>reservedInstancesId"`
+	ModificationResults             []modificationResultXML `xml:"modificationResultSet>item"`
+}
+
+type describeRIModificationsResponse struct {
+	XMLName       xml.Name            `xml:"DescribeReservedInstancesModificationsResponse"`
+	Xmlns         string              `xml:"xmlns,attr"`
+	RequestID     string              `xml:"requestId"`
+	Modifications []riModificationXML `xml:"reservedInstancesModificationsSet>item"`
+}
+
+// --- converters ------------------------------------------------------------
+
+func toRIOfferingXML(o *ec2prov.RIOffering) riOfferingXML {
+	out := riOfferingXML{
+		ReservedInstancesOfferingID: o.ID,
+		InstanceType:                o.InstanceType,
+		AvailabilityZone:            o.AvailabilityZone,
+		Duration:                    o.Duration,
+		FixedPrice:                  o.FixedPrice,
+		UsagePrice:                  o.UsagePrice,
+		ProductDescription:          o.ProductDescription,
+		InstanceTenancy:             o.InstanceTenancy,
+		CurrencyCode:                ec2prov.RICurrencyUSD,
+		OfferingType:                o.OfferingType,
+		OfferingClass:               o.OfferingClass,
+		Scope:                       o.Scope,
+		Marketplace:                 o.Marketplace,
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+	if o.RecurringHourly > 0 {
+		out.RecurringCharges = []recurringChargeXML{{Amount: o.RecurringHourly, Frequency: recurringFrequencyHourly}}
+	}
+
+	for _, t := range o.PricingTiers {
+		out.PricingDetails = append(out.PricingDetails, pricingDetailXML{Count: t.Count, Price: t.Price})
+	}
 
 	return out
 }
 
-// ListActive satisfies cost.Commitments: it returns every Reserved Instance
-// whose clock-derived effective state at instant at is active, normalized to the
-// provider-agnostic cost.Commitment shape the billing engine amortizes. The
-// hourly commitment is the reservation's recurring hourly charge times its
-// instance count, i.e. the effective dollar commitment per hour. State is resolved
-// from at (not purchase), so an RI bought with a future purchaseTime starts
-// feeding commitments once at reaches its start, and an expired reservation
-// drops out at its end. A later Cost Explorer coverage/utilization handler
-// (billing-parity step 3) reads real purchased commitments through this,
-// alongside the Savings Plans source (union them via cost.Combine).
-func (s *riStore) ListActive(_ context.Context, at time.Time) ([]cost.Commitment, error) {
-	var out []cost.Commitment
-
-	for _, ri := range s.instances.All() {
-		if ri.effectiveState(at) != riStateActive {
-			continue
-		}
-
-		out = append(out, cost.Commitment{
-			ID:                  ri.id,
-			Provider:            "aws",
-			Kind:                cost.KindReservedInstance,
-			Scope:               s.region,
-			HourlyCommitmentUSD: ri.recurringHourly * float64(ri.instanceCount),
-			Start:               ri.start,
-			End:                 ri.end,
-		})
+func toReservedInstanceXML(ri *ec2prov.ReservedInstance, state string) reservedInstanceXML {
+	out := reservedInstanceXML{
+		ReservedInstancesID: ri.ID,
+		InstanceType:        ri.InstanceType,
+		AvailabilityZone:    ri.AvailabilityZone,
+		Start:               ri.Start.Format(timeLayout),
+		End:                 ri.End.Format(timeLayout),
+		Duration:            ri.Duration,
+		UsagePrice:          ri.UsagePrice,
+		FixedPrice:          ri.FixedPrice,
+		InstanceCount:       ri.InstanceCount,
+		ProductDescription:  ri.ProductDescription,
+		State:               state,
+		InstanceTenancy:     ri.InstanceTenancy,
+		CurrencyCode:        ri.CurrencyCode,
+		OfferingType:        ri.OfferingType,
+		OfferingClass:       ri.OfferingClass,
+		Scope:               ri.Scope,
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	if ri.RecurringHourly > 0 {
+		out.RecurringCharges = []recurringChargeXML{{Amount: ri.RecurringHourly, Frequency: recurringFrequencyHourly}}
+	}
 
-	return out, nil
+	for k, v := range ri.Tags {
+		out.Tags = append(out.Tags, tagItem{Key: k, Value: v})
+	}
+
+	return out
 }
 
-func toStringSet(items []string) map[string]struct{} {
-	if len(items) == 0 {
-		return nil
+func toRIModificationXML(m *ec2prov.RIModification) riModificationXML {
+	out := riModificationXML{
+		ReservedInstancesModificationID: m.ID,
+		ClientToken:                     m.ClientToken,
+		Status:                          m.Status,
+		CreateDate:                      m.CreateDate.Format(timeLayout),
+		UpdateDate:                      m.UpdateDate.Format(timeLayout),
+		EffectiveDate:                   m.EffectiveDate.Format(timeLayout),
+		ReservedInstancesIDs:            m.SourceIDs,
 	}
 
-	out := make(map[string]struct{}, len(items))
-	for _, i := range items {
-		out[i] = struct{}{}
+	for _, res := range m.Results {
+		out.ModificationResults = append(out.ModificationResults, modificationResultXML{
+			ReservedInstancesID: res.ReservedInstancesID,
+			AvailabilityZone:    res.AvailabilityZone,
+			InstanceCount:       res.InstanceCount,
+			InstanceType:        res.InstanceType,
+			Platform:            res.Platform,
+			Scope:               res.Scope,
+		})
 	}
 
 	return out

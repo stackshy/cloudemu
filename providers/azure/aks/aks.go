@@ -23,7 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -482,6 +482,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Ma
 		if !ok {
 			uid, _ = m.k8sAPI.RegisterCluster()
 			m.k8sUIDs[key] = uid
+			m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionAKS, input.Name)
 		}
 
 		// A PUT that changes kubernetesVersion is an AKS upgrade, so /version
@@ -1312,7 +1313,7 @@ func (m *Mock) Kubeconfig(rg, name string) []byte {
 		key := clusterKey(rg, name)
 		if uid, ok := m.k8sUIDs[key]; ok {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, name)
+				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid))
 			}
 		}
 	}

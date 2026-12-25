@@ -46,45 +46,43 @@ func (m *Mock) UpdateStoppedInstanceGCP(instanceID, what string, u *InstanceUpda
 
 // updateInstance writes u under the store lock once allowed accepts the record.
 func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed func(*instanceData) error) error {
-	var opErr error
+	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
+		inst := *p
 
-	found := m.instances.Update(instanceID, func(old *instanceData) *instanceData {
 		if allowed != nil {
-			if opErr = allowed(old); opErr != nil {
-				return old
+			if err := allowed(inst); err != nil {
+				return err
 			}
 		}
 
 		if u.Precondition != nil {
-			current := toInstance(old)
+			current := toInstance(inst)
 			if !u.Precondition(&current) {
-				opErr = ErrStaleInstance
-				return old
+				return ErrStaleInstance
 			}
 		}
 
-		clone := *old
-		clone.Tags = mergeTags(clone.Tags, u.Set, u.Remove)
+		inst.Tags = mergeTags(inst.Tags, u.Set, u.Remove)
 
 		if u.MachineType != "" {
-			clone.InstanceType = u.MachineType
+			inst.InstanceType = u.MachineType
 		}
 
 		if u.SubnetID != "" || u.ClearSubnet {
-			clone.SubnetID = u.SubnetID
+			inst.SubnetID = u.SubnetID
 		}
 
 		if u.PrivateIP != "" {
-			clone.PrivateIP = u.PrivateIP
+			inst.PrivateIP = u.PrivateIP
 		}
 
-		return &clone
+		return nil
 	})
 	if !found {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	return opErr
+	return err
 }
 
 // SimulateMaintenanceEventGCP checks that a host maintenance event can be

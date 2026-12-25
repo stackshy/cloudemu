@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 const modPath = "github.com/stackshy/cloudemu/v2/"
@@ -77,7 +77,7 @@ var rgPurgeExempt = map[string]exemption{
 	"server/azure/databricks/scim.Handler":              {Reason: databricksDP},
 	"server/azure/ai.DataPlaneHandler":                  {Reason: "inference data plane"},
 	"server/azure/search.DataPlaneHandler":              {Reason: "search data plane"},
-	"services/kubernetes.APIServer":                     {Reason: "AKS Kubernetes data plane, torn down by the cluster delete"},
+	"providers/kubernetes.APIServer":                    {Reason: "AKS Kubernetes data plane, torn down by the cluster delete"},
 	"server/azure/resourcegraph.Handler":                {Reason: "read-only inventory query"},
 	"server/azure/resourcegraph.ResourcesHandler":       {Reason: "read-only inventory listing"},
 	"server/azure/costmanagement.Handler":               {Reason: "read-only cost query"},
@@ -124,7 +124,14 @@ func driversWithEverything(t *testing.T) Drivers {
 func assembledServer(t *testing.T, d Drivers) *server.Server {
 	t.Helper()
 
-	oh, ok := New(d).(*overlayHandler)
+	return dispatcherOf(t, New(d))
+}
+
+// dispatcherOf returns the dispatcher inside a handler New returned.
+func dispatcherOf(t *testing.T, h http.Handler) *server.Server {
+	t.Helper()
+
+	oh, ok := h.(*overlayHandler)
 	if !ok {
 		t.Fatal("New no longer returns the overlay handler")
 	}

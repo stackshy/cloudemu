@@ -78,7 +78,7 @@ func (h *Handler) createCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c := &catalog{name: req.Name, comment: req.Comment}
+	c := &catalog{Name: req.Name, Comment: req.Comment}
 	h.catalogs[req.Name] = c
 
 	writeJSON(w, catalogToView(c))
@@ -127,13 +127,13 @@ func (h *Handler) updateCatalog(w http.ResponseWriter, r *http.Request, name str
 	}
 
 	if req.Comment != "" {
-		c.comment = req.Comment
+		c.Comment = req.Comment
 	}
 
 	if req.NewName != "" && req.NewName != name {
 		delete(h.catalogs, name)
 
-		c.name = req.NewName
+		c.Name = req.NewName
 		h.catalogs[req.NewName] = c
 	}
 
@@ -159,5 +159,5 @@ func (h *Handler) deleteCatalog(w http.ResponseWriter, name string) {
 }
 
 func catalogToView(c *catalog) catalogView {
-	return catalogView{Name: c.name, FullName: c.name, Comment: c.comment}
+	return catalogView{Name: c.Name, FullName: c.Name, Comment: c.Comment}
 }

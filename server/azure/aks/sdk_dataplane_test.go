@@ -24,8 +24,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
-	cloudkube "github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestSDKAKSDataPlane_FullWorkloadStack drives the end-to-end path:

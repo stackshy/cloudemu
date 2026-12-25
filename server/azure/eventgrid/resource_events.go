@@ -211,7 +211,21 @@ func (h *Handler) ObserveResourceWrite(r *http.Request) {
 
 	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(withDeliveryDepth(r)))
 
-	go func() { _, _ = h.bus.PutEvents(ctx, events) }()
+	// The provider delivers in the background, as Event Grid does, so the ARM
+	// write that raised the events is not held up by their subscribers.
+	if h.background != nil {
+		h.background.PublishInBackground(ctx, events)
+
+		return
+	}
+
+	_, _ = h.bus.PutEvents(ctx, events)
+}
+
+// backgroundPublisher publishes events after the caller has returned, on
+// work the provider owns and stops on reset and shutdown.
+type backgroundPublisher interface {
+	PublishInBackground(ctx context.Context, events []ebdriver.Event)
 }
 
 // listeningScopes returns the scopes among candidates that have an extension

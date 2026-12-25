@@ -1,0 +1,200 @@
+package aws
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/server"
+)
+
+// queryHandlerTypes is the handler each AWS query-protocol signing name
+// reaches, written down here independently of the router's own table.
+func queryHandlerTypes() map[string]string {
+	return map[string]string{
+		"autoscaling":          "*ec2.Handler",
+		"cloudformation":       "*cloudformation.Handler",
+		"ec2":                  "*ec2.Handler",
+		"elasticache":          "*elasticache.Handler",
+		"elasticloadbalancing": "*elbv2.Handler",
+		"iam":                  "*iam.Handler",
+		"monitoring":           "*cloudwatch.Handler",
+		"rds":                  "*rds.Handler",
+		"redshift":             "*redshift.Handler",
+		"sns":                  "*sns.Handler",
+		"sqs":                  "*sqs.Handler",
+		"sts":                  "*sts.Handler",
+	}
+}
+
+// queryVersions is the Version of each signing name's served query API.
+func queryVersions() map[string]string {
+	return map[string]string{
+		"autoscaling": "2011-01-01", "cloudformation": "2010-05-15", "ec2": "2016-11-15",
+		"elasticache": "2015-02-02", "elasticloadbalancing": "2015-12-01", "iam": "2010-05-08",
+		"rds": "2014-10-31", "redshift": "2012-12-01", "sns": "2010-03-31", "sqs": "2012-11-05",
+		"sts": "2011-06-15",
+	}
+}
+
+// queryActions are actions of several query services, the generic ones they
+// share, and one no service has.
+func queryActions() []string {
+	return []string{
+		"CreateQueue", "CreateTopic", "CreateUser", "GetCallerIdentity", "RunInstances", "CreateAutoScalingGroup",
+		"CreateLoadBalancer", "CreateStack", "CreateDBInstance", "CreateCluster", "CreateCacheCluster",
+		"PutMetricData", "DescribeTags", "ListTagsForResource", "AddTagsToResource", "DescribeEvents",
+		"CreateSnapshot", "DeleteUser", "FrobnicateThings",
+	}
+}
+
+func newQueryServer() *server.Server { return NewFromProvider(cloudemu.NewAWS()) }
+
+// queryPost is a query-protocol form POST to path with Action action, plus
+// Version when set, signed (in shape; auth is off) for scope when set.
+func queryPost(path, scope, action, version string) *http.Request {
+	form := url.Values{"Action": {action}}
+	if version != "" {
+		form.Set("Version", version)
+	}
+
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+
+	if scope != "" {
+		r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20260101/us-east-1/"+scope+
+			"/aws4_request, SignedHeaders=host;x-amz-date, Signature=0000")
+	}
+
+	return r
+}
+
+// TestGuardAWSQueryRoutesByService: an AWS query request reaches the handler
+// of the service its SigV4 credential scope names, whatever its Action, and
+// an unsigned one the handler of the API its Version names. A scope or
+// Version of a query API no handler serves gets the not-implemented answer.
+func TestGuardAWSQueryRoutesByService(t *testing.T) {
+	srv := newQueryServer()
+
+	for scope, want := range queryHandlerTypes() {
+		for _, action := range queryActions() {
+			if got := fmt.Sprintf("%T", srv.Match(queryPost("/", scope, action, ""))); got != want {
+				t.Errorf("signed for %s, Action %s: handler %s, want %s", scope, action, got, want)
+			}
+
+			if got := fmt.Sprintf("%T", srv.Match(queryPost("/", scope, action, queryVersions()[scope]))); got != want {
+				t.Errorf("signed for %s with its Version, Action %s: handler %s, want %s", scope, action, got, want)
+			}
+		}
+	}
+
+	for scope, version := range queryVersions() {
+		want := queryHandlerTypes()[scope]
+
+		for _, action := range queryActions() {
+			if got := fmt.Sprintf("%T", srv.Match(queryPost("/", "", action, version))); got != want {
+				t.Errorf("unsigned, Version %s, Action %s: handler %s, want %s", version, action, got, want)
+			}
+		}
+	}
+
+	unserved := []struct{ scope, version string }{
+		{"ses", ""}, {"sdb", ""}, {"elasticbeanstalk", ""}, {"cloudsearch", ""},
+		{"elasticloadbalancing", "2012-06-01"}, {"", "2010-12-01"}, {"", "2009-04-15"},
+	}
+
+	for _, u := range unserved {
+		if h := srv.Match(queryPost("/", u.scope, "CreateQueue", u.version)); h != nil {
+			t.Errorf("scope %q, Version %q (no handler serves it): handler %T, want none", u.scope, u.version, h)
+		}
+	}
+}
+
+// TestQueryRouterUnknownActionAnswersAsService: an action a query service does
+// not have, signed for it, gets that service's InvalidAction, not EC2's.
+func TestQueryRouterUnknownActionAnswersAsService(t *testing.T) {
+	srv := newQueryServer()
+
+	cases := map[string]string{
+		"sqs": "<ErrorResponse xmlns=\"http://queue.amazonaws.com/doc/2012-11-05/\">",
+		"sns": "unknown SNS action", "iam": "unknown IAM action", "sts": "unknown STS action",
+		"elasticloadbalancing": "unknown ELBv2 action", "cloudformation": "unknown CloudFormation action",
+		"rds": "unknown RDS action", "redshift": "unknown Redshift action", "elasticache": "unknown ElastiCache action",
+	}
+
+	for scope, want := range cases {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, queryPost("/", scope, "FrobnicateThings", ""))
+
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "InvalidAction") ||
+			!strings.Contains(rec.Body.String(), want) {
+			t.Errorf("signed for %s: status %d, body %s; want 400 InvalidAction with %q", scope, rec.Code, rec.Body, want)
+		}
+	}
+}
+
+// TestQueryRouterFallbacks covers an unsigned request routed by its endpoint
+// host or its SQS queue URL path, a presigned URL, a GET, and requests the
+// router leaves to the handlers' own matching.
+func TestQueryRouterFallbacks(t *testing.T) {
+	srv := newQueryServer()
+
+	hosted := queryPost("/", "", "ListQueues", "")
+	hosted.Host = "sqs.us-east-1.amazonaws.com"
+
+	legacyHost := queryPost("/", "", "GetCallerIdentity", "")
+	legacyHost.Host = "sts.amazonaws.com:443"
+
+	presigned := httptest.NewRequest(http.MethodGet,
+		"/?Action=GetCallerIdentity&Version=2011-06-15&X-Amz-Credential=AKID%2F20260101%2Fus-east-1%2Fsts%2Faws4_request", nil)
+
+	get := httptest.NewRequest(http.MethodGet, "/?Action=ListUsers&Version=2010-05-08", nil)
+
+	cases := []struct {
+		name string
+		r    *http.Request
+		want string
+	}{
+		{"endpoint host", hosted, "*sqs.Handler"},
+		{"endpoint host with port", legacyHost, "*sts.Handler"},
+		{"queue URL path", queryPost("/000000000000/my-queue.fifo", "", "SendMessage", ""), "*sqs.Handler"},
+		{"presigned URL scope", presigned, "*sts.Handler"},
+		{"GET with Action in the URL", get, "*iam.Handler"},
+		// No service named: the handlers' action-based matching decides.
+		{"unsigned without Version", queryPost("/", "", "CreateUser", ""), "*iam.Handler"},
+		{"unsigned unknown action", queryPost("/", "", "FrobnicateThings", ""), "*ec2.Handler"},
+	}
+
+	for _, tc := range cases {
+		if got := fmt.Sprintf("%T", srv.Match(tc.r)); got != tc.want {
+			t.Errorf("%s: handler %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestQueryRouterLeavesOtherBodiesUnread: the router reads a form body to find
+// the service only when the request may be a query request, and puts it back
+// when it leaves the request to the handlers' own matching.
+func TestQueryRouterLeavesOtherBodiesUnread(t *testing.T) {
+	q := newQueryRouter(map[string]server.Handler{})
+
+	cases := map[string]*http.Request{
+		"signed for a REST service": queryPost("/2015-03-31/functions", "lambda", "CreateQueue", ""),
+		"naming no service":         queryPost("/restapis/abc/prod/_user_request_/hook", "", "Frob", ""),
+	}
+
+	for name, r := range cases {
+		if h, decided := q.route(r); decided {
+			t.Errorf("%s: routed to %T, want it left to the handlers", name, h)
+		}
+
+		if body, err := io.ReadAll(r.Body); err != nil || !strings.Contains(string(body), "Action=") {
+			t.Errorf("%s: body after routing = %q, %v; want it unread", name, body, err)
+		}
+	}
+}

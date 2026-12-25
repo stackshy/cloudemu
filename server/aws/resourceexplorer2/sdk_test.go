@@ -46,6 +46,7 @@ func TestSDKResourceExplorer2(t *testing.T) {
 		DynamoDB:          cloud.DynamoDB,
 		VPC:               cloud.VPC,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -187,6 +188,7 @@ func TestSDKResourceExplorer2_BugFixes(t *testing.T) {
 		S3:                cloud.S3,
 		VPC:               cloud.VPC,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -270,6 +272,7 @@ func TestSDKResourceExplorer2_KubernetesIndexing(t *testing.T) {
 	srv := awsserver.New(awsserver.Drivers{
 		S3:                cloud.S3,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})

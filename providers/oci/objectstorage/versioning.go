@@ -349,7 +349,7 @@ func (m *Mock) DeleteObjectIf(
 	if versionID == "" {
 		vid, marker, existed := m.deleteCurrentLocked(bkt, key)
 		if !existed {
-			return "", false, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
+			return "", false, objectNotFound(bucket, key)
 		}
 
 		m.purgeLocked(ctx, bucket, key, vid, marker)

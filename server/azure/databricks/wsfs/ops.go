@@ -75,7 +75,7 @@ func (h *Handler) serveImport(w http.ResponseWriter, r *http.Request) {
 	defer h.mu.Unlock()
 
 	if existing, ok := h.objects[path]; ok {
-		if existing.objectType == objectDirectory {
+		if existing.ObjectType == objectDirectory {
 			wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "path is a directory")
 
 			return
@@ -95,10 +95,10 @@ func (h *Handler) serveImport(w http.ResponseWriter, r *http.Request) {
 
 	h.nextID++
 	h.objects[path] = &object{
-		content:    content,
-		objectType: objectNotebook,
-		language:   language,
-		objectID:   h.nextID,
+		Content:    content,
+		ObjectType: objectNotebook,
+		Language:   language,
+		ObjectID:   h.nextID,
 	}
 
 	wsfsJSON(w, struct{}{})
@@ -133,14 +133,14 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if obj.objectType == objectDirectory {
+	if obj.ObjectType == objectDirectory {
 		wsfsError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "cannot export a directory in this format")
 
 		return
 	}
 
 	wsfsJSON(w, exportResponse{
-		Content:  base64.StdEncoding.EncodeToString(obj.content),
+		Content:  base64.StdEncoding.EncodeToString(obj.Content),
 		FileType: format,
 	})
 }
@@ -206,7 +206,7 @@ func (h *Handler) serveMkdirs(w http.ResponseWriter, r *http.Request) {
 	defer h.mu.Unlock()
 
 	if existing, ok := h.objects[path]; ok {
-		if existing.objectType == objectDirectory {
+		if existing.ObjectType == objectDirectory {
 			wsfsJSON(w, struct{}{})
 
 			return
@@ -250,7 +250,7 @@ func (h *Handler) serveDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if obj.objectType == objectDirectory {
+	if obj.ObjectType == objectDirectory {
 		if children := h.childPaths(path); len(children) > 0 {
 			if !req.Recursive {
 				wsfsError(w, http.StatusBadRequest, "DIRECTORY_NOT_EMPTY", "directory is not empty: "+path)
@@ -299,12 +299,12 @@ func (h *Handler) serveGetStatus(w http.ResponseWriter, r *http.Request) {
 func (*Handler) toObjectInfo(path string, obj *object) objectInfo {
 	info := objectInfo{
 		Path:       path,
-		ObjectType: obj.objectType,
-		ObjectID:   obj.objectID,
+		ObjectType: obj.ObjectType,
+		ObjectID:   obj.ObjectID,
 	}
 
-	if obj.objectType == objectNotebook {
-		info.Language = obj.language
+	if obj.ObjectType == objectNotebook {
+		info.Language = obj.Language
 	}
 
 	return info
@@ -318,7 +318,7 @@ func (h *Handler) makeDirs(path string) {
 		}
 
 		h.nextID++
-		h.objects[cur] = &object{objectType: objectDirectory, objectID: h.nextID}
+		h.objects[cur] = &object{ObjectType: objectDirectory, ObjectID: h.nextID}
 	}
 }
 

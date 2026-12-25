@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -114,11 +115,25 @@ func (f *deliveryFixture) put(t *testing.T, detail string) {
 	f.settle(t)
 }
 
-// settle waits until no API destination delivery holds a slot.
+// settle waits until every queued API destination delivery has finished. It
+// queues one blocking job per worker: the queue is first in, first out, so
+// once all of them run at once every earlier job is done.
 func (f *deliveryFixture) settle(t *testing.T) {
 	t.Helper()
 
-	require.Eventually(t, func() bool { return len(f.m.apiDestSlots) == 0 }, 10*time.Second, 5*time.Millisecond)
+	var running atomic.Int32
+
+	release := make(chan struct{})
+	defer close(release)
+
+	for range maxAPIDestinationDeliveries {
+		require.True(t, f.m.deliveries.Submit(func(context.Context) {
+			running.Add(1)
+			<-release
+		}))
+	}
+
+	require.Eventually(t, func() bool { return running.Load() == maxAPIDestinationDeliveries }, 10*time.Second, 5*time.Millisecond)
 }
 
 func apiKeyConnection() *driver.ConnectionConfig {
@@ -452,4 +467,87 @@ func TestRetryLimitsCapTheRetryWindow(t *testing.T) {
 
 	_, deadline = retryLimits(`{"MaximumEventAgeInSeconds":10}`, start)
 	assert.Equal(t, start.Add(10*time.Second), deadline, "a shorter event age is kept")
+}
+
+// hangingEndpoint holds every call until the caller gives up and counts the
+// calls that arrived.
+func hangingEndpoint(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+
+	var calls atomic.Int32
+
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		select {
+		case <-r.Context().Done():
+		case <-done:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+
+	t.Cleanup(func() {
+		close(done)
+		srv.Close()
+	})
+
+	return srv, &calls
+}
+
+func TestAPIDestinationCloseStopsDeliveries(t *testing.T) {
+	srv, calls := hangingEndpoint(t)
+	f := newDeliveryFixture(t, apiKeyConnection(), srv.URL, "POST", driver.Target{
+		RetryPolicy: `{"MaximumRetryAttempts":5}`, DeadLetterConfig: `{"Arn":"` + queueA + `"}`,
+	})
+
+	for range 100 {
+		_, err := f.m.PutEvents(context.Background(), []driver.Event{{Source: "app", DetailType: "t", Detail: `{}`}})
+		require.NoError(t, err)
+	}
+
+	require.Eventually(t, func() bool { return calls.Load() == maxAPIDestinationDeliveries }, 10*time.Second, 5*time.Millisecond)
+
+	closed := make(chan struct{})
+
+	go func() {
+		_ = f.m.Close()
+
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return: a delivery outlived it")
+	}
+
+	got := calls.Load()
+
+	time.Sleep(200 * time.Millisecond)
+
+	assert.Equal(t, got, calls.Load(), "no delivery is made after Close")
+	assert.Empty(t, f.sqs.got(queueA), "a delivery Close cancels is not a failed delivery")
+	assert.False(t, f.m.deliveries.Submit(func(context.Context) {}), "a closed provider takes no new delivery")
+}
+
+func TestAPIDestinationFullQueueFailsTheEvent(t *testing.T) {
+	srv, calls := hangingEndpoint(t)
+	f := newDeliveryFixture(t, apiKeyConnection(), srv.URL, "POST", driver.Target{DeadLetterConfig: `{"Arn":"` + queueA + `"}`})
+
+	f.m.deliveries = lifecycle.NewPool(1, 1)
+	t.Cleanup(func() { _ = f.m.deliveries.Close() })
+
+	put := func() {
+		_, err := f.m.PutEvents(context.Background(), []driver.Event{{Source: "app", DetailType: "t", Detail: `{}`}})
+		require.NoError(t, err)
+	}
+
+	put()
+	require.Eventually(t, func() bool { return calls.Load() == 1 }, 10*time.Second, 5*time.Millisecond)
+
+	put() // waits in the queue
+	put() // the queue is full
+
+	assert.Len(t, f.sqs.got(queueA), 1, "the event that found the queue full goes to the dead-letter queue")
 }

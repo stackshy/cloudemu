@@ -1,0 +1,162 @@
+package archguard
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// classifyCase is one changed file and what the classifier must say.
+type classifyCase struct {
+	path, content string
+	root          string // the root output: true runs every root job
+	contrib       string // the contrib module flagged on its own, or ""
+}
+
+// classifyCases are the paths the guards, generators and real-user steps
+// read: each one runs the root jobs. Only plain docs skip them, and a
+// contrib module without root inputs runs just its own job.
+func classifyCases() []classifyCase {
+	cases := []classifyCase{
+		{path: "docs/compat/aws/s3.json", content: "{}", root: "true"},
+		{path: "docs/coverage/aws/s3.md", content: "# s3", root: "true"},
+		{path: "internal/servetest/testdata/issues/valid.md", content: "x", root: "true"},
+		{path: "internal/servetest/runcheck/rows.txt", content: "x 1", root: "true"},
+		{path: "docs/architecture.md", content: "x", root: "true"},
+		{path: "AGENTS.md", content: "x", root: "true"},
+		{path: "README.md", content: "docker run --rm cloudemu", root: "true"},
+		{path: "contrib/server/README.md", content: "docker run x", root: "true"},
+		{path: "docs/run-in-docker.md", content: "docker run -p 4566:4566 cloudemu", root: "true"},
+		{path: "contrib/terraform/fixtures/core-services/main.tf", content: "x", root: "true"},
+		{path: ".github/workflows/ci.yml", content: "x", root: "true"},
+		{path: "cmd/cloudemu/main.go", content: "package main", root: "true"},
+		{path: "docs/guide.md", content: "no container here", root: "false"},
+		{path: "LICENSE", content: "x", root: "false"},
+		{path: "docs/img/flow.png", content: "x", root: "false"},
+		{path: "contrib/testcontainers/module.go", content: "package testcontainers", root: "false", contrib: "testcontainers"},
+	}
+
+	// Every module the archguard guards scan runs them when it changes.
+	for _, m := range scannedModules {
+		cases = append(cases, classifyCase{path: m + "/scanned_by_guards.go", content: "package x", root: "true"})
+	}
+
+	return cases
+}
+
+// TestGuardChangesClassifier runs the classifier step of the changes job
+// on a pull request that changes one file, for each case of classifyCases,
+// and on a push, and checks its outputs: a change to generated docs, test
+// inputs, a guard-scanned module, a guard-read document or a documented
+// docker run line runs the root jobs, and only plain docs skip them.
+func TestGuardChangesClassifier(t *testing.T) {
+	t.Parallel()
+
+	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
+
+	for _, p := range checkClassifier(t, wf, classifyCases()) {
+		t.Error(p)
+	}
+}
+
+func checkClassifier(t *testing.T, wf ciWorkflow, cases []classifyCase) []string {
+	t.Helper()
+
+	_, st := runStepOf(t, wf, changesJobName, "docker_doc")
+
+	var out []string
+
+	for _, c := range cases {
+		dir, ids := gitRepo(t, map[string]string{"base.txt": "base"}, map[string]string{c.path: c.content})
+		got := classify(t, st, dir, "pull_request", ids[0], ids[1])
+
+		if got["root"] != c.root {
+			out = append(out, fmt.Sprintf("a pull request that changes %s gives root=%s, want %s", c.path, got["root"], c.root))
+		}
+
+		if c.root == "false" {
+			for _, m := range []string{"testcontainers", "realengine", "dockerengine", "server", "terraform"} {
+				if want := fmt.Sprint(m == c.contrib); got["contrib_"+m] != want {
+					out = append(out, fmt.Sprintf("a pull request that changes %s gives contrib_%s=%s, want %s", c.path, m, got["contrib_"+m], want))
+				}
+			}
+		}
+	}
+
+	dir, ids := gitRepo(t, map[string]string{"base.txt": "base"}, map[string]string{"docs/guide.md": "x"})
+	if got := classify(t, st, dir, "push", ids[0], ids[1]); got["root"] != "true" || got["code"] != "true" {
+		out = append(out, fmt.Sprintf("a push gives %v, want root=true and code=true", got))
+	}
+
+	return out
+}
+
+// classify runs the classifier step and returns its outputs.
+func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string]string {
+	t.Helper()
+
+	output := filepath.Join(t.TempDir(), "output")
+
+	r := stepRun{
+		script: st.Run,
+		exprs: map[string]string{
+			"github.event_name": event, "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
+		},
+		dir: dir,
+		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head},
+	}.run(t)
+	if r.code != 0 {
+		t.Fatalf("the classifier fails: %s", r.output)
+	}
+
+	b, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			got[k] = v
+		}
+	}
+
+	return got
+}
+
+// TestChangesClassifierCatches proves the classifier guard on breaks the
+// CI proof found: a contrib/terraform-only change skipping the guards that
+// scan it, and generated docs or test inputs classified as plain docs.
+func TestChangesClassifierCatches(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(repo(t).root, ciFile)
+
+	for name, tc := range map[string]struct {
+		from, to, want string
+	}{
+		"terraform-only-skips-guards": {"contrib/terraform/*) root=true ;;", "contrib/terraform/*) ;;", "contrib/terraform/scanned_by_guards.go gives root=false"},
+		"generated-docs-are-docs":     {"docs/compat/*|docs/coverage/*|*/testdata/*) root=true ;;", "", "docs/compat/aws/s3.json gives root=false"},
+		"docker-docs-in-docs-only":    {`*.md) if docker_doc "$f"; then root=true; fi ;;`, `README.md) if docker_doc "$f"; then root=true; fi ;;`, "docs/run-in-docker.md gives root=false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wf := readCI(t, path)
+			editJob(&wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, "docker_doc", func(st *ciStep) {
+					if !strings.Contains(st.Run, tc.from) {
+						t.Fatalf("the classifier has no %q", tc.from)
+					}
+
+					st.Run = strings.Replace(st.Run, tc.from, tc.to, 1)
+				})
+			})
+
+			if p := checkClassifier(t, wf, classifyCases()); !strings.Contains(strings.Join(p, "\n"), tc.want) {
+				t.Fatalf("problems = %v, want one with %q", p, tc.want)
+			}
+		})
+	}
+}

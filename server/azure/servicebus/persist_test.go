@@ -33,7 +33,7 @@ func TestHandlerStateRoundTrip(t *testing.T) {
 		}
 	}
 
-	raw, err := src.ExportState()
+	raw, err := src.ExportState(true)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}

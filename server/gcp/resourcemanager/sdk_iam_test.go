@@ -18,7 +18,7 @@ func newCRMService(t *testing.T) *crm.Service {
 	t.Helper()
 
 	// The project-IAM handler has no driver, so an empty Drivers bundle still
-	// registers it (like cloudbilling/servicenetworking).
+	// registers it.
 	srv := gcpserver.New(gcpserver.Drivers{})
 
 	ts := httptest.NewServer(srv)

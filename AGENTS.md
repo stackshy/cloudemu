@@ -31,6 +31,10 @@ golangci-lint run --timeout=9m ./...
 
 Run all three before proposing a change. Lint must be clean (0 issues).
 
+## Tests that protect every fix
+
+Every PR adds or keeps the tests that pin what it changes: real-user tests (real SDKs, CLIs and Terraform against the `cloudemu serve` binary and the Docker image, the in-process server, the typed Go library, and persistence round trips) and guard tests for the architecture rules. A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/architecture.md#testing-like-a-real-user).
+
 ## Conventions that matter
 
 - **Mirror across providers.** A behavior added to one provider should be added to AWS, Azure, and GCP unless the capability genuinely doesn't exist there.

@@ -8,8 +8,10 @@ package oci
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/identity"
@@ -28,7 +30,6 @@ import (
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -79,6 +80,18 @@ type Drivers struct {
 	// KMSEndpointDomain opts a vault's KMS endpoints in to per-vault hosts
 	// under this domain. Empty keeps them on the emulator's own address.
 	KMSEndpointDomain string
+
+	// EnforceAuth turns on OCI request authentication: every request needs a
+	// request signature made with an API key a user holds (UploadApiKey), or
+	// AdminToken as a bearer token, and the rest get 401 NotAuthenticated.
+	// Identity must then implement iam driver.OCIAPIKeys, or New panics.
+	EnforceAuth bool
+	// AdminToken is the bearer token that bootstraps the first user and API
+	// key under EnforceAuth. Empty leaves signatures as the only way in.
+	AdminToken string
+	// Clock checks the date a signature covers. DriversFrom sets the provider
+	// clock; under EnforceAuth without one no signature verifies.
+	Clock config.Clock
 }
 
 // New returns a server that speaks OCI's REST JSON wire protocol for every
@@ -92,6 +105,15 @@ func New(d Drivers) *server.Server {
 
 	srv := server.New()
 	checker := compartmentChecker(d.Identity)
+
+	if d.EnforceAuth {
+		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)
+		if !ok {
+			panic(fmt.Sprintf("oci: EnforceAuth needs Drivers.Identity (%T) to implement iam driver.OCIAPIKeys to verify signatures", d.Identity))
+		}
+
+		srv.SetPreDispatch(newAuthGate(keys, d.AdminToken, d.Clock))
+	}
 
 	// Registered first so it owns every work request poll uniformly, rather
 	// than a service handler greedily claiming polls it did not create.
@@ -155,6 +177,12 @@ func New(d Drivers) *server.Server {
 		vaultHandler.SetCompartmentChecker(checker)
 
 		srv.Register(vaultHandler)
+	}
+
+	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
+	// other OCI path, as on the AWS, Azure and GCP ports.
+	if d.K8sAPI != nil {
+		srv.Register(d.K8sAPI)
 	}
 
 	return srv

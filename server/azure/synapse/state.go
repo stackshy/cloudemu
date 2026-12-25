@@ -45,7 +45,7 @@ type workspaceState struct {
 	Name          string
 	Location      string
 	Tags          map[string]string
-	Identity      json.RawMessage
+	Identity      json.RawMessage `json:",omitempty"` // absent stays nil after a restore, not null
 	Props         workspaceReqProps
 	WorkspaceUID  string
 
@@ -72,7 +72,7 @@ type bigDataPoolState struct {
 
 type intRuntimeState struct {
 	Name  string
-	Props json.RawMessage
+	Props json.RawMessage `json:",omitempty"`
 }
 
 func newWorkspaceState(sub, rg, name string) *workspaceState {

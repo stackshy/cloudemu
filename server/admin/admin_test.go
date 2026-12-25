@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -102,6 +103,38 @@ func TestControlRoutes(t *testing.T) {
 		if rec.Code != tc.want {
 			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, rec.Code, tc.want)
 		}
+	}
+}
+
+// TestControlHealthCheck: health is 503 with the check's fields while it
+// reports a problem, and 200 again once it reports none.
+func TestControlHealthCheck(t *testing.T) {
+	var problem map[string]string
+
+	c := admin.NewControl(admin.NewBackend(handler("backend")), func() {}, nil, nil, nil, nil)
+	c.SetHealthCheck(func() map[string]string { return problem })
+
+	problem = map[string]string{"stateFile": "/data/state.json", "error": "read-only file system"}
+
+	rec := httptest.NewRecorder()
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"health", nil))
+
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec.Code != http.StatusServiceUnavailable || body["status"] != "unhealthy" ||
+		body["stateFile"] != "/data/state.json" || body["error"] != "read-only file system" {
+		t.Fatalf("health with a problem = %d %s, want 503 naming the state file and the error", rec.Code, rec.Body)
+	}
+
+	problem = nil
+	rec = httptest.NewRecorder()
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"health", nil))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok"`) {
+		t.Fatalf("health without a problem = %d %s, want 200 ok", rec.Code, rec.Body)
 	}
 }
 

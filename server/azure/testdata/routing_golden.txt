@@ -1,0 +1,169 @@
+# Routing golden of the Azure dispatcher as serve builds it: the handler type
+# srv.Match picks for each request. Format: internal/servetest/routing.go.
+# -update rewrites rows without an expected-after value; those are pinned by
+# hand.
+
+[empty]
+# One ARM or data-plane probe per handler.
+GET - /subscriptions -> *subscriptions.Handler
+GET - /tenants -> *tenants.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/resourcetypes?api-version=2023-01-01 -> *providers.Handler
+GET - /metadata/endpoints -> *aad.MetadataHandler
+POST - /oauth2/v2.0/token -> *aad.TokenHandler
+GET - /v2.0/.well-known/openid-configuration -> *aad.OpenIDHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Authorization/locks/n1?api-version=2023-01-01 -> *locks.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Authorization/roleDefinitions/n1?api-version=2023-01-01 -> *iam.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Resources/deployments/n1?api-version=2023-01-01 -> *deployments.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Insights/metrics?api-version=2023-01-01 -> *monitor.MetricsHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Insights/diagnosticSettings/n1?api-version=2023-01-01 -> *monitor.DiagnosticSettingsHandler
+GET - /providers/microsoft.insights/eventtypes/management/values -> *monitor.ActivityLogHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/disks/n1?api-version=2023-01-01 -> *disks.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/snapshots/n1?api-version=2023-01-01 -> *snapshots.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/images/n1?api-version=2023-01-01 -> *images.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/sshPublicKeys/n1?api-version=2023-01-01 -> *sshpublickeys.Handler
+GET - /offers -> *cosmosdb.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1?api-version=2023-01-01 -> *cosmosaccount.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/cassandraClusters/n1?api-version=2023-01-01 -> *managedcassandra.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DBforPostgreSQL/serverGroupsv2/n1?api-version=2023-01-01 -> *cosmospostgresql.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/virtualNetworkGateways/n1?api-version=2023-01-01 -> *vnet.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/n1?api-version=2023-01-01 -> *dns.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/loadBalancers/n1?api-version=2023-01-01 -> *loadbalancer.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/applicationGateways/n1?api-version=2023-01-01 -> *applicationgateway.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/azureFirewalls/n1?api-version=2023-01-01 -> *firewall.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/bastionHosts/n1?api-version=2023-01-01 -> *bastion.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Cdn/profiles/n1?api-version=2023-01-01 -> *frontdoor.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/privateDnsZones/n1?api-version=2023-01-01 -> *privatedns.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.EventGrid/topics/n1?api-version=2023-01-01 -> *eventgrid.Handler
+POST - /api/events -> *eventgrid.PublishHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.OperationalInsights/workspaces/n1?api-version=2023-01-01 -> *loganalytics.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Cache/redis/n1?api-version=2023-01-01 -> *cache.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.NotificationHubs/namespaces/n1?api-version=2023-01-01 -> *notificationhubs.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Insights/actionGroups/n1?api-version=2023-01-01 -> *monitor.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Web/sites/n1?api-version=2023-01-01 -> *functions.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ServiceBus/namespaces/n1?api-version=2023-01-01 -> *servicebus.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.EventHub/namespaces/n1?api-version=2023-01-01 -> *eventhub.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Kusto/Clusters/n1?api-version=2023-01-01 -> *kusto.Handler
+POST - /v1/rest/mgmt -> *kusto.DataPlaneHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Synapse/workspaces/n1?api-version=2023-01-01 -> *synapse.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Insights/components/n1?api-version=2023-01-01 -> *appinsights.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Sql/servers/n1?api-version=2023-01-01 -> *sql.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DBforPostgreSQL/flexibleServers/n1?api-version=2023-01-01 -> *postgresflex.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DBforMySQL/flexibleServers/n1?api-version=2023-01-01 -> *mysqlflex.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ContainerService/managedClusters/n1?api-version=2023-01-01 -> *aks.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.RedHatOpenShift/openShiftClusters/n1?api-version=2023-01-01 -> *aro.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Databricks/workspaces/n1?api-version=2023-01-01 -> *databricks.Handler
+GET - /.well-known/databricks-config -> *hostmeta.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DataFactory/factories/n1?api-version=2023-01-01 -> *datafactory.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.CognitiveServices/accounts/n1?api-version=2023-01-01 -> *ai.CognitiveServicesHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.MachineLearningServices/workspaces/n1?api-version=2023-01-01 -> *ai.MachineLearningHandler
+GET - /score -> *ai.DataPlaneHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Search/searchServices/n1?api-version=2023-01-01 -> *search.ControlHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/n1?api-version=2023-01-01 -> *virtualmachines.Handler
+GET - /k8s/ -> *kubernetes.APIServer
+GET - /providers/Microsoft.ResourceGraph/resources?api-version=2023-01-01 -> *resourcegraph.Handler
+GET - /providers/Microsoft.CostManagement/query -> *costmanagement.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ManagedIdentity/userAssignedIdentities/n1?api-version=2023-01-01 -> *managedidentity.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.LoadTestService/loadTests/n1?api-version=2023-01-01 -> *loadtesting.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.SignalRService/signalR/n1?api-version=2023-01-01 -> *signalr.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.SignalRService/webPubSub/n1?api-version=2023-01-01 -> *webpubsub.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Communication/communicationServices/n1?api-version=2023-01-01 -> *communication.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DigitalTwins/digitalTwinsInstances/n1?api-version=2023-01-01 -> *digitaltwins.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Dashboard/grafana/n1?api-version=2023-01-01 -> *managedgrafana.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DevCenter/devcenters/n1?api-version=2023-01-01 -> *devcenter.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Purview/accounts/n1?api-version=2023-01-01 -> *purview.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Chaos/experiments/n1?api-version=2023-01-01 -> *chaosstudio.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ElasticSan/elasticSans/n1?api-version=2023-01-01 -> *elasticsan.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.StorageCache/amlFilesystems/n1?api-version=2023-01-01 -> *managedlustre.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.AppConfiguration/configurationStores/n1?api-version=2023-01-01 -> *appconfiguration.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Cache/redisEnterprise/n1?api-version=2023-01-01 -> *redisenterprise.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.HealthcareApis/workspaces/n1?api-version=2023-01-01 -> *healthcareapis.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/mongoClusters/n1?api-version=2023-01-01 -> *mongocluster.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Batch/batchAccounts/n1?api-version=2023-01-01 -> *batch.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.StreamAnalytics/streamingjobs/n1?api-version=2023-01-01 -> *streamanalytics.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.RecoveryServices/vaults/n1?api-version=2023-01-01 -> *recoveryservices.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ApiManagement/service/n1?api-version=2023-01-01 -> *apimanagement.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Logic/workflows/n1?api-version=2023-01-01 -> *logic.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/n1?api-version=2023-01-01 -> *sqlvirtualmachine.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.App/managedEnvironments/n1?api-version=2023-01-01 -> *containerapps.Handler
+POST - /oauth2/exchange -> *acr.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ContainerRegistry/registries/n1?api-version=2023-01-01 -> *acr.ARMHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ContainerInstance/containerGroups/n1?api-version=2023-01-01 -> *containerinstances.Handler
+GET x1.vault.azure.net /secrets -> *keyvault.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.KeyVault/vaults/n1?api-version=2023-01-01 -> *keyvault.VaultARMHandler
+GET x1.vault.azure.net /keys -> *keyvault.KeysHandler
+GET x1.vault.azure.net /certificates -> *keyvault.CertsHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/n1?api-version=2023-01-01 -> *storageaccount.Handler
+
+# Handlers no simple ARM probe reaches.
+GET - /common/oauth2/v2.0/devicecode -> *aad.UnsupportedFlowHandler
+GET - /00000000-0000-0000-0000-000000000000/oauth2/v2.0/authorize -> *aad.UnsupportedFlowHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups?api-version=2021-04-01 -> *resourcegroups.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1?api-version=2021-04-01 -> *resourcegroups.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/tags/default?api-version=2021-04-01 -> *tags.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/virtualNetworks/v1/providers/Microsoft.Resources/tags/default?api-version=2021-04-01 -> *tags.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/tagNames?api-version=2021-04-01 -> *resourcegraph.ResourcesHandler
+PUT - /subscriptions/00000000-0000-0000-0000-000000000000/tagNames/env?api-version=2021-04-01 -> *resourcegraph.ResourcesHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1/sqlDatabases/d1?api-version=2023-01-01 -> *cosmosdb.ARMHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1/mongodbDatabases/d1?api-version=2023-01-01 -> *cosmosdb.MongoARMHandler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Devices/IotHubs/n1?api-version=2023-01-01 -> *iothub.Handler
+POST ns1.eastus-1.eventgrid.azure.net /topics/t1:publish?api-version=2023-11-01 -> *eventgrid.NamespaceDataPlaneHandler
+GET ns1.servicebus.windows.net /hub1/registrations -> *notificationhubs.RegistrationHandler
+GET search1.search.windows.net /indexes -> *search.DataPlaneHandler
+GET - /indexes -> *search.DataPlaneHandler
+
+# Databricks workspace REST API.
+GET - /api/2.0/clusters/list -> *databricks.DataPlaneHandler
+GET - /api/2.1/jobs/list -> *databricks.DataPlaneHandler
+GET - /api/2.0/secrets/scopes/list -> *secrets.Handler
+GET - /api/2.0/token/list -> *token.Handler
+GET - /api/2.0/git-credentials -> *gitcredentials.Handler
+GET - /api/2.0/repos -> *repos.Handler
+GET - /api/2.0/dbfs/list -> *dbfs.Handler
+GET - /api/2.0/workspace/list -> *wsfs.Handler
+GET - /api/2.0/sql/warehouses -> *sqlwarehouses.Handler
+GET - /api/2.0/sql/history/queries -> *queryhistory.Handler
+GET - /api/2.0/pipelines -> *pipelines.Handler
+GET - /api/2.0/serving-endpoints -> *serving.Handler
+GET - /api/2.1/unity-catalog/catalogs -> *unitycatalog.Handler
+GET - /api/2.1/unity-catalog/storage-credentials -> *ucstorage.Handler
+GET - /api/2.0/preview/scim/v2/Users -> *scim.Handler
+
+# Storage data plane: the host names the service; on a bare host the path,
+# query and client pick.
+GET acct1.blob.core.windows.net /?comp=list -> *blobstorage.Handler
+GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler
+GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler
+GET - /c1/k -> *blobstorage.Handler
+PUT - /c1?restype=container -> *blobstorage.Handler
+GET acct1.queue.core.windows.net /?comp=list -> *queue.Handler
+GET acct1.queue.core.windows.net /q1/messages -> *queue.Handler
+GET - /q1/messages -> *queue.Handler
+GET acct1.table.core.windows.net /Tables -> *tablestorage.Handler
+GET - /Tables `User-Agent:azsdk-go-aztables/v1.0.0` -> *tablestorage.Handler
+
+# Key Vault: on a vault host a path outside Key Vault's collections falls to
+# the blob catch-all. Once the router declares the host's routes it is not
+# blob.
+GET kv1.vault.azure.net /secrets/s1 -> *keyvault.Handler
+GET kv1.vault.azure.net /frob/x -> *blobstorage.Handler expected-after keyvault
+GET kv1.vault.azure.net /deletedsecrets -> *keyvault.Handler
+
+# E1: an ARM namespace serve does not have. Today the blob catch-all claims
+# the tenant and provider paths; no handler claims the resource group one, so
+# the dispatcher's fallback answers it with the ARM 501. Once the router
+# declares Azure's not-implemented route it answers all three.
+GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> *blobstorage.Handler expected-after not-implemented
+GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> *blobstorage.Handler expected-after not-implemented
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil> expected-after not-implemented
+
+# Same-name storage: the account same1 and a default-namespace container,
+# queue and table also named same1. Each row records the handler and who
+# answered: account or default (the seeded marker in the body), or the
+# status. On the bare host a first segment that names an account belongs to
+# that account: Table does this today; blob and queue rows pin it with
+# expected-after account.
+[storage]
+GET - /same1/box/k -> *blobstorage.Handler:default expected-after account
+GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account
+GET - /same1/que2/messages `User-Agent:azsdk-go-azqueue/v1.0.0` -> *blobstorage.Handler:404 expected-after account
+GET - /same1/tbl2() `User-Agent:azsdk-go-aztables/v1.0.0` Accept:application/json;odata=nometadata -> *tablestorage.Handler:account

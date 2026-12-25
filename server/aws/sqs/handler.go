@@ -1,6 +1,7 @@
 // Package sqs implements the AWS SQS JSON-RPC protocol as a server.Handler.
 // Modern aws-sdk-go-v2 SQS uses AwsJson1_0 with X-Amz-Target headers (since
-// SQS migrated off the legacy Query protocol in 2023).
+// SQS migrated off the legacy Query protocol in 2023). The handler also serves
+// that query protocol (query.go) for the clients that still send it.
 //
 // Coverage: queue lifecycle, the synchronous send/receive/delete loop, batch
 // send/delete, ChangeMessageVisibility, queue attributes (GetQueueAttributes
@@ -95,10 +96,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
 }
 
-// ServeHTTP dispatches SQS operations based on X-Amz-Target.
+// ServeHTTP serves an SQS request in the JSON protocol, or in the query
+// protocol when it has no X-Amz-Target.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Amz-Target") == "" {
+		h.serveQuery(w, r)
+		return
+	}
+
+	h.serveJSON(w, r)
+}
+
+// serveJSON dispatches SQS operations based on X-Amz-Target.
 //
 //nolint:gocyclo // flat dispatch: one branch per SQS operation
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
 
 	switch op {

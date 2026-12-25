@@ -1,0 +1,264 @@
+//go:build unix
+
+package main
+
+import (
+	"context"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/core"
+	"github.com/oracle/oci-go-sdk/v65/identity"
+	"github.com/oracle/oci-go-sdk/v65/objectstorage"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+)
+
+// ociRows are the OCI state round-trip rows (plan 6.1). Every mode runs,
+// whether the rows share the other leg's server with the Kubernetes rows or
+// run alone on an OCI-only server, where the cloudemu snapshot verbs reach the
+// control plane over the OCI listener.
+func ociRows() []servetest.Case {
+	return []servetest.Case{
+		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},
+		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
+		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
+	}
+}
+
+func ociVCNCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := ociNetwork(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.CreateVcn(ctx, core.CreateVcnRequest{
+		CreateVcnDetails: core.CreateVcnDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), CidrBlock: common.String("10.90.0.0/16"),
+			DisplayName: common.String("rt-vcn"), DnsLabel: common.String("rtvcn"),
+			FreeformTags: map[string]string{"env": "prod"},
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"vcn": *out.Id}, nil
+}
+
+// ociVCNWant is what ociVCNCreate wrote, as ociVCNRead reports it.
+func ociVCNWant() servetest.Observed {
+	return servetest.Observed{
+		"cidr":        "10.90.0.0/16",
+		"compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy",
+		"displayName": "rt-vcn",
+		"dnsLabel":    "rtvcn",
+		"tag.env":     "prod",
+	}
+}
+
+func ociVCNRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := ociNetwork(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.GetVcn(ctx, core.GetVcnRequest{VcnId: common.String(r["vcn"]), RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	v := out.Vcn
+	obs := servetest.Observed{
+		"id": deref(v.Id), "compartment": deref(v.CompartmentId), "cidr": deref(v.CidrBlock),
+		"displayName": deref(v.DisplayName), "dnsLabel": deref(v.DnsLabel), "domain": deref(v.VcnDomainName),
+		"state": string(v.LifecycleState), "created": v.TimeCreated.UTC().Format(time.RFC3339Nano),
+		"defaultRouteTable": deref(v.DefaultRouteTableId), "defaultSecurityList": deref(v.DefaultSecurityListId),
+		"defaultDhcpOptions": deref(v.DefaultDhcpOptionsId),
+	}
+
+	for k, val := range v.FreeformTags {
+		obs["tag."+k] = val
+	}
+
+	return obs, nil
+}
+
+func ociCompartmentCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := ociIdentity(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.CreateCompartment(ctx, identity.CreateCompartmentRequest{
+		CreateCompartmentDetails: identity.CreateCompartmentDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), Name: common.String("rt-compartment"),
+			Description: common.String("round trip compartment"), FreeformTags: map[string]string{"env": "prod"},
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"compartment": *out.Id}, nil
+}
+
+// ociCompartmentWant is what ociCompartmentCreate wrote, as ociCompartmentRead reports it.
+func ociCompartmentWant() servetest.Observed {
+	return servetest.Observed{
+		"description": "round trip compartment",
+		"name":        "rt-compartment",
+		"parent":      "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy",
+		"tag.env":     "prod",
+	}
+}
+
+func ociCompartmentRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := ociIdentity(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.GetCompartment(ctx, identity.GetCompartmentRequest{
+		CompartmentId: common.String(r["compartment"]), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	cp := out.Compartment
+	obs := servetest.Observed{
+		"id": deref(cp.Id), "parent": deref(cp.CompartmentId), "name": deref(cp.Name),
+		"description": deref(cp.Description), "state": string(cp.LifecycleState),
+		"created": cp.TimeCreated.UTC().Format(time.RFC3339Nano),
+	}
+
+	for k, val := range cp.FreeformTags {
+		obs["tag."+k] = val
+	}
+
+	return obs, nil
+}
+
+const (
+	osRowBucket = "rt-os-bucket"
+	osRowObject = "kept/object.txt"
+	osRowBody   = "object bytes kept across the round trip"
+)
+
+func ociObjectStorage(inst *servetest.Instance) (objectstorage.ObjectStorageClient, error) {
+	cfg, err := ociProvider()
+	if err != nil {
+		return objectstorage.ObjectStorageClient{}, err
+	}
+
+	c, err := objectstorage.NewObjectStorageClientWithConfigurationProvider(cfg)
+	c.Host = inst.URL[servetest.OCI]
+
+	return c, err
+}
+
+func ociObjectStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := ociObjectStorage(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	ns, err := c.GetNamespace(ctx, objectstorage.GetNamespaceRequest{RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateBucket(ctx, objectstorage.CreateBucketRequest{
+		NamespaceName: ns.Value,
+		CreateBucketDetails: objectstorage.CreateBucketDetails{
+			Name: common.String(osRowBucket), CompartmentId: common.String(config.DefaultTenancyOCID),
+			StorageTier: objectstorage.CreateBucketDetailsStorageTierStandard, Versioning: objectstorage.CreateBucketDetailsVersioningEnabled,
+			FreeformTags: map[string]string{"env": "prod"},
+		},
+		RequestMetadata: ociNoRetry(),
+	}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutObject(ctx, objectstorage.PutObjectRequest{
+		NamespaceName: ns.Value, BucketName: common.String(osRowBucket), ObjectName: common.String(osRowObject),
+		PutObjectBody: io.NopCloser(strings.NewReader(osRowBody)), ContentLength: common.Int64(int64(len(osRowBody))),
+		ContentType: common.String("text/plain"), OpcMeta: map[string]string{"owner": "rt"}, RequestMetadata: ociNoRetry(),
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"namespace": deref(ns.Value), "bucket": osRowBucket, "object": osRowObject}, nil
+}
+
+// ociObjectStorageWant is what ociObjectStorageCreate wrote, as
+// ociObjectStorageRead reports it.
+func ociObjectStorageWant() servetest.Observed {
+	return servetest.Observed{
+		"bucket.compartment": config.DefaultTenancyOCID,
+		"bucket.name":        osRowBucket,
+		"bucket.storageTier": "Standard",
+		"bucket.tag.env":     "prod",
+		"bucket.versioning":  "Enabled",
+		"object.body":        osRowBody,
+		"object.contentType": "text/plain",
+		"object.meta.owner":  "rt",
+		"object.size":        strconv.Itoa(len(osRowBody)),
+	}
+}
+
+func ociObjectStorageRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := ociObjectStorage(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	b, err := c.GetBucket(ctx, objectstorage.GetBucketRequest{
+		NamespaceName: common.String(r["namespace"]), BucketName: common.String(r["bucket"]), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{
+		"bucket.name": deref(b.Name), "bucket.compartment": deref(b.CompartmentId), "bucket.storageTier": string(b.StorageTier),
+		"bucket.versioning": string(b.Versioning), "bucket.etag": deref(b.Etag),
+		"bucket.created": b.TimeCreated.UTC().Format(time.RFC3339Nano),
+	}
+
+	for k, val := range b.FreeformTags {
+		obs["bucket.tag."+k] = val
+	}
+
+	o, err := c.GetObject(ctx, objectstorage.GetObjectRequest{
+		NamespaceName: common.String(r["namespace"]), BucketName: common.String(r["bucket"]),
+		ObjectName: common.String(r["object"]), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	defer o.Content.Close()
+
+	body, err := io.ReadAll(o.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	obs["object.body"], obs["object.contentType"] = string(body), deref(o.ContentType)
+	obs["object.size"], obs["object.etag"] = strconv.FormatInt(deref64(o.ContentLength), 10), deref(o.ETag)
+	obs["object.md5"], obs["object.versionId"] = deref(o.ContentMd5), deref(o.VersionId)
+
+	for k, val := range o.OpcMeta {
+		obs["object.meta."+k] = val
+	}
+
+	return obs, nil
+}

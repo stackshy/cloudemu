@@ -45,7 +45,9 @@ func (p paramProv) Delete(_ context.Context, physicalID string, _ map[string]any
 	return nil
 }
 
-func (paramProv) RequiresReplacement(property string) bool { return property == "Name" || property == "Kind" }
+func (paramProv) RequiresReplacement(property string) bool {
+	return property == "Name" || property == "Kind"
+}
 
 func (paramProv) NameProperty() string { return "Name" }
 

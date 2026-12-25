@@ -15,6 +15,9 @@ import (
 // "right" one so the wire capture matches real AWS.
 const asgNamespace = "http://autoscaling.amazonaws.com/doc/2011-01-01/"
 
+// autoScalingVersion is the Version every Auto Scaling query request carries.
+const autoScalingVersion = "2011-01-01"
+
 // formTrue is the literal AWS SDKs emit for boolean true in form-encoded bodies.
 const formTrue = "true"
 

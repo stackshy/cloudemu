@@ -88,7 +88,7 @@ func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s := &schema{name: req.Name, catalogName: req.CatalogName, comment: req.Comment}
+	s := &schema{Name: req.Name, CatalogName: req.CatalogName, Comment: req.Comment}
 	h.schemas[full] = s
 
 	writeJSON(w, schemaToView(s))
@@ -116,7 +116,7 @@ func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request) {
 	views := make([]schemaView, 0, len(h.schemas))
 
 	for _, s := range h.schemas {
-		if catalogName != "" && s.catalogName != catalogName {
+		if catalogName != "" && s.CatalogName != catalogName {
 			continue
 		}
 
@@ -144,14 +144,14 @@ func (h *Handler) updateSchema(w http.ResponseWriter, r *http.Request, fullName 
 	}
 
 	if req.Comment != "" {
-		s.comment = req.Comment
+		s.Comment = req.Comment
 	}
 
-	if req.NewName != "" && req.NewName != s.name {
+	if req.NewName != "" && req.NewName != s.Name {
 		delete(h.schemas, fullName)
 
-		s.name = req.NewName
-		h.schemas[s.catalogName+"."+s.name] = s
+		s.Name = req.NewName
+		h.schemas[s.CatalogName+"."+s.Name] = s
 	}
 
 	writeJSON(w, schemaToView(s))
@@ -177,9 +177,9 @@ func (h *Handler) deleteSchema(w http.ResponseWriter, fullName string) {
 
 func schemaToView(s *schema) schemaView {
 	return schemaView{
-		Name:        s.name,
-		CatalogName: s.catalogName,
-		FullName:    s.catalogName + "." + s.name,
-		Comment:     s.comment,
+		Name:        s.Name,
+		CatalogName: s.CatalogName,
+		FullName:    s.CatalogName + "." + s.Name,
+		Comment:     s.Comment,
 	}
 }

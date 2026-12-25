@@ -384,7 +384,8 @@ func fsyncDir(dir string) error {
 }
 
 // ReadFile loads a snapshot from disk, rejecting an incompatible schema version
-// with a clear error rather than silently mis-restoring a stale layout.
+// with a clear error rather than silently mis-restoring a stale layout. Every
+// error names the file.
 func ReadFile(path string) (Snapshot, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -398,8 +399,8 @@ func ReadFile(path string) (Snapshot, error) {
 
 	if s.SchemaVersion != SchemaVersion {
 		return Snapshot{}, fmt.Errorf(
-			"%w: snapshot schema v%d is not compatible with this build (expected v%d); re-create the snapshot",
-			errSchema, s.SchemaVersion, SchemaVersion)
+			"%w: snapshot %q has schema v%d, which is not compatible with this build (expected v%d); re-create the snapshot",
+			errSchema, path, s.SchemaVersion, SchemaVersion)
 	}
 
 	return s, nil

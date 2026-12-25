@@ -79,7 +79,8 @@ type Options struct {
 	// signature is NOT verified, because cloudemu has no Azure AD signing key, so
 	// Azure enforcement is claims-based authentication only. GCP requires a
 	// bearer token the emulator issued (or the admin token), authentication only.
-	// See WithEnforceAuth for the exact scope and limitations. Default false,
+	// OCI requires a request signature from a known API key, and the Kubernetes
+	// data plane the token issued for the cluster. See WithEnforceAuth for the exact scope and limitations. Default false,
 	// which accepts any credentials as before (the historical behavior).
 	EnforceAuth bool
 }
@@ -244,6 +245,15 @@ func WithAsyncSettle() Option {
 //     enhancement.
 //   - This is authentication only. Azure RBAC (role-assignment) authorization is
 //     a follow-up.
+//
+// OCI: signature authentication. Each request needs an OCI request signature
+// made with an API key a user holds, or the serve admin token as a bearer
+// token; anything else gets 401 NotAuthenticated. IAM policies are not
+// evaluated.
+//
+// Kubernetes: each cluster takes the bearer token its kubeconfig carries, plus
+// the tokens its cloud issues (aws eks get-token for EKS, emulator access
+// tokens for GKE). There is no RBAC.
 func WithEnforceAuth() Option {
 	return func(o *Options) {
 		o.EnforceAuth = true

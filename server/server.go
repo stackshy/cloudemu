@@ -54,6 +54,9 @@ type Server struct {
 	// matches, so each cloud can answer in its own error format. Nil keeps the
 	// plain-text 501.
 	notImplemented http.HandlerFunc
+	// router, when set, picks the handler of a request before the registered
+	// handlers are tried in order. See SetRouter.
+	router func(*http.Request) (Handler, bool)
 }
 
 // New creates a Server preloaded with the given handlers. Additional handlers
@@ -112,6 +115,16 @@ func (s *Server) SetNotImplemented(fn http.HandlerFunc) {
 	s.notImplemented = fn
 }
 
+// SetRouter installs a router that picks the handler of a request from what
+// the request says about its destination (for AWS, the service a request is
+// signed for), before the registered handlers are tried in order. It returns
+// decided=false to leave the request to them, and decided=true with a nil
+// handler for a request meant for a service no handler serves, which then gets
+// the not-implemented answer. Passing nil removes it.
+func (s *Server) SetRouter(fn func(*http.Request) (h Handler, decided bool)) {
+	s.router = fn
+}
+
 // ServeHTTP dispatches to the first handler whose Matches returns true, or
 // responds 501 Not Implemented if no handler matches.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -148,12 +161,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "no handler registered for this request", http.StatusNotImplemented)
 }
 
-// Match returns the handler that would serve r (the first registered handler
-// whose Matches returns true), or nil when none would. A pre-dispatch hook uses
-// it to bind a decision to the handler that actually runs. Matches may read the
-// request body (form parsing), so a caller that needs the body afterwards must
-// buffer and restore it.
+// Match returns the handler that would serve r (the router's choice, else the
+// first registered handler whose Matches returns true), or nil when none would.
+// A pre-dispatch hook uses it to bind a decision to the handler that actually
+// runs. The router and Matches may read the request body (form parsing), so a
+// caller that needs the body afterwards must buffer and restore it.
 func (s *Server) Match(r *http.Request) Handler {
+	if s.router != nil {
+		if h, decided := s.router(r); decided {
+			return h
+		}
+	}
+
 	for _, h := range s.handlers {
 		if h.Matches(r) {
 			return h

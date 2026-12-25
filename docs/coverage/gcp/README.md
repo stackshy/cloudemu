@@ -14,6 +14,8 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Bigtable](./bigtable.md) | `bigtable` | 38 |
 | [BinaryAuthorization](./binaryauthorization.md) | `binaryauthorization` | 10 |
 | [CertificateManager](./certificatemanager.md) | `certificatemanager` | 21 |
+| [CloudAsset](./cloudasset.md) | (provider-native) | 11 |
+| [CloudBilling](./cloudbilling.md) | (provider-native) | 14 |
 | [CloudDNS](./clouddns.md) | `dns` | 16 |
 | [CloudDeploy](./clouddeploy.md) | `clouddeploy` | 11 |
 | [CloudFunctions](./cloudfunctions.md) | `serverless` | 27 |
@@ -23,8 +25,6 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [CloudRun](./cloudrun.md) | `cloudrun` | 25 |
 | [CloudSQL](./cloudsql.md) | (provider-native) | 21 |
 | [CloudTasks](./cloudtasks.md) | `cloudtasks` | 16 |
-| [Cloudasset](./cloudasset.md) | (provider-native) | 11 |
-| [Cloudbilling](./cloudbilling.md) | (provider-native) | 14 |
 | [Composer](./composer.md) | `composer` | 6 |
 | [DataCatalog](./datacatalog.md) | `datacatalog` | 21 |
 | [DataFusion](./datafusion.md) | `datafusion` | 9 |
@@ -57,7 +57,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [SecretManager](./secretmanager.md) | `secrets` | 7 |
 | [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 15 |
 | [ServiceDirectory](./servicedirectory.md) | `servicedirectory` | 15 |
-| [Servicenetworking](./servicenetworking.md) | (provider-native) | 3 |
+| [ServiceNetworking](./servicenetworking.md) | (provider-native) | 3 |
 | [Spanner](./spanner.md) | `spanner` | 25 |
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCAccess](./vpcaccess.md) | `vpcaccess` | 6 |

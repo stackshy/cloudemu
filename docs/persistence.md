@@ -49,9 +49,19 @@ cloudemu serve --persist --state-file ./state.json
 cloudemu serve --persist --state-file ./state.json --persist-metadata-only  # skip object bodies
 ```
 
+In Docker, keep the state file in a named volume at `/data`. The image user owns
+`/data`, so the state survives `docker rm` and the next `docker run` with the
+same volume restores it:
+
+```sh
+docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest \
+  serve --host 0.0.0.0 --persist --state-file /data/state.json
+```
+
 By default the snapshot includes object bodies (an S3 object comes back with
 its contents). `--persist-metadata-only` keeps only the resource structure for a
 smaller file; restored objects then come back as zero-byte keys until re-uploaded.
+Databricks DBFS files and workspace notebooks and files come back empty the same way.
 
 ### Save strategy (`--persist-strategy`, `--persist-interval`)
 
@@ -89,6 +99,31 @@ Details:
   back as an empty key. LocalStack behaves the same way. Pass
   `--persist-metadata-only` to leave bodies out of every save for a smaller, faster
   snapshot; restored objects then come back as zero-byte keys until re-uploaded.
+
+### A state file serve cannot read or write
+
+serve never replaces a state file it cannot read. If the file is not valid JSON,
+is cut short, has another schema version, is a directory or cannot be opened,
+`serve --persist` (and `cloudemu start --persist`) stops at start with an error
+that names the file and leaves the file as it is:
+
+```text
+cloudemu: restore persisted state: state file ./state.json: parse snapshot "./state.json": ...; the file was not changed: move or delete it to start empty
+```
+
+Move or delete the file to start empty. A missing file or an empty one is a
+first run and starts empty.
+
+A save that fails (a read-only or full disk, a missing directory) logs
+`error: save state file <path>: <err>` every time it fails, and
+`/_cloudemu/health` answers 503 until a save succeeds:
+
+```json
+{"status": "unhealthy", "stateFile": "./state.json", "error": "..."}
+```
+
+The state stays marked as changed, so the next save tries again. If the save on
+shutdown fails, serve exits non-zero.
 
 ### Crash-safe writes
 
@@ -146,7 +181,9 @@ to a teammate and `snapshot load` gives them the same state. Names match
 `[A-Za-z0-9._-]` (1 to 64 chars).
 
 `save` and `load` talk to the running server's control plane, so they need the
-`--admin` plane (on by default) and the `aws` or `gcp` provider running. `list`
+`--admin` plane (on by default). Any provider will do: they use the AWS, GCP or
+OCI listener, or with only Azure running its HTTPS listener, trusting the
+certificate `cloudemu start` has serve write to `~/.cloudemu/azure-cert.pem`. `list`
 and `delete` are file operations and work without a server. `load` is
 destructive: it wipes the running state (like reset) and repopulates it from the
 snapshot, so anything created since the snapshot is lost.

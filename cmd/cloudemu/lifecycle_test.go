@@ -3,6 +3,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +13,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 func TestRunDir(t *testing.T) {
@@ -24,7 +34,7 @@ func TestRunDir(t *testing.T) {
 	// Empty falls back to ~/.cloudemu.
 	home, err := os.UserHomeDir()
 	if err != nil {
-		t.Skipf("no home dir: %v", err)
+		servetest.ToolUnusable(t, "home", err.Error())
 	}
 
 	got, err = runDir("")
@@ -84,7 +94,7 @@ func TestProcessAlive(t *testing.T) {
 // A daemon in a container without an init stays a zombie after it exits.
 func TestProcessAliveIgnoresZombies(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("needs /proc")
+		servetest.ToolUnusable(t, "proc", "zombie detection reads /proc, which only Linux has")
 	}
 
 	cmd := exec.Command("true")
@@ -168,9 +178,62 @@ func TestReadEndpointsPrunesEmpty(t *testing.T) {
 	}
 }
 
+// A daemon or container bound to all interfaces records 0.0.0.0 or :: in its
+// endpoints file; every verb must dial loopback, which its certificate names.
+func TestDialURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://0.0.0.0:4566":      "http://127.0.0.1:4566",
+		"https://0.0.0.0:45747":    "https://127.0.0.1:45747",
+		"https://[::]:4568":        "https://127.0.0.1:4568",
+		"http://:4569":             "http://127.0.0.1:4569",
+		"http://0.0.0.0":           "http://127.0.0.1",
+		"0.0.0.0:50004":            "127.0.0.1:50004",
+		"[::]:50004":               "127.0.0.1:50004",
+		"http://127.0.0.1:4566":    "http://127.0.0.1:4566",
+		"https://[::1]:4568":       "https://[::1]:4568",
+		"https://myhost:4568/base": "https://myhost:4568/base",
+		"http://192.168.1.5:4566":  "http://192.168.1.5:4566",
+	} {
+		if got := dialURL(in); got != want {
+			t.Errorf("dialURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestReadEndpointsDialsLoopback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "eps.json")
+	if err := os.WriteFile(path, []byte(`{"aws":"http://0.0.0.0:1","azure":"https://[::]:2","gcpGrpc":"0.0.0.0:3"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	eps, err := readEndpoints(path)
+	if err != nil {
+		t.Fatalf("readEndpoints: %v", err)
+	}
+
+	want := map[string]string{"aws": "http://127.0.0.1:1", "azure": "https://127.0.0.1:2", "gcpGrpc": "127.0.0.1:3"}
+	if fmt.Sprint(eps) != fmt.Sprint(want) {
+		t.Fatalf("readEndpoints = %v, want %v", eps, want)
+	}
+}
+
 func TestWaitForEndpointsTimeout(t *testing.T) {
-	if _, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), 200*time.Millisecond); err == nil {
+	if _, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), 200*time.Millisecond, nil); err == nil {
 		t.Fatal("waitForEndpoints(absent) = nil, want timeout")
+	}
+}
+
+// TestWaitForEndpointsNoticesExit: a serve that exits during start fails the
+// wait at once instead of after the start-up timeout.
+func TestWaitForEndpointsNoticesExit(t *testing.T) {
+	exited := make(chan struct{})
+	close(exited)
+
+	start := time.Now()
+
+	_, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), time.Minute, exited)
+	if !errors.Is(err, errServeExited) || time.Since(start) > 10*time.Second {
+		t.Fatalf("waitForEndpoints after the child exited = %v after %s, want errServeExited at once", err, time.Since(start))
 	}
 }
 
@@ -232,13 +295,13 @@ func TestWaitExit(t *testing.T) {
 func TestKillChildReaps(t *testing.T) {
 	cmd := exec.Command("sleep", "30")
 	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot start sleep: %v", err)
+		servetest.ToolUnusable(t, "sleep", err.Error())
 	}
 	if !processAlive(cmd.Process.Pid) {
 		t.Fatal("child not alive after start")
 	}
 
-	killChild(cmd) // SIGTERM + reap (Wait), no zombie left behind
+	killChild(cmd, watchExit(cmd)) // SIGTERM + reap (Wait), no zombie left behind
 
 	if processAlive(cmd.Process.Pid) {
 		t.Fatal("child still alive after killChild")
@@ -282,4 +345,72 @@ func TestRunLifecycleUnknown(t *testing.T) {
 	if err := runLifecycle("bogus", nil); err == nil {
 		t.Fatal("runLifecycle(bogus) = nil, want error")
 	}
+}
+
+// TestCLILifecycle holds the background daemon rows: `cloudemu start`,
+// `status`, `logs`, `stop` and `delete` as a user runs them.
+func TestCLILifecycle(t *testing.T) {
+	runServeRows(t, []serveRow{
+		// The instance only supplies the harness's cloudemu binary; the row
+		// runs its own daemon under a private --home.
+		{Name: "CL7", Leg: servetest.LegAWS, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)}, Run: cliLifecycle},
+	})
+}
+
+// cliLifecycle is CL7: start a persisting daemon, see it running, create a
+// bucket, read its log, stop it, start it again with the bucket still there,
+// delete it.
+func cliLifecycle(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	home := t.TempDir()
+	port := servetest.Port(t)
+	start := []string{"start", "--home", home, "--persist", "--providers", "aws", "--aws-port", port, "--k8s-port", ""}
+
+	t.Cleanup(func() { _, _ = inst.CLI(context.Background(), "delete", "--home", home) })
+
+	if _, err := cloudemuVerb(ctx, inst, start...); err != nil {
+		return err
+	}
+
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "running") {
+		return fmt.Errorf("%w: status after start = %q, %v", errUnexpected, out, err)
+	}
+
+	daemon := s3.NewFromConfig(sdkconfig.AWS("http://127.0.0.1:"+port, "us-east-1", "test", "test", ""), func(o *s3.Options) {
+		o.UsePathStyle = true
+	})
+
+	if _, err := daemon.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("cl7-bucket")}); err != nil {
+		return fmt.Errorf("CreateBucket on the daemon: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "logs", "--home", home); err != nil {
+		return err
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "stop", "--home", home); err != nil {
+		return err
+	}
+
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "stopped") {
+		return fmt.Errorf("%w: status after stop = %q, %v", errUnexpected, out, err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, start...); err != nil {
+		return err
+	}
+
+	if _, err := daemon.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String("cl7-bucket")}); err != nil {
+		return fmt.Errorf("bucket after restart: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "delete", "--home", home); err != nil {
+		return err
+	}
+
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "stopped") {
+		return fmt.Errorf("%w: status after delete = %q, %v", errUnexpected, out, err)
+	}
+
+	return nil
 }

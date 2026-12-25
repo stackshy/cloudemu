@@ -1,0 +1,248 @@
+features/chaos.Engine.active	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/chaos.Engine.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/chaos.Engine.next	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/chaos.Engine.recorded	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/inject.Injector.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/inject.Injector.rules	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/metrics.Collector.metrics	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/metrics.Collector.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/quota.Registry.history	debt	A2	WS2-54
+features/quota.Registry.mu	debt	A2	WS2-54
+features/quota.Registry.seq	debt	A2	WS2-54
+features/ratelimit.Limiter.lastRefill	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/ratelimit.Limiter.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/ratelimit.Limiter.tokens	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/recorder.Recorder.calls	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/recorder.Recorder.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
+features/timetravel.Registry.entries	process	-	serve feature: named snapshots and the VCR cassette belong to the process
+features/timetravel.Registry.mu	process	-	serve feature: named snapshots and the VCR cassette belong to the process
+features/vcr.Cassette.Interactions	process	-	serve feature: named snapshots and the VCR cassette belong to the process
+features/vcr.Cassette.mu	process	-	serve feature: named snapshots and the VCR cassette belong to the process
+internal/awspolicy.Document.Statement	building-block	-	a parsed policy document value; its owner holds and saves it
+internal/idempotency.Store.entries	building-block	-	storage building block; the provider that holds it saves it
+internal/idempotency.Store.locks	building-block	-	storage building block; the provider that holds it saves it
+internal/idempotency.Store.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/idempotency.tokenLock.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/lifecycle.Group.closed	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Group.mu	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Group.wg	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Pool.queue	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Pool.started	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/memstore.Cell.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/memstore.Cell.v	building-block	-	storage building block; the provider that holds it saves it
+internal/memstore.Store.items	building-block	-	storage building block; the provider that holds it saves it
+internal/memstore.Store.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/settle.Set.m	building-block	-	storage building block; the provider that holds it saves it
+internal/settle.Set.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/statemachine.Machine.callbacks	building-block	-	storage building block; the provider that holds it saves it
+internal/statemachine.Machine.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/statemachine.Machine.states	building-block	-	storage building block; the provider that holds it saves it
+internal/vtl.Cache.bytes	building-block	-	process-wide template cache and memory limit
+internal/vtl.Cache.items	building-block	-	process-wide template cache and memory limit
+internal/vtl.Cache.mu	building-block	-	process-wide template cache and memory limit
+internal/vtl.Map.keys	building-block	-	template language map value, built per render
+internal/vtl.Map.vals	building-block	-	template language map value, built per render
+server/admin.Backend.h	process	-	admin endpoint of the serve process
+server/admin.Backend.mu	process	-	admin endpoint of the serve process
+server/admin.Control.tokenSum	process	-	admin endpoint of the serve process
+server/aws.RegionMux.built	process	-	cache of per-region servers, rebuilt from the providers
+server/aws.RegionMux.holders	process	-	cache of per-region servers, rebuilt from the providers
+server/aws.RegionMux.mu	process	-	cache of per-region servers, rebuilt from the providers
+server/aws.regionHolder.once	process	-	cache of per-region servers, rebuilt from the providers
+server/aws/aoss.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/apprunner.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/aws.go:DriversFrom:quota.NewAWSDefaults	debt	A2	WS2-54
+server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled
+server/aws/codeartifact.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/globalaccelerator.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/glue.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
+server/aws/route53.Handler.zoneMu	lock	G1	WS2-55
+server/aws/sts.SessionStore.mu	debt	A7	WS2-39
+server/aws/sts.SessionStore.sessions	debt	A7	WS2-39
+server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
+server/azure.asyncOps.mu	debt	C1	WS2-15
+server/azure.asyncOps.order	debt	C1	WS2-15
+server/azure.asyncOps.seen	debt	C1	WS2-15
+server/azure/cosmosdb.Handler.etagSeq	debt	A3	WS2-37
+server/azure/cosmosdb.attrsStore.expiry	debt	A4	WS2-38
+server/azure/cosmosdb.attrsStore.mu	debt	A4	WS2-38
+server/azure/cosmosdb.keyedMutex.locks	debt	A3	WS2-37
+server/azure/cosmosdb.keyedMutex.mu	debt	A3	WS2-37
+server/azure/databricks/dbfs.Handler.blocks	debt	A5	WS2-32
+server/azure/databricks/dbfs.Handler.bpaths	debt	A5	WS2-32
+server/azure/databricks/dbfs.Handler.dirs	debt	A5	WS2-32
+server/azure/databricks/dbfs.Handler.files	debt	A5	WS2-32
+server/azure/databricks/dbfs.Handler.mu	debt	A5	WS2-32
+server/azure/databricks/dbfs.Handler.nextHnd	debt	A5	WS2-32
+server/azure/databricks/gitcredentials.Handler.mu	debt	A5	WS2-31
+server/azure/databricks/gitcredentials.Handler.nextID	debt	A5	WS2-31
+server/azure/databricks/gitcredentials.Handler.store	debt	A5	WS2-31
+server/azure/databricks/pipelines.Handler.items	debt	A5	WS2-36
+server/azure/databricks/pipelines.Handler.mu	debt	A5	WS2-36
+server/azure/databricks/pipelines.Handler.nextID	debt	A5	WS2-36
+server/azure/databricks/pipelines.Handler.updateID	debt	A5	WS2-36
+server/azure/databricks/repos.Handler.mu	debt	A5	WS2-32
+server/azure/databricks/repos.Handler.nextID	debt	A5	WS2-32
+server/azure/databricks/repos.Handler.repos	debt	A5	WS2-32
+server/azure/databricks/scim.Handler.groups	debt	A5	WS2-35
+server/azure/databricks/scim.Handler.mu	debt	A5	WS2-35
+server/azure/databricks/scim.Handler.nextID	debt	A5	WS2-35
+server/azure/databricks/scim.Handler.servicePrincipals	debt	A5	WS2-35
+server/azure/databricks/scim.Handler.users	debt	A5	WS2-35
+server/azure/databricks/secrets.Handler.mu	debt	A5	WS2-31
+server/azure/databricks/secrets.Handler.scopes	debt	A5	WS2-31
+server/azure/databricks/serving.Handler.items	debt	A5	WS2-36
+server/azure/databricks/serving.Handler.mu	debt	A5	WS2-36
+server/azure/databricks/serving.Handler.nextID	debt	A5	WS2-36
+server/azure/databricks/sqlwarehouses.Handler.items	debt	A5	WS2-33
+server/azure/databricks/sqlwarehouses.Handler.mu	debt	A5	WS2-33
+server/azure/databricks/sqlwarehouses.Handler.nextID	debt	A5	WS2-33
+server/azure/databricks/token.Handler.mu	debt	A5	WS2-31
+server/azure/databricks/token.Handler.nextID	debt	A5	WS2-31
+server/azure/databricks/token.Handler.tokens	debt	A5	WS2-31
+server/azure/databricks/ucstorage.Handler.credentials	debt	A5	WS2-34
+server/azure/databricks/ucstorage.Handler.extLocs	debt	A5	WS2-34
+server/azure/databricks/ucstorage.Handler.metastores	debt	A5	WS2-34
+server/azure/databricks/ucstorage.Handler.mu	debt	A5	WS2-34
+server/azure/databricks/ucstorage.Handler.volumes	debt	A5	WS2-34
+server/azure/databricks/unitycatalog.Handler.catalogs	debt	A5	WS2-34
+server/azure/databricks/unitycatalog.Handler.mu	debt	A5	WS2-34
+server/azure/databricks/unitycatalog.Handler.schemas	debt	A5	WS2-34
+server/azure/databricks/unitycatalog.Handler.tables	debt	A5	WS2-34
+server/azure/databricks/wsfs.Handler.mu	debt	A5	WS2-32
+server/azure/databricks/wsfs.Handler.nextID	debt	A5	WS2-32
+server/azure/databricks/wsfs.Handler.objects	debt	A5	WS2-32
+server/azure/deployments.Handler.mu	lock	G1	WS2-65
+server/azure/deployments.Handler.whatIf	debt	C1	WS2-15
+server/azure/deployments.Handler.whatIfKeys	debt	C1	WS2-15
+server/azure/eventgrid.Handler.domains	debt	A1	WS2-45
+server/azure/eventgrid.Handler.mu	debt	A1	WS2-45
+server/azure/eventgrid.Handler.scopedSubs	debt	A1	WS2-45
+server/azure/eventgrid.Handler.systemTopics	debt	A1	WS2-45
+server/azure/eventgrid.Handler.topicKeyGens	debt	A1	WS2-45
+server/azure/eventhub.Handler.mu	debt	A1	WS2-17
+server/azure/eventhub.Handler.namespaces	debt	A1	WS2-17
+server/azure/eventhub/handler.go:New:memstore.New	debt	A1	WS2-17
+server/azure/iam.Handler.defMu	lock	G1	G1-def-server-rules
+server/azure/iam.denyAssignmentStore.mu	debt	A1	WS2-04
+server/azure/kusto.Handler.clusters	debt	A2	WS2-19
+server/azure/kusto.Handler.mu	debt	A2	WS2-19
+server/azure/kusto.dataStore.mu	debt	A2	WS2-19
+server/azure/kusto.dataStore.stores	debt	A2	WS2-19
+server/azure/kusto.tableStore.mu	debt	A2	WS2-19
+server/azure/kusto.tableStore.tables	debt	A2	WS2-19
+server/azure/kusto/handler.go:New:memstore.New	debt	A2	WS2-19
+server/azure/managedcassandra.Handler.invokeResults	debt	C1	WS2-15
+server/azure/managedcassandra.Handler.opCounter	debt	C1	WS2-15
+server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
+server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
+server/azure/resourcegroups.Handler.ops	debt	C1	WS2-15
+server/azure/resourcegroups.Handler.opsMu	debt	C1	WS2-15
+server/azure/servicebus.Handler.mu	debt	A1	WS2-44
+server/azure/servicebus.Handler.namespaces	debt	A1	WS2-44
+server/azure/servicebus/handler.go:New:memstore.New	debt	A1	WS2-44
+server/azure/synapse.Handler.mu	debt	A1	WS2-18
+server/azure/synapse.Handler.workspaces	debt	A1	WS2-18
+server/azure/synapse/handler.go:New:memstore.New	debt	A1	WS2-18
+server/azure/tags.Handler.mu	lock	G1	WS2-61
+server/azure/vnet.Handler.patchMu	lock	G1	WS2-60
+server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
+server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
+server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27
+server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
+server/gcp/clouddns.Handler.applyMu	lock	G1	WS2-55
+server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
+server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
+server/gcp/cloudfunctions.uploadStaging.byID	debt	A6	WS2-43
+server/gcp/cloudfunctions.uploadStaging.mu	debt	A6	WS2-43
+server/gcp/cloudfunctions.uploadStaging.seq	debt	A6	WS2-43
+server/gcp/cloudsql.Handler.mu	debt	C1	WS2-13
+server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
+server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13
+server/gcp/compute.Handler.tmplMu	lock	G1	WS2-58
+server/gcp/eventarc.Handler.createMu	lock	G1	WS2-59
+server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
+server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
+server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47
+server/gcp/firestore.AdminHandler.opSeq	debt	C1	WS2-47
+server/gcp/firestore.AdminHandler.ops	debt	C1	WS2-47
+server/gcp/firestore.Handler.commitMu	lock	G1	WS2-63
+server/gcp/firestore.Handler.lastCommit	debt	G1	WS2-63
+server/gcp/firestore.Handler.timeMu	lock	G1	WS2-63
+server/gcp/firestore.transactionRegistry.mu	debt	G1	WS2-63
+server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
+server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47	4
+server/gcp/gcs.Handler.resumable	debt	A6	WS2-41
+server/gcp/gcs.Handler.resumableMu	debt	A6	WS2-41
+server/gcp/gcs.resumableSession.buf	debt	A6	WS2-41
+server/gcp/gcs.resumableSession.mu	debt	A6	WS2-41
+server/gcp/iam.Handler.replaceMu	lock	G1	WS2-56
+server/gcp/iam.Handler.systemKeyMu	lock	G1	WS2-56
+server/gcp/lro.Registry.mu	debt	C1	WS2-09
+server/gcp/lro.Registry.ops	debt	C1	WS2-09
+server/gcp/oauth.Store.mu	debt	A7	WS2-40
+server/gcp/oauth.Store.tokens	debt	A7	WS2-40
+server/gcp/pubsub.Handler.ackCounter	debt	A1	WS2-49
+server/gcp/pubsub.Handler.closed	debt	I1	WS2-52
+server/gcp/pubsub.Handler.deadLetters	debt	I1	WS2-52
+server/gcp/pubsub.Handler.mu	debt	I1	WS2-52
+server/gcp/pubsub.Handler.retryAt	debt	I1	WS2-52
+server/gcp/pubsub.Handler.retryTimer	debt	I1	WS2-52
+server/gcp/pubsub.Handler.schemas	debt	A1	WS2-48
+server/gcp/pubsub.Handler.snapshots	debt	A1	WS2-50
+server/gcp/pubsub.Handler.subs	debt	A1	WS2-49
+server/gcp/pubsub.Handler.topics	debt	A1	WS2-48
+server/gcp/pubsub.Handler.triggerCancel	debt	I1	WS2-52
+server/gcp/pubsub.Handler.triggerCtx	debt	I1	WS2-52
+server/gcp/pubsub.Handler.triggerGen	debt	I1	WS2-52
+server/gcp/pubsub.Handler.triggerQueue	debt	I1	WS2-52
+server/gcp/pubsub.Handler.triggerWorkers	debt	I1	WS2-52
+server/gcp/vpc.Handler.addrMu	lock	G1	WS2-57
+server/gcp/vpc.Handler.peeringMu	lock	G1	WS2-57
+server/gcp/vpc.Handler.subnetMu	lock	G1	WS2-57
+server/oci/workrequest.Store.mu	debt	C1	WS2-14
+server/oci/workrequest.Store.order	debt	C1	WS2-14
+server/oci/workrequest.Store.requests	debt	C1	WS2-14
+server/oci/workrequest/workrequest.go:New:memstore.New	debt	C1	WS2-14
+server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.awsMux	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.awsOCM	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.discovery	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.gcpBigtable	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.k8s	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.netEngine	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.providers	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.rebuildMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.snapTargets	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.targets	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.tickables	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.vcr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.flusher.dirty	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.flusher.saveErr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.flusher.signalCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.flusher.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.flusher.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.scheduler.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/wire.ShutdownNotifier.ch	process	-	shutdown signal of the serve process
+server/wire.ShutdownNotifier.once	process	-	shutdown signal of the serve process
+server/wire/awsidentity.Resolver.minted	debt	A7	WS2-39
+server/wire/awsidentity.Resolver.mu	debt	A7	WS2-39
+server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12
+server/wire/gcprest.OperationRegistry.mu	debt	C1	WS2-12
+server/wire/gcprest.OperationRegistry.ops	debt	C1	WS2-12
+services/cost.Tracker.costs	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
+services/cost.Tracker.mu	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
+services/database/driver.RequestScope.finalize	building-block	-	per-request scope carried in the context and dropped when the request ends
+services/database/driver.RequestScope.mu	building-block	-	per-request scope carried in the context and dropped when the request ends
+services/database/driver.RequestScope.tables	building-block	-	per-request scope carried in the context and dropped when the request ends
+services/monitoring/metricmath.Evaluator.history	building-block	-	memo of one metric-math evaluation, built per call
+services/monitoring/metricmath.Evaluator.inProgress	building-block	-	memo of one metric-math evaluation, built per call
+services/monitoring/metricmath.Evaluator.memo	building-block	-	memo of one metric-math evaluation, built per call
+services/relationaldb/dbengine.multiEngine.byID	process	-	real-engine registry of the process; engines are processes, not resources
+services/relationaldb/dbengine.multiEngine.mu	process	-	real-engine registry of the process; engines are processes, not resources

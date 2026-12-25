@@ -2,13 +2,17 @@
 
 Evidence that real **Terraform / OpenTofu** works against CloudEmu. This module
 (its own Go module, so `terraform-exec` stays out of the core) drives the real
-`tofu`/`terraform` binary through `init → apply → plan → destroy` against an
-**in-process** CloudEmu AWS wire server — no Docker, no subprocess.
+`tofu`/`terraform` binary against an **in-process** CloudEmu wire server and
+against **`cloudemu serve`** (the binary, or the Docker image).
 
-The load-bearing assertion is the **post-apply plan**: it must report **no
-changes**. A change means a resource's read did not round-trip what `apply`
-wrote (a "perpetual diff") — the class of wire-fidelity bug this suite exists to
-catch. Each `fixtures/<case>/` is one scenario.
+`TestTerraformLifecycle` runs each `fixtures/<case>/` through its whole
+lifecycle: apply, plan, an in-place update, plan, `state rm` and import of
+every resource, plan, snapshot and restore, a `--persist` restart, destroy, and
+an import of each destroyed object (which must fail with "Cannot import
+non-existent remote object"). The load-bearing assertion is that every plan
+reports **no changes**. A change means a read did not round-trip what was
+written (a "perpetual diff"). The steps and backends are described in
+[docs/architecture.md](../../docs/architecture.md#terraform).
 
 ## Point your own Terraform at CloudEmu
 
@@ -64,11 +68,33 @@ ARN it tags by) get an empty account. Keep the `sts` endpoint set.
 
 ```bash
 cd contrib/terraform
-go test ./...        # needs a `tofu` (preferred) or `terraform` binary on PATH
+go test -count=1 ./...                         # every leg; needs `tofu` (preferred) or `terraform`
+CLOUDEMU_TF_LEG=aws go test -count=1 ./...     # one leg: aws, azure, gcp, k8s or oci
+CLOUDEMU_TF_LEG=aws-serve go test -count=1 ./...  # one backend of a leg (inprocess or serve), as CI splits aws
+CLOUDEMU_BIN=/path/to/cloudemu go test ./...   # serve rows on a binary you built
+CLOUDEMU_IMAGE=cloudemu:local go test ./...    # serve rows on the Docker image
 ```
 
+The azure leg needs Linux: azurerm trusts the Azure listener's certificate
+through `SSL_CERT_FILE`, which Go ignores on macOS, so the leg skips there. On
+a Mac, run the test binary in a Linux container (for example
+`GOOS=linux go test -c` and the `ghcr.io/opentofu/opentofu` image).
+
 The test prefers OpenTofu (MPL-2.0) and falls back to Terraform; the HCL is
-identical on both. It skips cleanly when neither binary is installed.
+identical on both. It skips when neither binary is installed, and fails
+instead when `CLOUDEMU_REQUIRE_TOOLS` lists `tofu` (the CI legs). Each fixture
+commits its `.terraform.lock.hcl`, so every run uses the same provider
+versions; `init` is the only step that may reach the internet, to download
+them. A new fixture is a directory under `fixtures/` with a `tag_value`
+variable used on at least one resource, and a row in `lifecycleRows()`;
+`TestGuardEveryFixtureRuns` fails until it has one.
+
+The `import` step allows one kind of change: an argument the provider never
+reads back from the API (for example `deletion_window_in_days` on
+`aws_kms_key`). Real Terraform shows the same change after an import on the
+real cloud. Those arguments are listed per resource type in `importIgnore()`,
+taken from the provider's own `ImportStateVerifyIgnore` lists; the step applies
+them and then wants an empty plan.
 
 ## Verified vs. known limits
 
@@ -90,6 +116,5 @@ needs it:
   `_server_side_encryption_configuration`, `_lifecycle_configuration`) are **not**
   persisted — their writes are accepted as a no-op, so a config-resource fixture
   would drift. `GetBucketLocation` always reports `us-east-1`.
-- **Persist/restore** — a persisted-then-restored DynamoDB table drops the
-  describe-only fields (attributes, billing mode); irrelevant to a single
-  apply→destroy flow.
+- **Persist/restore** — every AWS fixture survives an admin snapshot, reset
+  and restore, and a `--persist` restart, with no plan changes.

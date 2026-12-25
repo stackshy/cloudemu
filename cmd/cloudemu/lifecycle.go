@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
 const (
@@ -40,10 +42,21 @@ var (
 	errTimeout     = errors.New("timed out")
 	errNoEndpoints = errors.New("no endpoints to probe")
 	errUnknownCmd  = errors.New("unknown lifecycle command")
+	errServeExited = errors.New("serve exited during start")
+)
+
+// Provider names, as the endpoints file keys them and the --<name>-port flags
+// spell them.
+const (
+	provAWS        = "aws"
+	provAzure      = "azure"
+	provGCP        = "gcp"
+	provOCI        = "oci"
+	provKubernetes = "kubernetes"
 )
 
 // endpointOrder is the canonical provider order for probing and printing.
-func endpointOrder() []string { return []string{"aws", "azure", "gcp", "kubernetes"} }
+func endpointOrder() []string { return []string{provAWS, provAzure, provGCP, provOCI, provKubernetes} }
 
 // daemonState is the run-dir record describing a running standalone server.
 type daemonState struct {
@@ -174,27 +187,35 @@ func terminate(p *os.Process) error {
 	return waitExit(p.Pid, stopTimeout)
 }
 
-// killChild stops a process we started (our direct child), reaping it so it
-// doesn't linger as a zombie. SIGTERM first, escalate to SIGKILL after
-// stopTimeout. Reaping via Wait is what makes this safe on the spawnServe
-// failure path, where the CLI is still the child's parent.
-func killChild(cmd *exec.Cmd) {
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-
-	done := make(chan struct{})
+// watchExit reaps a process we started in the background and closes the
+// returned channel once it has exited, so start notices a serve that dies
+// during start-up instead of waiting for its endpoints until the timeout.
+func watchExit(cmd *exec.Cmd) <-chan struct{} {
+	exited := make(chan struct{})
 
 	go func() {
-		_, _ = cmd.Process.Wait()
+		_ = cmd.Wait()
 
-		close(done)
+		close(exited)
 	}()
 
+	return exited
+}
+
+// killChild stops a process we started (our direct child), reaping it so it
+// doesn't linger as a zombie. SIGTERM first, escalate to SIGKILL after
+// stopTimeout. exited is the child's watchExit channel; reaping through it is
+// what makes this safe on the spawnServe failure path, where the CLI is still
+// the child's parent.
+func killChild(cmd *exec.Cmd, exited <-chan struct{}) {
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+
 	select {
-	case <-done:
+	case <-exited:
 	case <-time.After(stopTimeout):
 		_ = cmd.Process.Kill()
 
-		<-done
+		<-exited
 	}
 }
 
@@ -342,6 +363,9 @@ func stripFlag(args []string, name string, takesValue bool) []string {
 }
 
 // readEndpoints loads and prunes the endpoints file serve writes on startup.
+// Each endpoint comes back as the URL to dial: serve records its listen
+// address, and one bound to all interfaces (a container, --host 0.0.0.0) is
+// reached on loopback, the address its certificate names.
 func readEndpoints(path string) (map[string]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -357,15 +381,37 @@ func readEndpoints(path string) (map[string]string, error) {
 
 	for k, v := range raw {
 		if v != "" {
-			out[k] = v
+			out[k] = dialURL(v)
 		}
 	}
 
 	return out, nil
 }
 
-// waitForEndpoints polls the endpoints file until serve has written it.
-func waitForEndpoints(path string, timeout time.Duration) (map[string]string, error) {
+// dialURL turns a listen endpoint (scheme://host:port, or host:port for gRPC)
+// into the one a client on this machine dials, through serverkit.DialHost.
+func dialURL(endpoint string) string {
+	if u, err := url.Parse(endpoint); err == nil && u.Host != "" {
+		host := serverkit.DialHost(u.Hostname())
+		if u.Port() != "" {
+			host = net.JoinHostPort(host, u.Port())
+		}
+
+		u.Host = host
+
+		return u.String()
+	}
+
+	if host, port, err := net.SplitHostPort(endpoint); err == nil {
+		return net.JoinHostPort(serverkit.DialHost(host), port)
+	}
+
+	return endpoint
+}
+
+// waitForEndpoints polls the endpoints file until serve has written it. It
+// returns errServeExited as soon as exited closes; a nil exited never does.
+func waitForEndpoints(path string, timeout time.Duration, exited <-chan struct{}) (map[string]string, error) {
 	deadline := time.Now().Add(timeout)
 
 	for {
@@ -378,7 +424,11 @@ func waitForEndpoints(path string, timeout time.Duration) (map[string]string, er
 			return nil, fmt.Errorf("waiting for endpoints file %s: %w", path, errTimeout)
 		}
 
-		time.Sleep(healthInterval)
+		select {
+		case <-exited:
+			return nil, errServeExited
+		case <-time.After(healthInterval):
+		}
 	}
 }
 
@@ -409,13 +459,16 @@ func runStart(args []string) error {
 	// start also owns where the admin token goes, so the snapshot, net and cost
 	// commands can read it from the run dir under --enforce-auth.
 	rest = stripFlag(rest, "admin-token-file", true)
+	// It also owns where the Azure certificate goes, so those commands can
+	// use the Azure listener when it is the only one.
+	rest = stripFlag(rest, "azure-cert-file", true)
 
 	dir, err := runDir(home)
 	if err != nil {
 		return err
 	}
 
-	rest = append(rest, "--admin-token-file", adminTokenPath(dir))
+	rest = append(rest, "--admin-token-file", adminTokenPath(dir), "--azure-cert-file", azureCertPath(dir))
 
 	// Opt-in persistence: if the user asked to persist, point serve at a snapshot
 	// file in the run dir (and imply --persist when only --persist-metadata-only
@@ -450,8 +503,10 @@ func runStart(args []string) error {
 	epPath := endpointsPath(dir)
 	_ = os.Remove(epPath) // drop a stale file so waitForEndpoints sees the fresh one
 	// A token left by an earlier --enforce-auth run must not outlive it; serve
-	// writes a fresh one only when auth is on.
+	// writes a fresh one only when auth is on. Likewise the certificate of an
+	// earlier Azure listener.
 	_ = os.Remove(adminTokenPath(dir))
+	_ = os.Remove(azureCertPath(dir))
 
 	eps, err := spawnServe(dir, rest, epPath)
 	if err != nil {
@@ -488,13 +543,19 @@ func spawnServe(dir string, serveArgs []string, epPath string) (map[string]strin
 		return nil, startErr
 	}
 
-	eps, readyErr := waitForEndpoints(epPath, startupTimeout)
+	exited := watchExit(cmd)
+
+	eps, readyErr := waitForEndpoints(epPath, startupTimeout, exited)
+	if errors.Is(readyErr, errServeExited) {
+		return nil, serveExitError(dir, cmd)
+	}
+
 	if readyErr == nil {
 		readyErr = waitServerReady(eps, startupTimeout)
 	}
 
 	if readyErr != nil {
-		killChild(cmd) // don't leave an untracked, detached child
+		killChild(cmd, exited) // don't leave an untracked, detached child
 
 		return nil, fmt.Errorf("cloudemu failed to start (see %s): %w", logPath(dir), readyErr)
 	}
@@ -509,12 +570,24 @@ func spawnServe(dir string, serveArgs []string, epPath string) (map[string]strin
 	// A persisted state is what makes the daemon findable by stop/status; if we
 	// can't record it, kill the child rather than orphan it.
 	if err := writeState(dir, state); err != nil {
-		killChild(cmd)
+		killChild(cmd, exited)
 
 		return nil, fmt.Errorf("failed to persist daemon state (daemon killed): %w", err)
 	}
 
 	return eps, nil
+}
+
+// serveExitError reports a serve that exited during start with what it wrote
+// to its log, such as an unreadable state file. Call it after the child's
+// watchExit channel closed.
+func serveExitError(dir string, cmd *exec.Cmd) error {
+	out, err := os.ReadFile(logPath(dir))
+	if err != nil {
+		return fmt.Errorf("%w (%s), see %s", errServeExited, cmd.ProcessState, logPath(dir))
+	}
+
+	return fmt.Errorf("%w (%s):\n%s", errServeExited, cmd.ProcessState, strings.TrimSpace(string(out)))
 }
 
 // runStop signals the running daemon to shut down and waits for it to exit.
@@ -643,7 +716,7 @@ func runDelete(args []string) error {
 		return err
 	}
 
-	for _, p := range []string{statePath(dir), logPath(dir), endpointsPath(dir), persistPath(dir), adminTokenPath(dir)} {
+	for _, p := range []string{statePath(dir), logPath(dir), endpointsPath(dir), persistPath(dir), adminTokenPath(dir), azureCertPath(dir)} {
 		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rmErr
 		}

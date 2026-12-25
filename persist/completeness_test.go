@@ -1,53 +1,54 @@
 package persist_test
 
 import (
-	"io/fs"
+	"maps"
 	"os"
-	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 )
 
-// maxStoreScanDepth bounds the transitive struct walk holdsStore performs. It
-// matches the depth used when the persistence scope was computed by reflection,
-// so this guard's criterion is the same one that enumerated the services to
-// implement: a provider field is "stateful" iff a *memstore.Store is reachable
-// from its type within this many nested struct/pointer hops.
+// maxStoreScanDepth bounds the transitive struct walk holdsState performs: a
+// field is stateful when state is reachable from its type within this many
+// nested struct or pointer hops.
 const maxStoreScanDepth = 4
 
-// guardExclude lists provider fields (keyed "provider/Field") that transitively
-// hold a *memstore.Store but are deliberately NOT persisted. It MUST stay empty
-// unless a field genuinely holds only transient/derived state that must not
-// survive a restart, and then only WITH a comment here justifying why. It is
-// not an escape hatch for unfinished persistence work: a real stateful field
-// belongs behind snapshot.Snapshottable, not in this list.
+// completenessRatchet lists the stateful services that are not Snapshottable
+// yet, one "<provider>/<Field><TAB>debt<TAB><issue><TAB><owner commit>" line
+// each. The commit that adds persistence removes its line; a line whose
+// service is persisted, or whose issue is not open, fails.
+const completenessRatchet = "testdata/completeness.txt"
+
+// guardExclude lists provider fields (keyed "provider/Field") that hold state
+// but are deliberately NOT persisted. It MUST stay empty unless a field
+// genuinely holds only transient/derived state that must not survive a
+// restart, and then only WITH a comment here justifying why. It is not an
+// escape hatch for unfinished persistence work: a real stateful field belongs
+// behind snapshot.Snapshottable, not in this list.
 //
 //nolint:gochecknoglobals // test fixture: an intentional, reviewed exclusion set.
 var guardExclude = map[string]struct{}{}
 
-// TestSnapshotCompleteness is the permanent completeness guard for #582: every
-// provider field that transitively holds a *memstore.Store must implement
-// snapshot.Snapshottable, or a stop/start of the server silently drops that
-// service's state. It reflects over the concrete provider structs (NOT over
-// Discover) so a NEW stateful service that forgets to add persistence fails
-// here, naming the field, until it is implemented or justified in guardExclude.
-//
-// OCI is covered too, even though its Provider exposes services as DRIVER
-// INTERFACES (netdriver.Networking, iamdriver.IAM, ...) rather than concrete
-// *Mock structs: for a non-nil interface-typed field the guard resolves the
-// runtime concrete type behind it (e.g. *identity.Mock) and runs the same
-// holdsStore + Snapshottable check on that concrete type. So a stateful mock
-// hidden behind an interface is caught, not blind-spotted. The AWS/Azure/GCP
-// providers expose concrete *Mock fields, which take the static-type path.
-func TestSnapshotCompleteness(t *testing.T) {
-	snapType := reflect.TypeOf((*snapshot.Snapshottable)(nil)).Elem()
+// TestGuardSnapshotCompleteness keeps every stateful service in the snapshot:
+// each exported field of the four provider factories, the OCM mock and the
+// Kubernetes API server that holds state (a memstore, a sync.Map, an atomic,
+// or a struct with a mutex plus a map or slice, within maxStoreScanDepth
+// hops) must implement snapshot.Snapshottable, or a stop and start of the
+// server silently drops that service's state. Interface-typed provider fields
+// (every OCI service) are resolved to the concrete value they hold.
+func TestGuardSnapshotCompleteness(t *testing.T) {
+	missing := map[string]string{}
 
-	providers := []struct {
+	roots := []struct {
 		name string
 		p    any
 	}{
@@ -57,74 +58,129 @@ func TestSnapshotCompleteness(t *testing.T) {
 		{"oci", cloudemu.NewOCI()},
 	}
 
-	missing := 0
-
-	for _, prov := range providers {
-		t.Run(prov.name, func(t *testing.T) {
-			v := reflect.ValueOf(prov.p)
-			for v.Kind() == reflect.Pointer {
-				v = v.Elem()
-			}
-
-			if v.Kind() != reflect.Struct {
-				t.Fatalf("%s: provider is not a struct", prov.name)
-			}
-
-			pt := v.Type()
-
-			for i := range pt.NumField() {
-				f := pt.Field(i)
-				if !f.IsExported() {
-					continue
-				}
-
-				// Resolve an interface-typed field (every OCI service field) to
-				// the concrete type of the value it holds, so a stateful mock
-				// behind the interface is inspected like a concrete *Mock field.
-				// A nil interface holds no state and is skipped.
-				ft := f.Type
-				if ft.Kind() == reflect.Interface {
-					fv := v.Field(i)
-					if fv.IsNil() {
-						continue
-					}
-
-					ft = fv.Elem().Type()
-				}
-
-				if !holdsStore(ft, 0) {
-					continue
-				}
-
-				if ft.Implements(snapType) {
-					continue
-				}
-
-				key := prov.name + "/" + f.Name
-				if _, ok := guardExclude[key]; ok {
-					continue
-				}
-
-				missing++
-
-				t.Errorf("%s: field %s (%s) holds a memstore.Store but is not Snapshottable — "+
-					"add persistence (see #582) or justify in guardExclude", prov.name, f.Name, ft)
-			}
-		})
+	for _, root := range roots {
+		for key, typ := range unpersistedFields(t, root.name, root.p) {
+			missing[key] = typ
+		}
 	}
 
-	if missing == 0 && len(guardExclude) != 0 {
-		t.Errorf("guardExclude has %d entr(ies) but nothing is missing — prune stale exclusions", len(guardExclude))
+	for key, p := range map[string]any{"aws/ocm": ocm.New(config.NewOptions()), "kubernetes": kubernetes.NewAPIServer()} {
+		if typ := reflect.TypeOf(p); holdsState(typ, 0) && !typ.Implements(snapshottable) {
+			missing[key] = typ.String()
+		}
+	}
+
+	debt := readCompletenessRatchet(t)
+
+	for _, key := range slices.Sorted(maps.Keys(missing)) {
+		if _, ok := debt[key]; !ok {
+			t.Errorf("%s (%s) holds state but is not Snapshottable: add persistence or a %s line naming its issue",
+				key, missing[key], completenessRatchet)
+		}
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(debt)) {
+		if _, ok := missing[key]; !ok {
+			t.Errorf("%s lists %s, which is Snapshottable now: remove the line", completenessRatchet, key)
+		}
+	}
+
+	if len(guardExclude) != 0 {
+		t.Errorf("guardExclude has %d entr(ies): it stays empty", len(guardExclude))
 	}
 }
 
-// holdsStore reports whether a *memstore.Store is reachable from type t within
-// maxStoreScanDepth nested struct/pointer hops. It walks STATIC types, so an
-// interface type is opaque to it; the caller resolves an interface-typed
-// provider field to its runtime concrete type before calling this, so the mock
-// behind it is inspected. This is the same criterion used to compute the set of
-// services persistence must cover.
-func holdsStore(t reflect.Type, depth int) bool {
+//nolint:gochecknoglobals // the interface type, computed once.
+var snapshottable = reflect.TypeFor[snapshot.Snapshottable]()
+
+// unpersistedFields returns the stateful exported fields of provider p that
+// are not Snapshottable, keyed "<provider>/<Field>".
+func unpersistedFields(t *testing.T, name string, p any) map[string]string {
+	t.Helper()
+
+	v := reflect.ValueOf(p)
+	for v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+
+	if v.Kind() != reflect.Struct {
+		t.Fatalf("%s: provider is not a struct", name)
+	}
+
+	out := map[string]string{}
+	pt := v.Type()
+
+	for i := range pt.NumField() {
+		f := pt.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+
+		ft := f.Type
+		if ft.Kind() == reflect.Interface {
+			fv := v.Field(i)
+			if fv.IsNil() {
+				continue
+			}
+
+			ft = fv.Elem().Type()
+		}
+
+		key := name + "/" + f.Name
+		if _, excluded := guardExclude[key]; excluded || !holdsState(ft, 0) || ft.Implements(snapshottable) {
+			continue
+		}
+
+		out[key] = ft.String()
+	}
+
+	return out
+}
+
+// readCompletenessRatchet parses testdata/completeness.txt and checks each
+// line names an open issue.
+func readCompletenessRatchet(t *testing.T) map[string]string {
+	t.Helper()
+
+	data, err := os.ReadFile(completenessRatchet)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	issues, err := servetest.Issues()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[string]string{}
+
+	for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+
+		f := strings.Split(line, "\t")
+		if len(f) != 4 || f[1] != "debt" || f[3] == "" {
+			t.Errorf("%s:%d: want <provider>/<Field><TAB>debt<TAB><issue><TAB><owner commit>", completenessRatchet, i+1)
+
+			continue
+		}
+
+		if issues[f[2]].Status != servetest.StatusOpen {
+			t.Errorf("%s:%d: issue %s is not open in docs/architecture.md", completenessRatchet, i+1, f[2])
+		}
+
+		out[f[0]] = f[2]
+	}
+
+	return out
+}
+
+// holdsState reports whether state is reachable from type t within
+// maxStoreScanDepth nested struct or pointer hops: a memstore, a sync.Map,
+// an atomic, or a struct with a mutex plus a map or slice. It walks static
+// types, so an interface type is opaque.
+func holdsState(t reflect.Type, depth int) bool {
 	if depth > maxStoreScanDepth || t == nil {
 		return false
 	}
@@ -133,7 +189,7 @@ func holdsStore(t reflect.Type, depth int) bool {
 		t = t.Elem()
 	}
 
-	if strings.Contains(t.String(), "memstore.Store") {
+	if isStateType(t) {
 		return true
 	}
 
@@ -141,87 +197,33 @@ func holdsStore(t reflect.Type, depth int) bool {
 		return false
 	}
 
+	locked, data := false, false
+
 	for i := range t.NumField() {
 		ft := t.Field(i).Type
-		if strings.Contains(ft.String(), "memstore.Store") {
-			return true
-		}
 
-		if k := ft.Kind(); k == reflect.Pointer || k == reflect.Struct {
-			if holdsStore(ft, depth+1) {
+		switch {
+		case isStateType(ft):
+			return true
+		case ft == reflect.TypeFor[sync.Mutex]() || ft == reflect.TypeFor[sync.RWMutex]():
+			locked = true
+		case ft.Kind() == reflect.Map || ft.Kind() == reflect.Slice:
+			data = true
+		case ft.Kind() == reflect.Pointer || ft.Kind() == reflect.Struct:
+			if holdsState(ft, depth+1) {
 				return true
 			}
 		}
 	}
 
-	return false
+	return locked && data
 }
 
-// handlerStoreDebt lists the server/ packages that still build a memstore in a
-// wire handler, so that state is outside every provider snapshot and lost by
-// serve --persist on restart. Remove an entry when its state moves into a
-// persisted provider; do not add one.
-//
-//nolint:gochecknoglobals // test fixture: the reviewed ratchet of known gaps.
-var handlerStoreDebt = map[string]struct{}{
-	"server/aws/ec2":          {},
-	"server/aws/savingsplans": {},
-	"server/azure/eventhub":   {},
-	"server/azure/kusto":      {},
-	"server/azure/servicebus": {},
-	"server/azure/synapse":    {},
-	"server/gcp/firestore":    {},
-	"server/oci/workrequest":  {},
-}
-
-// TestNoNewHandlerStores is the wire-side half of the completeness guard.
-// TestSnapshotCompleteness only sees provider fields, so state a server/
-// handler keeps for itself never reaches it. This ratchet fails when a new
-// server/ package builds a memstore (the store a stateful handler reaches for
-// first). It cannot see plain maps, which many handlers use for caches and
-// static catalogs, so it narrows the gap rather than closing it.
-func TestNoNewHandlerStores(t *testing.T) {
-	root := filepath.Join("..", "server")
-	found := map[string]struct{}{}
-
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-
-		src, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-
-		if strings.Contains(string(src), "memstore.New") {
-			rel, _ := filepath.Rel("..", filepath.Dir(path))
-			found[filepath.ToSlash(rel)] = struct{}{}
-		}
-
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk server/: %v", err)
+// isStateType reports a memstore, a sync.Map or a sync/atomic type.
+func isStateType(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
 	}
 
-	pkgs := make([]string, 0, len(found))
-	for p := range found {
-		pkgs = append(pkgs, p)
-	}
-
-	sort.Strings(pkgs)
-
-	for _, p := range pkgs {
-		if _, ok := handlerStoreDebt[p]; !ok {
-			t.Errorf("%s builds a memstore in a wire handler: move the state into a persisted provider "+
-				"(Snapshottable) so serve --persist keeps it", p)
-		}
-	}
-
-	for p := range handlerStoreDebt {
-		if _, ok := found[p]; !ok {
-			t.Errorf("handlerStoreDebt lists %s but it no longer builds a memstore: remove the entry", p)
-		}
-	}
+	return strings.Contains(t.String(), "memstore.Store") || t == reflect.TypeFor[sync.Map]() || t.PkgPath() == "sync/atomic"
 }

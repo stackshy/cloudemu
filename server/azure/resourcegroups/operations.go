@@ -108,7 +108,7 @@ type persistedOp struct {
 }
 
 // ExportState captures the recorded delete outcomes for a snapshot.
-func (h *Handler) ExportState() (json.RawMessage, error) {
+func (h *Handler) ExportState(_ bool) (json.RawMessage, error) {
 	h.opsMu.Lock()
 	defer h.opsMu.Unlock()
 

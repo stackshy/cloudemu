@@ -5,8 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	fsprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
+
+// newHandler returns a handler over a fresh Filestore backend.
+func newHandler() *Handler { return New(fsprov.New(config.NewOptions())) }
 
 func req(t *testing.T, method, path, body string) *http.Request {
 	t.Helper()
@@ -25,7 +30,7 @@ func req(t *testing.T, method, path, body string) *http.Request {
 // create body (fileShares/networks) is claimed; a Memorystore Redis create body
 // is not, so it falls through.
 func TestMatchesCreateByContent(t *testing.T) {
-	h := New(nil)
+	h := newHandler()
 	h.SetOperationRegistry(lro.NewRegistry())
 
 	const path = "/v1/projects/p/locations/us/instances"
@@ -54,7 +59,7 @@ func TestMatchesCreateByContent(t *testing.T) {
 // only when this store owns the instance, so Memorystore's item traffic falls
 // through.
 func TestMatchesItemByOwnership(t *testing.T) {
-	h := New(nil)
+	h := newHandler()
 	h.SetOperationRegistry(lro.NewRegistry())
 
 	const item = "/v1/projects/p/locations/us/instances/x"
@@ -63,7 +68,7 @@ func TestMatchesItemByOwnership(t *testing.T) {
 		t.Fatalf("Matches(GET item) = true before create, want false")
 	}
 
-	if err := h.store.create(instanceName("p", "us", "x"), &instanceModel{}); err != nil {
+	if _, err := h.fs.Create(instanceName("p", "us", "x"), &fsprov.Instance{}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -77,7 +82,7 @@ func TestMatchesItemByOwnership(t *testing.T) {
 // TestMatchesListByOwnership guards that the bare LIST is claimed only when this
 // store owns an instance in the addressed location.
 func TestMatchesListByOwnership(t *testing.T) {
-	h := New(nil)
+	h := newHandler()
 	h.SetOperationRegistry(lro.NewRegistry())
 
 	const list = "/v1/projects/p/locations/us/instances"
@@ -86,7 +91,7 @@ func TestMatchesListByOwnership(t *testing.T) {
 		t.Fatalf("Matches(LIST) = true with empty store, want false (falls through to Memorystore)")
 	}
 
-	if err := h.store.create(instanceName("p", "us", "x"), &instanceModel{}); err != nil {
+	if _, err := h.fs.Create(instanceName("p", "us", "x"), &fsprov.Instance{}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -105,14 +110,14 @@ func TestMatchesListByOwnership(t *testing.T) {
 func TestMatchesDefersOperations(t *testing.T) {
 	const op = "/v1/projects/p/locations/us/operations/op-1"
 
-	wired := New(nil)
+	wired := newHandler()
 	wired.SetOperationRegistry(lro.NewRegistry())
 
 	if wired.Matches(req(t, http.MethodGet, op, "")) {
 		t.Errorf("Matches(operations) = true with shared registry, want false")
 	}
 
-	standalone := New(nil)
+	standalone := newHandler()
 	if !standalone.Matches(req(t, http.MethodGet, op, "")) {
 		t.Errorf("Matches(operations) = false standalone, want true")
 	}

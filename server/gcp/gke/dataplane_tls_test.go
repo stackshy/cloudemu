@@ -17,8 +17,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
-	cloudkube "github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestSDKGKEDataPlane_TLSValidatesAdvertisedCA is the connect-parity proof for

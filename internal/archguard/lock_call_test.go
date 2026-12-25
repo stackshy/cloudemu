@@ -1,0 +1,365 @@
+package archguard
+
+import (
+	"go/ast"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestGuardNoServiceCallUnderLock keeps calls into other services outside a
+// provider's lock: after a top-level Lock or RLock (on the receiver's mutex
+// or on the mutex of a value the method holds) and before its Unlock (or to the end of the method after a deferred Unlock),
+// no call on a receiver field typed as a services/*/driver interface, and no
+// call of a method of the same receiver that makes one. A service called
+// under a lock can call back and deadlock, and its latency holds every other
+// caller. Lines are path:Type.Method.
+func TestGuardNoServiceCallUnderLock(t *testing.T) {
+	s := repo(t)
+	ifaces := driverInterfaces(t, s)
+	pkgs := s.packages(t, prodFiles(s.files, []string{"providers/"}))
+
+	var sites []site
+	for _, p := range pkgs {
+		sites = append(sites, lockCallSites(p, ifaces)...)
+	}
+
+	checkRatchet(t, "lock_call", sites)
+}
+
+func TestNoServiceCallUnderLockFixtures(t *testing.T) {
+	ifaces := driverInterfaces(t, repo(t))
+
+	pkgFixtures(t, "lockcall", func(pkgs []*goPkg) []site {
+		var out []site
+		for _, p := range pkgs {
+			out = append(out, lockCallSites(p, ifaces)...)
+		}
+
+		return out
+	})
+}
+
+// driverInterfaces maps each services/*/driver import path to the names of
+// the interfaces it declares.
+func driverInterfaces(t *testing.T, s *source) map[string]map[string]bool {
+	t.Helper()
+
+	out := map[string]map[string]bool{}
+
+	for _, rel := range prodFiles(s.files, []string{"services/"}) {
+		ip := modulePath + "/" + path.Dir(rel)
+		if !driverImport.MatchString(ip) {
+			continue
+		}
+
+		f, err := s.parse(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ast.Inspect(f, func(n ast.Node) bool {
+			if ts, ok := n.(*ast.TypeSpec); ok {
+				if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
+					if out[ip] == nil {
+						out[ip] = map[string]bool{}
+					}
+
+					out[ip][ts.Name.Name] = true
+				}
+			}
+
+			return true
+		})
+	}
+
+	return out
+}
+
+func lockCallSites(p *goPkg, ifaces map[string]map[string]bool) []site {
+	services := serviceFields(p, ifaces)
+	if len(services) == 0 {
+		return nil
+	}
+
+	calls := callingMethods(p, services)
+
+	var out []site
+
+	for _, recv := range slices.Sorted(maps.Keys(p.methods)) {
+		for _, name := range slices.Sorted(maps.Keys(p.methods[recv])) {
+			fn := p.methods[recv][name]
+			if fn.Body == nil || recvName(fn) == "" {
+				continue
+			}
+
+			for _, n := range lockedServiceCalls(fn, services[recv], calls[recv]) {
+				out = append(out, site{key: declKey(p.declFile[fn], fn), pos: p.pos(n)})
+			}
+		}
+	}
+
+	return out
+}
+
+// serviceFields returns, per struct type of p, the fields typed as a
+// services/*/driver interface.
+func serviceFields(p *goPkg, ifaces map[string]map[string]bool) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+
+	for name := range p.types {
+		f := p.file(name)
+
+		imports := map[string]string{}
+
+		for _, imp := range f.Imports {
+			if ip, err := strconv.Unquote(imp.Path.Value); err == nil {
+				imports[importName(f, ip)] = ip
+			}
+		}
+
+		for _, fl := range fields(p.structType(name)) {
+			sel, ok := derefType(fl.typ).(*ast.SelectorExpr)
+			if !ok {
+				continue
+			}
+
+			if x, ok := sel.X.(*ast.Ident); ok && ifaces[imports[x.Name]][sel.Sel.Name] {
+				if out[name] == nil {
+					out[name] = map[string]bool{}
+				}
+
+				out[name][fl.name] = true
+			}
+		}
+	}
+
+	return out
+}
+
+// callingMethods returns, per receiver type, the methods that call a service
+// field of the receiver, directly or through another method of the same
+// receiver (a fixpoint).
+func callingMethods(p *goPkg, services map[string]map[string]bool) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+
+	for recv, ms := range p.methods {
+		calls := map[string]bool{}
+
+		for changed := true; changed; {
+			changed = false
+
+			for name, fn := range ms {
+				if calls[name] || fn.Body == nil {
+					continue
+				}
+
+				if len(serviceCalls(fn.Body, recvName(fn), services[recv], calls)) > 0 {
+					calls[name], changed = true, true
+				}
+			}
+		}
+
+		out[recv] = calls
+	}
+
+	return out
+}
+
+// serviceCalls returns the calls in n of recv.<service field>.<method> and
+// recv.<method that makes one>. A go statement's body does not run under
+// the caller's lock and is skipped.
+func serviceCalls(n ast.Node, recv string, services, calls map[string]bool) []ast.Node {
+	if recv == "" || recv == "_" {
+		return nil
+	}
+
+	var out []ast.Node
+
+	ast.Inspect(n, func(m ast.Node) bool {
+		if _, isGo := m.(*ast.GoStmt); isGo {
+			return false
+		}
+
+		call, ok := m.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		switch x := sel.X.(type) {
+		case *ast.Ident:
+			if x.Name == recv && calls[sel.Sel.Name] {
+				out = append(out, call)
+			}
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == recv && services[x.Sel.Name] {
+				out = append(out, call)
+			}
+		}
+
+		return true
+	})
+
+	return out
+}
+
+// lockedServiceCalls returns the service calls made while fn holds a lock it
+// took with a top-level <x>.Lock() or RLock(): the receiver's mutex or the
+// mutex of a value the method holds. An Unlock inside a nested block ends
+// the lock for the rest of that block only.
+func lockedServiceCalls(fn *ast.FuncDecl, services, calls map[string]bool) []ast.Node {
+	w := lockWalk{recv: recvName(fn), services: services, calls: calls}
+
+	locked := ""
+
+	for _, st := range fn.Body.List {
+		if mu, op := lockOp(st); mu != "" {
+			locked = nextLock(locked, mu, op)
+
+			continue
+		}
+
+		if locked != "" {
+			w.stmt(st, locked)
+		}
+	}
+
+	return w.out
+}
+
+// nextLock returns the mutex held after a lock statement.
+func nextLock(locked, mu, op string) string {
+	switch {
+	case locked == "" && (op == "Lock" || op == "RLock"):
+		return mu
+	case locked == mu && (op == "Unlock" || op == "RUnlock"):
+		return ""
+	}
+
+	return locked
+}
+
+type lockWalk struct {
+	recv            string
+	services, calls map[string]bool
+	out             []ast.Node
+}
+
+// block walks a nested statement list while the lock is held.
+func (w *lockWalk) block(list []ast.Stmt, locked string) {
+	for _, st := range list {
+		if mu, op := lockOp(st); mu != "" {
+			if locked = nextLock(locked, mu, op); locked == "" {
+				return
+			}
+
+			continue
+		}
+
+		w.stmt(st, locked)
+	}
+}
+
+// stmt collects the service calls of one statement run under the lock.
+func (w *lockWalk) stmt(st ast.Stmt, locked string) {
+	calls := func(n ast.Node) {
+		if n != nil {
+			w.out = append(w.out, serviceCalls(n, w.recv, w.services, w.calls)...)
+		}
+	}
+
+	switch s := st.(type) {
+	case *ast.BlockStmt:
+		w.block(s.List, locked)
+	case *ast.IfStmt:
+		calls(s.Init)
+		calls(s.Cond)
+		w.block(s.Body.List, locked)
+
+		if s.Else != nil {
+			w.stmt(s.Else, locked)
+		}
+	case *ast.ForStmt:
+		calls(s.Init)
+		calls(s.Cond)
+		calls(s.Post)
+		w.block(s.Body.List, locked)
+	case *ast.RangeStmt:
+		calls(s.X)
+		w.block(s.Body.List, locked)
+	case *ast.SwitchStmt:
+		calls(s.Init)
+		calls(s.Tag)
+		w.clauses(s.Body, locked)
+	case *ast.TypeSwitchStmt:
+		calls(s.Init)
+		calls(s.Assign)
+		w.clauses(s.Body, locked)
+	case *ast.SelectStmt:
+		w.clauses(s.Body, locked)
+	default:
+		calls(st)
+	}
+}
+
+func (w *lockWalk) clauses(body *ast.BlockStmt, locked string) {
+	for _, c := range body.List {
+		switch cl := c.(type) {
+		case *ast.CaseClause:
+			w.block(cl.Body, locked)
+		case *ast.CommClause:
+			w.block(cl.Body, locked)
+		}
+	}
+}
+
+// lockOp reports a top-level <x>.Lock/RLock/Unlock/RUnlock statement, where
+// <x> is the receiver, a local or a field chain such as m.mu or b.versionsMu,
+// with <x> rendered as text; op is "defer" for a deferred Unlock, which keeps
+// the lock to the end.
+func lockOp(st ast.Stmt) (string, string) {
+	var (
+		call     *ast.CallExpr
+		deferred bool
+	)
+
+	switch s := st.(type) {
+	case *ast.ExprStmt:
+		call, _ = s.X.(*ast.CallExpr)
+	case *ast.DeferStmt:
+		call, deferred = s.Call, true
+	}
+
+	if call == nil || len(call.Args) != 0 {
+		return "", ""
+	}
+
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", ""
+	}
+
+	base, names := selectorChain(sel.X)
+	if base == "" {
+		return "", ""
+	}
+
+	mu := strings.Join(append([]string{base}, names...), ".")
+
+	switch op := sel.Sel.Name; {
+	case deferred && (op == "Unlock" || op == "RUnlock"):
+		return mu, "defer"
+	case !deferred && (op == "Lock" || op == "RLock" || op == "Unlock" || op == "RUnlock"):
+		return mu, op
+	}
+
+	return "", ""
+}

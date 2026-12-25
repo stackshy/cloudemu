@@ -9,6 +9,10 @@ package cloudemu
 // proto descriptors.
 //go:generate go run ./internal/gcpenumgen
 
+// Regenerate the Clone methods (clone_gen.go) of the stored types listed in
+// internal/clonegen/types.txt.
+//go:generate go run ./internal/clonegen
+
 import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/aws"

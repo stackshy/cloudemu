@@ -19,6 +19,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -28,7 +29,7 @@ import (
 // connects to it with the instance's master credentials, runs real SQL, then
 // deprovisions and confirms the database is gone: the engine's own contract.
 func TestPostgresProvisionRoundTrip(t *testing.T) {
-	eng := postgres.New(55440)
+	eng := postgres.New(rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
 	ctx := context.Background()
@@ -181,7 +182,7 @@ func TestGCPCloudSQLCloneIsIsolated(t *testing.T) {
 // connection with the inherited master credentials. Before the fix the restored
 // endpoint resolved to nothing.
 func TestRDSRestoreFromSnapshotIsReachable(t *testing.T) {
-	eng := postgres.New(55462)
+	eng := postgres.New(rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
 	cloud := cloudemu.NewAWS(config.WithDatabaseEngine(eng))
@@ -247,7 +248,7 @@ func TestRDSRestoreFromSnapshotIsReachable(t *testing.T) {
 // authenticates and the old one no longer does. Before the fix the password
 // change was silently dropped.
 func TestRDSModifyRotatesPassword(t *testing.T) {
-	eng := postgres.New(55463)
+	eng := postgres.New(rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
 	cloud := cloudemu.NewAWS(config.WithDatabaseEngine(eng))

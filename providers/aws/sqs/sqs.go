@@ -1144,7 +1144,7 @@ func fifoInFlightGroups(qd *queueData, now time.Time) map[string]bool {
 
 func buildReceivedMessage(msg *sqsMessage, visibilityTimeout int, now time.Time) driver.Message {
 	// Generate a new receipt handle for this receive.
-	receiptHandle := idgen.GenerateID("receipt-")
+	receiptHandle := idgen.GenerateID(receiptHandlePrefix)
 	msg.ReceiptHandle = receiptHandle
 	msg.VisibleAt = now.Add(time.Duration(visibilityTimeout) * time.Second)
 
@@ -1266,21 +1266,23 @@ func (m *Mock) DeleteMessage(ctx context.Context, queueURL, receiptHandle string
 	return nil
 }
 
-// isWellFormedReceiptHandle reports whether a receipt handle is syntactically
-// valid: non-empty and built only from the characters a real SQS receipt handle
-// (a base64url token) and this emulator's own handles use. A stale handle from a
-// prior receive still passes, so DeleteMessage stays idempotent for it; a
-// syntactically-invalid handle (e.g. "!!!not-a-handle!!!") is rejected.
+// receiptHandlePrefix starts every receipt handle a receive issues; the rest is
+// hex.
+const receiptHandlePrefix = "receipt-"
+
+// isWellFormedReceiptHandle reports whether handle is one a receive could have
+// issued. SQS decodes a receipt handle and rejects one it did not issue (for
+// example "not-a-handle") with ReceiptHandleIsInvalid, while a stale handle of
+// a message already deleted still passes, so DeleteMessage stays idempotent
+// for it.
 func isWellFormedReceiptHandle(handle string) bool {
-	if handle == "" {
+	hexPart, ok := strings.CutPrefix(handle, receiptHandlePrefix)
+	if !ok || hexPart == "" {
 		return false
 	}
 
-	for _, r := range handle {
-		switch {
-		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-		case r == '+', r == '/', r == '=', r == '-', r == '_':
-		default:
+	for _, r := range hexPart {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
 	}
@@ -1370,13 +1372,22 @@ func (m *Mock) DeleteMessageBatch(
 		)
 	}
 
+	if _, ok := m.accessQueue(ctx, queue); !ok {
+		return nil, errors.Newf(errors.NotFound, "queue %q not found", queue)
+	}
+
 	result := &driver.BatchDeleteResult{}
 
 	for _, entry := range entries {
 		err := m.DeleteMessage(ctx, queue, entry.ReceiptHandle)
 		if err != nil {
+			code := batchFailureCode(err)
+			if errors.IsFailedPrecondition(err) {
+				code = batchCodeBadHandle
+			}
+
 			result.Failed = append(result.Failed, driver.BatchSendFailEntry{
-				ID: entry.ID, Code: "DeleteFailure", Message: err.Error(),
+				ID: entry.ID, Code: code, Message: errors.Message(err),
 			})
 
 			continue

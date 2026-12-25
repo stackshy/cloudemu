@@ -213,7 +213,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	m.mu.Unlock()
 
 	if !existed {
-		return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
+		return objectNotFound(bucket, key)
 	}
 
 	m.emitMetric("DeleteRequests", 1, "Count", bucket)

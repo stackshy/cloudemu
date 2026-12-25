@@ -6,12 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+
+	"github.com/stackshy/cloudemu/v2"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 // TestSDKAPIDestinationTargetDelivers puts an event through the SDK and checks
@@ -111,5 +116,122 @@ func TestSDKAPIDestinationTargetDelivers(t *testing.T) {
 
 	if body == "" {
 		t.Fatal("the endpoint got an empty body")
+	}
+}
+
+// TestSDKAPIDestinationStopsWhenProviderCloses: deliveries to an API
+// destination that never answers are canceled when the provider closes, as
+// it does on a reset or shutdown, so no call stays open at the endpoint; no
+// call reaches it afterwards, and PutEvents after the close still answers.
+func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
+	var calls, open atomic.Int32
+
+	done := make(chan struct{})
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Read the body first: the server sees the caller hang up only then.
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		calls.Add(1)
+		open.Add(1)
+
+		defer open.Add(-1)
+
+		select {
+		case <-r.Context().Done():
+		case <-done:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(func() {
+		close(done)
+		hook.Close()
+	})
+
+	cloud := cloudemu.NewAWS()
+	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
+		EventBridge: cloud.EventBridge, SecretsManager: cloud.SecretsManager, AccountID: "123456789012", Region: "us-east-1",
+	}))
+	t.Cleanup(ts.Close)
+
+	eb := awseb.NewFromConfig(aws.Config{
+		Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""), BaseEndpoint: aws.String(ts.URL),
+	})
+	ctx := context.Background()
+
+	conn, err := eb.CreateConnection(ctx, &awseb.CreateConnectionInput{
+		Name: aws.String("c"), AuthorizationType: ebtypes.ConnectionAuthorizationTypeApiKey,
+		AuthParameters: &ebtypes.CreateConnectionAuthRequestParameters{
+			ApiKeyAuthParameters: &ebtypes.CreateConnectionApiKeyAuthRequestParameters{ApiKeyName: aws.String("k"), ApiKeyValue: aws.String("v")},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+
+	dest, err := eb.CreateApiDestination(ctx, &awseb.CreateApiDestinationInput{
+		Name: aws.String("d"), ConnectionArn: conn.ConnectionArn,
+		InvocationEndpoint: aws.String(hook.URL), HttpMethod: ebtypes.ApiDestinationHttpMethodPost,
+	})
+	if err != nil {
+		t.Fatalf("CreateApiDestination: %v", err)
+	}
+
+	if _, err := eb.PutRule(ctx, &awseb.PutRuleInput{Name: aws.String("r"), EventPattern: aws.String(`{"source":["app"]}`)}); err != nil {
+		t.Fatalf("PutRule: %v", err)
+	}
+
+	if _, err := eb.PutTargets(ctx, &awseb.PutTargetsInput{
+		Rule: aws.String("r"), Targets: []ebtypes.Target{{Id: aws.String("d"), Arn: dest.ApiDestinationArn}},
+	}); err != nil {
+		t.Fatalf("PutTargets: %v", err)
+	}
+
+	put := func() {
+		entries := make([]ebtypes.PutEventsRequestEntry, 10)
+		for i := range entries {
+			entries[i] = ebtypes.PutEventsRequestEntry{Source: aws.String("app"), DetailType: aws.String("t"), Detail: aws.String(`{}`)}
+		}
+
+		if _, err := eb.PutEvents(ctx, &awseb.PutEventsInput{Entries: entries}); err != nil {
+			t.Fatalf("PutEvents: %v", err)
+		}
+	}
+
+	for range 10 {
+		put()
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); calls.Load() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the API destination endpoint was not called")
+		}
+	}
+
+	closed := make(chan error, 1)
+
+	go func() { closed <- cloud.Close() }()
+
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return: a delivery outlived it")
+	}
+
+	for deadline := time.Now().Add(time.Second); open.Load() > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d API destination calls still open a second after Close", open.Load())
+		}
+	}
+
+	got := calls.Load()
+
+	put()
+	time.Sleep(200 * time.Millisecond)
+
+	if n := calls.Load(); n != got {
+		t.Fatalf("%d API destination calls after Close", n-got)
 	}
 }
