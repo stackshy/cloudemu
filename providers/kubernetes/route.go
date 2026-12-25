@@ -51,6 +51,18 @@ type Route struct {
 	Subresource string // "" for the object itself, else "status", "scale", …
 }
 
+// ParseRoute splits the path of a resource request below a cluster's /k8s/<uid>
+// prefix, for example /api/v1/namespaces/default/pods/web. ok is false for a
+// non-resource path such as /api, /apis/apps/v1 or /version.
+func ParseRoute(path string) (Route, bool) {
+	r := parseRoute(path)
+	if r == nil {
+		return Route{}, false
+	}
+
+	return *r, true
+}
+
 // parseRoute splits a Kubernetes REST path into its semantic pieces. The
 // path is what r.URL.Path looks like after the /k8s/<uid> prefix has been
 // stripped by APIServer.ServeHTTP. Returns nil if the path doesn't match a

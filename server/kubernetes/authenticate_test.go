@@ -2,6 +2,7 @@ package kubernetes_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -184,4 +185,67 @@ func TestGateConcurrent(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// TestAnonymousForbiddenNamesTheResource: the 403 an anonymous request gets is
+// the one a real apiserver's authorizer writes, naming the verb, the resource,
+// its API group and namespace, or the path of a non-resource request.
+func TestAnonymousForbiddenNamesTheResource(t *testing.T) {
+	api := k8s.NewAPIServer()
+	base := gated(t, api, &kubeserver.Verifiers{})
+	uid, _ := api.RegisterCluster()
+	require.True(t, api.SetClusterOwner(uid, k8s.DistributionAKS, "aks"))
+
+	err := listNamespaces(t.Context(), clientset(t, base, uid, ""))
+	assert.EqualError(t, err,
+		`namespaces is forbidden: User "system:anonymous" cannot list resource "namespaces" in API group "" at the cluster scope`)
+
+	cases := []struct {
+		method, path string
+		message      string
+		details      *metav1.StatusDetails
+	}{
+		{http.MethodGet, "/api/v1/namespaces/default/pods/web",
+			`pods "web" is forbidden: User "system:anonymous" cannot get resource "pods" in API group "" in the namespace "default"`,
+			&metav1.StatusDetails{Name: "web", Kind: "pods"}},
+		{http.MethodGet, "/api/v1/namespaces/default/pods?watch=true",
+			`pods is forbidden: User "system:anonymous" cannot watch resource "pods" in API group "" in the namespace "default"`,
+			&metav1.StatusDetails{Kind: "pods"}},
+		{http.MethodPost, "/apis/apps/v1/namespaces/default/deployments",
+			`deployments.apps is forbidden: User "system:anonymous" cannot create resource "deployments" in API group "apps" ` +
+				`in the namespace "default"`,
+			&metav1.StatusDetails{Group: "apps", Kind: "deployments"}},
+		{http.MethodDelete, "/api/v1/namespaces/default/configmaps",
+			`configmaps is forbidden: User "system:anonymous" cannot deletecollection resource "configmaps" in API group "" ` +
+				`in the namespace "default"`,
+			&metav1.StatusDetails{Kind: "configmaps"}},
+		{http.MethodGet, "/api/v1/namespaces/kube-system",
+			`namespaces "kube-system" is forbidden: User "system:anonymous" cannot get resource "namespaces" in API group "" ` +
+				`in the namespace "kube-system"`,
+			&metav1.StatusDetails{Name: "kube-system", Kind: "namespaces"}},
+		{http.MethodGet, "/api/v1/namespaces/default/pods/web/log",
+			`pods "web" is forbidden: User "system:anonymous" cannot get resource "pods/log" in API group "" in the namespace "default"`,
+			&metav1.StatusDetails{Name: "web", Kind: "pods"}},
+		{http.MethodGet, "/api", `forbidden: User "system:anonymous" cannot get path "/api"`, &metav1.StatusDetails{}},
+		{http.MethodPost, "/apis/apps/v1", `forbidden: User "system:anonymous" cannot post path "/apis/apps/v1"`, &metav1.StatusDetails{}},
+	}
+
+	for _, c := range cases {
+		req, err := http.NewRequestWithContext(t.Context(), c.method, base+"/k8s/"+uid+c.path, http.NoBody)
+		require.NoError(t, err)
+
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+
+		var st metav1.Status
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&st))
+		_ = resp.Body.Close()
+
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode, c.path)
+		assert.Equal(t, "Status", st.Kind, c.path)
+		assert.Equal(t, metav1.StatusReasonForbidden, st.Reason, c.path)
+		assert.Equal(t, int32(http.StatusForbidden), st.Code, c.path)
+		assert.Equal(t, c.message, st.Message, "%s %s", c.method, c.path)
+		assert.Equal(t, c.details, st.Details, "%s %s", c.method, c.path)
+	}
 }

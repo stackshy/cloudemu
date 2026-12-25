@@ -9,10 +9,14 @@ package kubernetes
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -98,7 +102,7 @@ func (g *Gate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Reque
 	}
 
 	if !present {
-		return r, g.anonymous(w, r.Method, rest, cluster)
+		return r, g.anonymous(w, r, rest, cluster)
 	}
 
 	if g.accepts(r, uid, cluster, token) {
@@ -130,20 +134,86 @@ func (g *Gate) accepts(r *http.Request, uid string, cluster k8s.ClusterCredentia
 
 // anonymous answers a request without credentials for a path that is not
 // public. It reports whether the request may go on.
-func (*Gate) anonymous(w http.ResponseWriter, method, rest string, cluster k8s.ClusterCredentials) bool {
+func (*Gate) anonymous(w http.ResponseWriter, r *http.Request, rest string, cluster k8s.ClusterCredentials) bool {
 	if cluster.Distribution == k8s.DistributionEKS {
 		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
 		return false
 	}
 
-	if isRead(method) && (rest == "/version" || rest == "/version/") {
+	if isRead(r.Method) && (rest == "/version" || rest == "/version/") {
 		return true
 	}
 
-	writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden,
-		`forbidden: User "system:anonymous" cannot `+verb(method)+` path "`+rest+`"`)
+	writeStatusOf(w, &anonymousForbidden(r, rest).ErrStatus)
 
 	return false
+}
+
+// anonymousUser is the user an apiserver gives a request without credentials.
+const anonymousUser = "system:anonymous"
+
+// anonymousForbidden is the 403 an apiserver's authorizer answers
+// system:anonymous with: it names the verb and the resource, its API group and
+// namespace, or the path of a non-resource request.
+func anonymousForbidden(r *http.Request, rest string) *apierrors.StatusError {
+	route, ok := k8s.ParseRoute(rest)
+	if !ok {
+		return apierrors.NewForbidden(schema.GroupResource{}, "",
+			fmt.Errorf("User %q cannot %s path %q", anonymousUser, strings.ToLower(r.Method), rest))
+	}
+
+	resource := route.Resource
+	if route.Subresource != "" {
+		resource += "/" + route.Subresource
+	}
+
+	// A namespace is its own namespace, as the apiserver's request info has it.
+	ns := route.Namespace
+	if ns == "" && route.Resource == "namespaces" {
+		ns = route.Name
+	}
+
+	scope := "at the cluster scope"
+	if ns != "" {
+		scope = fmt.Sprintf("in the namespace %q", ns)
+	}
+
+	reason := fmt.Errorf("User %q cannot %s resource %q in API group %q %s",
+		anonymousUser, resourceVerb(r, route.Name), resource, route.APIGroup, scope)
+
+	return apierrors.NewForbidden(schema.GroupResource{Group: route.APIGroup, Resource: route.Resource}, route.Name, reason)
+}
+
+// resourceVerb is the authorizer verb of a resource request: a read without a
+// name is a list, or a watch with ?watch, and a delete without one is a
+// deletecollection.
+func resourceVerb(r *http.Request, name string) string {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		if name != "" {
+			return "get"
+		}
+
+		if watch, _ := strconv.ParseBool(r.URL.Query().Get("watch")); watch {
+			return "watch"
+		}
+
+		return "list"
+	case http.MethodPost:
+		return "create"
+	case http.MethodPut:
+		return "update"
+	case http.MethodPatch:
+		return "patch"
+	case http.MethodDelete:
+		if name == "" {
+			return "deletecollection"
+		}
+
+		return "delete"
+	default:
+		return strings.ToLower(r.Method)
+	}
 }
 
 // publicPath reports whether a cluster serves rest to anyone: the health
@@ -187,33 +257,21 @@ func bearerToken(r *http.Request) (string, bool) {
 
 func isRead(method string) bool { return method == http.MethodGet || method == http.MethodHead }
 
-// verb is the authorizer verb of a non-resource request.
-func verb(method string) string {
-	switch method {
-	case http.MethodPost:
-		return "create"
-	case http.MethodPut:
-		return "update"
-	case http.MethodPatch:
-		return "patch"
-	case http.MethodDelete:
-		return "delete"
-	default:
-		return "get"
-	}
-}
-
 // writeStatus writes a Kubernetes Status error.
 func writeStatus(w http.ResponseWriter, code int, reason metav1.StatusReason, message string) {
-	st := metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusFailure,
-		Message:  message,
-		Reason:   reason,
-		Code:     int32(code), //nolint:gosec // an HTTP status code fits in int32.
-	}
+	writeStatusOf(w, &metav1.Status{
+		Status:  metav1.StatusFailure,
+		Message: message,
+		Reason:  reason,
+		Code:    int32(code), //nolint:gosec // an HTTP status code fits in int32.
+	})
+}
+
+// writeStatusOf writes st as the Status object an apiserver sends.
+func writeStatusOf(w http.ResponseWriter, st *metav1.Status) {
+	st.TypeMeta = metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
+	w.WriteHeader(int(st.Code))
 	_ = json.NewEncoder(w).Encode(st)
 }

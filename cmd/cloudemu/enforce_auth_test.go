@@ -1320,6 +1320,12 @@ func anonymousK8s(ctx context.Context, flavor string, c *issuedCluster, want int
 		return fmt.Errorf("%w: %s anonymous: kind %v, want a Kubernetes Status", errUnexpected, flavor, kind)
 	}
 
+	const forbidden = `configmaps is forbidden: User "system:anonymous" cannot create resource "configmaps" in API group "" ` +
+		`in the namespace "default"`
+	if msg := resp.jsonField("message"); want == http.StatusForbidden && msg != forbidden {
+		return fmt.Errorf("%w: %s anonymous: message %v, want %s", errUnexpected, flavor, msg, forbidden)
+	}
+
 	open := []string{"/healthz", "/livez", "/readyz"}
 	if want != http.StatusUnauthorized {
 		open = append(open, "/version")
