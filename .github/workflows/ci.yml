@@ -179,7 +179,7 @@ jobs:
 
   # The Docker image, built once per run from the root Dockerfile and passed
   # to the Real-user legs and Contrib (testcontainers) as an artifact, and the
-  # engines image from contrib/server/Dockerfile for the other Real-user leg.
+  # engines image from contrib/server/Dockerfile for every Real-user leg.
   image:
     name: Docker image
     runs-on: ubuntu-latest
@@ -221,9 +221,9 @@ jobs:
           name: cloudemu-image
           path: ${{ runner.temp }}/cloudemu-image.tar.gz
           retention-days: 1
-      # The engines image (contrib/server/Dockerfile) for the documented docker
-      # run rows in the other Real-user leg. It reuses the go-build and module
-      # cache mounts the root build just filled.
+      # The engines image (contrib/server/Dockerfile) for the engines rows of
+      # every Real-user leg and the documented docker run rows. It reuses the
+      # go-build and module cache mounts the root build just filled.
       - name: build the engines image
         uses: docker/build-push-action@v6
         with:
@@ -823,10 +823,10 @@ jobs:
         with:
           name: cloudemu-image
           path: ${{ runner.temp }}/img
-      # The documented docker run rows (TestDockerDocumentedCommands) run in
-      # the other leg on both images.
+      # Every leg runs its persistence and --enforce-auth rows on the engines
+      # image too (TestServeEnginesImage); the documented docker run rows
+      # (TestDockerDocumentedCommands) run in the other leg on both images.
       - uses: actions/download-artifact@v4
-        if: matrix.leg == 'other'
         with:
           name: cloudemu-engines-image
           path: ${{ runner.temp }}/img
@@ -836,7 +836,6 @@ jobs:
           echo "CLOUDEMU_BIN=$RUNNER_TEMP/bin/cloudemu" >> "$GITHUB_ENV"
           chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
       - name: load the engines image
-        if: matrix.leg == 'other'
         run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
       - name: binary mode
         env:
@@ -848,7 +847,7 @@ jobs:
       - name: image mode
         env:
           CLOUDEMU_IMAGE: cloudemu:ci
-          CLOUDEMU_ENGINES_IMAGE: ${{ matrix.leg == 'other' && 'cloudemu-engines:ci' || '' }}
+          CLOUDEMU_ENGINES_IMAGE: cloudemu-engines:ci
           CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
         run: |
           set -o pipefail
@@ -993,14 +992,12 @@ jobs:
           name: cloudemu-image
           path: ${{ runner.temp }}/img
       - uses: actions/download-artifact@v4
-        if: matrix.leg == 'other'
         with:
           name: cloudemu-engines-image
           path: ${{ runner.temp }}/img
       - name: load the binary and the image
         run: chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
       - name: load the engines image
-        if: matrix.leg == 'other'
         run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
       - name: large sizes on the binary
         env:
@@ -1014,7 +1011,7 @@ jobs:
         env:
           CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
           CLOUDEMU_IMAGE: cloudemu:ci
-          CLOUDEMU_ENGINES_IMAGE: ${{ matrix.leg == 'other' && 'cloudemu-engines:ci' || '' }}
+          CLOUDEMU_ENGINES_IMAGE: cloudemu-engines:ci
           CLOUDEMU_DOCKER_MODES: all
           CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
         run: |

@@ -57,9 +57,14 @@ import (
 // TestServeEnforceAuth holds the --enforce-auth rows: each cloud's
 // authentication answers through real clients, and the admin control plane.
 func TestServeEnforceAuth(t *testing.T) {
+	runServeRows(t, enforceAuthRows())
+}
+
+// enforceAuthRows are the rows of TestServeEnforceAuth.
+func enforceAuthRows() []serveRow {
 	auth := []servetest.Option{servetest.WithEnforceAuth("")}
 
-	runServeRows(t, []serveRow{
+	return []serveRow{
 		{Name: "aws/auth/unsigned", Opts: auth, Run: awsUnsignedRejected},
 		{Name: "aws/auth/seeded-key", Opts: auth, Run: awsSeededKeyWorks},
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
@@ -113,7 +118,7 @@ func TestServeEnforceAuth(t *testing.T) {
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  k8sCloudPortNeedsClusterToken,
 		},
-	})
+	}
 }
 
 // awsUnsignedRejected is G01: an anonymous ListBuckets is refused with 403.

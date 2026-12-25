@@ -83,6 +83,7 @@ type options struct {
 	leg         Leg
 	inTestJob   bool
 	volume      bool
+	image       string // ImagePlain or ImageEngines; "" is ImagePlain
 }
 
 // Option configures Start.
@@ -140,6 +141,25 @@ func WithFlags(extra ...string) Option {
 // issues of g are open.
 func WithExpectedLog(g *Gap) Option {
 	return func(o *options) { o.logGap = g }
+}
+
+// WithImage picks the image a Docker-mode instance runs: ImagePlain
+// (CLOUDEMU_IMAGE, the default) or ImageEngines (CLOUDEMU_ENGINES_IMAGE, the
+// contrib/server image). An engines instance skips in binary mode with
+// servetest-skip(other-mode), and without CLOUDEMU_ENGINES_IMAGE with
+// servetest-skip(tool-missing), which fails a Real-user leg.
+func WithImage(kind string) Option {
+	return func(o *options) { o.image = kind }
+}
+
+// Options combines options into one, so a table can pass a leg and an image
+// as one value.
+func Options(opts ...Option) Option {
+	return func(o *options) {
+		for _, opt := range opts {
+			opt(o)
+		}
+	}
 }
 
 // WithLeg declares the CI leg the instance runs in. Start fails without it.
@@ -227,7 +247,7 @@ func newInstance(tb testing.TB, opts []Option) *Instance {
 
 	admit(tb, cfg.leg, cfg.inTestJob)
 
-	image := os.Getenv(envImage)
+	image := instanceImage(tb, cfg.image)
 	if cfg.volume && image == "" {
 		skipf(tb, markerOtherMode, "a named volume needs the Docker image (%s)", envImage)
 	}
@@ -261,6 +281,23 @@ func newInstance(tb testing.TB, opts []Option) *Instance {
 	inst.writeAzureCert()
 
 	return inst
+}
+
+// instanceImage is the image an instance runs, "" in binary mode: the engines
+// image for WithImage(ImageEngines), else CLOUDEMU_IMAGE.
+func instanceImage(tb testing.TB, kind string) string {
+	tb.Helper()
+
+	switch kind {
+	case "", ImagePlain:
+		return os.Getenv(envImage)
+	case ImageEngines:
+		return dockerImage(tb, ImageEngines)
+	default:
+		tb.Fatalf("servetest: image kind %q, want %s or %s", kind, ImagePlain, ImageEngines)
+
+		return ""
+	}
 }
 
 // setStateFile picks the state file: WithStateFile, else state.json in the

@@ -245,6 +245,8 @@ func checkNightlyCI(wf ciWorkflow, legs []string, imageID string) []string {
 		out = append(out, fmt.Sprintf("%q must need the %q and %q jobs", nightlyJobName, buildJobName, imageJobName))
 	}
 
+	out = append(out, checkEnginesLoaded(nightlyJobName, j)...)
+
 	return append(out, checkNightlySteps(j)...)
 }
 
@@ -385,6 +387,8 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 		out = append(out, fmt.Sprintf("the Real-user job must need the %q job", imageJobName))
 	}
 
+	out = append(out, checkEnginesLoaded(realUserLegName, j)...)
+
 	var binary, image, terraform, engine int
 
 	for _, st := range j.Steps {
@@ -469,11 +473,41 @@ func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 	return out
 }
 
-// checkEnginesEnv wants an image step to name the engines image, so the
-// documented docker run rows run on both images instead of skipping.
+// checkEnginesEnv wants an image step to name the engines image in every leg,
+// so the documented docker run rows and TestServeEnginesImage run on it
+// instead of skipping.
 func checkEnginesEnv(job string, st ciStep) []string {
-	if st.Env[enginesImageEnv] == "" {
+	switch v := st.Env[enginesImageEnv]; {
+	case v == "":
 		return []string{fmt.Sprintf("%q step %q must set %s for the documented docker run rows", job, st.Name, enginesImageEnv)}
+	case strings.Contains(v, "matrix.leg"):
+		return []string{fmt.Sprintf("%q step %q must set %s in every leg, not by leg (%s): every leg runs TestServeEnginesImage",
+			job, st.Name, enginesImageEnv, v)}
+	}
+
+	return nil
+}
+
+// enginesArtifact is the artifact the image job saves the engines image in.
+const enginesArtifact = "cloudemu-engines-image"
+
+// checkEnginesLoaded wants a Real-user job to download and load the engines
+// image in every leg, with no if, since every leg runs its rows on it.
+func checkEnginesLoaded(job string, j ciJob) []string {
+	var download, load bool
+
+	for _, st := range j.Steps {
+		switch {
+		case st.With["name"] == enginesArtifact:
+			download = st.If == ""
+		case strings.Contains(st.Run, enginesArtifact+".tar.gz") && strings.Contains(st.Run, "docker load"):
+			load = st.If == ""
+		}
+	}
+
+	if !download || !load {
+		return []string{fmt.Sprintf("%q must download the %s artifact and docker load it in every leg (no if): "+
+			"every leg runs TestServeEnginesImage", job, enginesArtifact)}
 	}
 
 	return nil
@@ -1062,6 +1096,34 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Env = maps.Clone(st.Env); delete(st.Env, enginesImageEnv) })
 			})
 		}, "Real-user (${{ matrix.leg }})\" step \"image mode\" must set CLOUDEMU_ENGINES_IMAGE"},
+		"engines-env-by-leg": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					if st.Env[enginesImageEnv] != "" {
+						st.Env = maps.Clone(st.Env)
+						st.Env[enginesImageEnv] = "${{ matrix.leg == 'other' && 'cloudemu-engines:ci' || '' }}"
+					}
+				})
+			})
+		}, "must set CLOUDEMU_ENGINES_IMAGE in every leg"},
+		"engines-load-other-leg": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				for i := range j.Steps {
+					if strings.Contains(j.Steps[i].Run, enginesArtifact+".tar.gz") {
+						j.Steps[i].If = "matrix.leg == 'other'"
+					}
+				}
+			})
+		}, "docker load it in every leg"},
+		"nightly-engines-download-other-leg": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) {
+				for i := range j.Steps {
+					if j.Steps[i].With["name"] == enginesArtifact {
+						j.Steps[i].If = "matrix.leg == 'other'"
+					}
+				}
+			})
+		}, "Real-user nightly (${{ matrix.leg }})\" must download the cloudemu-engines-image artifact"},
 		"nightly-engines-env-missing": {func(wf *ciWorkflow) {
 			editJob(wf, nightlyJobName, func(j *ciJob) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Env = maps.Clone(st.Env); delete(st.Env, enginesImageEnv) })

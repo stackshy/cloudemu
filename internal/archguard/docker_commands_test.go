@@ -3,6 +3,8 @@ package archguard
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -206,6 +208,96 @@ func rowRunsDockerCommands(t *testing.T, s *source) bool {
 	return false
 }
 
+// enginesImageRow is the test that runs the persistence and --enforce-auth
+// rows on the engines image.
+const enginesImageRow = "TestServeEnginesImage"
+
+// enginesImageCalls are the calls enginesImageRow must make: the state round
+// trip on the engines image, the volume restart, the --persist policy rows
+// and the --enforce-auth rows, each with the engines image option.
+func enginesImageCalls() []string {
+	return []string{"servetest.RunOn", "servetest.WithImage", "persistDockerVolumeRestart", "runPersistRows", "runServeRows"}
+}
+
+// TestGuardEnginesImageRows keeps the engines image (contrib/server) under
+// the same persistence and --enforce-auth rows as the plain image: a test
+// named TestServeEnginesImage in cmd/cloudemu runs servetest.RunOn on
+// servetest.ImageEngines, and the volume restart, the --persist policy rows
+// and the --enforce-auth rows with servetest.WithImage(servetest.ImageEngines).
+// Listener probes alone stayed green while that image ignored --persist.
+func TestGuardEnginesImageRows(t *testing.T) {
+	s := repo(t)
+
+	for _, rel := range s.files {
+		if !strings.HasPrefix(rel, "cmd/cloudemu/") || !strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+
+		f, err := s.parse(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == enginesImageRow && fn.Body != nil {
+				for _, p := range checkEnginesImageRow(fn.Body) {
+					t.Errorf("%s:%d: %s %s", rel, s.fset.Position(fn.Pos()).Line, enginesImageRow, p)
+				}
+
+				return
+			}
+		}
+	}
+
+	t.Errorf("no test %s in cmd/cloudemu: the engines image must run the persistence and --enforce-auth rows", enginesImageRow)
+}
+
+// checkEnginesImageRow lists the calls the body of enginesImageRow lacks, and
+// a body that never names servetest.ImageEngines.
+func checkEnginesImageRow(body *ast.BlockStmt) []string {
+	called := map[string]bool{}
+	engines := false
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			called[calleeName(x.Fun)] = true
+		case *ast.SelectorExpr:
+			engines = engines || isSelector(x, "servetest", "ImageEngines")
+		}
+
+		return true
+	})
+
+	var out []string
+
+	for _, want := range enginesImageCalls() {
+		if !called[want] {
+			out = append(out, "does not call "+want)
+		}
+	}
+
+	if !engines {
+		out = append(out, "never names servetest.ImageEngines")
+	}
+
+	return out
+}
+
+// calleeName is pkg.Name for a selector call and Name for a plain one.
+func calleeName(fun ast.Expr) string {
+	switch f := fun.(type) {
+	case *ast.Ident:
+		return f.Name
+	case *ast.SelectorExpr:
+		if id, ok := f.X.(*ast.Ident); ok {
+			return id.Name + "." + f.Sel.Name
+		}
+	}
+
+	return ""
+}
+
 func callsSelector(n ast.Node, pkg, name string) bool {
 	found := false
 
@@ -218,6 +310,44 @@ func callsSelector(n ast.Node, pkg, name string) bool {
 	})
 
 	return found
+}
+
+// TestEnginesImageRowsCatches proves the engines image guard reports a row
+// that drops a table or runs it on the plain image.
+func TestEnginesImageRowsCatches(t *testing.T) {
+	const full = `{
+	engines := servetest.WithImage(servetest.ImageEngines)
+	t.Run("state", func(t *testing.T) { servetest.RunOn(t, servetest.ImageEngines, stateRows()) })
+	t.Run("volume", func(t *testing.T) { persistDockerVolumeRestart(t, engines) })
+	t.Run("persist", func(t *testing.T) { runPersistRows(t, persistRestartRows(), engines) })
+	t.Run("auth", func(t *testing.T) { runServeRows(t, enforceAuthRows(), engines) })
+}`
+
+	for name, tc := range map[string]struct{ old, new, want string }{
+		"full":       {"", "", ""},
+		"no-auth":    {`t.Run("auth", func(t *testing.T) { runServeRows(t, enforceAuthRows(), engines) })`, "", "does not call runServeRows"},
+		"no-state":   {"servetest.RunOn(t, servetest.ImageEngines, stateRows())", "_ = stateRows", "does not call servetest.RunOn"},
+		"plain":      {"servetest.ImageEngines", "servetest.ImagePlain", "never names servetest.ImageEngines"},
+		"no-persist": {"runPersistRows(t, persistRestartRows(), engines)", "_ = engines", "does not call runPersistRows"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "package p\nfunc TestServeEnginesImage(t *testing.T) " + strings.ReplaceAll(full, tc.old, tc.new)
+
+			f, err := parser.ParseFile(token.NewFileSet(), "x_test.go", src, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := strings.Join(checkEnginesImageRow(f.Decls[0].(*ast.FuncDecl).Body), "; ")
+
+			switch {
+			case tc.want == "" && got != "":
+				t.Fatalf("problems = %q, want none", got)
+			case tc.want != "" && !strings.Contains(got, tc.want):
+				t.Fatalf("problems = %q, want one with %q", got, tc.want)
+			}
+		})
+	}
 }
 
 // TestDocumentedDockerCommandsCatches proves the guard reports a documented

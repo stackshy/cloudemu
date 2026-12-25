@@ -202,8 +202,9 @@ type serveRow struct {
 }
 
 // runServeRows runs every row against its own instance through
-// servetest.Expect, so a failure is an error a Gap can match.
-func runServeRows(t *testing.T, rows []serveRow) {
+// servetest.Expect, so a failure is an error a Gap can match. extra options
+// (an image) reach every row's instance.
+func runServeRows(t *testing.T, rows []serveRow, extra ...servetest.Option) {
 	t.Helper()
 
 	seen := map[string]bool{}
@@ -219,7 +220,7 @@ func runServeRows(t *testing.T, rows []serveRow) {
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
 			opts := append([]servetest.Option{servetest.WithLeg(rowLeg(t, r.Name, r.Leg))}, r.Opts...)
-			inst := servetest.Start(t, opts...)
+			inst := servetest.Start(t, append(opts, extra...)...)
 
 			servetest.Expect(t, r.Gap, r.Name, func() error { return r.Run(t, inst) })
 		})

@@ -44,12 +44,20 @@ var errBodyChanged = errors.New("object body changed")
 // volume stays), and a new docker run on the same volume serves the object
 // again. Docker mode only.
 func TestPersistDockerVolumeRestart(t *testing.T) {
-	inst := servetest.Start(t,
+	persistDockerVolumeRestart(t)
+}
+
+// persistDockerVolumeRestart runs P07 on the image extra names (the plain
+// image when it names none).
+func persistDockerVolumeRestart(t *testing.T, extra ...servetest.Option) {
+	t.Helper()
+
+	inst := servetest.Start(t, append([]servetest.Option{
 		servetest.WithLeg(servetest.LegAWS),
 		servetest.WithProviders(servetest.AWS),
 		servetest.WithVolume(),
 		servetest.WithPersist("scheduled"),
-	)
+	}, extra...)...)
 
 	ctx := t.Context()
 	s3c := awsS3(inst)
@@ -88,15 +96,18 @@ func TestPersistDockerVolumeRestart(t *testing.T) {
 }
 
 // persistRow is one row of the persistence policy tables (plan 6.2): run
-// starts its own instances and returns the row's failure.
+// starts its own instances with the options on (the row's leg, and the image
+// of an engines run) and returns the row's failure.
 type persistRow struct {
 	label string
 	leg   servetest.Leg
 	gap   *servetest.Gap
-	run   func(t *testing.T, leg servetest.Leg) error
+	run   func(t *testing.T, on servetest.Option) error
 }
 
-func runPersistRows(t *testing.T, rows []persistRow) {
+// runPersistRows runs every row; extra options (an image) reach every
+// instance a row starts.
+func runPersistRows(t *testing.T, rows []persistRow, extra ...servetest.Option) {
 	t.Helper()
 
 	if testing.Short() {
@@ -105,14 +116,20 @@ func runPersistRows(t *testing.T, rows []persistRow) {
 
 	for _, r := range rows {
 		t.Run(r.label, func(t *testing.T) {
-			servetest.Expect(t, r.gap, r.label, func() error { return r.run(t, r.leg) })
+			on := servetest.Options(append([]servetest.Option{servetest.WithLeg(r.leg)}, extra...)...)
+			servetest.Expect(t, r.gap, r.label, func() error { return r.run(t, on) })
 		})
 	}
 }
 
 // TestPersistRestartPolicy holds the rows that restart serve with --persist.
 func TestPersistRestartPolicy(t *testing.T) {
-	runPersistRows(t, []persistRow{
+	runPersistRows(t, persistRestartRows())
+}
+
+// persistRestartRows are the rows of TestPersistRestartPolicy.
+func persistRestartRows() []persistRow {
+	return []persistRow{
 		{label: "P01", leg: servetest.LegOther, run: persistRefusesCorruptFile},
 		{label: "P02", leg: servetest.LegOther, run: persistRefusesOtherSchemas},
 		{label: "P03", leg: servetest.LegOther, run: persistRefusesTruncatedFile},
@@ -121,19 +138,19 @@ func TestPersistRestartPolicy(t *testing.T) {
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
-	})
+	}
 }
 
 // persistRefusesCorruptFile is P01: a state file that is not JSON.
-func persistRefusesCorruptFile(t *testing.T, leg servetest.Leg) error {
-	return refuseStateFile(t, leg, []byte("{ not json"))
+func persistRefusesCorruptFile(t *testing.T, on servetest.Option) error {
+	return refuseStateFile(t, on, []byte("{ not json"))
 }
 
 // persistRefusesOtherSchemas is P02: a state file of an older (4) and of a far
 // newer (99) schema version.
-func persistRefusesOtherSchemas(t *testing.T, leg servetest.Leg) error {
+func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 	for _, v := range []int{4, 99} {
-		if err := refuseStateFile(t, leg, fmt.Appendf(nil, `{"schemaVersion": %d, "providers": {}}`, v)); err != nil {
+		if err := refuseStateFile(t, on, fmt.Appendf(nil, `{"schemaVersion": %d, "providers": {}}`, v)); err != nil {
 			return fmt.Errorf("schema %d: %w", v, err)
 		}
 	}
@@ -142,26 +159,26 @@ func persistRefusesOtherSchemas(t *testing.T, leg servetest.Leg) error {
 }
 
 // persistRefusesTruncatedFile is P03: the first half of a valid state file.
-func persistRefusesTruncatedFile(t *testing.T, leg servetest.Leg) error {
+func persistRefusesTruncatedFile(t *testing.T, on servetest.Option) error {
 	valid, err := json.MarshalIndent(persist.Snapshot{SchemaVersion: persist.SchemaVersion, Meta: &persist.Meta{Name: "p03"}}, "", "  ")
 	if err != nil {
 		return err
 	}
 
-	return refuseStateFile(t, leg, valid[:len(valid)/2])
+	return refuseStateFile(t, on, valid[:len(valid)/2])
 }
 
 // refuseStateFile starts serve on a state file holding content: serve exits
 // non-zero on its own, its output names the file, and the file keeps its
 // bytes. A serve that starts anyway is stopped by the harness, and that stop
 // would save over the file.
-func refuseStateFile(t *testing.T, leg servetest.Leg, content []byte) error {
+func refuseStateFile(t *testing.T, on servetest.Option, content []byte) error {
 	path := filepath.Join(t.TempDir(), "state.json")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		return err
 	}
 
-	exit := servetest.StartExpectExit(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+	exit := servetest.StartExpectExit(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithStateFile(path))
 
 	if exit.Code == 0 || exit.Stopped {
@@ -204,10 +221,10 @@ const (
 // /_cloudemu/health answers 503 naming it; once the directory is writable
 // again the next save succeeds and health is 200. The container runs as the
 // host user, so the same chmod applies in Docker mode.
-func persistFailedSaveIsLoud(t *testing.T, leg servetest.Leg) error {
+func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
-	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithStateFile(path), servetest.WithFlags("--persist-interval", "150ms"))
 	ctx := t.Context()
 
@@ -273,8 +290,8 @@ func persistFailedSaveIsLoud(t *testing.T, leg servetest.Leg) error {
 // startRefusesCorruptFile is P13: `cloudemu start --persist` on a run dir
 // whose state file is not JSON exits non-zero and prints serve's error, which
 // names the file. The instance only supplies the harness's cloudemu binary.
-func startRefusesCorruptFile(t *testing.T, leg servetest.Leg) error {
-	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS))
+func startRefusesCorruptFile(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS))
 	ctx := t.Context()
 	home := t.TempDir()
 	path := filepath.Join(home, "snapshot.json")
@@ -312,8 +329,8 @@ const (
 // state back on the next start. The scheduled save after real writes survives
 // a crash, and so does an admin restore with no request after it (the restore
 // marks the state dirty on its own).
-func persistSavedFileRestores(t *testing.T, leg servetest.Leg) error {
-	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+func persistSavedFileRestores(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "150ms"))
 	ctx := t.Context()
 
@@ -373,8 +390,8 @@ const (
 // persistMetadataOnly is P15: with --persist-metadata-only the bucket and the
 // object's metadata come back after a restart, and the body is left out, as
 // docs/persistence.md says.
-func persistMetadataOnly(t *testing.T, leg servetest.Leg) error {
-	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+func persistMetadataOnly(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-metadata-only"))
 	ctx := t.Context()
 	c := awsS3(inst)
@@ -424,8 +441,8 @@ const (
 // persistManualSavesOnlyOnRequest is P16: the manual strategy saves nothing on
 // its own, not even on a graceful stop; only `cloudemu snapshot save` keeps
 // the state, and `cloudemu snapshot load` brings it back.
-func persistManualSavesOnlyOnRequest(t *testing.T, leg servetest.Leg) error {
-	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+func persistManualSavesOnlyOnRequest(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("manual"), servetest.WithFlags("--persist-interval", "50ms"))
 	ctx := t.Context()
 

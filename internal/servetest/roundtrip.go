@@ -97,6 +97,29 @@ func Run(t *testing.T, cases []Case, modes ...Mode) {
 	r.run(t)
 }
 
+// RunOn runs the rows like Run on the image of kind: ImageEngines runs every
+// row on CLOUDEMU_ENGINES_IMAGE in the Docker modes, the same as Run does on
+// CLOUDEMU_IMAGE. In binary mode the test skips with
+// servetest-skip(other-mode), and an engines run without
+// CLOUDEMU_ENGINES_IMAGE skips with servetest-skip(tool-missing).
+func RunOn(t *testing.T, kind string, cases []Case, modes ...Mode) {
+	t.Helper()
+
+	dockerImage(t, kind)
+
+	r, err := newRunner(t.Name(), cases, modes, runPattern())
+	if err != nil {
+		t.Fatalf("servetest: %v", err)
+	}
+
+	r.start = func(t *testing.T, m Mode, g *group) stand {
+		t.Helper()
+
+		return startStand(t, m, g, WithImage(kind))
+	}
+	r.run(t)
+}
+
 // stand is one running instance as the runner sees it.
 type stand interface {
 	env() *Env
@@ -150,7 +173,11 @@ func newRunner(testName string, cases []Case, modes []Mode, pattern string) (*ru
 		cases:  cases,
 		modes:  slices.Compact(modes),
 		sel:    sel,
-		start:  startStand,
+		start: func(t *testing.T, m Mode, g *group) stand {
+			t.Helper()
+
+			return startStand(t, m, g)
+		},
 	}, nil
 }
 
@@ -432,10 +459,10 @@ type instanceStand struct {
 	flags []string
 }
 
-func startStand(t *testing.T, m Mode, g *group) stand {
+func startStand(t *testing.T, m Mode, g *group, extra ...Option) stand {
 	t.Helper()
 
-	opts := []Option{WithLeg(g.leg), WithProviders(g.clouds...)}
+	opts := append([]Option{WithLeg(g.leg), WithProviders(g.clouds...)}, extra...)
 	if len(g.flags) > 0 {
 		opts = append(opts, WithFlags(g.flags...))
 	}

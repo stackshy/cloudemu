@@ -19,9 +19,14 @@ import (
 // TestPersistRestorePolicy holds the rows that restore a bundle into a running
 // server (POST /_cloudemu/snapshot, cloudemu snapshot load).
 func TestPersistRestorePolicy(t *testing.T) {
-	runPersistRows(t, []persistRow{
+	runPersistRows(t, persistRestoreRows())
+}
+
+// persistRestoreRows are the rows of TestPersistRestorePolicy.
+func persistRestoreRows() []persistRow {
+	return []persistRow{
 		{label: "P14-empty-sections", leg: servetest.LegOther, run: restoreEmptySectionsOfStoppedProviders},
-	})
+	}
 }
 
 const p14eBucket = "p14e-kept"
@@ -30,9 +35,9 @@ const p14eBucket = "p14e-kept"
 // exported from an AWS, Azure and GCP server whose Azure and GCP sections hold
 // no resources restores into a server that runs only AWS: 200, and the AWS
 // state is back.
-func restoreEmptySectionsOfStoppedProviders(t *testing.T, leg servetest.Leg) error {
+func restoreEmptySectionsOfStoppedProviders(t *testing.T, on servetest.Option) error {
 	ctx := t.Context()
-	src := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP))
+	src := servetest.Start(t, on, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP))
 
 	if _, err := awsS3(src).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(p14eBucket)}); err != nil {
 		return err
@@ -57,7 +62,7 @@ func restoreEmptySectionsOfStoppedProviders(t *testing.T, leg servetest.Leg) err
 		}
 	}
 
-	dst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS))
+	dst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS))
 
 	code, body, err := dst.Admin().Restore(ctx, bundle)
 	if err != nil {
