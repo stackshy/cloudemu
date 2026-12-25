@@ -1,0 +1,74 @@
+name: Docker Hub
+
+# Copy a released image from GHCR to Docker Hub. It is a copy, not a second
+# build, so both registries serve the same digests. docker.yml calls this after
+# each release. Run it by hand to copy an older release:
+#   gh workflow run dockerhub.yml -f version=2.16.0
+#
+# Needs the repo secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub
+# access token with Read & Write).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release to copy, with or without the leading v
+        type: string
+        required: true
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to copy, with or without the leading v
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Copy the images
+        env:
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+          SRC: ghcr.io/${{ github.repository }}
+          DST: docker.io/cloudemu/cloudemu
+          VERSION: ${{ inputs.version }}
+        run: |
+          version=${VERSION#v}
+          minor=${version%.*}
+
+          # The newest stable release that starts with $1. Copying an old release
+          # must not move :latest or :X.Y back.
+          newest() {
+            git ls-remote --tags --refs "$REPO" | sed 's#.*refs/tags/v##' |
+              grep -E "^$1[0-9]+(\.[0-9]+)*$" | sort -V | tail -1
+          }
+
+          slim=(-t "$DST:$version")
+          engines=(-t "$DST:$version-engines")
+          if [ "$(newest "$minor.")" = "$version" ]; then
+            slim+=(-t "$DST:$minor")
+            engines+=(-t "$DST:$minor-engines")
+          fi
+          if [ "$(newest "")" = "$version" ]; then
+            slim+=(-t "$DST:latest")
+            engines+=(-t "$DST:engines")
+          fi
+
+          docker buildx imagetools create "${slim[@]}" "$SRC:$version"
+          docker buildx imagetools create "${engines[@]}" "$SRC:$version-engines"

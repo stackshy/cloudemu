@@ -113,3 +113,16 @@ jobs:
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha,scope=engines
           cache-to: type=gha,mode=max,scope=engines
+
+  # Same images on Docker Hub. It runs last, so a Docker Hub problem never stops
+  # the GHCR release.
+  docker-hub:
+    needs: [publish, publish-engines]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dockerhub.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
