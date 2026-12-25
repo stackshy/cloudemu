@@ -3,6 +3,7 @@ aws/globalaccelerator
 aws/iam
 aws/ocm
 aws/route53
+aws/savingsplans
 aws@<region>/acm
 aws@<region>/aoss
 aws@<region>/apigateway
@@ -54,6 +55,7 @@ aws@<region>/networkfirewall
 aws@<region>/opensearch
 aws@<region>/rds
 aws@<region>/redshift
+aws@<region>/resourceexplorer
 aws@<region>/route53resolver
 aws@<region>/s3
 aws@<region>/sagemaker

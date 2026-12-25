@@ -20,7 +20,6 @@ aws@<region>/cloudwatchlogs T1
 aws@<region>/codeartifact T1
 aws@<region>/cognito T1
 aws@<region>/config T1
-aws@<region>/ec2 T1
 aws@<region>/ecr T1
 aws@<region>/ecs T1
 aws@<region>/efs T1

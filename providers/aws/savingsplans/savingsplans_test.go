@@ -15,20 +15,21 @@ const (
 	storeTestOffering = "sp-offering-compute-1yr-no"
 )
 
-func newTestStore(t *testing.T) (*store, *config.FakeClock) {
+func newTestStore(t *testing.T) (*Mock, *config.FakeClock) {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithClock(clock), config.WithAccountID(storeTestAccount), config.WithRegion(storeTestRegion))
 
-	return newStore(storeTestAccount, storeTestRegion, clock), clock
+	return New(opts), clock
 }
 
 // stateOf returns the single plan's clock-derived state as DescribeSavingsPlans
 // would report it, failing if the store does not hold exactly one plan.
-func stateOf(t *testing.T, s *store) string {
+func stateOf(t *testing.T, s *Mock) string {
 	t.Helper()
 
-	plans := s.describe(planFilter{})
+	plans := s.Describe(&PlanFilter{})
 	if len(plans) != 1 {
 		t.Fatalf("expected 1 plan, got %d", len(plans))
 	}
@@ -43,10 +44,10 @@ func TestLazyStateTransitions(t *testing.T) {
 	s, clock := newTestStore(t)
 	future := clock.Now().Add(time.Hour)
 
-	id, err := s.create(&createInput{
-		savingsPlanOfferingID: storeTestOffering,
-		commitment:            "1.500",
-		purchaseTime:          future,
+	id, err := s.Create(&CreateInput{
+		OfferingID:   storeTestOffering,
+		Commitment:   "1.500",
+		PurchaseTime: future,
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -65,7 +66,7 @@ func TestLazyStateTransitions(t *testing.T) {
 	clock.Advance(2 * time.Hour)
 
 	if got := stateOf(t, s); got != stateActive {
-		t.Fatalf("after purchaseTime: expected %q, got %q", stateActive, got)
+		t.Fatalf("after PurchaseTime: expected %q, got %q", stateActive, got)
 	}
 
 	commitments := listActive(t, s, clock.Now())
@@ -97,16 +98,16 @@ func TestLazyStateTransitions(t *testing.T) {
 // passing Start must NOT resurrect a deleted-queued plan to active.
 func TestQueuedDeletedStaysTerminal(t *testing.T) {
 	s, clock := newTestStore(t)
-	id, err := s.create(&createInput{
-		savingsPlanOfferingID: storeTestOffering,
-		commitment:            "0.500",
-		purchaseTime:          clock.Now().Add(time.Hour),
+	id, err := s.Create(&CreateInput{
+		OfferingID:   storeTestOffering,
+		Commitment:   "0.500",
+		PurchaseTime: clock.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	if err := s.deleteQueued(id); err != nil {
+	if err := s.DeleteQueued(id); err != nil {
 		t.Fatalf("deleteQueued: %v", err)
 	}
 
@@ -126,7 +127,7 @@ func TestQueuedDeletedStaysTerminal(t *testing.T) {
 	}
 
 	// Deleting an already-deleted (non-queued) plan must fail.
-	if err := s.deleteQueued(id); err == nil {
+	if err := s.DeleteQueued(id); err == nil {
 		t.Fatal("expected error deleting a queued-deleted plan")
 	}
 }
@@ -136,10 +137,10 @@ func TestQueuedDeletedStaysTerminal(t *testing.T) {
 func TestDeleteRejectsActive(t *testing.T) {
 	s, clock := newTestStore(t)
 
-	id, err := s.create(&createInput{
-		savingsPlanOfferingID: storeTestOffering,
-		commitment:            "1.000",
-		purchaseTime:          clock.Now().Add(time.Hour),
+	id, err := s.Create(&CreateInput{
+		OfferingID:   storeTestOffering,
+		Commitment:   "1.000",
+		PurchaseTime: clock.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -147,12 +148,12 @@ func TestDeleteRejectsActive(t *testing.T) {
 
 	clock.Advance(2 * time.Hour) // plan is now active
 
-	if err := s.deleteQueued(id); err == nil {
+	if err := s.DeleteQueued(id); err == nil {
 		t.Fatal("expected error deleting an active plan via the queued path")
 	}
 }
 
-func listActive(t *testing.T, s *store, at time.Time) []cost.Commitment {
+func listActive(t *testing.T, s *Mock, at time.Time) []cost.Commitment {
 	t.Helper()
 
 	out, err := s.ListActive(context.Background(), at)

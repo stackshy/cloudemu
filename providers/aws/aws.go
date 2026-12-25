@@ -67,10 +67,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/rds"
 	"github.com/stackshy/cloudemu/v2/providers/aws/redshift"
+	"github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/route53"
 	"github.com/stackshy/cloudemu/v2/providers/aws/route53resolver"
 	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sagemaker"
+	"github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/providers/aws/secretsmanager"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sesv2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn"
@@ -233,9 +235,14 @@ type Provider struct {
 	APIGatewayV2        *apigatewayv2.Mock
 	CloudFormation      *cloudformation.Mock
 	CloudFront          *cloudfront.Mock
-	ResourceDiscovery   *resourcediscovery.Engine
-	AccountID           string
-	Region              string
+	// SavingsPlans holds the account's Savings Plans, shared by every region.
+	SavingsPlans *savingsplans.Mock
+	// ResourceExplorer holds the region's Resource Explorer views, indexes and
+	// default view.
+	ResourceExplorer  *resourceexplorer2.Mock
+	ResourceDiscovery *resourcediscovery.Engine
+	AccountID         string
+	Region            string
 	// EnforceAuth mirrors config.Options.EnforceAuth: when true the AWS wire
 	// server verifies each request's SigV4 signature. Off by default.
 	EnforceAuth bool
@@ -253,8 +260,9 @@ type Provider struct {
 // shared instance across every region rather than one per region. Real AWS
 // isolates regional services (EC2, DynamoDB, SQS, …) per region but serves these
 // from one global data plane: IAM users/roles, Route 53 hosted zones, CloudFront
-// distributions, and Global Accelerator accelerators are the same in every
-// region, and the S3 bucket-name namespace (S3Names) is globally unique.
+// distributions, Global Accelerator accelerators and the account's Savings
+// Plans are the same in every region, and the S3 bucket-name namespace
+// (S3Names) is globally unique.
 //
 // The multi-region region mux builds a fresh regional Provider per region but
 // injects one shared GlobalServices into all of them (see NewRegional), so a
@@ -269,6 +277,7 @@ type GlobalServices struct {
 	Route53           *route53.Mock
 	CloudFront        *cloudfront.Mock
 	GlobalAccelerator *globalaccelerator.Mock
+	SavingsPlans      *savingsplans.Mock
 	S3Names           *s3.NameReservation
 }
 
@@ -281,6 +290,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		Route53:           route53.New(o),
 		CloudFront:        cloudfront.New(o),
 		GlobalAccelerator: globalaccelerator.New(o),
+		SavingsPlans:      savingsplans.New(o),
 		S3Names:           s3.NewNameReservation(),
 	}
 }
@@ -293,6 +303,7 @@ func (p *Provider) Globals() *GlobalServices {
 		Route53:           p.Route53,
 		CloudFront:        p.CloudFront,
 		GlobalAccelerator: p.GlobalAccelerator,
+		SavingsPlans:      p.SavingsPlans,
 		S3Names:           p.S3.NameReservation(),
 	}
 }
@@ -388,6 +399,8 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 		APIGateway:          apigateway.New(o),
 		APIGatewayV2:        apigatewayv2.New(o),
 		CloudFront:          g.CloudFront,
+		SavingsPlans:        g.SavingsPlans,
+		ResourceExplorer:    resourceexplorer2.New(o),
 		AccountID:           o.AccountID,
 		Region:              o.Region,
 		EnforceAuth:         o.EnforceAuth,
@@ -726,6 +739,7 @@ var globalSnapshotKeys = map[string]struct{}{
 	"route53":           {},
 	"cloudfront":        {},
 	"globalaccelerator": {},
+	"savingsplans":      {},
 }
 
 // GlobalSnapshotServices returns only the shared global services' snapshotters,

@@ -45,18 +45,12 @@ func awsRows() []servetest.Case {
 		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead},
-		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Gap: a2AWSLost(a2ReadLost)},
-		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Gap: a2AWSLost(a2ReadLost)},
-		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Gap: a2AWSLost(a2ReadLost)},
-		{
-			Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction,
-			Gap: a2AWSLost(`check after [a-z-]+: .*layer CodeSize 1024, want [0-9]+`),
-		},
+		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead},
+		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion},
+		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead},
+		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction},
 	}
 }
-
-// a2ReadLost is the symptom of a resource gone after the round trip.
-const a2ReadLost = `read after [a-z-]+: servetest: not found`
 
 const (
 	s3RowBucket = "rt-s3-bucket"
@@ -562,12 +556,6 @@ func md5Hex(s string) string {
 	sum := md5.Sum([]byte(s)) //nolint:gosec // SQS's own body checksum, not a security use
 
 	return hex.EncodeToString(sum[:])
-}
-
-// a2AWSLost marks an AWS row whose store the wire handler keeps outside every
-// provider snapshot.
-func a2AWSLost(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"A2"}, Symptom: symptom}
 }
 
 func riCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {

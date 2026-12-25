@@ -1,6 +1,7 @@
 package savingsplans
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,13 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
+)
+
+const (
+	storeTestAccount  = "123456789012"
+	storeTestRegion   = "us-east-1"
+	storeTestOffering = "sp-offering-compute-1yr-no"
 )
 
 // describePage drives DescribeSavingsPlans through the handler and returns the
@@ -42,12 +50,28 @@ func describePage(t *testing.T, h *Handler, body string) (ids []string, next str
 	return ids, out.NextToken
 }
 
-func putPlan(h *Handler, id string, now time.Time) {
-	h.store.plans.Set(id, &savingsPlan{
-		ID: id, ARN: h.store.planARN(id), OfferingID: storeTestOffering, Commitment: "1",
-		Currency: currencyUSD, Region: storeTestRegion, TermSeconds: termOneYear,
-		Start: now, End: now.Add(time.Hour), State: stateActive,
-	})
+// putPlans loads plans with the given ids through the provider's restore, so
+// the test controls the id order the cursor pages on.
+func putPlans(t *testing.T, sp *spprov.Mock, now time.Time, ids ...string) {
+	t.Helper()
+
+	plans := map[string]*spprov.Plan{}
+	for _, id := range ids {
+		plans[id] = &spprov.Plan{
+			ID: id, ARN: "arn:aws:savingsplans::" + storeTestAccount + ":savingsplan/" + id, OfferingID: storeTestOffering,
+			Commitment: "1", Currency: spprov.CurrencyUSD, Region: storeTestRegion, PlanType: "Compute",
+			TermSeconds: int64(time.Hour / time.Second), Start: now, End: now.Add(time.Hour), State: "active",
+		}
+	}
+
+	raw, err := json.Marshal(map[string]any{"plans": plans})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	if err := sp.Restore(context.Background(), raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
 }
 
 // TestDescribeSavingsPlansPagesStayStableAcrossInserts is the regression test
@@ -56,11 +80,10 @@ func putPlan(h *Handler, id string, now time.Time) {
 // already-returned plan).
 func TestDescribeSavingsPlansPagesStayStableAcrossInserts(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC))
-	h := New(storeTestAccount, storeTestRegion, clock)
+	sp := spprov.New(config.NewOptions(config.WithClock(clock), config.WithAccountID(storeTestAccount), config.WithRegion(storeTestRegion)))
+	h := New(sp)
 
-	for _, id := range []string{"b", "d", "f"} {
-		putPlan(h, id, clock.Now())
-	}
+	putPlans(t, sp, clock.Now(), "b", "d", "f")
 
 	first, next := describePage(t, h, `{"maxResults":2}`)
 	if strings.Join(first, ",") != "b,d" || next == "" {
@@ -68,7 +91,7 @@ func TestDescribeSavingsPlansPagesStayStableAcrossInserts(t *testing.T) {
 	}
 
 	// A plan that sorts before the cursor arrives between the two calls.
-	putPlan(h, "a", clock.Now())
+	putPlans(t, sp, clock.Now(), "a", "b", "d", "f")
 
 	second, last := describePage(t, h, `{"maxResults":2,"nextToken":"`+next+`"}`)
 	if strings.Join(second, ",") != "f" || last != "" {

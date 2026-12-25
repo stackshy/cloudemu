@@ -36,6 +36,8 @@ providers/aws/dynamodb.Mock.txIdempotency	debt	A2	WS2-02
 providers/aws/ec2.Mock.clientTokenInflight	transient	-	launches in flight
 providers/aws/ec2.Mock.sm	derived	-	restoreInstances sets each state
 providers/aws/ec2.Mock.volSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/ec2.ReservedInstances.offerings	static	-	built-in offering catalog
+providers/aws/ec2.ReservedInstances.region	static	-	set from options at construction
 providers/aws/ec2.instanceData.disableAPIStop	debt	A2	WS2-02
 providers/aws/ec2.instanceData.settle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ec2.instanceData.shutdownBehavior	debt	A2	WS2-02
@@ -112,6 +114,8 @@ providers/aws/rds.Mock.lastSample	transient	-	metric sample clock
 providers/aws/rds.Mock.snapSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/rds.eventState.pending	transient	-	event deliveries queued until the lock is released
 providers/aws/redshift.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/resourceexplorer2.Mock.accountID	static	-	set from options at construction
+providers/aws/resourceexplorer2.Mock.region	static	-	set from options at construction
 providers/aws/route53resolver.Mock.fwDomSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/s3.bucketMeta.multiparts	debt	A6	WS2-42
 providers/aws/s3.bucketMeta.removed	transient	-	listing resume marks for versions deleted mid-listing
@@ -128,6 +132,9 @@ providers/aws/sagemaker.endpointTransition.prevConfig	transient	-	endpoint trans
 providers/aws/sagemaker.endpointTransition.readyAt	transient	-	endpoint transitions in flight
 providers/aws/sagemaker.endpointTransition.settledPublished	transient	-	endpoint transitions in flight
 providers/aws/sagemaker.endpointTransition.startedAt	transient	-	endpoint transitions in flight
+providers/aws/savingsplans.Mock.accountID	static	-	set from options at construction
+providers/aws/savingsplans.Mock.offerings	static	-	built-in offering catalog
+providers/aws/savingsplans.Mock.region	static	-	set from options at construction
 providers/aws/sfn.Mock.activityPoll	static	-	set from options at construction
 providers/aws/sfn.Mock.activityQueue	debt	I1	WS4-10
 providers/aws/sfn.Mock.pending	debt	I1	WS4-10

@@ -12,7 +12,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/quota"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
+	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
+	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/aws/acm"
@@ -394,15 +397,14 @@ type Drivers struct {
 	// EMR serves the Amazon EMR JSON 1.1 protocol (X-Amz-Target prefix
 	// "ElasticMapReduce.") against the emr driver.
 	EMR emrdriver.EMR
-	// SavingsPlans serves the AWS Savings Plans REST-JSON API (path-based
-	// operation dispatch, api 2019-06-28) for the plan purchase/describe
-	// lifecycle. Plan state lives only in the wire server, so the handler owns
-	// its own in-memory store (no backing driver) and it is gated on this
-	// bool. AccountID shapes the (global) plan ARNs; Region tags plans; Clock
-	// drives the queued/active timeline. The handler's store also implements
-	// services/cost.Commitments, feeding purchased commitments to the billing
-	// amortization engine.
-	SavingsPlans bool
+	// ReservedInstances holds the region's EC2 Reserved Instances. Leave nil to
+	// leave the Reserved Instance actions unserved.
+	ReservedInstances *ec2prov.ReservedInstances
+	// SavingsPlans holds the account's Savings Plans, served by the Savings
+	// Plans REST-JSON API (path-based operation dispatch, api 2019-06-28) and
+	// read by Cost Explorer's Savings Plans coverage and utilization. Leave nil
+	// to omit the handler.
+	SavingsPlans *spprov.Mock
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server. It is
 	// shared with azureserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
@@ -415,9 +417,12 @@ type Drivers struct {
 	OCM server.Handler
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
-	// Leave nil to omit both handlers. AccountID and Region are needed for
-	// Resource Explorer to construct view/index ARNs.
+	// Leave nil to omit both handlers.
 	ResourceDiscovery *resourcediscovery.Engine
+	// ResourceExplorer holds the region's Resource Explorer views and indexes.
+	// The Resource Explorer handler is mounted only when it and
+	// ResourceDiscovery are both set.
+	ResourceExplorer *rxprov.Mock
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
 	// prefix "ServiceQuotasV20190624.") against a provider-agnostic quota registry
 	// (features/quota). It reports quota values and increase-request history only;
@@ -573,9 +578,11 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		SFN:                 p.SFN,
 		STS:                 true,
 		EMR:                 p.EMR,
-		SavingsPlans:        true,
+		ReservedInstances:   p.EC2.ReservedInstances(),
+		SavingsPlans:        p.SavingsPlans,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
+		ResourceExplorer:    p.ResourceExplorer,
 		CostExplorer:        p.ResourceDiscovery,
 		ServiceQuotas:       quota.NewAWSDefaults(p.Clock),
 		AccountID:           p.AccountID,
@@ -898,17 +905,12 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 
 	// Cost Explorer matches the X-Amz-Target prefix "AWSInsightsIndexService.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
-	// The Savings Plans handler is built first so Cost Explorer's Savings Plans
-	// coverage/utilization operations can read the plans it holds.
-	var spHandler *savingsplanssrv.Handler
-	if d.SavingsPlans {
-		spHandler = savingsplanssrv.New(d.AccountID, d.Region, d.Clock)
-	}
-
+	// Cost Explorer's Savings Plans coverage/utilization operations read the
+	// account's plans.
 	if d.CostExplorer != nil {
 		var ceOpts []costexplorersrv.Option
-		if spHandler != nil {
-			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(spHandler.RangeCommitments(), d.AccountID, d.Clock))
+		if d.SavingsPlans != nil {
+			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID, d.Clock))
 		}
 
 		srv.Register(rpc(costexplorersrv.New(d.CostExplorer, ceOpts...)))
@@ -952,11 +954,9 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// Savings Plans is a REST-JSON service dispatched on POST /{OperationName}
 	// (e.g. /DescribeSavingsPlans). Its exact-path set is disjoint from every
 	// bucket path, but it must register before S3's permissive REST fallback so
-	// its operation paths aren't swallowed. The handler carries its own in-memory
-	// plan store (no backing driver); its store also feeds purchased commitments
-	// to the billing engine via cost.Commitments.
-	if spHandler != nil {
-		srv.Register(spHandler)
+	// its operation paths aren't swallowed.
+	if d.SavingsPlans != nil {
+		srv.Register(savingsplanssrv.New(d.SavingsPlans))
 	}
 
 	// ECS matches the X-Amz-Target prefix "AmazonEC2ContainerServiceV20141113.",
@@ -1235,12 +1235,11 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	}
 
 	if d.EC2 != nil || d.VPC != nil {
-		// Clock/Region drive the EC2 handler's wire-only Reserved Instance surface
-		// (deterministic queued/active/retired timeline; region-tagged commitments
-		// and offering catalog). Its purchased reservations also implement
+		// The Reserved Instance actions read and write the region's provider
+		// store (d.ReservedInstances). Its purchased reservations also implement
 		// cost.Commitments: union them with the Savings Plans source via
 		// cost.Combine for the CE reservation coverage/utilization consumer.
-		srv.Register(query(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithClock(d.Clock), ec2.WithRegion(d.Region)),
+		srv.Register(query(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithReservedInstances(d.ReservedInstances)),
 			queryEC2, queryAutoScaling))
 	}
 
@@ -1303,7 +1302,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// (/CreateView, /Search, etc.) plus the shared /tags/{ResourceArn} path for
 	// its own ARNs. Must register before S3's catch-all and before EKS, whose
 	// Matches claims every /tags request.
-	if d.ResourceDiscovery != nil {
+	if d.ResourceDiscovery != nil && d.ResourceExplorer != nil {
 		// Prefer the cross-region aggregator when the mux injected one (so Search
 		// spans every live region); otherwise query the per-region engine.
 		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
@@ -1311,7 +1310,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 			rxLister = d.ResourceExplorerLister
 		}
 
-		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
+		srv.Register(resourceexplorer2.New(rxLister, d.ResourceExplorer, d.AccountID))
 	}
 
 	// before S3 because S3 is the permissive REST fallback that would

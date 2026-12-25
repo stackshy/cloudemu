@@ -31,7 +31,6 @@ providers/gcp/workflows/workflows.go:Mock.operations	debt	C1	WS2-09
 server/aws/elasticache/ops_table.go:var.extendedOps	allow	-	static dispatch table of API operations
 server/aws/grafana/handler.go:Handler.routes	allow	-	route table of API operations
 server/aws/sagemaker/handler.go:Handler.ops	allow	-	dispatch table of API operations
-server/aws/savingsplans/offerings.go:offeringFilter.operations	allow	-	filter values of one DescribeSavingsPlansOfferings request
 server/aws/ssm/handler.go:Handler.ops	allow	-	dispatch table of API operations
 server/azure/resourcegroups/handler.go:Handler.ops	debt	C1	WS2-15
 server/gcp/cloudasset/handler.go:Handler.operations	debt	C1	WS2-27

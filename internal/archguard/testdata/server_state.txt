@@ -54,27 +54,11 @@ server/aws/apprunner.Handler.routes	static	-	route table built once when the han
 server/aws/aws.go:DriversFrom:quota.NewAWSDefaults	debt	A2	WS2-54
 server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled
 server/aws/codeartifact.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/ec2.riStore.byModToken	debt	A2	WS2-21
-server/aws/ec2.riStore.instances	debt	A2	WS2-21
-server/aws/ec2.riStore.modifications	debt	A2	WS2-21
-server/aws/ec2.riStore.mu	debt	A2	WS2-21
-server/aws/ec2/reserved_instances.go:newRIStore:memstore.New	debt	A2	WS2-21
 server/aws/globalaccelerator.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/glue.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/lambda.Handler.layerContent	debt	A2	WS2-23
-server/aws/lambda.Handler.mu	debt	A2	WS2-23
-server/aws/resourceexplorer2.Handler.defaultViewARN	debt	A2	WS2-22
-server/aws/resourceexplorer2.Handler.indexes	debt	A2	WS2-22
-server/aws/resourceexplorer2.Handler.mu	debt	A2	WS2-22
-server/aws/resourceexplorer2.Handler.views	debt	A2	WS2-22
-server/aws/resourceexplorer2.Handler.viewsByName	debt	A2	WS2-22
 server/aws/route53.Handler.zoneMu	lock	G1	WS2-55
-server/aws/savingsplans.store.byToken	debt	A8	WS2-20
-server/aws/savingsplans.store.mu	debt	A8	WS2-20
-server/aws/savingsplans.store.plans	debt	A8	WS2-20
-server/aws/savingsplans/store.go:newStore:memstore.New	debt	A8	WS2-20
 server/aws/sts.SessionStore.mu	debt	A7	WS2-39
 server/aws/sts.SessionStore.sessions	debt	A7	WS2-39
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled

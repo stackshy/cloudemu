@@ -223,6 +223,9 @@ type layerData struct {
 	versions    *memstore.Store[*driver.LayerVersion]
 	nextVer     int
 	permissions map[int]*layerVersionPolicy
+	// content holds each version's zip bytes, so a function that imports the
+	// layer gets its files and its real CodeSize. Guarded by mu.
+	content map[int][]byte
 }
 
 // layerVersionPolicy is one layer version's resource-based policy: the set of

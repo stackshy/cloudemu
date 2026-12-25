@@ -17849,7 +17849,7 @@
       }
     ],
     "providers": {
-      "aws": "Resourceexplorer2"
+      "aws": "ResourceExplorer"
     }
   },
   {

@@ -731,7 +731,7 @@ func TestAuthzMatrixBootstrap(t *testing.T) {
 // would run the query-string CreateVpc while the gate authorized the
 // body's DescribeVpcs.
 func TestAuthzMatrixTruncatingPeek(t *testing.T) {
-	ts, cloud := matrixServer(t, func(d *Drivers) { d.SavingsPlans = false })
+	ts, cloud := matrixServer(t, func(d *Drivers) { d.SavingsPlans = nil })
 	viewer := userWithPolicy(t, cloud, "vpcviewer", allow("ec2:DescribeVpcs"))
 
 	before, err := cloud.VPC.DescribeVPCs(context.Background(), nil)
