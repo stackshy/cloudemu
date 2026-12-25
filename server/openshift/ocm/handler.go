@@ -47,6 +47,7 @@ type Backend interface {
 	ListClusters(ctx context.Context) []ocm.Cluster
 	DeleteCluster(ctx context.Context, id string) error
 	Kubeconfig(id string) ([]byte, error)
+	MintToken() ocm.AccessToken
 }
 
 // Handler serves the OCM REST API against a Backend.

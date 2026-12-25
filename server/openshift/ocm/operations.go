@@ -5,33 +5,32 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsregions"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 )
 
-// tokenLifetime is how long a minted SSO access token claims to be valid.
-const tokenLifetime = 900 * time.Second
+// tokenTypeBearer is the token type of every minted SSO token, both in the
+// JWT typ claim and in the token response.
+const tokenTypeBearer = "Bearer"
 
-// serveToken mints an SSO access token for any credentials, so `rosa login`
-// (client-credentials or offline-token grant) succeeds against the emulator.
-// The token is an unsigned JWT: rosa (ocm-sdk-go) parses it without verifying
-// the signature and reads exp and typ, and rejects a token that is not a JWT.
-// Nothing checks it.
-func (*Handler) serveToken(w http.ResponseWriter, _ *http.Request) {
-	now := time.Now()
+// serveToken returns an SSO access token the provider mints for any
+// credentials, so `rosa login` (client-credentials or offline-token grant)
+// succeeds against the emulator. The token is an unsigned JWT: rosa
+// (ocm-sdk-go) parses it without verifying the signature and reads exp and
+// typ, and rejects a token that is not a JWT. Nothing checks it.
+func (h *Handler) serveToken(w http.ResponseWriter, _ *http.Request) {
+	tok := h.be.MintToken()
 
 	writeJSON(w, http.StatusOK, tokenResponse{
 		AccessToken: unsignedJWT(map[string]any{
-			"jti": "cloudemu-ocm-" + idgen.GenerateID(""), "typ": "Bearer",
-			"iat": now.Unix(), "exp": now.Add(tokenLifetime).Unix(),
+			"jti": tok.ID, "typ": tokenTypeBearer,
+			"iat": tok.IssuedAt.Unix(), "exp": tok.ExpiresAt.Unix(),
 			"preferred_username": "cloudemu", "sub": "cloudemu",
 		}),
-		TokenType: "Bearer",
-		ExpiresIn: int(tokenLifetime.Seconds()),
+		TokenType: tokenTypeBearer,
+		ExpiresIn: int(tok.ExpiresAt.Sub(tok.IssuedAt).Seconds()),
 		Scope:     "openid",
 	})
 }

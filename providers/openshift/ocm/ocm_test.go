@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -252,5 +253,28 @@ func TestOCM_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 
 	if cv.Status.Desired.Version != "4.14.16" || len(cv.Status.History) != 1 || cv.Status.History[0].Version != "4.14.16" {
 		t.Errorf("clusterversion: desired %q history %+v, want 4.14.16 with one 4.14.16 entry", cv.Status.Desired.Version, cv.Status.History)
+	}
+}
+
+// TestOperationTimeUsesClock: a minted SSO token and a created cluster take
+// their times from the provider clock.
+func TestOperationTimeUsesClock(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	m := ocm.New(config.NewOptions(config.WithClock(fc)))
+
+	tok := m.MintToken()
+	if !tok.IssuedAt.Equal(fc.Now()) || !tok.ExpiresAt.Equal(fc.Now().Add(900*time.Second)) || tok.ID == "" {
+		t.Fatalf("token = %+v, want issued at %v for 900s", tok, fc.Now())
+	}
+
+	fc.Advance(time.Hour)
+
+	c, err := m.CreateCluster(context.Background(), ocm.ClusterInput{Name: "clock", Region: "us-east-1"})
+	if err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	if !c.CreatedAt.Equal(fc.Now()) {
+		t.Fatalf("CreatedAt = %v, want %v", c.CreatedAt, fc.Now())
 	}
 }
