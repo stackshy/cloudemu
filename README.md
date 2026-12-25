@@ -58,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/stackshy/cloudemu/HEAD/install.sh |
 go install github.com/stackshy/cloudemu/v2/cmd/cloudemu@latest                       # Go 1.25+
 ```
 
-Then `cloudemu serve`, or `cloudemu start` to run in the background and `eval "$(cloudemu env)"` to point your shell at it. OCI is opt-in: `--providers aws,azure,gcp,oci` (port `4571`). Apple Silicon: add `--platform linux/amd64` to `docker run` if the image does not start.
+Then `cloudemu serve`, or `cloudemu start` to run in the background and `eval "$(cloudemu env)"` to point your shell at it (on Windows, use `cloudemu serve`). OCI is opt-in: `--providers aws,azure,gcp,oci` (port `4571`). Apple Silicon: add `--platform linux/amd64` to `docker run` if the image does not start.
 
 The image is `cloudemu/cloudemu` on Docker Hub and `ghcr.io/stackshy/cloudemu` on GitHub. In GitHub Actions, `uses: stackshy/setup-cloudemu@v1` starts cloudemu and sets the endpoints ([setup-cloudemu](https://github.com/marketplace/actions/setup-cloudemu)).
 </details>
