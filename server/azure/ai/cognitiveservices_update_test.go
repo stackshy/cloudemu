@@ -199,3 +199,33 @@ func TestRegenerateKeyKey2(t *testing.T) {
 	assert.NotEqual(t, keys["key2"], regen["key2"], "regenerated key2 must change")
 	assert.Equal(t, keys["key1"], regen["key1"], "key1 must be stable")
 }
+
+// TestSDKAccountIdentity verifies an account's managed identity reads back with
+// the ids Azure assigns and survives an update that does not send it.
+func TestSDKAccountIdentity(t *testing.T) {
+	c := newCSAccountsClientOn(t, newCSTLSServer(t))
+	ctx := context.Background()
+
+	poller, err := c.BeginCreate(ctx, rg, "acct-identity", armcognitiveservices.Account{
+		Location: to.Ptr("eastus"), Kind: to.Ptr("OpenAI"),
+		SKU:      &armcognitiveservices.SKU{Name: to.Ptr("S0")},
+		Identity: &armcognitiveservices.Identity{Type: to.Ptr(armcognitiveservices.ResourceIdentityTypeSystemAssigned)},
+	}, nil)
+	require.NoError(t, err)
+	_, err = poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	update, err := c.BeginUpdate(ctx, rg, "acct-identity", armcognitiveservices.Account{
+		Tags: map[string]*string{"k": to.Ptr("v")},
+	}, nil)
+	require.NoError(t, err)
+	_, err = update.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	got, err := c.Get(ctx, rg, "acct-identity", nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Identity)
+	assert.Equal(t, armcognitiveservices.ResourceIdentityTypeSystemAssigned, *got.Identity.Type)
+	require.NotNil(t, got.Identity.PrincipalID)
+	require.NotNil(t, got.Identity.TenantID)
+}
