@@ -1203,7 +1203,13 @@ func New(d Drivers) *server.Server {
 	// Cloud Build matches only /v1/projects/{p}/locations/{l}/defaultServiceAccount,
 	// required by gcloud functions deploy before creating a build. Registered
 	// before Firestore's permissive /v1/projects/ prefix.
-	srv.Register(cloudbuild.New())
+	srv.Register(cloudbuild.New(func(project string) string {
+		if d.ResourceManager == nil {
+			return resourcemanagerprov.ImplicitNumber
+		}
+
+		return d.ResourceManager.Get(project).Number
+	}))
 
 	// Project-level IAM policy (cloudresourcemanager.googleapis.com):
 	// POST /v1/projects/{p}:{get,set}IamPolicy / :testIamPermissions. This is

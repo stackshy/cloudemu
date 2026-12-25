@@ -17,11 +17,14 @@ const (
 )
 
 // Handler serves Cloud Build v1 defaultServiceAccount requests.
-type Handler struct{}
+type Handler struct {
+	projectNumber func(project string) string
+}
 
-// New returns a Cloud Build handler.
-func New() *Handler {
-	return &Handler{}
+// New returns a Cloud Build handler. projectNumber returns the project number of
+// a project ID, which names the project's default service account.
+func New(projectNumber func(project string) string) *Handler {
+	return &Handler{projectNumber: projectNumber}
 }
 
 type defaultServiceAccountResponse struct {
@@ -52,7 +55,7 @@ func (*Handler) Matches(r *http.Request) bool {
 }
 
 // ServeHTTP returns the project's default Cloud Build service account.
-func (*Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project, location, ok := parseDefaultServiceAccountPath(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported path")
@@ -64,8 +67,19 @@ func (*Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	number := project
+	if !isProjectNumber(project) {
+		number = h.projectNumber(project)
+	}
+
 	gcprest.WriteJSON(w, http.StatusOK, defaultServiceAccountResponse{
 		Name:                "projects/" + project + "/locations/" + location + "/" + defaultServiceAcctSeg,
-		ServiceAccountEmail: "projects/" + project + "/serviceAccounts/" + project + "-compute@developer.gserviceaccount.com",
+		ServiceAccountEmail: "projects/" + project + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com",
 	})
+}
+
+// isProjectNumber reports whether project is a project number: a project ID
+// starts with a letter.
+func isProjectNumber(project string) bool {
+	return strings.Trim(project, "0123456789") == ""
 }

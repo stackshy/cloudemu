@@ -7,49 +7,63 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 
-	const path = "/v1/projects/cloudemu/locations/us-central1/defaultServiceAccount"
-
-	resp, err := http.Get(ts.URL + path) //nolint:noctx // test helper
+	created, err := cloud.ResourceManager.Create(&resourcemanager.Project{ID: "build-sa-test"})
 	if err != nil {
-		t.Fatalf("GET %s: %v", path, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
+		t.Fatalf("Create project: %v", err)
 	}
 
-	var got struct {
-		Name                string `json:"name"`
-		ServiceAccountEmail string `json:"serviceAccountEmail"`
+	// The account is named after the project number, also when the request names
+	// the project by its ID.
+	for project, number := range map[string]string{
+		"cloudemu":     resourcemanager.ImplicitNumber,
+		created.ID:     created.Number,
+		created.Number: created.Number,
+		"987654321098": "987654321098",
+	} {
+		t.Run(project, func(t *testing.T) {
+			path := "/v1/projects/" + project + "/locations/us-central1/defaultServiceAccount"
+
+			resp, err := ts.Client().Get(ts.URL + path) //nolint:noctx // test helper
+			if err != nil {
+				t.Fatalf("GET %s: %v", path, err)
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+
+			var got struct {
+				Name                string `json:"name"`
+				ServiceAccountEmail string `json:"serviceAccountEmail"`
+			}
+
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+
+			if want := "projects/" + project + "/locations/us-central1/defaultServiceAccount"; got.Name != want {
+				t.Errorf("name = %q, want %q", got.Name, want)
+			}
+
+			want := "projects/" + project + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com"
+			if got.ServiceAccountEmail != want {
+				t.Errorf("serviceAccountEmail = %q, want %q", got.ServiceAccountEmail, want)
+			}
+		})
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-
-	if got.Name != "projects/cloudemu/locations/us-central1/defaultServiceAccount" {
-		t.Fatalf("name = %q, want projects/cloudemu/locations/us-central1/defaultServiceAccount", got.Name)
-	}
-
-	wantEmail := "projects/cloudemu/serviceAccounts/cloudemu-compute@developer.gserviceaccount.com"
-	if got.ServiceAccountEmail != wantEmail {
-		t.Fatalf("serviceAccountEmail = %q, want %q", got.ServiceAccountEmail, wantEmail)
-	}
-
-	req, err := http.NewRequest(http.MethodPost, ts.URL+path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	postResp, err := http.DefaultClient.Do(req)
+	postResp, err := ts.Client().Post( //nolint:noctx // test helper
+		ts.URL+"/v1/projects/cloudemu/locations/us-central1/defaultServiceAccount", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
