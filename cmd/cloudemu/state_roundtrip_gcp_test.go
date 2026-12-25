@@ -41,12 +41,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// a2Lost marks a GCP row whose store the wire handler keeps outside every
-// provider snapshot, so it is gone after any round trip.
-func a2Lost() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"A2"}, Symptom: `read after [a-z-]+: servetest: not found`}
-}
-
 // gcpRows are the GCP and gRPC state round-trip rows (plan 6.1). They use
 // serve's --project-id (the default cloudemu-local, or the one a row passes)
 // and make sure it exists with sdkconfig.EnsureGCPProject first. S76
@@ -76,10 +70,10 @@ func gcpRows() []servetest.Case {
 			Create: ipCreate, Read: ipRead, Check: ipCheck,
 		},
 		{Name: "gcp/compute/ip-not-reused-after-restore", Create: ipRestoreCreate, Read: ipRestoreRead, Check: ipRestoreCheck},
-		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead, Gap: a2Lost()},
-		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead, Gap: a2Lost()},
-		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead, Gap: a2Lost()},
-		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Gap: a2Lost()},
+		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead},
+		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead},
+		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead},
+		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead},
 	}
 }
 

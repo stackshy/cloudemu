@@ -146,6 +146,8 @@ gcp/bigquery
 gcp/bigtable
 gcp/binaryauthorization
 gcp/certificatemanager
+gcp/cloudasset
+gcp/cloudbilling
 gcp/clouddeploy
 gcp/clouddns
 gcp/cloudfunctions
@@ -164,6 +166,7 @@ gcp/dataproc
 gcp/datastream
 gcp/eventarc
 gcp/fcm
+gcp/filestore
 gcp/firestore
 gcp/gce
 gcp/gcs
@@ -185,6 +188,7 @@ gcp/scheduler
 gcp/secretmanager
 gcp/securesourcemanager
 gcp/servicedirectory
+gcp/servicenetworking
 gcp/spanner
 gcp/vertexai
 gcp/vpc

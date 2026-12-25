@@ -131,7 +131,6 @@ server/gcp/cloudfunctions/handler.go:Handler.writeGen1Op	debt	G1	WS3-15d
 server/gcp/cloudrun/handler.go:Handler.writeDoneOp	debt	G1	WS3-15d
 server/gcp/cloudsql/types.go:doneOperationWithTarget	debt	G1	WS3-15d
 server/gcp/eventarc/handler.go:New	debt	G1	WS3-15d
-server/gcp/filestore/store.go:newStore	debt	G1	WS3-15d
 server/gcp/firestore/admin_types.go:buildDBRecord	debt	G1	WS3-15d
 server/gcp/firestore/admin_types.go:patchDBRecord	debt	G1	WS3-15d
 server/gcp/firestore/admin_types.go:versionRetention	debt	G1	WS3-15d

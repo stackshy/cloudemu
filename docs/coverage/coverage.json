@@ -4725,7 +4725,7 @@
       }
     ],
     "providers": {
-      "gcp": "Cloudasset"
+      "gcp": "CloudAsset"
     }
   },
   {
@@ -4776,7 +4776,7 @@
       }
     ],
     "providers": {
-      "gcp": "Cloudbilling"
+      "gcp": "CloudBilling"
     }
   },
   {
@@ -20416,7 +20416,7 @@
       }
     ],
     "providers": {
-      "gcp": "Servicenetworking"
+      "gcp": "ServiceNetworking"
     }
   },
   {

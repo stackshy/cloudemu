@@ -17,6 +17,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/bigtable"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/binaryauthorization"
 	certmanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/certificatemanager"
+	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
+	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddeploy"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
@@ -35,6 +37,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/datastream"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/fcm"
+	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/firestore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
@@ -56,6 +59,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/secretmanager"
 	securesourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/servicedirectory"
+	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	spannerprov "github.com/stackshy/cloudemu/v2/providers/gcp/spanner"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
@@ -143,6 +147,12 @@ type Provider struct {
 	GKEBackup            *gkebackupprov.Mock
 	GKEHub               *gkehubprov.Mock
 	DataFusion           *datafusionprov.Mock
+	Filestore            *filestoreprov.Mock
+	CloudBilling         *cloudbillingprov.Mock
+	ServiceNetworking    *servicenetworkingprov.Mock
+	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
+	// the other services through ResourceDiscovery.
+	CloudAsset *cloudassetprov.Mock
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
 	ResourceIAM *resourceiam.Mock
@@ -226,6 +236,10 @@ func New(opts ...config.Option) *Provider {
 		GKEBackup:            gkebackupprov.New(o),
 		GKEHub:               gkehubprov.New(o),
 		DataFusion:           datafusionprov.New(o),
+		Filestore:            filestoreprov.New(o),
+		CloudBilling:         cloudbillingprov.New(),
+		ServiceNetworking:    servicenetworkingprov.New(),
+		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
 		ResourceManager:      resourcemanagerprov.New(),
 		ProjectID:            o.ProjectID,

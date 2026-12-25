@@ -166,16 +166,8 @@ server/azure/tags.Handler.mu	lock	G1	WS2-61
 server/azure/vnet.Handler.patchMu	lock	G1	WS2-60
 server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
 server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
-server/gcp/cloudasset.Handler.feeds	debt	C1	WS2-27
 server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27
 server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
-server/gcp/cloudbilling.Handler.accountSeq	debt	A2	WS2-25
-server/gcp/cloudbilling.Handler.accounts	debt	A2	WS2-25
-server/gcp/cloudbilling.Handler.budgets	debt	A2	WS2-25
-server/gcp/cloudbilling.Handler.mu	debt	A2	WS2-25
-server/gcp/cloudbilling.Handler.projectInfo	debt	A2	WS2-25
-server/gcp/cloudbilling.Handler.services	debt	A2	WS2-25
-server/gcp/cloudbilling.Handler.skus	debt	A2	WS2-25
 server/gcp/clouddns.Handler.applyMu	lock	G1	WS2-55
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
@@ -187,9 +179,6 @@ server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13
 server/gcp/compute.Handler.tmplMu	lock	G1	WS2-58
 server/gcp/eventarc.Handler.createMu	lock	G1	WS2-59
-server/gcp/filestore.store.instances	debt	C1	WS2-24
-server/gcp/filestore.store.mu	debt	C1	WS2-24
-server/gcp/filestore.store.nextIP	debt	C1	WS2-24
 server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47
@@ -226,8 +215,6 @@ server/gcp/pubsub.Handler.triggerCtx	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerGen	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerQueue	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerWorkers	debt	I1	WS2-52
-server/gcp/servicenetworking.Handler.connections	debt	C1	WS2-26
-server/gcp/servicenetworking.Handler.mu	debt	C1	WS2-26
 server/gcp/vpc.Handler.addrMu	lock	G1	WS2-57
 server/gcp/vpc.Handler.peeringMu	lock	G1	WS2-57
 server/gcp/vpc.Handler.subnetMu	lock	G1	WS2-57
