@@ -57,6 +57,8 @@ func TestComputeAzureVMBootDiagnosticsE2E(t *testing.T) {
 		vmName = "az-vm"
 	)
 
+	dtest.CreateResourceGroup(t, ts, "sub-1", rg)
+
 	script := "#!/bin/sh\necho " + marker
 	customData := base64.StdEncoding.EncodeToString([]byte(script))
 
@@ -72,6 +74,13 @@ func TestComputeAzureVMBootDiagnosticsE2E(t *testing.T) {
 				AdminUsername: to.Ptr("azureuser"),
 				CustomData:    to.Ptr(customData),
 			},
+			// Azure requires an image and a NIC on a VM PUT.
+			StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{
+				Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest"),
+			}},
+			NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{
+				ID: to.Ptr("/subscriptions/sub-1/resourceGroups/" + rg + "/providers/Microsoft.Network/networkInterfaces/" + vmName + "-nic"),
+			}}},
 		},
 	}, nil)
 	if err != nil {

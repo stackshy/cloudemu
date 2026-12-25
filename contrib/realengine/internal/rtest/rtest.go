@@ -5,7 +5,10 @@ package rtest
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -37,5 +40,32 @@ func ARMOpts(ts *httptest.Server) *arm.ClientOptions {
 			Transport: ts.Client(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},
 		},
+	}
+}
+
+// CreateResourceGroup creates resource group rg of subscription sub on ts,
+// like `az group create`: Azure refuses a resource in a group that does not
+// exist, so every ARM flow starts with its group.
+func CreateResourceGroup(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url, strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("resource group request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer fake")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("create resource group %s: %v", rg, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create resource group %s: status %d", rg, resp.StatusCode)
 	}
 }
