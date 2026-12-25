@@ -30,12 +30,15 @@ func TestValidateGen1Trigger(t *testing.T) {
 		in      Gen1Trigger
 		wantErr bool
 	}{
-		"https":        {in: Gen1Trigger{HTTPS: true}},
-		"event":        {in: Gen1Trigger{Event: event}},
-		"none":         {in: Gen1Trigger{}, wantErr: true},
-		"both":         {in: Gen1Trigger{HTTPS: true, Event: event}, wantErr: true},
-		"no eventType": {in: Gen1Trigger{Event: &EventTrigger{Resource: "r"}}, wantErr: true},
-		"no resource":  {in: Gen1Trigger{Event: &EventTrigger{EventType: "e"}}, wantErr: true},
+		"https":             {in: Gen1Trigger{HTTPS: true}},
+		"event":             {in: Gen1Trigger{Event: event}},
+		"storage event":     {in: Gen1Trigger{Event: &EventTrigger{EventType: "google.storage.object.finalize", Resource: "projects/_/buckets/b"}}},
+		"none":              {in: Gen1Trigger{}, wantErr: true},
+		"both":              {in: Gen1Trigger{HTTPS: true, Event: event}, wantErr: true},
+		"no eventType":      {in: Gen1Trigger{Event: &EventTrigger{Resource: "r"}}, wantErr: true},
+		"no resource":       {in: Gen1Trigger{Event: &EventTrigger{EventType: "e"}}, wantErr: true},
+		"bogus eventType":   {in: Gen1Trigger{Event: &EventTrigger{EventType: "bogus", Resource: "zzz"}}, wantErr: true},
+		"mismatched pubsub": {in: Gen1Trigger{Event: &EventTrigger{EventType: "google.pubsub.topic.publish", Resource: "projects/_/buckets/b"}}, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := ValidateGen1Trigger(tc.in)
@@ -43,8 +46,17 @@ func TestValidateGen1Trigger(t *testing.T) {
 		})
 	}
 
-	assert.Error(t, ValidateGen2EventTrigger(""))
-	assert.NoError(t, ValidateGen2EventTrigger("google.cloud.pubsub.topic.v1.messagePublished"))
+	assert.Error(t, ValidateGen2EventTrigger(Gen2EventTrigger{}))
+	assert.Error(t, ValidateGen2EventTrigger(Gen2EventTrigger{EventType: "bogus", PubsubTopic: "zz"}))
+	assert.Error(t, ValidateGen2EventTrigger(Gen2EventTrigger{EventType: "google.cloud.storage.object.v1.finalized"}))
+	assert.NoError(t, ValidateGen2EventTrigger(Gen2EventTrigger{
+		EventType:   "google.cloud.pubsub.topic.v1.messagePublished",
+		PubsubTopic: "projects/p/topics/t",
+	}))
+	assert.NoError(t, ValidateGen2EventTrigger(Gen2EventTrigger{
+		EventType:    "google.cloud.storage.object.v1.finalized",
+		EventFilters: []EventFilter{{Attribute: "bucket", Value: "b"}},
+	}))
 }
 
 func TestRuntimesStageFollowsClock(t *testing.T) {

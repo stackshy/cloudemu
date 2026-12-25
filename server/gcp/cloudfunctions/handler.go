@@ -755,6 +755,15 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	if et := body.EventTrigger; et != nil {
+		if err := cfprov.ValidateGen1Trigger(cfprov.Gen1Trigger{
+			Event: &cfprov.EventTrigger{EventType: et.EventType, Resource: et.Resource},
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	cfg := sdrv.FunctionConfig{
 		Name:        p.name,
 		Runtime:     body.Runtime,

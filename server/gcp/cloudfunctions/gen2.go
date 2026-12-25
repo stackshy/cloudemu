@@ -509,7 +509,16 @@ func validateGen2(fn *gen2Function) error {
 	}
 
 	if fn.EventTrigger != nil {
-		return cfprov.ValidateGen2EventTrigger(fn.EventTrigger.EventType)
+		filters := make([]cfprov.EventFilter, len(fn.EventTrigger.EventFilters))
+		for i, f := range fn.EventTrigger.EventFilters {
+			filters[i] = cfprov.EventFilter{Attribute: f.Attribute, Operator: f.Operator, Value: f.Value}
+		}
+
+		return cfprov.ValidateGen2EventTrigger(cfprov.Gen2EventTrigger{
+			EventType:    fn.EventTrigger.EventType,
+			PubsubTopic:  fn.EventTrigger.PubsubTopic,
+			EventFilters: filters,
+		})
 	}
 
 	return nil

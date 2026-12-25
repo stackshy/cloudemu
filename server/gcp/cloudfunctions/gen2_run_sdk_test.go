@@ -193,6 +193,99 @@ func TestSDKDeployValidation(t *testing.T) {
 	}
 }
 
+func TestSDKEventTriggerValidation(t *testing.T) {
+	fns, _, ts := newFunctionsAndRun(t)
+	v1 := v1Client(t, ts.URL)
+	ctx := context.Background()
+
+	v1Bad := map[string]*cloudfunctions.EventTrigger{
+		"bogus":           {EventType: "bogus", Resource: "zzz"},
+		"pubsub-bucket":   {EventType: "google.pubsub.topic.publish", Resource: "projects/_/buckets/b"},
+		"storage-topic":   {EventType: "google.storage.object.finalize", Resource: "projects/demo/topics/t"},
+		"storage-bare":    {EventType: "google.storage.object.finalize", Resource: "my-bucket"},
+		"firestore-short": {EventType: "providers/cloud.firestore/eventTypes/document.create", Resource: "docs/1"},
+	}
+
+	for name, et := range v1Bad {
+		t.Run("v1/reject/"+name, func(t *testing.T) {
+			_, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+				Name: runParent + "/functions/v1bad-" + name, Runtime: "nodejs22", EventTrigger: et,
+			}).Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
+		})
+	}
+
+	v1Good := map[string]*cloudfunctions.EventTrigger{
+		"pubsub":          {EventType: "google.pubsub.topic.publish", Resource: "projects/demo/topics/t"},
+		"pubsub-legacy":   {EventType: "providers/cloud.pubsub/eventTypes/topic.publish", Resource: "projects/demo/topics/t"},
+		"storage":         {EventType: "google.storage.object.finalize", Resource: "projects/_/buckets/my-bucket"},
+		"storage-project": {EventType: "google.storage.object.delete", Resource: "projects/demo/buckets/my-bucket"},
+		"storage-legacy":  {EventType: "providers/cloud.storage/eventTypes/object.change", Resource: "projects/_/buckets/my-bucket"},
+	}
+
+	for name, et := range v1Good {
+		t.Run("v1/accept/"+name, func(t *testing.T) {
+			if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+				Name: runParent + "/functions/v1ok-" + name, Runtime: "nodejs22", EventTrigger: et,
+			}).Context(ctx).Do(); err != nil {
+				t.Fatalf("Create %s: %v", name, err)
+			}
+		})
+	}
+
+	v2Bad := map[string]*cloudfunctions2.EventTrigger{
+		"bogus-topic": {EventType: "bogus", PubsubTopic: "zz"},
+		"bogus-type":  {EventType: "bogus"},
+		"storage-with-topic": {
+			EventType:   "google.cloud.storage.object.v1.finalized",
+			PubsubTopic: "projects/demo/topics/t",
+		},
+		"pubsub-bad-topic": {
+			EventType:   "google.cloud.pubsub.topic.v1.messagePublished",
+			PubsubTopic: "zz",
+		},
+		"storage-no-filters": {EventType: "google.cloud.storage.object.v1.finalized"},
+		"storage-empty-bucket": {
+			EventType:    "google.cloud.storage.object.v1.finalized",
+			EventFilters: []*cloudfunctions2.EventFilter{{Attribute: "bucket", Value: ""}},
+		},
+		"audit-no-service": {EventType: "google.cloud.audit.log.v1.written"},
+	}
+
+	for name, et := range v2Bad {
+		t.Run("v2/reject/"+name, func(t *testing.T) {
+			_, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
+				BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "h"},
+				EventTrigger: et,
+			}).FunctionId("v2bad-" + name).Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
+		})
+	}
+
+	v2Good := map[string]*cloudfunctions2.EventTrigger{
+		"pubsub": {
+			EventType:   "google.cloud.pubsub.topic.v1.messagePublished",
+			PubsubTopic: "projects/demo/topics/t",
+		},
+		"storage": {
+			EventType:    "google.cloud.storage.object.v1.finalized",
+			EventFilters: []*cloudfunctions2.EventFilter{{Attribute: "bucket", Value: "my-bucket"}},
+		},
+		"custom-dns": {EventType: "com.example.order.v1.created"},
+	}
+
+	for name, et := range v2Good {
+		t.Run("v2/accept/"+name, func(t *testing.T) {
+			if _, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
+				BuildConfig:  &cloudfunctions2.BuildConfig{Runtime: "nodejs22", EntryPoint: "h"},
+				EventTrigger: et,
+			}).FunctionId("v2ok-" + name).Context(ctx).Do(); err != nil {
+				t.Fatalf("Create %s: %v", name, err)
+			}
+		})
+	}
+}
+
 func TestSDKGen2ListFilterAndRuntimes(t *testing.T) {
 	fns, _, ts := newFunctionsAndRun(t)
 	ctx := context.Background()
