@@ -133,6 +133,10 @@ func (h *Handler) aggregatedItems(ctx context.Context, rp gcprest.ResourcePath, 
 		}
 	}
 
+	if rp.ResourceType == resourceInstanceGroups {
+		out = append(out, h.aggregatedManagedInstanceGroupItems(rp.Project, host)...)
+	}
+
 	return out, nil
 }
 

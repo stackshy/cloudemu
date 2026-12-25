@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -91,6 +92,12 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); managed {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			"Cannot modify instances in instance group '"+rp.ResourceName+"' because it is managed by an instance group manager.")
+		return
+	}
+
 	err := store.UpdateGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName,
 		func(res *lbdriver.GCPResource) {
 			if res.Body == nil {
@@ -126,12 +133,21 @@ func (h *Handler) listInstanceGroupInstances(w http.ResponseWriter, r *http.Requ
 	}
 
 	res, err := store.GetGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
+	var members []string
 
-	members := membersOf(res.Body)
+	if err != nil {
+		if !cerrors.IsNotFound(err) {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); !managed {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	} else {
+		members = membersOf(res.Body)
+	}
 
 	items := make([]map[string]any, 0, len(members))
 	for _, m := range members {

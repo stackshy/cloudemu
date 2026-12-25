@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -226,6 +227,12 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
+	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), name); managed {
+		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
+			"The resource 'projects/"+rp.Project+"/"+listScopeSegment(rp)+"/"+rp.ResourceType+"/"+name+"' already exists")
+		return
+	}
+
 	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -259,7 +266,15 @@ func (h *Handler) getGCPResource(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	res, err := store.GetGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
+		if cerrors.IsNotFound(err) {
+			if igm, ok := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); ok {
+				gcprest.WriteJSON(w, http.StatusOK, managedInstanceGroupJSON(&igm, rp, hostOf(r)))
+				return
+			}
+		}
+
 		gcprest.WriteCErr(w, err)
+
 		return
 	}
 
@@ -280,7 +295,20 @@ func (h *Handler) listGCPResource(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	writeGCPResourceList(w, r, rp, items)
+	host := hostOf(r)
+	all := make([]map[string]any, 0, len(items))
+
+	for i := range items {
+		scope := rp
+		scope.ResourceName = items[i].Name
+		all = append(all, gcpResourceJSON(&items[i], scope, host))
+	}
+
+	if isInstanceGroupCollection(rp.ResourceType) {
+		all = append(all, h.listManagedInstanceGroupItems(r.Context(), rp, host)...)
+	}
+
+	writeGCPResourceMapList(w, r, rp, all)
 }
 
 // gcpResourceListResponse is the compute#…List envelope for the generic
@@ -309,6 +337,13 @@ func writeGCPResourceList(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		all = append(all, gcpResourceJSON(&items[i], scope, host))
 	}
 
+	writeGCPResourceMapList(w, r, rp, all)
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func writeGCPResourceMapList(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, all []map[string]any) {
+	host := hostOf(r)
+
 	page, next, ok := gcplist.FilterPage(w, r, all, nameOfItem)
 	if !ok {
 		return
@@ -333,6 +368,12 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 	store, ok := h.gcpStore()
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		return
+	}
+
+	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); managed {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			"The instance group '"+rp.ResourceName+"' is managed by an instance group manager and cannot be deleted directly.")
 		return
 	}
 

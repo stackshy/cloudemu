@@ -769,3 +769,103 @@ func postJSON(t *testing.T, ts *httptest.Server, path, body string) {
 		t.Fatalf("POST %s: status %d", path, resp.StatusCode)
 	}
 }
+
+// TestSDKGCPManagedInstanceGroupBackingInstanceGroup checks that a zonal or
+// regional managed instance group exposes its backing instanceGroups resource
+// (size tracks targetSize), can be attached to a backend service, refuses
+// direct unmanaged mutation/deletion, and disappears when the MIG is deleted.
+func TestSDKGCPManagedInstanceGroupBackingInstanceGroup(t *testing.T) {
+	ts := newGCPLBServer(t)
+	ctx := context.Background()
+
+	// Create template and zonal MIG.
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/global/instanceTemplates",
+		`{"name":"mig-tmpl","properties":{"machineType":"e2-micro"}}`)
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/zones/"+testZone+"/instanceGroupManagers",
+		`{"name":"z-mig","instanceTemplate":"global/instanceTemplates/mig-tmpl","targetSize":2}`)
+
+	igPath := "/compute/v1/projects/" + testProject + "/zones/" + testZone + "/instanceGroups/z-mig"
+	igURL := ts.URL + igPath
+
+	// GET the backing instanceGroup.
+	status, body := doJSON(t, ts, http.MethodGet, igURL, "")
+	if status != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200 (body=%s)", igPath, status, body)
+	}
+
+	if !strings.Contains(body, `"size":2`) || !strings.Contains(body, `"kind":"compute#instanceGroup"`) {
+		t.Fatalf("unexpected backing instanceGroup body: %s", body)
+	}
+
+	// List and aggregatedList include the backing instanceGroup.
+	if st, b := doJSON(t, ts, http.MethodGet, ts.URL+"/compute/v1/projects/"+testProject+"/zones/"+testZone+"/instanceGroups", ""); st != 200 || !strings.Contains(b, `"z-mig"`) {
+		t.Fatalf("list instanceGroups = %d body=%s", st, b)
+	}
+
+	if st, b := doJSON(t, ts, http.MethodGet, ts.URL+"/compute/v1/projects/"+testProject+"/aggregated/instanceGroups", ""); st != 200 || !strings.Contains(b, `"z-mig"`) {
+		t.Fatalf("aggregatedList instanceGroups = %d body=%s", st, b)
+	}
+
+	// listInstances succeeds.
+	if st, b := doJSON(t, ts, http.MethodPost, igURL+"/listInstances", `{}`); st != http.StatusOK {
+		t.Fatalf("listInstances = %d body=%s", st, b)
+	}
+
+	// Resize updates the backing instanceGroup size live.
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/zones/"+testZone+"/instanceGroupManagers/z-mig/resize?size=4", "")
+
+	if st, b := doJSON(t, ts, http.MethodGet, igURL, ""); st != 200 || !strings.Contains(b, `"size":4`) {
+		t.Fatalf("after resize GET %s = %d body=%s", igPath, st, b)
+	}
+
+	// Direct unmanaged insert with same name conflicts; delete/addInstances are refused.
+	if st, _ := doJSON(t, ts, http.MethodPost, ts.URL+"/compute/v1/projects/"+testProject+"/zones/"+testZone+"/instanceGroups", `{"name":"z-mig"}`); st != http.StatusConflict {
+		t.Errorf("duplicate unmanaged insert = %d, want 409", st)
+	}
+
+	if st, _ := doJSON(t, ts, http.MethodDelete, igURL, ""); st != http.StatusBadRequest {
+		t.Errorf("delete managed instanceGroup = %d, want 400", st)
+	}
+
+	if st, _ := doJSON(t, ts, http.MethodPost, igURL+"/addInstances", `{"instances":[{"instance":"vm-1"}]}`); st != http.StatusBadRequest {
+		t.Errorf("addInstances on managed instanceGroup = %d, want 400", st)
+	}
+
+	// Backend service referencing the MIG's instanceGroup selfLink succeeds.
+	bs := newBackendServicesClient(t, ts.URL, option.WithHTTPClient(ts.Client()))
+
+	op, err := bs.Insert(ctx, &computepb.InsertBackendServiceRequest{
+		Project: testProject,
+		BackendServiceResource: &computepb.BackendService{
+			Name:     ptrStr("mig-bs"),
+			Protocol: ptrStr("HTTP"),
+			Backends: []*computepb.Backend{{Group: ptrStr(igURL)}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("backendService Insert with MIG group: %v", err)
+	}
+
+	if err := op.Wait(ctx); err != nil {
+		t.Fatalf("backendService Insert wait: %v", err)
+	}
+
+	// Regional MIG's instanceGroup selfLink also resolves.
+	const region = "us-central1"
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/regions/"+region+"/instanceGroupManagers",
+		`{"name":"r-mig","instanceTemplate":"global/instanceTemplates/mig-tmpl","targetSize":3}`)
+
+	regIGPath := "/compute/v1/projects/" + testProject + "/regions/" + region + "/instanceGroups/r-mig"
+	if st, b := doJSON(t, ts, http.MethodGet, ts.URL+regIGPath, ""); st != http.StatusOK || !strings.Contains(b, `"size":3`) {
+		t.Fatalf("regional GET %s = %d body=%s", regIGPath, st, b)
+	}
+
+	// Deleting the zonal MIG removes its backing instanceGroup.
+	if st, b := doJSON(t, ts, http.MethodDelete, ts.URL+"/compute/v1/projects/"+testProject+"/zones/"+testZone+"/instanceGroupManagers/z-mig", ""); st != http.StatusOK {
+		t.Fatalf("delete MIG = %d body=%s", st, b)
+	}
+
+	if st, _ := doJSON(t, ts, http.MethodGet, igURL, ""); st != http.StatusNotFound {
+		t.Errorf("GET deleted MIG instanceGroup = %d, want 404", st)
+	}
+}

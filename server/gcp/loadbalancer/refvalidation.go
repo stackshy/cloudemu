@@ -406,6 +406,9 @@ func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) e
 		err := errOtherProject
 		if refInProject(backends[i].Group, projectctx.ProjectOr(ctx, "")) {
 			_, err = store.GetGCPResource(ctx, collection, scope, name)
+			if cerrors.IsNotFound(err) && h.managedInstanceGroupExists(ctx, collection, scope, name) {
+				err = nil
+			}
 		}
 
 		if err != nil {
