@@ -16,9 +16,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-)
 
-const modulePath = "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
+)
 
 // errNoModule is returned when the module root cannot be located.
 var errNoModule = errors.New("could not locate go.mod for module")
@@ -27,10 +27,7 @@ var errNoModule = errors.New("could not locate go.mod for module")
 var providerOrder = []string{"aws", "azure", "gcp", "oci"} //nolint:gochecknoglobals // generator config
 
 // Operation is a single supported call on a service.
-type Operation struct {
-	Name string `json:"name"`
-	Doc  string `json:"doc,omitempty"`
-}
+type Operation = driverscan.Operation
 
 // Capability is an optional interface a provider may implement (discovered by
 // type assertion), separate from the mandatory primary interface.
@@ -70,21 +67,13 @@ func run() error {
 		return err
 	}
 
-	services, err := collectServices(filepath.Join(root, "services"))
+	ordered, err := collect(root)
 	if err != nil {
 		return err
 	}
 
-	if err := attachProviders(root, services); err != nil {
-		return err
-	}
-
-	if err := synthesizeNativeServices(root, services); err != nil {
-		return err
-	}
-
-	ordered := sortedServices(services)
-	if err := render(root, ordered); err != nil {
+	docs := filepath.Join(root, "docs", "coverage")
+	if err := render(docs, docs, ordered); err != nil {
 		return err
 	}
 
@@ -100,6 +89,25 @@ func run() error {
 	}
 
 	return nil
+}
+
+// collect reads the driver interfaces, provider factories and wire servers
+// under root and returns every service in name order.
+func collect(root string) ([]*Service, error) {
+	services, err := collectServices(filepath.Join(root, "services"))
+	if err != nil {
+		return nil, err
+	}
+
+	if err := attachProviders(root, services); err != nil {
+		return nil, err
+	}
+
+	if err := synthesizeNativeServices(root, services); err != nil {
+		return nil, err
+	}
+
+	return sortedServices(services), nil
 }
 
 func sortedServices(services map[string]*Service) []*Service {
@@ -118,7 +126,7 @@ func sortedServices(services map[string]*Service) []*Service {
 	return ordered
 }
 
-// repoRoot finds the module root by walking up to the go.mod that declares modulePath.
+// repoRoot finds the module root by walking up to the go.mod that declares the module.
 func repoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -127,13 +135,13 @@ func repoRoot() (string, error) {
 
 	for {
 		data, readErr := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if readErr == nil && strings.Contains(string(data), modulePath) {
+		if readErr == nil && strings.Contains(string(data), driverscan.ModulePath) {
 			return dir, nil
 		}
 
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", fmt.Errorf("%w %s", errNoModule, modulePath)
+			return "", fmt.Errorf("%w %s", errNoModule, driverscan.ModulePath)
 		}
 
 		dir = parent

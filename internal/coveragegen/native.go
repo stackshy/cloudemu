@@ -4,10 +4,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
 
 // providerNativeInterface marks a Service that has no portable driver interface
@@ -79,10 +80,8 @@ func addNativeService(root, prov, pkg, display string, services map[string]*Serv
 		Operations: []Operation{},
 	}
 
-	mockDir := filepath.Join(root, "providers", prov, pkg)
-	if isDir(mockDir) {
-		svc.Operations = nativeOperations(mockDir, services)
-	}
+	// A handler with no mock directory gets no operations here.
+	svc.Operations = nativeOperations(filepath.Join(root, "providers", prov, pkg), services)
 
 	// A declared wire-served list wins: a handler with a state-only store (such
 	// as resourcemanager) has a mock whose methods are not the API. A wire-only
@@ -128,13 +127,13 @@ func providerStructFields(root, prov string) ([]provField, error) {
 		return nil, err
 	}
 
-	aliases := importAliases(file)
+	aliases := driverscan.ImportAliases(file)
 
 	var out []provField
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		ts, ok := n.(*ast.TypeSpec)
-		if !ok || ts.Name.Name != providerStructName {
+		if !ok || ts.Name.Name != driverscan.ProviderStruct {
 			return true
 		}
 
@@ -234,7 +233,7 @@ func registeredHandlerPkgs(root, prov string) (map[string]bool, error) {
 		return nil, err
 	}
 
-	aliases := importAliases(file)
+	aliases := driverscan.ImportAliases(file)
 	out := map[string]bool{}
 
 	marker := "/server/" + prov + "/"
@@ -297,11 +296,11 @@ func handlerCallPkg(n ast.Node, aliases map[string]string, marker string) string
 // methods, minus the persistence and wiring plumbing (Snapshot/Restore and
 // Set* setters).
 func nativeOperations(mockDir string, services map[string]*Service) []Operation {
-	if svc := implementedService(mockDir, services); svc != nil {
-		return svc.Operations
+	if name := driverscan.ImplementedService(mockDir, surfaces(services)); name != "" {
+		return services[name].Operations
 	}
 
-	methods := mockMethods(mockDir)
+	methods := driverscan.MockMethods(mockDir)
 	apiSetters := contextSetters(mockDir)
 
 	ops := make([]Operation, 0, len(methods))
@@ -337,39 +336,23 @@ func isNativeOperation(name string, takesContext bool) bool {
 // contextSetters returns the Set* methods in mockDir whose first parameter
 // is a context.Context.
 func contextSetters(mockDir string) map[string]bool {
-	fset := token.NewFileSet()
-
-	//nolint:staticcheck // ParseDir is adequate here; build-tag precision is unneeded for docs generation.
-	pkgs, err := parser.ParseDir(fset, mockDir, notTest, 0)
+	files, err := driverscan.ParseDir(token.NewFileSet(), mockDir, 0)
 	if err != nil {
 		return nil
 	}
 
 	out := map[string]bool{}
 
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil && strings.HasPrefix(fn.Name.Name, "Set") &&
-					firstParamIsContext(fn) {
-					out[fn.Name.Name] = true
-				}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil && strings.HasPrefix(fn.Name.Name, "Set") &&
+				driverscan.FirstParamIsContext(file, fn) {
+				out[fn.Name.Name] = true
 			}
 		}
 	}
 
 	return out
-}
-
-func firstParamIsContext(fn *ast.FuncDecl) bool {
-	params := fn.Type.Params.List
-	if len(params) == 0 {
-		return false
-	}
-
-	sel, ok := params[0].Type.(*ast.SelectorExpr)
-
-	return ok && sel.Sel.Name == "Context"
 }
 
 // displayName is the fallback native display for a handler package with no
@@ -420,9 +403,4 @@ func sortedKeys(m map[string]bool) []string {
 	sort.Strings(out)
 
 	return out
-}
-
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
