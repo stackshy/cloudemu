@@ -7087,6 +7087,9 @@
         "name": "CreateOrUpdateEnvironment"
       },
       {
+        "name": "CreateOrUpdateJob"
+      },
+      {
         "name": "DeactivateRevision"
       },
       {
@@ -7102,10 +7105,19 @@
         "name": "DeleteEnvironment"
       },
       {
+        "name": "DeleteJob"
+      },
+      {
         "name": "DiscoverApps"
       },
       {
         "name": "DiscoverEnvironments"
+      },
+      {
+        "name": "DiscoverJobs"
+      },
+      {
+        "name": "DomainVerificationID"
       },
       {
         "name": "GetApp"
@@ -7120,7 +7132,16 @@
         "name": "GetEnvironment"
       },
       {
+        "name": "GetJob"
+      },
+      {
+        "name": "GetJobExecution"
+      },
+      {
         "name": "GetRevision"
+      },
+      {
+        "name": "Identity"
       },
       {
         "name": "ListAppSecrets"
@@ -7144,6 +7165,18 @@
         "name": "ListEnvironmentsBySubscription"
       },
       {
+        "name": "ListJobExecutions"
+      },
+      {
+        "name": "ListJobSecrets"
+      },
+      {
+        "name": "ListJobsByResourceGroup"
+      },
+      {
+        "name": "ListJobsBySubscription"
+      },
+      {
         "name": "ListRevisions"
       },
       {
@@ -7157,6 +7190,24 @@
       },
       {
         "name": "RestartRevision"
+      },
+      {
+        "name": "StartJob"
+      },
+      {
+        "name": "StopJob"
+      },
+      {
+        "name": "StopJobExecution"
+      },
+      {
+        "name": "UpdateApp"
+      },
+      {
+        "name": "UpdateEnvironment"
+      },
+      {
+        "name": "UpdateJob"
       }
     ],
     "providers": {

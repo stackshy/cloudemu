@@ -61,7 +61,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `composer` | - | - | [Composer](./gcp/composer.md) | - | 6 |
 | `compute` | [EC2](./aws/ec2.md) | [VirtualMachines](./azure/virtualmachines.md) | [GCE](./gcp/gce.md) | [Compute](./oci/compute.md) | 37 |
 | `configservice` | [Config](./aws/config.md) | - | - | - | 102 |
-| `containerapps` | - | [ContainerApps](./azure/containerapps.md) | - | - | 28 |
+| `containerapps` | - | [ContainerApps](./azure/containerapps.md) | - | - | 45 |
 | `containerinstances` | - | [ContainerInstances](./azure/containerinstances.md) | - | - | 10 |
 | `containerregistry` | [ECR](./aws/ecr.md) | [ACR](./azure/acr.md) | [ArtifactRegistry](./gcp/artifactregistry.md) | - | 15 |
 | `cosmosaccount` | - | [Cosmosaccount](./azure/cosmosaccount.md) | - | - | 10 |

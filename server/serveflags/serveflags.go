@@ -351,6 +351,19 @@ func (c *CommonConfig) ToServerkitConfig(providers []string) serverkit.Config {
 	}
 }
 
+var errUnexpectedArg = errors.New("unexpected argument")
+
+// RejectArgs returns an error when a word that is not a flag is left after
+// parsing. The flag package stops at the first such word, so every flag after it
+// would otherwise be ignored without a message.
+func RejectArgs(fs *flag.FlagSet) error {
+	if fs.NArg() == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%w %q: flags after it are not read (write a boolean flag as --flag or --flag=false)", errUnexpectedArg, fs.Arg(0))
+}
+
 // ParseProviders converts the --providers flag into a de-duplicated, validated
 // provider list. Both entrypoints use it so they accept the same values.
 func ParseProviders(s string) ([]string, error) {

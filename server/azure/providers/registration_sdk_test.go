@@ -267,3 +267,23 @@ func TestResourcesProviderListsDeployments(t *testing.T) {
 
 	assert.Contains(t, names, "deployments")
 }
+
+// The Azure CLI reads the locations of these types before it creates one.
+func TestContainerAppsTypesAreListed(t *testing.T) {
+	_, opts := fullServer(t)
+
+	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+
+	app, err := client.Get(context.Background(), "Microsoft.App", nil)
+	require.NoError(t, err)
+
+	locations := map[string]int{}
+	for _, rt := range app.ResourceTypes {
+		locations[*rt.ResourceType] = len(rt.Locations)
+	}
+
+	for _, typ := range []string{"managedEnvironments", "containerApps", "jobs"} {
+		assert.Positive(t, locations[typ], typ)
+	}
+}
