@@ -384,3 +384,28 @@ func TestBucketLocationAndStorageClassValidation(t *testing.T) {
 		t.Errorf("valid class update: %d %s", status, resp)
 	}
 }
+
+// TestStorageClassAnyCase checks that a storage class is accepted in any case,
+// as in the lower case examples of Google's documentation, and reads back in
+// upper case.
+func TestStorageClassAnyCase(t *testing.T) {
+	g := newRawGCS(t)
+
+	const bucket = "/storage/v1/b/class-case"
+
+	for _, req := range []struct{ name, method, path, body, want string }{
+		{"insert", http.MethodPost, "/storage/v1/b?project=p", `{"name":"class-case","storageClass":"nearline"}`, "NEARLINE"},
+		{"patch", http.MethodPatch, bucket, `{"storageClass":"coldline"}`, "COLDLINE"},
+		{"object insert", http.MethodPost, "/upload" + bucket + "/o?uploadType=media&name=a", "x", "COLDLINE"},
+		{"rewrite", http.MethodPost, bucket + "/o/a/rewriteTo/b/class-case/o/a", `{"storageClass":"nearline"}`, "NEARLINE"},
+		{
+			"compose", http.MethodPost, bucket + "/o/b/compose",
+			`{"sourceObjects":[{"name":"a"}],"destination":{"storageClass":"Archive"}}`, "ARCHIVE",
+		},
+	} {
+		status, _, resp := g.do(req.method, req.path, req.body)
+		if status != http.StatusOK || !strings.Contains(resp, `"storageClass":"`+req.want+`"`) {
+			t.Errorf("%s: got %d %s, want class %s", req.name, status, resp, req.want)
+		}
+	}
+}

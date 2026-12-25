@@ -628,7 +628,7 @@ func archiveVersion(bkt *bucketMeta, key string, current *gcsObject, exists bool
 // class when supplied, else the bucket's default class, else STANDARD.
 func defaultObjectStorageClass(bkt *bucketMeta, explicit string) string {
 	if explicit != "" {
-		return explicit
+		return strings.ToUpper(explicit)
 	}
 
 	bkt.mu.Lock()
@@ -1887,7 +1887,7 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 	}
 
 	if storageClass != "" {
-		bkt.storageClass = storageClass
+		bkt.storageClass = strings.ToUpper(storageClass)
 	}
 
 	return nil

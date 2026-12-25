@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -90,7 +91,7 @@ func rewriteNeedsData(srcBkt, dstBkt *bucketMeta, src *gcsObject, class string) 
 		return b.location
 	}
 
-	return location(srcBkt) != location(dstBkt) || (class != "" && class != src.StorageClass)
+	return location(srcBkt) != location(dstBkt) || (class != "" && !strings.EqualFold(class, src.StorageClass))
 }
 
 func (m *Mock) finishRewrite(ctx context.Context, src *gcsObject, req *driver.GCSRewriteRequest) (*driver.ObjectInfo, error) {

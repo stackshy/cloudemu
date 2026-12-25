@@ -47,9 +47,10 @@ func validateLabels(labels map[string]string) error {
 
 // validateStorageClass checks the storage class a write asks for; empty selects
 // the bucket's default. The names are those of
-// https://cloud.google.com/storage/docs/storage-classes, legacy ones included.
+// https://cloud.google.com/storage/docs/storage-classes, legacy ones included,
+// in any case: Google's own examples send "nearline".
 func validateStorageClass(class string) error {
-	switch class {
+	switch strings.ToUpper(class) {
 	case "", gcsDefaultStorageClass, "NEARLINE", "COLDLINE", "ARCHIVE", "RAPID",
 		"MULTI_REGIONAL", "REGIONAL", "DURABLE_REDUCED_AVAILABILITY":
 		return nil
