@@ -247,8 +247,17 @@ func TestK8sTLSWithDescribeClusterCA(t *testing.T) {
 
 func TestStartExpectExit(t *testing.T) {
 	exit := StartExpectExit(t, WithLeg(LegOther), InTestJob(), WithProviders(AWS), WithFlags("--no-such-flag"))
-	if exit.Code == 0 || !strings.Contains(exit.Output, "no-such-flag") {
+	if exit.Code == 0 || exit.Stopped || !strings.Contains(exit.Output, "no-such-flag") {
 		t.Fatalf("exit = %+v, want a non-zero code naming the flag", exit)
+	}
+}
+
+// TestStartExpectExitStopsARunningServe: a serve that starts fine is stopped
+// after the wait, and the Exit says so.
+func TestStartExpectExitStopsARunningServe(t *testing.T) {
+	exit := StartExpectExit(t, WithLeg(LegOther), InTestJob(), WithProviders(AWS))
+	if !exit.Stopped || exit.Code != 0 {
+		t.Fatalf("exit = %+v, want a serve stopped by the harness with code 0", exit)
 	}
 }
 

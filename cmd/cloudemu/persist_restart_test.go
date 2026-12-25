@@ -3,7 +3,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -23,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 const (
@@ -110,10 +113,186 @@ func runPersistRows(t *testing.T, rows []persistRow) {
 // TestPersistRestartPolicy holds the rows that restart serve with --persist.
 func TestPersistRestartPolicy(t *testing.T) {
 	runPersistRows(t, []persistRow{
+		{label: "P01", leg: servetest.LegOther, gap: gapB1("exit 0"), run: persistRefusesCorruptFile},
+		{label: "P02", leg: servetest.LegOther, gap: gapB1("exit 0"), run: persistRefusesOtherSchemas},
+		{label: "P03", leg: servetest.LegOther, gap: gapB1("exit 0"), run: persistRefusesTruncatedFile},
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
+		{label: "P08a", leg: servetest.LegOther, gap: gapB1("health 200"), run: persistFailedSaveIsLoud},
+		{label: "P13", leg: servetest.LegOther, gap: gapB1("exit 0"), run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
 	})
+}
+
+// gapB1 marks a row about a state file serve cannot read or write (B1): today
+// serve starts empty on an unreadable file and only warns when a save fails.
+func gapB1(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"B1"}, Symptom: symptom}
+}
+
+// persistRefusesCorruptFile is P01: a state file that is not JSON.
+func persistRefusesCorruptFile(t *testing.T, leg servetest.Leg) error {
+	return refuseStateFile(t, leg, []byte("{ not json"))
+}
+
+// persistRefusesOtherSchemas is P02: a state file of an older (4) and of a far
+// newer (99) schema version.
+func persistRefusesOtherSchemas(t *testing.T, leg servetest.Leg) error {
+	for _, v := range []int{4, 99} {
+		if err := refuseStateFile(t, leg, fmt.Appendf(nil, `{"schemaVersion": %d, "providers": {}}`, v)); err != nil {
+			return fmt.Errorf("schema %d: %w", v, err)
+		}
+	}
+
+	return nil
+}
+
+// persistRefusesTruncatedFile is P03: the first half of a valid state file.
+func persistRefusesTruncatedFile(t *testing.T, leg servetest.Leg) error {
+	valid, err := json.MarshalIndent(persist.Snapshot{SchemaVersion: persist.SchemaVersion, Meta: &persist.Meta{Name: "p03"}}, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return refuseStateFile(t, leg, valid[:len(valid)/2])
+}
+
+// refuseStateFile starts serve on a state file holding content: serve exits
+// non-zero on its own, its output names the file, and the file keeps its
+// bytes. A serve that starts anyway is stopped by the harness, and that stop
+// would save over the file.
+func refuseStateFile(t *testing.T, leg servetest.Leg, content []byte) error {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		return err
+	}
+
+	exit := servetest.StartExpectExit(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+		servetest.WithPersist("scheduled"), servetest.WithStateFile(path))
+
+	if exit.Code == 0 || exit.Stopped {
+		return fmt.Errorf("%w: serve on an unreadable state file: %s, want a non-zero exit at start", errStatus, exitText(exit))
+	}
+
+	if !strings.Contains(exit.Output, path) {
+		return fmt.Errorf("%w: serve's output does not name the state file %s:\n%s", errUnexpected, path, exit.Output)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(got, content) {
+		return fmt.Errorf("%w: the unreadable state file changed: %q, want %q", errMismatch, got, content)
+	}
+
+	return nil
+}
+
+func exitText(e servetest.Exit) string {
+	if e.Stopped {
+		return fmt.Sprintf("still running after the wait, exit %d once stopped", e.Code)
+	}
+
+	return fmt.Sprintf("exit %d", e.Code)
+}
+
+// p08aFailing is how long P08a lets saves fail: several 150 ms ticks.
+const p08aFailing = time.Second
+
+// persistFailedSaveIsLoud is P08a (owner decision 5): while the state
+// directory is read-only every failed save logs an error naming the file and
+// /_cloudemu/health answers 503 naming it; once the directory is writable
+// again the next save succeeds and health is 200. The container runs as the
+// host user, so the same chmod applies in Docker mode.
+func persistFailedSaveIsLoud(t *testing.T, leg servetest.Leg) error {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS),
+		servetest.WithPersist("scheduled"), servetest.WithStateFile(path), servetest.WithFlags("--persist-interval", "150ms"))
+	ctx := t.Context()
+
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+
+	if err := os.Chmod(dir, 0o500); err != nil {
+		return err
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, fi.Mode().Perm()) })
+
+	logStart := len(inst.Log())
+
+	if _, err := awsS3(inst).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("p08a-unsaved")}); err != nil {
+		return err
+	}
+
+	time.Sleep(p08aFailing)
+
+	code, body, err := inst.Admin().Health(ctx)
+	if err != nil {
+		return err
+	}
+
+	if code != http.StatusServiceUnavailable || !strings.Contains(string(body), path) {
+		return fmt.Errorf("%w: health %d %s while saves fail, want 503 naming %s", errStatus, code, body, path)
+	}
+
+	if n := strings.Count(inst.Log()[logStart:], "error: save state file "+path); n < 2 {
+		return fmt.Errorf("%w: %d save errors naming %s in the log, want one per failed save:\n%s",
+			errUnexpected, n, path, inst.Log()[logStart:])
+	}
+
+	since := time.Now()
+	if err := os.Chmod(dir, fi.Mode().Perm()); err != nil {
+		return err
+	}
+
+	inst.WaitSaved(since)
+
+	if code, body, err = inst.Admin().Health(ctx); err != nil {
+		return err
+	}
+
+	if code != http.StatusOK {
+		return fmt.Errorf("%w: health %d %s after a save succeeded, want 200", errStatus, code, body)
+	}
+
+	return nil
+}
+
+// startRefusesCorruptFile is P13: `cloudemu start --persist` on a run dir
+// whose state file is not JSON exits non-zero and prints serve's error, which
+// names the file. The instance only supplies the harness's cloudemu binary.
+func startRefusesCorruptFile(t *testing.T, leg servetest.Leg) error {
+	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.AWS))
+	ctx := t.Context()
+	home := t.TempDir()
+	path := filepath.Join(home, "snapshot.json")
+
+	if err := os.WriteFile(path, []byte("{ not json"), 0o600); err != nil {
+		return err
+	}
+
+	t.Cleanup(func() { _, _ = inst.CLI(context.Background(), "delete", "--home", home) })
+
+	exit, err := inst.CLI(ctx, "start", "--home", home, "--persist", "--providers", "aws", "--aws-port", servetest.Port(t), "--k8s-port", "")
+	if err != nil {
+		return err
+	}
+
+	if exit.Code == 0 {
+		return fmt.Errorf("%w: cloudemu start --persist on a corrupt state file: exit 0, want non-zero", errStatus)
+	}
+
+	if !strings.Contains(exit.Output, path) {
+		return fmt.Errorf("%w: cloudemu start does not print serve's error naming %s:\n%s", errUnexpected, path, exit.Output)
+	}
+
+	return nil
 }
 
 const (

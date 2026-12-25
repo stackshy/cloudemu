@@ -111,6 +111,28 @@ func TestDockerArgsBindMount(t *testing.T) {
 	}
 }
 
+func TestDockerArgsOutsideStateFile(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "state.json")
+	inst, base := dockerTestInstance(t, options{clouds: []Cloud{AWS}, strategy: "scheduled", stateFile: outside})
+
+	args := inst.dockerArgs("servetest-x-3")
+
+	for _, p := range [][2]string{
+		{"-v", base + ":" + containerRunDir},
+		{"-v", filepath.Dir(outside) + ":" + filepath.Dir(outside)},
+		{"--state-file", outside},
+	} {
+		if !hasPair(args, p[0], p[1]) {
+			t.Errorf("docker args miss %s %s:\n%v", p[0], p[1], args)
+		}
+	}
+
+	inside, _ := dockerTestInstance(t, options{clouds: []Cloud{AWS}, strategy: "scheduled"})
+	if dir := inside.outsideStateDir(); dir != "" {
+		t.Errorf("outsideStateDir = %q for a state file in the temp dir, want none", dir)
+	}
+}
+
 func TestDockerArgsVolume(t *testing.T) {
 	inst, base := dockerTestInstance(t, options{clouds: []Cloud{AWS}, strategy: "scheduled", volume: true,
 		enforceAuth: true, adminToken: "servetest-admin-token"})

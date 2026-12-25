@@ -44,6 +44,9 @@ const (
 type Exit struct {
 	Code   int
 	Output string
+	// Stopped is set by StartExpectExit when serve was still running at the
+	// end of the wait and the harness stopped it.
+	Stopped bool
 }
 
 // Instance is one running cloudemu serve: the binary, or a container of
@@ -97,7 +100,9 @@ func WithPersist(strategy string) Option {
 	return func(o *options) { o.strategy = strategy }
 }
 
-// WithStateFile sets the --state-file path.
+// WithStateFile sets the --state-file path. In Docker mode a path outside
+// the instance's temp dir is bind-mounted at the same path, so a test can
+// write the file before the start or change its directory.
 func WithStateFile(path string) Option {
 	return func(o *options) { o.stateFile = path }
 }
@@ -155,6 +160,7 @@ const (
 	readyTimeout       = 60 * time.Second
 	gracefulTimeout    = 20 * time.Second
 	exitTimeout        = 30 * time.Second
+	expectExitTimeout  = 10 * time.Second
 	pollInterval       = 20 * time.Millisecond
 	startAttempts      = 3
 	logTailLines       = 200
@@ -186,7 +192,9 @@ func Start(tb testing.TB, opts ...Option) *Instance {
 }
 
 // StartExpectExit runs cloudemu serve and waits for it to exit on its own,
-// for flag and start-up errors.
+// for flag and start-up errors. A serve still running after the wait is
+// stopped gracefully and the Exit is marked Stopped, so a test of a start
+// that should fail reports how it ended instead of hanging.
 func StartExpectExit(tb testing.TB, opts ...Option) Exit {
 	tb.Helper()
 
@@ -197,11 +205,16 @@ func StartExpectExit(tb testing.TB, opts ...Option) Exit {
 
 	select {
 	case <-inst.proc.done:
-	case <-time.After(exitTimeout):
-		tb.Fatalf("servetest: serve still running after %s, want it to exit", exitTimeout)
+		return inst.exit()
+	case <-time.After(expectExitTimeout):
 	}
 
-	return inst.exit()
+	inst.stop(StopGraceful)
+
+	exit := inst.exit()
+	exit.Stopped = true
+
+	return exit
 }
 
 func newInstance(tb testing.TB, opts []Option) *Instance {

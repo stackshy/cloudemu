@@ -129,11 +129,26 @@ func (i *Instance) dockerArgs(name string) []string {
 
 	args = append(args, "-v", filepath.Dir(i.Home)+":"+containerRunDir)
 
+	if dir := i.outsideStateDir(); dir != "" {
+		args = append(args, "-v", dir+":"+dir)
+	}
+
 	if i.cfg.adminToken != "" {
 		args = append(args, "-e", envAdminToken) // value from the docker client's environment, off the command line
 	}
 
 	return append(append(args, d.image), i.args()...)
+}
+
+// outsideStateDir is the directory of a host state file outside the
+// instance's temp dir, which the container sees at the same path; "" when
+// the state file is in the temp dir, in a named volume or not set.
+func (i *Instance) outsideStateDir() string {
+	if i.StateFile == "" || i.servePath(i.StateFile) != i.StateFile {
+		return ""
+	}
+
+	return filepath.Dir(i.StateFile)
 }
 
 // servePath maps a host path under the instance's temp dir to the path serve
