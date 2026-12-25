@@ -2,7 +2,10 @@ package firestore_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	gcpfirestore "cloud.google.com/go/firestore"
@@ -496,4 +499,52 @@ func assertFieldConfigured(t *testing.T, fld *adminpb.Field) {
 	if fld.GetTtlConfig().GetState() != adminpb.Field_TtlConfig_ACTIVE {
 		t.Errorf("ttlConfig state=%v want ACTIVE", fld.GetTtlConfig().GetState())
 	}
+}
+
+// TestSDKFirestoreAdminListOperations checks GET .../databases/{db}/operations
+// (projects.databases.operations.list): returns 200 with the database's LROs,
+// scopes results to the requested database, and rejects non-GET methods.
+func TestSDKFirestoreAdminListOperations(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	// Create two databases so each database's operations list must be isolated.
+	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPatch, "/v1/projects/opproj/databases/dbone?updateMask=deleteProtectionState",
+		`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases?databaseId=dbtwo",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+
+	code, body := rest(t, ts, http.MethodGet, "/v1/projects/opproj/databases/dbone/operations", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET operations status=%d want 200: %s", code, body)
+	}
+
+	var list struct {
+		Operations []struct {
+			Name string `json:"name"`
+			Done bool   `json:"done"`
+		} `json:"operations"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("decode operations list: %v (body=%s)", err, body)
+	}
+
+	if len(list.Operations) != 2 {
+		t.Fatalf("len(operations)=%d want 2: %s", len(list.Operations), body)
+	}
+
+	for _, op := range list.Operations {
+		if !strings.HasPrefix(op.Name, "projects/opproj/databases/dbone/operations/") {
+			t.Errorf("unexpected operation name %q", op.Name)
+		}
+
+		if !op.Done {
+			t.Errorf("operation %q done=false want true", op.Name)
+		}
+	}
+
+	// Non-GET on the operations collection is rejected.
+	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases/dbone/operations", `{}`,
+		http.StatusMethodNotAllowed, "method not allowed")
 }

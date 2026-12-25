@@ -12,6 +12,7 @@
 //	PATCH  /v1/projects/{p}/databases/{db}?updateMask=...                 : patch database (LRO)
 //	DELETE /v1/projects/{p}/databases/{db}?etag=...                       : delete database (LRO)
 //	GET/DELETE /v1/projects/{p}/databases/{db}/operations/{op}            : poll/delete LRO
+//	GET    /v1/projects/{p}/databases/{db}/operations                     : list LROs
 //	POST   /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes  : create index (LRO)
 //	GET    /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes[/{i}] : list/get index
 //	DELETE /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes/{i}   : delete index
@@ -29,6 +30,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -170,6 +172,7 @@ type adminPath struct {
 	isFieldColl  bool   // .../collectionGroups/{cg}/fields (collection)
 	isDatabase   bool   // .../databases/{db} (resource, no sub-collection)
 	isDatabases  bool   // .../databases (collection)
+	isOpColl     bool   // .../operations (collection)
 	isOperations bool   // .../operations/{op}
 }
 
@@ -219,6 +222,11 @@ func parseAdminSubPath(parts []string, p *adminPath) bool {
 
 	switch parts[idxSub] {
 	case segOperations:
+		if len(parts) == idxSub+1 {
+			p.isOpColl = true
+			return true
+		}
+
 		if len(parts) != opNameLen {
 			return false
 		}
@@ -299,6 +307,8 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveDatabasesCollection(w, r, &p)
 	case p.isDatabase:
 		h.serveDatabaseResource(w, r, &p)
+	case p.isOpColl:
+		h.serveOperationsCollection(w, r, &p)
 	case p.isOperations:
 		h.serveOperation(w, r, &p)
 	case p.isIndexColl:
@@ -502,6 +512,46 @@ func (h *AdminHandler) dropDatabaseRecords(database string) {
 			h.fields.Delete(key)
 		}
 	}
+}
+
+// serveOperationsCollection handles GET on a database's operations collection
+// (projects.databases.operations.list).
+func (h *AdminHandler) serveOperationsCollection(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	if r.Method != http.MethodGet {
+		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		return
+	}
+
+	h.listOperations(w, p)
+}
+
+// listOperations implements google.longrunning.Operations.ListOperations for a
+// database. Results are sorted by operation name and omitted when empty per
+// proto3 JSON rules.
+func (h *AdminHandler) listOperations(w http.ResponseWriter, p *adminPath) {
+	prefix := "projects/" + p.project + "/databases/" + p.database + "/" + segOperations + "/"
+
+	keys := h.ops.Keys()
+	sort.Strings(keys)
+
+	var ops []map[string]any
+
+	for _, key := range keys {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+
+		if rec, ok := h.ops.Get(key); ok {
+			ops = append(ops, doneOperationJSON(key, rec.response, rec.metadata))
+		}
+	}
+
+	out := map[string]any{}
+	if len(ops) > 0 {
+		out[segOperations] = ops
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
 // serveOperation handles GET (poll) and DELETE on an admin operation name.
