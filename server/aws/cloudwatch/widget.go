@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"strconv"
 	"time"
-
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 )
 
 // GetMetricWidgetImage limits from the API reference and the MetricWidget
@@ -131,22 +129,16 @@ func (h *Handler) widgetSeries(ctx context.Context, spec *widgetSpec, start, end
 		return nil, err
 	}
 
-	eval := h.metricDataEvaluator(ctx, queries, start, end)
+	evaluated, err := h.evaluateMetricData(ctx, queries, start, end)
+	if err != nil {
+		return nil, err
+	}
 
 	var series []plotSeries
 
 	for i := range cbrs {
-		if !metricmath.ReturnsData(&queries[i]) {
-			continue
-		}
-
-		rows, rerr := metricDataRows(eval, &cbrs[i], false)
-		if rerr != nil {
-			return nil, invalidParameterError(rerr)
-		}
-
-		for j := range rows {
-			series = append(series, plotSeries{times: rows[j].Timestamps, values: rows[j].Values})
+		for _, row := range metricDataRows(&cbrs[i], evaluated[i], false) {
+			series = append(series, plotSeries{times: row.Timestamps, values: row.Values})
 		}
 	}
 

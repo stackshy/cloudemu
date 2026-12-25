@@ -70,23 +70,14 @@ func (h *Handler) getMetricDataCore(ctx context.Context, in *getMetricDataInput)
 		return getMetricDataResult{}, err
 	}
 
-	eval := h.metricDataEvaluator(ctx, queries, timeOrZero(in.StartTime), timeOrZero(in.EndTime))
+	series, err := h.evaluateMetricData(ctx, queries, timeOrZero(in.StartTime), timeOrZero(in.EndTime))
+	if err != nil {
+		return getMetricDataResult{}, err
+	}
+
 	rows := make([]metricDataRow, 0, len(in.MetricDataQueries))
-
 	for i := range in.MetricDataQueries {
-		q := &in.MetricDataQueries[i]
-
-		// ReturnData=false rows only feed other queries and are not returned.
-		if !metricmath.ReturnsData(&queries[i]) {
-			continue
-		}
-
-		qrows, err := metricDataRows(eval, q, descending)
-		if err != nil {
-			return getMetricDataResult{}, invalidParameterError(err)
-		}
-
-		rows = append(rows, qrows...)
+		rows = append(rows, metricDataRows(&in.MetricDataQueries[i], series[i], descending)...)
 	}
 
 	page, next := pageMetricData(rows, offset, in.MaxDatapoints, descending)
@@ -192,11 +183,12 @@ type bandExclusionSource interface {
 	BandExclusions(queries []mondriver.MetricDataQuery, inputID string) []mondriver.TimeRange
 }
 
-// metricDataEvaluator builds the evaluator for one GetMetricData call. A band
-// trains on the two weeks before start as well.
-func (h *Handler) metricDataEvaluator(
+// evaluateMetricData returns the series of each query of one GetMetricData
+// call, none for a query with ReturnData=false. A band trains on the two
+// weeks before start as well.
+func (h *Handler) evaluateMetricData(
 	ctx context.Context, queries []mondriver.MetricDataQuery, start, end time.Time,
-) *metricmath.Evaluator {
+) ([][]metricmath.LabeledSeries, error) {
 	cfg := metricmath.BandConfig{History: h.metricFetcher(ctx, start.Add(-metricmath.TrainingWindow), end)}
 
 	if src, ok := h.monitoring.(bandExclusionSource); ok {
@@ -219,41 +211,27 @@ func (h *Handler) metricDataEvaluator(
 		return listed, lerr
 	}
 
-	return metricmath.New(queries, h.metricFetcher(ctx, start, end)).
-		WithBand(cfg).
-		WithWindow(start, end).
-		WithSearch(search)
+	out, err := metricmath.Evaluate(&metricmath.Input{
+		Queries: queries, Fetch: h.metricFetcher(ctx, start, end), Start: start, End: end, Band: cfg, Search: search,
+	})
+	if err != nil {
+		return nil, invalidParameterError(err)
+	}
+
+	return out, nil
 }
 
 // searchActiveWindow is how recently a metric must have reported data for
 // SEARCH to find it.
 const searchActiveWindow = 14 * 24 * time.Hour
 
-// metricDataRows returns the result rows of one query. A band returns two
-// rows with the query's Id, the lower edge and then the upper edge. An array
-// of series, such as METRICS() or SEARCH(), returns one row per series, all
-// with the query's Id.
-func metricDataRows(eval *metricmath.Evaluator, q *metricDataQueryCBR, descending bool) ([]metricDataRow, error) {
-	band, isBand, err := eval.Band(q.ID)
-	if err != nil {
-		return nil, err
-	}
+// metricDataRows returns the result rows of one query, one per series, all
+// with the query's Id. A band has two, the lower edge and then the upper
+// edge. An array such as METRICS() or SEARCH() has any number.
+func metricDataRows(q *metricDataQueryCBR, series []metricmath.LabeledSeries, descending bool) []metricDataRow {
+	rows := make([]metricDataRow, 0, len(series))
 
-	if isBand {
-		lower := metricmath.Series{Timestamps: band.Timestamps, Values: band.Lower}
-		upper := metricmath.Series{Timestamps: band.Timestamps, Values: band.Upper}
-
-		return []metricDataRow{buildMetricDataRow(q, lower, descending), buildMetricDataRow(q, upper, descending)}, nil
-	}
-
-	all, err := eval.ResolveAll(q.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	rows := make([]metricDataRow, 0, len(all))
-
-	for _, ls := range all {
+	for _, ls := range series {
 		row := buildMetricDataRow(q, ls.Series, descending)
 		if ls.Label != "" {
 			row.Label = ls.Label
@@ -262,7 +240,7 @@ func metricDataRows(eval *metricmath.Evaluator, q *metricDataQueryCBR, descendin
 		rows = append(rows, row)
 	}
 
-	return rows, nil
+	return rows
 }
 
 // metricFetcher reads one metric from the monitoring driver over [start, end).
@@ -300,8 +278,8 @@ func scanByIsDescending(scanBy string) (bool, error) {
 	}
 }
 
-// buildMetricDataRow copies the series in ScanBy order. It copies so the
-// evaluator's cached series, which other queries reuse, stay untouched.
+// buildMetricDataRow copies the series in ScanBy order. It copies because the
+// series of one evaluation may share memory.
 func buildMetricDataRow(q *metricDataQueryCBR, series metricmath.Series, descending bool) metricDataRow {
 	n := len(series.Timestamps)
 

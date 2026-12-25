@@ -62,7 +62,6 @@ server/aws.regionHolder.once	process	-	cache of per-region servers, rebuilt from
 server/aws/aoss.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/apprunner.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/aws.go:DriversFrom:quota.NewAWSDefaults	debt	A2	WS2-54
-server/aws/cloudwatch/core_metric_data.go:Handler.metricDataEvaluator:metricmath.New	building-block	-	metric-math evaluator built per GetMetricData request; its memo dies with the request
 server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled
 server/aws/codeartifact.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/globalaccelerator.Handler.routes	static	-	route table built once when the handler is assembled
