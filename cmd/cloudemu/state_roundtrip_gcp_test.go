@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"path"
 	"strings"
 
@@ -22,6 +23,7 @@ import (
 	billingbudgets "google.golang.org/api/billingbudgets/v1"
 	cloudasset "google.golang.org/api/cloudasset/v1"
 	cloudbilling "google.golang.org/api/cloudbilling/v1"
+	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/container/v1"
@@ -82,6 +84,10 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead, Want: billingWant()},
 		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead, Want: snConnectionWant()},
 		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Want: assetFeedWant()},
+		{
+			Name: "gcp/cloudfunctions/upload-url", Create: uploadURLCreate, Read: uploadURLRead, Check: uploadURLCheck,
+			Want: uploadURLWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "404"},
+		},
 	}
 }
 
@@ -1396,4 +1402,142 @@ func assetFeedRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "feed", f)
+}
+
+const (
+	s70Parent   = "projects/" + gcpProject + "/locations/" + gcpRegion
+	s70Deployed = s70Parent + "/functions/rt-upload-first"
+	s70Empty    = s70Parent + "/functions/rt-upload-empty"
+	s70Uploaded = s70Parent + "/functions/rt-upload-before"
+	s70Zip      = "source zip kept across the round trip"
+)
+
+func functionsClient(ctx context.Context, e *servetest.Env) (*cloudfunctions.ProjectsLocationsFunctionsService, error) {
+	svc, err := cloudfunctions.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	return svc.Projects.Locations.Functions, nil
+}
+
+// uploadURLCreate deploys one function from an upload URL and leaves two
+// deploys half done: one URL with no zip yet and one with its zip uploaded.
+func uploadURLCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	fns, err := functionsClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	r := servetest.Ref{}
+
+	for _, key := range []string{"deployed", "uploaded", "empty"} {
+		out, err := fns.GenerateUploadUrl(s70Parent, &cloudfunctions.GenerateUploadUrlRequest{}).Context(ctx).Do()
+		if err != nil {
+			return nil, err
+		}
+
+		r[key] = out.UploadUrl
+
+		if key == "empty" {
+			continue
+		}
+
+		if err := putSourceZip(ctx, e.Inst, r[key]); err != nil {
+			return nil, err
+		}
+	}
+
+	return r, deployUpload(ctx, fns, s70Deployed, r["deployed"])
+}
+
+// uploadURLWant is what uploadURLCreate deployed, as uploadURLRead reports it.
+func uploadURLWant() servetest.Observed {
+	return servetest.Observed{
+		"function.entryPoint": `"hello"`,
+		"function.labels.env": `"prod"`,
+		"function.name":       `"` + s70Deployed + `"`,
+		"function.runtime":    `"python312"`,
+	}
+}
+
+func uploadURLRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	fns, err := functionsClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := fns.Get(s70Deployed).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "function", f)
+}
+
+// uploadURLCheck runs after the round trip: the URL that waited for its zip
+// takes it, and both half done deploys finish. A URL works once.
+func uploadURLCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	fns, err := functionsClient(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	if err := putSourceZip(ctx, e.Inst, r["empty"]); err != nil {
+		return err
+	}
+
+	for name, u := range map[string]string{s70Empty: r["empty"], s70Uploaded: r["uploaded"]} {
+		if err := deployUpload(ctx, fns, name, u); err != nil {
+			return fmt.Errorf("create %s after the round trip: %w", path.Base(name), err)
+		}
+	}
+
+	err = deployUpload(ctx, fns, s70Parent+"/functions/rt-upload-again", r["empty"])
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest {
+		return fmt.Errorf("%w: second create from one upload URL: %v, want 400", errMismatch, err)
+	}
+
+	return nil
+}
+
+func deployUpload(ctx context.Context, fns *cloudfunctions.ProjectsLocationsFunctionsService, name, uploadURL string) error {
+	op, err := fns.Create(s70Parent, &cloudfunctions.CloudFunction{
+		Name: name, EntryPoint: "hello", Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceUploadUrl: uploadURL, Labels: map[string]string{"env": "prod"},
+	}).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+
+	if !op.Done || op.Error != nil {
+		return fmt.Errorf("%w: create %s: done %v, error %+v", errStatus, path.Base(name), op.Done, op.Error)
+	}
+
+	return nil
+}
+
+// putSourceZip uploads the source zip to an upload URL, on the instance that
+// runs now: a round trip can move the server to another port.
+func putSourceZip(ctx context.Context, inst *servetest.Instance, uploadURL string) error {
+	u, err := url.Parse(uploadURL)
+	if err != nil {
+		return err
+	}
+
+	resp, err := rawCall(ctx, inst, http.MethodPut, inst.URL[servetest.GCP]+u.RequestURI(), s70Zip,
+		map[string]string{"Content-Type": "application/zip"})
+	if err != nil {
+		return err
+	}
+
+	return resp.want("PUT source zip", http.StatusOK)
 }
