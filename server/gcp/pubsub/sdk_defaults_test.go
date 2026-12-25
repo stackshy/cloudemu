@@ -66,14 +66,14 @@ func TestSDKPubSubExplicitNeverExpire(t *testing.T) {
 	created, err := svc.Projects.Subscriptions.Create("projects/demo/subscriptions/never",
 		&pubsubv1.Subscription{
 			Topic:            "projects/demo/topics/never",
-			ExpirationPolicy: &pubsubv1.ExpirationPolicy{ForceSendFields: []string{"Ttl"}},
+			ExpirationPolicy: &pubsubv1.ExpirationPolicy{},
 		}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
 	if created.ExpirationPolicy == nil || created.ExpirationPolicy.Ttl != "" {
-		t.Errorf("create: expirationPolicy=%+v, want empty ttl (never expire)", created.ExpirationPolicy)
+		t.Errorf("create: expirationPolicy=%+v, want omitted ttl (never expire)", created.ExpirationPolicy)
 	}
 
 	got, err := svc.Projects.Subscriptions.Get("projects/demo/subscriptions/never").Context(ctx).Do()
@@ -82,7 +82,7 @@ func TestSDKPubSubExplicitNeverExpire(t *testing.T) {
 	}
 
 	if got.ExpirationPolicy == nil || got.ExpirationPolicy.Ttl != "" {
-		t.Errorf("get: expirationPolicy=%+v, want empty ttl (never expire)", got.ExpirationPolicy)
+		t.Errorf("get: expirationPolicy=%+v, want omitted ttl (never expire)", got.ExpirationPolicy)
 	}
 }
 

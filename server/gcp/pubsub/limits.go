@@ -2,13 +2,14 @@ package pubsub
 
 import (
 	"encoding/json"
-	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -39,14 +40,7 @@ const (
 	maxAttrKeyBytes    = 256
 	maxAttrValueBytes  = 1024
 	maxOrderingKeySize = 1024
-
-	// maxDurationSeconds is the largest protobuf Duration, about 10,000 years.
-	maxDurationSeconds = 315_576_000_000
 )
-
-// durationSeconds is the number in a non-negative protobuf JSON duration:
-// seconds with up to nine fractional digits.
-var durationSeconds = regexp.MustCompile(`^\d+(\.\d{1,9})?$`)
 
 func invalidArg(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
@@ -55,21 +49,12 @@ func invalidArg(format string, args ...any) error {
 // parseDuration reads a non-negative protobuf JSON duration such as "600s" or
 // "1.5s". One longer than a time.Duration can hold is capped to its maximum.
 func parseDuration(s string) (time.Duration, bool) {
-	secs, ok := strings.CutSuffix(s, "s")
-	if !ok || !durationSeconds.MatchString(secs) {
+	var d durationpb.Duration
+	if err := protojson.Unmarshal([]byte(strconv.Quote(s)), &d); err != nil || d.Seconds < 0 || d.Nanos < 0 {
 		return 0, false
 	}
 
-	f, err := strconv.ParseFloat(secs, 64)
-	if err != nil || f > maxDurationSeconds {
-		return 0, false
-	}
-
-	if f >= time.Duration(math.MaxInt64).Seconds() {
-		return math.MaxInt64, true
-	}
-
-	return time.Duration(f * float64(time.Second)), true
+	return d.AsDuration(), true
 }
 
 // durationOr parses s and falls back to def when s is empty or malformed.
@@ -216,20 +201,20 @@ func checkExpiration(raw json.RawMessage, retention string) error {
 	}
 
 	var p struct {
-		TTL string `json:"ttl"`
+		TTL *string `json:"ttl"`
 	}
 
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return invalidArg("invalid expirationPolicy")
 	}
 
-	if p.TTL == "" {
+	if p.TTL == nil {
 		return nil
 	}
 
-	ttl, ok := parseDuration(p.TTL)
+	ttl, ok := parseDuration(*p.TTL)
 	if !ok || ttl < minExpirationTTL {
-		return invalidArg("invalid expirationPolicy.ttl %q: it must be a duration of at least 1 day, such as \"86400s\"", p.TTL)
+		return invalidArg("invalid expirationPolicy.ttl %q: it must be a duration of at least 1 day, such as \"86400s\"", *p.TTL)
 	}
 
 	if ttl < durationOr(retention, defaultSubRetained) {

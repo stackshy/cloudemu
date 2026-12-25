@@ -175,12 +175,13 @@ func TestSDKPubSubExpirationTTL(t *testing.T) {
 	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
 
 	bad := []string{
-		"abc", "abcs", "s", "-5s", "-86400s", "+86400s", "nans", "infs", "1e6s", "0x15180s", "86400", "86400 s",
-		"86399.9s", "86400.1234567891s", "315576000001s",
+		"abc", "abcs", "s", "-5s", "-86400s", "nans", "infs", "1e6s", "0x15180s", "86400", "86400 s",
+		"86399.9s", "86399.999999999s", "86400.1234567891s", "315576000001s", "",
 	}
 	for _, ttl := range bad {
+		policy := &pubsubv1.ExpirationPolicy{Ttl: ttl, ForceSendFields: []string{"Ttl"}}
 		_, err := svc.Projects.Subscriptions.Create(retSub+"-bad", &pubsubv1.Subscription{
-			Topic: retTopic, MessageRetentionDuration: "600s", ExpirationPolicy: &pubsubv1.ExpirationPolicy{Ttl: ttl},
+			Topic: retTopic, MessageRetentionDuration: "600s", ExpirationPolicy: policy,
 		}).Do()
 		requireStatus(t, err, http.StatusBadRequest, "create ttl "+ttl)
 
@@ -189,14 +190,17 @@ func TestSDKPubSubExpirationTTL(t *testing.T) {
 		}
 
 		_, err = svc.Projects.Subscriptions.Patch(retSub, &pubsubv1.UpdateSubscriptionRequest{
-			Subscription: &pubsubv1.Subscription{ExpirationPolicy: &pubsubv1.ExpirationPolicy{Ttl: ttl}},
+			Subscription: &pubsubv1.Subscription{ExpirationPolicy: policy},
 			UpdateMask:   "expirationPolicy",
 		}).Do()
 		requireStatus(t, err, http.StatusBadRequest, "patch ttl "+ttl)
 	}
 
-	// The last two are past what the emulator can hold as a Go duration.
-	for i, ttl := range []string{"86400s", "86400.5s", "31536000s", "315360000s", "10000000000s", "315576000000s"} {
+	// Durations exceeding time.Duration must still round-trip unchanged.
+	for i, ttl := range []string{
+		"86400s", "+86400s", "86400.5s", "31536000s", "315360000s",
+		"10000000000s", "315576000000s", "315576000000.500s",
+	} {
 		name := retSub + "-good" + strconv.Itoa(i)
 		mustSub(t, svc, name, &pubsubv1.Subscription{
 			Topic: retTopic, MessageRetentionDuration: "600s", ExpirationPolicy: &pubsubv1.ExpirationPolicy{Ttl: ttl},
@@ -207,4 +211,13 @@ func TestSDKPubSubExpirationTTL(t *testing.T) {
 			t.Errorf("ttl %q did not round-trip: %+v, %v", ttl, got, err)
 		}
 	}
+}
+
+func TestSDKPubSubOmittedTTLAndFractionalBackoff(t *testing.T) {
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{
+		Topic: retTopic, ExpirationPolicy: &pubsubv1.ExpirationPolicy{},
+		RetryPolicy: &pubsubv1.RetryPolicy{MinimumBackoff: ".5s"},
+	})
 }
