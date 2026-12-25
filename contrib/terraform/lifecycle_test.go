@@ -119,14 +119,11 @@ func lifecycleRows() []lifecycleRow {
 	both := []backend{backendInProcess, backendServe}
 	serve := []backend{backendServe}
 
-	// Rows without persistence steps fail them today: A2 (aws-resourceexplorer,
-	// azure-eventhub, gcp-filestore, gcp-servicenetworking; the WS2 fixes add
-	// the steps) and A12 (k8s-core, the cluster CA changes on restart; WS1-P15a).
 	return []lifecycleRow{
-		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both, Steps: withoutPersistence()},
+		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
-		{Name: "azure-eventhub", Leg: legAzure, Backends: serve, Steps: withoutPersistence()},
+		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
@@ -134,26 +131,21 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "core-services", Leg: legAWS, Backends: both},
 		{Name: "ecr", Leg: legAWS, Backends: both},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
-		{Name: "gcp-filestore", Leg: legGCP, Backends: serve, Steps: withoutPersistence()},
-		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve, Steps: withoutPersistence()},
-		{Name: "k8s-core", Leg: legK8s, Backends: serve, Steps: withoutPersistence()},
+		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
+		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
+		{Name: "k8s-core", Leg: legK8s, Backends: serve, Gaps: caChangesOnRestart()},
 		{Name: "networking", Leg: legAWS, Backends: both},
 		{Name: "oci-core", Leg: legOCI, Backends: serve},
 	}
 }
 
-// withoutPersistence is every step but snapshot-restore and persist-restart,
-// for rows whose persistence steps a later fix adds.
-func withoutPersistence() []step {
-	var out []step
+// caChangesOnRestart is A12: serve makes a new Kubernetes serving CA on every
+// start, so after a --persist restart the CA in the provider block no longer
+// verifies the cluster, and every later step fails the same way.
+func caChangesOnRestart() map[step]*servetest.Gap {
+	gap := &servetest.Gap{Issues: []string{"A12"}, Symptom: `x509: certificate signed by unknown authority`}
 
-	for _, s := range allSteps() {
-		if !serveOnly(s) {
-			out = append(out, s)
-		}
-	}
-
-	return out
+	return map[step]*servetest.Gap{stepPersistRestart: gap, stepDestroy: gap, stepImportMissing: gap}
 }
 
 // specialFixtures are fixture directories another test runs, by test name.
