@@ -294,7 +294,7 @@ One line per rule, with the guards that enforce it.
 
 Behaviour this PR changes on purpose, for the release notes. The commit that makes a change adds its line.
 
-- Wire: an S3 bucket request with a sub-resource serve does not implement (for example `?metrics`, `?analytics`, `?inventory`, `?intelligent-tiering`, `?metadataTable`, `?abac`) answers 501 `NotImplemented` instead of running DeleteBucket, CreateBucket or ListObjects (WS4-27).
+- Wire: an S3 bucket request with a sub-resource serve does not implement (for example `?metrics`, `?analytics`, `?inventory`, `?intelligent-tiering`, `?metadataTable`, `?abac`) answers 501 `NotImplemented` instead of running DeleteBucket, CreateBucket or ListObjects (WS4-27). This covers every query key those operations do not take, also keys S3 does not define: a list call with a cache-buster such as `?_=1700000000` used to list the bucket and now answers 501. The S3 API reference does not say what S3 does with a bucket query key it does not define, so this follows the plan; the other choice, 501 only for the sub-resource names S3 defines and other keys ignored, is the owner's to make.
 
 ## Testing like a real user
 
