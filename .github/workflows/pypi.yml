@@ -1,0 +1,58 @@
+name: PyPI
+
+# Puts the binaries of a release into Python wheels and publishes them, so that
+# `pip install cloudemu` works. Runs when a release is published, and by hand
+# for a release that is already out.
+#
+# There is no token: PyPI trusts this workflow and its `pypi` environment
+# (https://docs.pypi.org/trusted-publishers/). Renaming either breaks that.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to publish, with or without the leading v
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the wheels
+        env:
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+        run: python contrib/python/build_wheels.py "$VERSION" dist
+      - name: Install one and start it
+        run: |
+          pip install --no-index --find-links dist cloudemu
+          cloudemu start --aws-port 14566 --providers aws
+          curl -sS -o /dev/null http://127.0.0.1:14566
+          cloudemu stop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels
+          path: dist
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cloudemu/
+    permissions:
+      id-token: write # how PyPI recognises this workflow
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
