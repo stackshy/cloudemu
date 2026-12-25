@@ -10,7 +10,7 @@ Use server mode for integration and E2E tests. The in-process library mode at th
 
 ```sh
 docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 \
-  ghcr.io/stackshy/cloudemu:latest   # Apple Silicon: add --platform linux/amd64 if needed
+  cloudemu/cloudemu   # Apple Silicon: add --platform linux/amd64 if needed
 ```
 
 It prints the endpoints: AWS `http://127.0.0.1:4566` (HTTP), Azure `https://127.0.0.1:4568` (HTTPS, self-signed), GCP `http://127.0.0.1:4569` (HTTP). Flags, ports and TLS are covered in [standalone-server.md](standalone-server.md).
