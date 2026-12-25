@@ -362,6 +362,21 @@ func queryBatches(c *queryClient) error {
 		return fmt.Errorf("%w: ChangeMessageVisibilityBatch with a bad handle: %s", errQuery, r.body)
 	}
 
+	if r, err = c.ok("DeleteMessageBatch", "QueueUrl", q,
+		"DeleteMessageBatchRequestEntry.1.Id", "bad", "DeleteMessageBatchRequestEntry.1.ReceiptHandle", "not-a-handle"); err != nil {
+		return err
+	}
+
+	for name, want := range map[string]string{"Id": "bad", "Code": "ReceiptHandleIsInvalid", "SenderFault": "true"} {
+		if err := r.want(name, want); err != nil {
+			return fmt.Errorf("DeleteMessageBatch with a bad handle: %w", err)
+		}
+	}
+
+	if !strings.Contains(string(r.body), "<BatchResultErrorEntry><Code>") {
+		return fmt.Errorf("%w: DeleteMessageBatch with a bad handle: %s", errQuery, r.body)
+	}
+
 	return nil
 }
 

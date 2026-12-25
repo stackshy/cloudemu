@@ -18,6 +18,7 @@ const (
 	minReceiveMessages    = 1
 	batchCodeInvalidParam = "InvalidParameterValue"
 	batchCodeInternal     = "InternalError"
+	batchCodeBadHandle    = "ReceiptHandleIsInvalid"
 	attrTypeBinary        = "Binary"
 )
 

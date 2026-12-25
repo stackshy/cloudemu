@@ -1306,8 +1306,22 @@ func sqsQueryMessage(ctx context.Context, inst *servetest.Instance, queueURL str
 	handle := strings.Join(xmlTexts(resp.Body, "ReceiptHandle"), "")
 
 	resp, err = sqsQuery(ctx, inst, "DeleteMessage", "QueueUrl", queueURL, "ReceiptHandle", handle)
+	if err := wantSQSReply(resp, err, "DeleteMessage"); err != nil {
+		return err
+	}
 
-	return wantSQSReply(resp, err, "DeleteMessage")
+	// A handle SQS never issued fails its batch entry with a sender fault.
+	resp, err = sqsQuery(ctx, inst, "DeleteMessageBatch", "QueueUrl", queueURL,
+		"DeleteMessageBatchRequestEntry.1.Id", "bad", "DeleteMessageBatchRequestEntry.1.ReceiptHandle", "not-a-handle")
+	if err := wantSQSReply(resp, err, "DeleteMessageBatch"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "DeleteMessageBatch", "Code", "ReceiptHandleIsInvalid"); err != nil {
+		return err
+	}
+
+	return wantXMLTexts(resp, "DeleteMessageBatch", "SenderFault", "true")
 }
 
 // awsSQSQueryUnsigned is an unsigned SQS query request: its Version names
