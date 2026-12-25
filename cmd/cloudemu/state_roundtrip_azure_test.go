@@ -63,20 +63,14 @@ func azureRows() []servetest.Case {
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Modes: m, Create: azAlertsCreate, Read: azAlertsRead},
 		{Name: "azure/monitor/notification-ids", Modes: m, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck},
 		{
-			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Modes: m, Gap: lostOnRestore(),
+			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Modes: m,
 			Create: azEventHubCreate, Read: azEventHubRead,
 		},
 		{
-			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Modes: m, Gap: lostOnRestore(),
+			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Modes: m,
 			Create: azSynapseCreate, Read: azSynapseRead,
 		},
 	}
-}
-
-// lostOnRestore is the A2 gap of a handler whose state no snapshot carries:
-// the resource reads 404 after every round trip.
-func lostOnRestore() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"A2"}, Symptom: `read after [a-z-]+: servetest: not found`}
 }
 
 const (

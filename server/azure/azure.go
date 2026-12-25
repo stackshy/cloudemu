@@ -1028,7 +1028,9 @@ func assemble(d Drivers) (*server.Server, http.Handler) {
 	// self-contained control-plane handler with no backing driver (its state is
 	// namespace-scoped ARM containers, like locks/tags), so it is always
 	// registered. The Event Hubs data plane is AMQP/Kafka only and out of scope.
-	srv.Register(eventhubsrv.New())
+	ehHandler := eventhubsrv.New()
+	persistHandlerState(d.HandlerState, "azure/eventhub", ehHandler)
+	srv.Register(ehHandler)
 
 	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
 	// databases): a distinct ARM provider name from every other Azure handler,
@@ -1053,6 +1055,7 @@ func assemble(d Drivers) (*server.Server, http.Handler) {
 	// Event Hubs it is a self-contained control-plane handler with no backing
 	// driver (its state is workspace-scoped ARM containers), so it is always
 	// registered. Created above and joined to the resource-group purge cascade.
+	persistHandlerState(d.HandlerState, "azure/synapse", synapseHandler)
 	srv.Register(synapseHandler)
 
 	// Application Insights components share the microsoft.insights ARM provider

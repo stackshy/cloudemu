@@ -455,6 +455,56 @@ func TestServiceBusSurvivesRestore(t *testing.T) {
 	}
 }
 
+// TestAzureEventHubSynapseSurviveRestore covers A2: Event Hubs namespaces
+// and Synapse workspaces, with their children and generated keys, are saved
+// with the provider's snapshot, so a restore or a restart keeps them.
+func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
+	const (
+		sub    = "/subscriptions/00000000-0000-0000-0000-0000000000ae"
+		rg     = sub + "/resourceGroups/rg1"
+		ns     = rg + "/providers/Microsoft.EventHub/namespaces/rtns"
+		ws     = rg + "/providers/Microsoft.Synapse/workspaces/rtws"
+		ehAPI  = "?api-version=2021-11-01"
+		synAPI = "?api-version=2021-06-01"
+	)
+
+	putRG := wireCall{http.MethodPut, rg + ehAPI, `{"location":"eastus"}`}
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{
+		putRG,
+		{http.MethodPut, ns + ehAPI, `{"location":"eastus","sku":{"name":"Standard","tier":"Standard","capacity":2}}`},
+		{http.MethodPut, ns + "/eventhubs/hub" + ehAPI, `{"properties":{"partitionCount":3}}`},
+		{http.MethodPut, ns + "/eventhubs/hub/consumergroups/cg" + ehAPI, `{"properties":{"userMetadata":"a"}}`},
+		{http.MethodPut, ns + "/authorizationRules/send" + ehAPI, `{"properties":{"rights":["Send"]}}`},
+		{http.MethodPut, ws + synAPI, `{"location":"eastus","properties":{"sqlAdministratorLogin":"admin"}}`},
+		{http.MethodPut, ws + "/sqlPools/dw" + synAPI, `{"location":"eastus","sku":{"name":"DW100c"}}`},
+		{http.MethodPost, ws + "/sqlPools/dw/pause" + synAPI, ``},
+		{http.MethodPut, ws + "/bigDataPools/spark" + synAPI, `{"location":"eastus","properties":{"nodeCount":3}}`},
+		{http.MethodPut, ws + "/integrationRuntimes/ir" + synAPI, `{"properties":{"type":"Managed"}}`},
+	})
+
+	dst := cloudemu.NewAzure()
+	dstSrv := azureserver.NewFromProvider(dst)
+	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	mustWire(t, dstSrv, []wireCall{putRG})
+
+	assertSameReads(t, srcSrv, dstSrv, []string{
+		ns + ehAPI, ns + "/eventhubs/hub" + ehAPI, ns + "/eventhubs/hub/consumergroups/cg" + ehAPI,
+		ns + "/authorizationRules/send" + ehAPI,
+		ws + synAPI, ws + "/sqlPools/dw" + synAPI, ws + "/bigDataPools/spark" + synAPI, ws + "/integrationRuntimes/ir" + synAPI,
+	})
+
+	keys := wireCall{method: http.MethodPost, path: ns + "/authorizationRules/send/listKeys" + ehAPI}
+
+	wantCode, want := doWire(t, srcSrv, keys)
+	if gotCode, got := doWire(t, dstSrv, keys); wantCode != http.StatusOK || gotCode != wantCode || got != want {
+		t.Fatalf("listKeys after restore = %d %s, want %d %s", gotCode, got, wantCode, want)
+	}
+}
+
 // TestLibraryStateRoundTrip is the typed-library leg of the state round trip.
 // Each row writes through the typed API of a fresh cloudemu.New<Cloud>()
 // factory, carries the state through persist (export with object bodies, as
