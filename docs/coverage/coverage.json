@@ -5155,7 +5155,7 @@
       },
       {
         "name": "ListJobs",
-        "doc": "ListJobs returns every stored job."
+        "doc": "ListJobs returns every stored job, across projects and locations."
       },
       {
         "name": "ListRevisions",
@@ -5163,7 +5163,7 @@
       },
       {
         "name": "ListServices",
-        "doc": "ListServices returns every stored service."
+        "doc": "ListServices returns every stored service, across projects and locations."
       },
       {
         "name": "ListTasks",
@@ -5171,7 +5171,7 @@
       },
       {
         "name": "RegisterHandler",
-        "doc": "RegisterHandler plugs a Go handler in for the named service (bare id),"
+        "doc": "RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead"
       },
       {
         "name": "RunJob",
