@@ -430,6 +430,7 @@ func assemble(d Drivers) http.Handler {
 	srv := server.MustNew(server.Gates{Cloud: "azure"}, hs...)
 
 	var authGate preDispatch
+
 	if d.EnforceAuth {
 		if d.Tokens == nil {
 			panic("azure: EnforceAuth needs Drivers.Tokens to verify bearer tokens")
