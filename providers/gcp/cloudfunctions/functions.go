@@ -374,7 +374,7 @@ func (m *Mock) invokeEngine(
 ) (*driver.InvokeOutput, error) {
 	dims := map[string]string{"function_name": input.FunctionName}
 
-	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, funcengine.Settings(info), input.Payload)
+	out, err := funcengine.InvokeWithSettings(ctx, m.opts.FunctionEngine, input.FunctionName, funcengine.Settings(info), input.Payload)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "invoke function %s: %v", input.FunctionName, err)
 	}

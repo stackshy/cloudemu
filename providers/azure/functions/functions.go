@@ -331,7 +331,7 @@ func (m *Mock) InvokeExternal(ctx context.Context, name string, payload []byte) 
 func (m *Mock) invokeEngine(
 	ctx context.Context, input driver.InvokeInput, info *driver.FunctionInfo,
 ) (*driver.InvokeOutput, error) {
-	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, funcengine.Settings(info), input.Payload)
+	out, err := funcengine.InvokeWithSettings(ctx, m.opts.FunctionEngine, input.FunctionName, funcengine.Settings(info), input.Payload)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "invoke function %s: %v", input.FunctionName, err)
 	}
