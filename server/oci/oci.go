@@ -179,6 +179,12 @@ func New(d Drivers) *server.Server {
 		srv.Register(vaultHandler)
 	}
 
+	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
+	// other OCI path, as on the AWS, Azure and GCP ports.
+	if d.K8sAPI != nil {
+		srv.Register(d.K8sAPI)
+	}
+
 	return srv
 }
 
