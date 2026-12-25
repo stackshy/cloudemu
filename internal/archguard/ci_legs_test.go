@@ -37,11 +37,12 @@ type ciJob struct {
 }
 
 type ciStep struct {
-	Name            string            `yaml:"name"`
-	Uses            string            `yaml:"uses"`
-	Run             string            `yaml:"run"`
-	Env             map[string]string `yaml:"env"`
-	ContinueOnError any               `yaml:"continue-on-error"`
+	Name             string            `yaml:"name"`
+	Uses             string            `yaml:"uses"`
+	Run              string            `yaml:"run"`
+	Env              map[string]string `yaml:"env"`
+	WorkingDirectory string            `yaml:"working-directory"`
+	ContinueOnError  any               `yaml:"continue-on-error"`
 }
 
 // ciList is a needs value: one job id or a list of them.
@@ -226,10 +227,18 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 		out = append(out, fmt.Sprintf("the Real-user job must need the %q job", imageJobName))
 	}
 
-	var binary, image int
+	var binary, image, terraform int
 
 	for _, st := range j.Steps {
 		if !strings.Contains(st.Run, "go test") {
+			continue
+		}
+
+		if strings.Contains(st.Run, "TestTerraformLifecycle") {
+			terraform++
+
+			out = append(out, checkTerraformImageStep(st, legs)...)
+
 			continue
 		}
 
@@ -246,7 +255,40 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 		out = append(out, fmt.Sprintf("the Real-user job runs %d binary and %d image mode steps, want one of each", binary, image))
 	}
 
+	if terraform != 1 {
+		out = append(out, fmt.Sprintf("the Real-user job runs %d Terraform image steps, want one", terraform))
+	}
+
 	return out
+}
+
+// realUserTFFixtures is the Terraform fixture each Real-user leg runs on the
+// image.
+func realUserTFFixtures() map[string]string {
+	return map[string]string{"aws": "core-services", "azure": "azure-core", "gcp": "gcp-core", "other": "k8s-core"}
+}
+
+// checkTerraformImageStep wants the leg's fixture run on the image from
+// contrib/terraform, with the same -json, pipefail and skip rules as a mode
+// step.
+func checkTerraformImageStep(st ciStep, legs []string) []string {
+	var out []string
+
+	if st.Env["CLOUDEMU_IMAGE"] == "" || st.WorkingDirectory != "contrib/terraform" ||
+		!strings.Contains(st.Run, "set -o pipefail") || !strings.Contains(st.Run, "-json") ||
+		!strings.Contains(st.Run, "go test -count=1") {
+		out = append(out, fmt.Sprintf("Terraform step %q must run go test -count=1 -json in contrib/terraform "+
+			"under set -o pipefail with CLOUDEMU_IMAGE", st.Name))
+	}
+
+	for _, leg := range legs {
+		want := leg + ") fixture=" + realUserTFFixtures()[leg] + " ;;"
+		if !strings.Contains(st.Run, want) {
+			out = append(out, fmt.Sprintf("Terraform step %q must run fixture %q on the %s leg", st.Name, realUserTFFixtures()[leg], leg))
+		}
+	}
+
+	return append(out, checkSkipLine(st)...)
 }
 
 // lintRun matches a golangci-lint run command, quoted binary path or not.
@@ -263,6 +305,14 @@ func checkModeStep(st ciStep) []string {
 		!strings.Contains(st.Run, "./cmd/cloudemu") {
 		out = append(out, fmt.Sprintf("mode step %q must run go test -json ./cmd/cloudemu under set -o pipefail", st.Name))
 	}
+
+	return append(out, checkSkipLine(st)...)
+}
+
+// checkSkipLine wants a line that fails on any skip marker but the allowed
+// ones.
+func checkSkipLine(st ciStep) []string {
+	var out []string
 
 	var check string
 
@@ -551,6 +601,21 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"terraform-continue": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) { j.ContinueOnError = true })
 		}, "continue-on-error"},
+		"terraform-image-missing": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				j.Steps = slices.DeleteFunc(j.Steps, func(st ciStep) bool { return strings.Contains(st.Run, "TestTerraformLifecycle") })
+			})
+		}, "Terraform image steps"},
+		"terraform-image-fixture": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "TestTerraformLifecycle", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, "other) fixture=k8s-core", "other) fixture=basic", 1)
+				})
+			})
+		}, "fixture \"k8s-core\""},
+		"terraform-image-binary": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) { editRunSteps(j, "TestTerraformLifecycle", func(st *ciStep) { st.Env = nil }) })
+		}, "with CLOUDEMU_IMAGE"},
 		"testcontainers-no-image": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "testcontainers"},

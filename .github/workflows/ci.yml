@@ -498,7 +498,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cloud: [aws]
+        cloud: [aws, azure, gcp, k8s]
     env:
       CLOUDEMU_REQUIRE_TOOLS: tofu
       CLOUDEMU_TF_LEG: ${{ matrix.cloud }}
@@ -786,6 +786,23 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
           ! grep -h 'servetest-skip(' "$RUNNER_TEMP/image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      # The leg's Terraform fixture on the image (OCI runs nightly in the
+      # Terraform jobs, so the other leg runs k8s-core).
+      - name: Terraform on the image
+        working-directory: contrib/terraform
+        env:
+          CLOUDEMU_IMAGE: cloudemu:ci
+          CLOUDEMU_REQUIRE_TOOLS: docker,tofu
+        run: |
+          set -o pipefail
+          case "$CLOUDEMU_LEG" in
+            aws) fixture=core-services ;;
+            azure) fixture=azure-core ;;
+            gcp) fixture=gcp-core ;;
+            other) fixture=k8s-core ;;
+          esac
+          go test -count=1 -json -timeout 20m -run "TestTerraformLifecycle/^${fixture}\$/serve/" . | tee "$RUNNER_TEMP/terraform.json" > /dev/null
+          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/terraform.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
       - name: keep the test output of a failed leg
         if: failure()
         uses: actions/upload-artifact@v4

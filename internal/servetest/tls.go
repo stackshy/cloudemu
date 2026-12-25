@@ -30,7 +30,7 @@ const (
 	serialBits         = 62
 	databricksShards   = 100 // adb-<id>.<shard>.azuredatabricks.net, shard 0-99 (providers/azure/databricks)
 	presentedCATimeout = 10 * time.Second
-	fixedHosts         = 4
+	fixedHosts         = 5
 	pemCertificate     = "CERTIFICATE"
 )
 
@@ -41,10 +41,12 @@ var ErrNoCertificate = errors.New("servetest: listener presented no certificate"
 // covers one label only, so the Databricks workspace hosts
 // (adb-<id>.<shard>.azuredatabricks.net) and Kusto cluster hosts
 // (<cluster>.<region>.kusto.windows.net) need one wildcard per shard and region.
+// azurerm dials a new Key Vault's https://<vault>.vault.azure.net/ itself.
 func azureCertHosts() []string {
 	regions := kustoRegions()
 	hosts := make([]string, 0, fixedHosts+databricksShards+len(regions))
-	hosts = append(hosts, "localhost", "host.docker.internal", "*.azuredatabricks.net", "*.kusto.windows.net")
+	hosts = append(hosts, "localhost", "host.docker.internal", "*.azuredatabricks.net", "*.kusto.windows.net",
+		"*.vault.azure.net")
 
 	for shard := range databricksShards {
 		hosts = append(hosts, "*."+strconv.Itoa(shard)+".azuredatabricks.net")

@@ -4,17 +4,30 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/terraform-exec/tfexec"
@@ -60,7 +73,11 @@ const (
 
 // Terraform legs: one CI job per cloud (Contrib (terraform)), oci nightly.
 const (
-	legAWS = "aws"
+	legAWS   = "aws"
+	legAzure = "azure"
+	legGCP   = "gcp"
+	legK8s   = "k8s"
+	legOCI   = "oci"
 )
 
 // lifecycleRow is one row of TestTerraformLifecycle. Name is the fixture
@@ -100,16 +117,43 @@ func (r lifecycleRow) steps(b backend) []step {
 
 func lifecycleRows() []lifecycleRow {
 	both := []backend{backendInProcess, backendServe}
+	serve := []backend{backendServe}
 
+	// Rows without persistence steps fail them today: A2 (aws-resourceexplorer,
+	// azure-eventhub, gcp-filestore, gcp-servicenetworking; the WS2 fixes add
+	// the steps) and A12 (k8s-core, the cluster CA changes on restart; WS1-P15a).
 	return []lifecycleRow{
+		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both, Steps: withoutPersistence()},
+		{Name: "azure-aro", Leg: legAzure, Backends: serve},
+		{Name: "azure-core", Leg: legAzure, Backends: serve},
+		{Name: "azure-eventhub", Leg: legAzure, Backends: serve, Steps: withoutPersistence()},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
 		{Name: "codeartifact", Leg: legAWS, Backends: both},
 		{Name: "core-services", Leg: legAWS, Backends: both},
 		{Name: "ecr", Leg: legAWS, Backends: both},
+		{Name: "gcp-core", Leg: legGCP, Backends: serve},
+		{Name: "gcp-filestore", Leg: legGCP, Backends: serve, Steps: withoutPersistence()},
+		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve, Steps: withoutPersistence()},
+		{Name: "k8s-core", Leg: legK8s, Backends: serve, Steps: withoutPersistence()},
 		{Name: "networking", Leg: legAWS, Backends: both},
+		{Name: "oci-core", Leg: legOCI, Backends: serve},
 	}
+}
+
+// withoutPersistence is every step but snapshot-restore and persist-restart,
+// for rows whose persistence steps a later fix adds.
+func withoutPersistence() []step {
+	var out []step
+
+	for _, s := range allSteps() {
+		if !serveOnly(s) {
+			out = append(out, s)
+		}
+	}
+
+	return out
 }
 
 // specialFixtures are fixture directories another test runs, by test name.
@@ -123,6 +167,8 @@ func TestTerraformLifecycle(t *testing.T) {
 	for _, row := range lifecycleRows() {
 		t.Run(row.Name, func(t *testing.T) {
 			onTFLeg(t, row.Leg)
+
+			skipOnHost(t, row.Leg)
 
 			bin := tfBinary(t)
 
@@ -183,19 +229,284 @@ func serveLeg(leg string) servetest.Leg {
 	switch leg {
 	case legAWS:
 		return servetest.LegAWS
+	case legAzure:
+		return servetest.LegAzure
+	case legGCP:
+		return servetest.LegGCP
 	default:
 		return servetest.LegOther
 	}
 }
 
-// legClouds lists the listeners a leg's fixtures call.
-func legClouds(string) []servetest.Cloud {
-	return []servetest.Cloud{servetest.AWS}
+// legClouds lists the listeners a leg's fixtures call. The k8s leg makes its
+// cluster through EKS.
+func legClouds(leg string) []servetest.Cloud {
+	switch leg {
+	case legAzure:
+		return []servetest.Cloud{servetest.Azure}
+	case legGCP:
+		return []servetest.Cloud{servetest.GCP}
+	case legK8s:
+		return []servetest.Cloud{servetest.AWS, servetest.K8s}
+	case legOCI:
+		return []servetest.Cloud{servetest.OCI}
+	default:
+		return []servetest.Cloud{servetest.AWS}
+	}
 }
 
+// azureSubscription is the subscription serve's Azure listener serves by
+// default (--azure-subscription).
+const azureSubscription = "00000000-0000-0000-0000-000000000000"
+
 // legVars returns the variables a leg's provider blocks read.
-func legVars(_ *testing.T, _ string, tg *target) map[string]string {
-	return map[string]string{"endpoint": tg.url[servetest.AWS]}
+func legVars(t *testing.T, leg string, tg *target) map[string]string {
+	t.Helper()
+
+	switch leg {
+	case legAzure:
+		return map[string]string{
+			"metadata_host":   strings.TrimPrefix(tg.url[servetest.Azure], "https://"),
+			"subscription_id": azureSubscription,
+		}
+	case legGCP:
+		return map[string]string{"endpoint": tg.url[servetest.GCP]}
+	case legK8s:
+		return eksClusterVars(t, tg)
+	case legOCI:
+		return ociVars(t)
+	default:
+		return map[string]string{"endpoint": tg.url[servetest.AWS]}
+	}
+}
+
+// legEnv is the environment a leg's providers need after init. azurerm
+// verifies TLS, reads the CA serve's Azure listener uses from SSL_CERT_FILE and
+// reaches data-plane hosts through startAzureProxy. The oracle/oci provider
+// takes its endpoints from CLIENT_HOST_OVERRIDES.
+func legEnv(t *testing.T, leg string, tg *target) map[string]string {
+	t.Helper()
+
+	switch leg {
+	case legAzure:
+		ca := filepath.Join(t.TempDir(), "azure-ca.pem")
+		require.NoError(t, os.WriteFile(ca, []byte(tg.inst.AzureCA), 0o600))
+
+		proxy := startAzureProxy(t, tg.url[servetest.Azure])
+
+		return map[string]string{"SSL_CERT_FILE": ca, "HTTPS_PROXY": proxy, "https_proxy": proxy}
+	case legOCI:
+		return map[string]string{"CLIENT_HOST_OVERRIDES": ociHostOverrides(tg.url[servetest.OCI])}
+	default:
+		return nil
+	}
+}
+
+// startAzureProxy is the HTTPS proxy of the azure leg. azurerm dials some
+// data-plane hosts itself (a new Key Vault's https://<vault>.vault.azure.net/)
+// through the proxy in its environment. This one tunnels every CONNECT to
+// serve's Azure listener, whatever host was asked for, so nothing can reach
+// real Azure; serve routes the request by its Host.
+func startAzureProxy(t *testing.T, azureURL string) string {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	upstream := strings.TrimPrefix(azureURL, "https://")
+
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		conns []net.Conn
+	)
+
+	t.Cleanup(func() {
+		ln.Close()
+
+		mu.Lock()
+		for _, c := range conns {
+			c.Close()
+		}
+		mu.Unlock()
+
+		wg.Wait()
+	})
+
+	wg.Go(func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+
+			wg.Go(func() { tunnel(c, upstream) })
+		}
+	})
+
+	return "http://" + ln.Addr().String()
+}
+
+// tunnel answers one CONNECT and copies bytes both ways until either side
+// closes.
+func tunnel(c net.Conn, upstream string) {
+	defer c.Close()
+
+	br := bufio.NewReader(c)
+
+	req, err := http.ReadRequest(br)
+	if err != nil {
+		return
+	}
+
+	if req.Method != http.MethodConnect {
+		_, _ = io.WriteString(c, "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
+
+		return
+	}
+
+	u, err := net.Dial("tcp", upstream)
+	if err != nil {
+		_, _ = io.WriteString(c, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+
+		return
+	}
+	defer u.Close()
+
+	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
+		return
+	}
+
+	done := make(chan struct{}, 2)
+
+	go func() { _, _ = io.Copy(u, br); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(c, u); done <- struct{}{} }()
+
+	<-done
+}
+
+// skipOnHost skips a leg the host cannot run. Go on macOS verifies TLS with
+// the system keychain and ignores SSL_CERT_FILE, so azurerm cannot trust the
+// Azure listener's certificate there; CI runs the leg on Linux.
+func skipOnHost(t *testing.T, leg string) {
+	t.Helper()
+
+	if leg == legAzure && runtime.GOOS == "darwin" {
+		t.Skip("azurerm ignores SSL_CERT_FILE on macOS: run the azure leg on Linux")
+	}
+}
+
+// eksCluster is the cluster the k8s leg's fixtures run on. The test makes it
+// over the EKS REST API, as a user's own tooling would before Terraform runs.
+const eksCluster = "cloudemu-tf-k8s"
+
+// eksClusterVars creates the k8s leg's EKS cluster and returns the endpoint,
+// CA and token its kubernetes provider block reads. serve does not check the
+// token without --enforce-auth.
+func eksClusterVars(t *testing.T, tg *target) map[string]string {
+	t.Helper()
+
+	ctx := t.Context()
+	hc := tg.inst.HTTPClient()
+	base := tg.url[servetest.AWS] + "/clusters"
+	body := `{"name":"` + eksCluster + `","roleArn":"arn:aws:iam::123456789012:role/eks",` +
+		`"resourcesVpcConfig":{"subnetIds":["subnet-a","subnet-b"]}}`
+
+	_, err := httpJSON(ctx, hc, http.MethodPost, base, body)
+	require.NoError(t, err, "CreateCluster")
+
+	out, err := httpJSON(ctx, hc, http.MethodGet, base+"/"+eksCluster, "")
+	require.NoError(t, err, "DescribeCluster")
+
+	var desc struct {
+		Cluster struct {
+			Endpoint             string `json:"endpoint"`
+			CertificateAuthority struct {
+				Data string `json:"data"`
+			} `json:"certificateAuthority"`
+		} `json:"cluster"`
+	}
+
+	require.NoError(t, json.Unmarshal(out, &desc))
+
+	ca, err := base64.StdEncoding.DecodeString(desc.Cluster.CertificateAuthority.Data)
+	require.NoError(t, err, "certificateAuthority.data")
+
+	return map[string]string{"host": desc.Cluster.Endpoint, "cluster_ca_certificate": string(ca), "token": "cloudemu"}
+}
+
+// httpJSON sends one JSON request and returns the body of a 2xx answer.
+func httpJSON(ctx context.Context, hc *http.Client, method, url, body string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("%s %s: status %d: %s", method, url, resp.StatusCode, out)
+	}
+
+	return out, nil
+}
+
+// ociVars writes the API signing key the oracle/oci provider signs with and
+// returns its path and fingerprint. serve does not check the signature.
+func ociVars(t *testing.T) map[string]string {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, ociKeyBits)
+	require.NoError(t, err)
+
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
+
+	sum := md5.Sum(der) //nolint:gosec // the OCI key fingerprint is defined as MD5
+	hexes := make([]string, len(sum))
+
+	for i, b := range sum {
+		hexes[i] = hex.EncodeToString([]byte{b})
+	}
+
+	path := filepath.Join(t.TempDir(), "oci_api_key.pem")
+	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	require.NoError(t, os.WriteFile(path, pemKey, 0o600))
+
+	return map[string]string{"private_key_path": path, "fingerprint": strings.Join(hexes, ":")}
+}
+
+const ociKeyBits = 2048
+
+// ociClients are the oracle/oci SDK clients the oci leg's fixtures use.
+func ociClients() []string {
+	return []string{"oci_core.VirtualNetworkClient", "oci_identity.IdentityClient"}
+}
+
+// ociHostOverrides points every client the fixtures use at serve, in the
+// provider's <package>.<client>=<url>;... format.
+func ociHostOverrides(url string) string {
+	out := make([]string, 0, len(ociClients()))
+	for _, c := range ociClients() {
+		out = append(out, c+"="+url)
+	}
+
+	return strings.Join(out, ";")
 }
 
 // Values of the tag_value variable every fixture reads: apply uses v1, the
@@ -212,6 +523,7 @@ type workdir struct {
 	tg   *target
 	tf   *tfexec.Terraform
 	vars map[string]string
+	env  map[string]string // added to the environment after init
 	tag  string
 	// resources are the managed resources, recorded before destroy for
 	// import-missing.
@@ -221,7 +533,7 @@ type workdir struct {
 func newWorkdir(t *testing.T, bin string, row lifecycleRow, tg *target) *workdir {
 	t.Helper()
 
-	w := &workdir{bin: bin, row: row, tg: tg, vars: legVars(t, row.Leg, tg), tag: tagBefore}
+	w := &workdir{bin: bin, row: row, tg: tg, vars: legVars(t, row.Leg, tg), env: legEnv(t, row.Leg, tg), tag: tagBefore}
 	w.tf = w.newTerraform(t, copyFixture(t, row.fixture()))
 
 	return w
@@ -276,7 +588,10 @@ func (w *workdir) init(ctx context.Context, t *testing.T, tf *tfexec.Terraform) 
 		return err
 	}
 
-	return tf.SetEnv(tofuEnv(t, true))
+	env := tofuEnv(t, true)
+	maps.Copy(env, w.env)
+
+	return tf.SetEnv(env)
 }
 
 // opts are the -var options of every apply, plan, import and destroy.
@@ -499,10 +814,33 @@ func (w *workdir) reimport(ctx context.Context) error {
 // ImportStateVerifyIgnore lists.
 func importIgnore() map[string][]string {
 	return map[string][]string{
-		"aws_ecr_repository":        {"force_delete"},
-		"aws_kms_key":               {"bypass_policy_lockout_safety_check", "deletion_window_in_days"},
-		"aws_secretsmanager_secret": {"force_overwrite_replica_secret", "recovery_window_in_days"},
+		"aws_ecr_repository":               {"force_delete"},
+		"aws_kms_key":                      {"bypass_policy_lockout_safety_check", "deletion_window_in_days"},
+		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
+		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
+		"google_sql_database_instance":     {"deletion_protection"},
+		"google_storage_bucket":            {"force_destroy"},
+		"kubernetes_deployment_v1":         {"wait_for_rollout"},
+		"oci_identity_compartment":         {"enable_delete"},
 	}
+}
+
+// importIgnored reports an argument of typ that importIgnore lists, or a
+// value inside one. The google provider imports no labels on any resource:
+// since v5 they are non-authoritative, and only effective_labels is read.
+func importIgnored(typ, attr string) bool {
+	ignored := importIgnore()[typ]
+	if strings.HasPrefix(typ, "google_") {
+		ignored = append(ignored, "labels", "terraform_labels")
+	}
+
+	for _, a := range ignored {
+		if attr == a || strings.HasPrefix(attr, a+".") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // planAfterImport wants an empty plan, except in-place updates of arguments
@@ -558,7 +896,7 @@ func (w *workdir) onlyWriteOnlyChanges(ctx context.Context, planFile, out string
 		}
 
 		for _, attr := range changedAttrs(rc.Change.Before, rc.Change.After, rc.Change.AfterUnknown) {
-			if !slices.Contains(importIgnore()[rc.Type], attr) {
+			if !importIgnored(rc.Type, attr) {
 				drift = append(drift, rc.Address+"."+attr)
 			}
 		}
@@ -571,31 +909,75 @@ func (w *workdir) onlyWriteOnlyChanges(ctx context.Context, planFile, out string
 	return nil
 }
 
-// changedAttrs lists the top-level attributes whose planned value differs.
-// An attribute the update only recomputes (unknown after) is not a change of
-// its own.
+// changedAttrs lists the attributes whose planned value differs, as dotted
+// paths (service_principal.0.client_secret). A value the update only
+// recomputes (unknown after) is not a change of its own.
 func changedAttrs(before, after, afterUnknown any) []string {
-	b, _ := before.(map[string]any)
-	a, _ := after.(map[string]any)
-	u, _ := afterUnknown.(map[string]any)
-
 	var out []string
 
-	for k, v := range a {
-		if !reflect.DeepEqual(b[k], v) {
-			out = append(out, k)
-		}
-	}
-
-	for k := range b {
-		if _, ok := a[k]; !ok && u[k] != true {
-			out = append(out, k)
-		}
-	}
-
+	diffPaths("", before, after, afterUnknown, &out)
 	slices.Sort(out)
 
 	return out
+}
+
+func diffPaths(path string, before, after, unknown any, out *[]string) {
+	if unknown == true {
+		return
+	}
+
+	join := func(k string) string {
+		if path == "" {
+			return k
+		}
+
+		return path + "." + k
+	}
+
+	switch b := before.(type) {
+	case map[string]any:
+		if a, ok := after.(map[string]any); ok {
+			u, _ := unknown.(map[string]any)
+
+			for k := range mergedKeys(b, a) {
+				diffPaths(join(k), b[k], a[k], u[k], out)
+			}
+
+			return
+		}
+	case []any:
+		if a, ok := after.([]any); ok && len(a) == len(b) {
+			u, _ := unknown.([]any)
+
+			for i := range b {
+				var ui any
+				if i < len(u) {
+					ui = u[i]
+				}
+
+				diffPaths(join(strconv.Itoa(i)), b[i], a[i], ui, out)
+			}
+
+			return
+		}
+	}
+
+	if !reflect.DeepEqual(before, after) {
+		*out = append(*out, path)
+	}
+}
+
+func mergedKeys(a, b map[string]any) map[string]bool {
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+
+	for k := range b {
+		keys[k] = true
+	}
+
+	return keys
 }
 
 func (w *workdir) importOpts() []tfexec.ImportOption {

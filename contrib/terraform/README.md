@@ -69,10 +69,15 @@ ARN it tags by) get an empty account. Keep the `sts` endpoint set.
 ```bash
 cd contrib/terraform
 go test -count=1 ./...                         # every leg; needs `tofu` (preferred) or `terraform`
-CLOUDEMU_TF_LEG=aws go test -count=1 ./...     # one cloud's fixtures
+CLOUDEMU_TF_LEG=aws go test -count=1 ./...     # one leg: aws, azure, gcp, k8s or oci
 CLOUDEMU_BIN=/path/to/cloudemu go test ./...   # serve rows on a binary you built
 CLOUDEMU_IMAGE=cloudemu:local go test ./...    # serve rows on the Docker image
 ```
+
+The azure leg needs Linux: azurerm trusts the Azure listener's certificate
+through `SSL_CERT_FILE`, which Go ignores on macOS, so the leg skips there. On
+a Mac, run the test binary in a Linux container (for example
+`GOOS=linux go test -c` and the `ghcr.io/opentofu/opentofu` image).
 
 The test prefers OpenTofu (MPL-2.0) and falls back to Terraform; the HCL is
 identical on both. It skips when neither binary is installed, and fails
