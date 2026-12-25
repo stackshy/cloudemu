@@ -781,8 +781,8 @@ jobs:
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   # Aggregating gate over the Terraform legs, fail-closed like the Test gate:
-  # a skip passes only on a genuine docs-only classifier result. After this PR
-  # merges, the owner marks "Contrib (terraform)" as a required check.
+  # a skip passes only on a genuine docs-only classifier result. The ruleset
+  # requires "Contrib (terraform)" (owner decision 22): keep the name.
   contrib-terraform:
     name: Contrib (terraform)
     runs-on: ubuntu-latest
@@ -889,36 +889,49 @@ jobs:
 
   # Aggregating gate: keeps the required-check name "Test" stable after
   # sharding. Branch protection should require "Test", not the per-shard
-  # "Test (n/m)" names. The gate fails closed: skipped shards pass only on a
-  # docs-only change (the classifier succeeded and said root=='false'). A
-  # failed or cancelled classifier, or shards skipped while root=='true', turn
-  # it red, so "Test" never goes green with zero tests run.
+  # "Test (n/m)" names. The ruleset requires only Test, Real-user (Docker),
+  # Contrib (terraform), Lint and Format (owner decision 22), so this gate also
+  # reports on Build, Race, Tidy, Generate, Compat matrix, Structure and
+  # Ratchets: a red one turns "Test" red. The gate fails closed: a skipped job
+  # passes only on a docs-only change (the classifier succeeded and said
+  # root=='false'). A failed or cancelled classifier, or a job skipped while
+  # root=='true', turn it red, so "Test" never goes green with a check not run.
   # TestGuardGatesFailClosed runs this gate and the other two for every
   # combination of results.
   test-gate:
     name: Test
     runs-on: ubuntu-latest
-    needs: [changes, test]
+    needs: [changes, test, build-vet, race, tidy, generate, compat, structure, ratchets]
     # !cancelled() instead of always(): a run superseded by a newer push
     # (cancel-in-progress) skips the gate instead of reporting a red Test.
     if: ${{ !cancelled() }}
     steps:
-      - name: shards result
+      - name: jobs result
         run: |
           changes_result="${{ needs.changes.result }}"
-          changes_code="${{ needs.changes.outputs.root }}"
-          test_result="${{ needs.test.result }}"
-          echo "changes.result=$changes_result changes.code=$changes_code test.result=$test_result"
-          if [ "$test_result" = "success" ]; then
-            echo "all Test shards passed"
-            exit 0
+          changes_root="${{ needs.changes.outputs.root }}"
+          echo "changes.result=$changes_result changes.root=$changes_root"
+          failed=""
+          # passed <job> <result>: success, or skipped on a docs-only change.
+          passed() {
+            echo "$1.result=$2"
+            [ "$2" = success ] && return 0
+            [ "$2" = skipped ] && [ "$changes_result" = success ] && [ "$changes_root" = false ] && return 0
+            failed="$failed $1"
+          }
+          passed test "${{ needs.test.result }}"
+          passed build-vet "${{ needs.build-vet.result }}"
+          passed race "${{ needs.race.result }}"
+          passed tidy "${{ needs.tidy.result }}"
+          passed generate "${{ needs.generate.result }}"
+          passed compat "${{ needs.compat.result }}"
+          passed structure "${{ needs.structure.result }}"
+          passed ratchets "${{ needs.ratchets.result }}"
+          if [ -n "$failed" ]; then
+            echo "Test gate FAILED:$failed did not pass (a job failed, the classifier failed, or a job was skipped unexpectedly)"
+            exit 1
           fi
-          if [ "$test_result" = "skipped" ] && [ "$changes_result" = "success" ] && [ "$changes_code" = "false" ]; then
-            echo "docs-only PR — Test shards legitimately skipped"
-            exit 0
-          fi
-          echo "Test gate FAILED: shards did not pass (shard failure, classifier failure, or an unexpected skip)"
-          exit 1
+          echo "every Test shard and check passed, or was skipped on a docs-only change"
 
   # Real-user tests (cmd/cloudemu and the harness self-tests in
   # internal/servetest) against the binary and then the Docker image, one leg
@@ -1099,8 +1112,8 @@ jobs:
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   # Aggregating gate over the legs, fail-closed like the Test gate: a skip
-  # passes only on a genuine docs-only classifier result. After this PR
-  # merges, the owner marks "Real-user (Docker)" as a required check.
+  # passes only on a genuine docs-only classifier result. The ruleset
+  # requires "Real-user (Docker)" (owner decision 22): keep the name.
   realuser-gate:
     name: Real-user (Docker)
     runs-on: ubuntu-latest
