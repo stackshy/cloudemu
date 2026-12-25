@@ -33,6 +33,10 @@ func isoTime(t time.Time) string {
 
 // createInput reads a CreateStack form into the service input.
 func createInput(form url.Values) cfn.CreateStackInput {
+	// The SDKs send a whole number; anything else leaves the stack without a
+	// timeout.
+	timeout, _ := strconv.Atoi(form.Get("TimeoutInMinutes"))
+
 	return cfn.CreateStackInput{
 		StackName:    form.Get("StackName"),
 		TemplateBody: form.Get("TemplateBody"),
@@ -51,6 +55,7 @@ func createInput(form url.Values) cfn.CreateStackInput {
 		StackPolicyBody:    form.Get("StackPolicyBody"),
 		StackPolicyURL:     form.Get("StackPolicyURL"),
 		ClientRequestToken: form.Get("ClientRequestToken"),
+		TimeoutInMinutes:   timeout,
 	}
 }
 
@@ -208,6 +213,7 @@ type stackXML struct {
 	EnableTerminationProtection bool   `xml:"EnableTerminationProtection"`
 	RetainExceptOnCreate        bool   `xml:"RetainExceptOnCreate"`
 	DeletionMode                string `xml:"DeletionMode,omitempty"`
+	TimeoutInMinutes            int    `xml:"TimeoutInMinutes,omitempty"`
 }
 
 type describeStacksResponse struct {
@@ -361,6 +367,7 @@ func toStackXML(s *cfn.Stack) stackXML {
 		Capabilities: s.Capabilities, NotificationARNs: s.NotificationARNs, ChangeSetID: s.ChangeSetID,
 		DeletionTime: isoTime(s.DeletionTime), EnableTerminationProtection: s.EnableTerminationProtection,
 		RetainExceptOnCreate: s.RetainExceptOnCreate, DeletionMode: s.DeletionMode,
+		TimeoutInMinutes: s.TimeoutInMinutes,
 	}
 
 	for _, p := range s.Parameters {

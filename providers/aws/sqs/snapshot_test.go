@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -50,6 +52,30 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	requireNoError(t, err)
 	if len(msgs) != 3 {
 		t.Fatalf("restored queue returned %d messages, want 3", len(msgs))
+	}
+}
+
+// TestSnapshotKeepsLastAccessed checks a queue nobody used since its creation
+// snapshots the same time before and after a restore when the clock is not in
+// UTC.
+func TestSnapshotKeepsLastAccessed(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.FixedZone("IST", 19800)))
+	src := New(config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1")))
+
+	createStdQueue(src, "idle")
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	dst, _ := newTestMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 }
 

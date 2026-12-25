@@ -91,6 +91,7 @@ func (m *Mock) CreateStack(ctx context.Context, in *cfn.CreateStackInput) (*cfn.
 			DisableRollback:             onFailure == cfn.OnStackFailureDoNothing,
 			EnableTerminationProtection: in.EnableTerminationProtection,
 			RetainExceptOnCreate:        in.RetainExceptOnCreate,
+			TimeoutInMinutes:            in.TimeoutInMinutes,
 		},
 	}
 

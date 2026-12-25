@@ -133,6 +133,9 @@ type Stack struct {
 	RetainExceptOnCreate bool
 	// DeletionMode is the mode of the last DeleteStack call.
 	DeletionMode string
+	// TimeoutInMinutes is the create timeout the stack was made with. It is 0
+	// when none was set.
+	TimeoutInMinutes int
 }
 
 // StackSummary is the condensed stack view ListStacks returns.
@@ -173,6 +176,8 @@ type CreateStackInput struct {
 	// ClientRequestToken identifies the request, so a retry is not taken
 	// for a second create.
 	ClientRequestToken string
+	// TimeoutInMinutes is the create timeout. It is 0 when none is set.
+	TimeoutInMinutes int
 }
 
 // DeleteStackInput is the request to delete a stack.

@@ -113,7 +113,7 @@ type queueRuntime struct {
 
 // newQueueRuntime returns the runtime state of a queue last used at now.
 func newQueueRuntime(now time.Time) *memstore.Cell[queueRuntime] {
-	return memstore.NewCell(queueRuntime{deduplicationIndex: map[string]time.Time{}, lastAccessed: now})
+	return memstore.NewCell(queueRuntime{deduplicationIndex: map[string]time.Time{}, lastAccessed: now.UTC()})
 }
 
 // ownMessages gives r a private message slice, so the caller may reorder or
