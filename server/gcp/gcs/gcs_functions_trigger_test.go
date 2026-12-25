@@ -464,3 +464,107 @@ func TestGCSStorageTriggerRecursionBounded(t *testing.T) {
 			got, recursionguard.MaxDepth)
 	}
 }
+
+func (e *fnTriggerEnv) createGen1StorageFunction(t *testing.T, name, bucket, eventType string) {
+	t.Helper()
+
+	body := `{"name":"` + fnTriggerParent() + `/functions/` + name + `","runtime":"python312",` +
+		`"entryPoint":"h","eventTrigger":{"eventType":"` + eventType + `","resource":"projects/_/buckets/` + bucket + `"}}`
+
+	resp, err := e.ts.Client().Post(e.ts.URL+"/v1/"+fnTriggerParent()+"/functions", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("create gen1 function %s: %v", name, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("create gen1 function %s = %d: %s", name, resp.StatusCode, b)
+	}
+}
+
+func TestGen1StorageTriggerFiresOnUpload(t *testing.T) {
+	e := newFnTriggerEnv(t)
+
+	const (
+		bucket      = "b-gen1"
+		otherBucket = "b-gen1-other"
+	)
+
+	b := e.createBucket(t, bucket)
+	e.createBucket(t, otherBucket)
+
+	e.createGen1StorageFunction(t, "on-gen1-finalize", bucket, "google.storage.object.finalize")
+	e.createGen1StorageFunction(t, "on-gen1-legacy", bucket, "providers/cloud.storage/eventTypes/object.change")
+	e.createGen1StorageFunction(t, "on-gen1-other", otherBucket, "google.storage.object.finalize")
+
+	var (
+		mu       sync.Mutex
+		gotFinal [][]byte
+		gotLeg   [][]byte
+		gotOther int
+	)
+
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-finalize", func(_ context.Context, payload []byte) ([]byte, error) {
+		mu.Lock()
+		gotFinal = append(gotFinal, append([]byte(nil), payload...))
+		mu.Unlock()
+
+		return nil, nil
+	})
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-legacy", func(_ context.Context, payload []byte) ([]byte, error) {
+		mu.Lock()
+		gotLeg = append(gotLeg, append([]byte(nil), payload...))
+		mu.Unlock()
+
+		return nil, nil
+	})
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-other", func(_ context.Context, _ []byte) ([]byte, error) {
+		mu.Lock()
+		gotOther++
+		mu.Unlock()
+
+		return nil, nil
+	})
+
+	uploadTriggerObject(t, b, "new.txt", "text/plain", "hi")
+
+	nFinal := waitForCount(2*time.Second, 1, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return len(gotFinal)
+	})
+	if nFinal != 1 {
+		t.Fatalf("gen1 finalize trigger invoked %d times, want 1", nFinal)
+	}
+
+	nLeg := waitForCount(2*time.Second, 1, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return len(gotLeg)
+	})
+	if nLeg != 1 {
+		t.Fatalf("gen1 legacy object.change trigger invoked %d times, want 1", nLeg)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if gotOther != 0 {
+		t.Fatalf("other-bucket gen1 trigger invoked %d times, want 0", gotOther)
+	}
+
+	var obj struct {
+		Bucket string `json:"bucket"`
+		Name   string `json:"name"`
+	}
+	if err := json.Unmarshal(gotFinal[0], &obj); err != nil {
+		t.Fatalf("unmarshal payload %q: %v", gotFinal[0], err)
+	}
+
+	if obj.Bucket != bucket || obj.Name != "new.txt" {
+		t.Fatalf("payload object = %+v, want bucket=%q name=%q", obj, bucket, "new.txt")
+	}
+}
