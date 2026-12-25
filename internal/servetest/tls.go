@@ -148,8 +148,9 @@ func selfSignedCert(hosts []string) (certPEM, keyPEM []byte, err error) {
 }
 
 // presentedCA returns, as PEM, the last certificate of the chain the TLS
-// listener at rawURL presents: the issuer a client then trusts. The handshake
-// only reads the chain; callers verify every later connection against it.
+// listener at rawURL presents: the issuer a client then trusts. Verification
+// stays on: an untrusted chain fails the handshake, and the chain is read from
+// that error. Callers verify every later connection against the result.
 func presentedCA(ctx context.Context, rawURL string) ([]byte, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -159,21 +160,31 @@ func presentedCA(ctx context.Context, rawURL string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, presentedCATimeout)
 	defer cancel()
 
-	d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}} //nolint:gosec // reads the chain only
+	d := tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}}
+
+	var (
+		certs   []*x509.Certificate
+		untrust *tls.CertificateVerificationError
+	)
 
 	conn, err := d.DialContext(ctx, "tcp", u.Host)
-	if err != nil {
+
+	switch {
+	case errors.As(err, &untrust):
+		certs = untrust.UnverifiedCertificates
+	case err != nil:
 		return nil, fmt.Errorf("read presented certificate: %w", err)
+	default:
+		defer conn.Close()
+
+		tlsConn, ok := conn.(*tls.Conn)
+		if !ok {
+			return nil, ErrNoCertificate
+		}
+
+		certs = tlsConn.ConnectionState().PeerCertificates
 	}
 
-	defer conn.Close()
-
-	tlsConn, ok := conn.(*tls.Conn)
-	if !ok {
-		return nil, ErrNoCertificate
-	}
-
-	certs := tlsConn.ConnectionState().PeerCertificates
 	if len(certs) == 0 {
 		return nil, ErrNoCertificate
 	}
