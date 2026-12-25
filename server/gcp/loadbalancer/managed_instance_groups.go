@@ -52,6 +52,19 @@ func (h *Handler) getManagedInstanceGroup(
 	return igm, true
 }
 
+// InstanceGroupUser returns the name of a backend service whose backends include
+// the zonal or regional instance group, or "" when none does.
+func (h *Handler) InstanceGroupUser(ctx context.Context, project, scope, scopeName, name string) string {
+	collection := resourceInstanceGroups
+	if scope == gcprest.ScopeRegions {
+		collection = resourceRegionInstanceGroups
+	}
+
+	return h.backendServiceRefGroup(projectctx.WithProject(ctx, project), gcprest.ResourcePath{
+		Project: project, Scope: scope, ScopeName: scopeName, ResourceType: collection, ResourceName: name,
+	})
+}
+
 func (h *Handler) managedInstanceGroupExists(ctx context.Context, collection, scopeName, name string) bool {
 	_, found := h.getManagedInstanceGroup(ctx, "", collection, scopeName, name)
 

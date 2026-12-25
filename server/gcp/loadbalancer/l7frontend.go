@@ -141,6 +141,8 @@ func (h *Handler) listInstanceGroupInstances(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
+		// A managed group is sized by its targetSize but the emulator creates no
+		// VMs for it, so it exists with no instances to list.
 		if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); !managed {
 			gcprest.WriteCErr(w, err)
 			return

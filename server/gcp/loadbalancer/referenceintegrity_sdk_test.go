@@ -860,7 +860,31 @@ func TestSDKGCPManagedInstanceGroupBackingInstanceGroup(t *testing.T) {
 		t.Fatalf("regional GET %s = %d body=%s", regIGPath, st, b)
 	}
 
-	// Deleting the zonal MIG removes its backing instanceGroup.
+	bsPath := "/compute/v1/projects/" + testProject + "/global/backendServices"
+	postJSON(t, ts, bsPath, `{"name":"r-mig-bs","protocol":"HTTP","backends":[{"group":"`+ts.URL+regIGPath+`"}]}`)
+
+	// A MIG whose group belongs to a backend service cannot be deleted.
+	for mig, user := range map[string]string{
+		"zones/" + testZone + "/instanceGroupManagers/z-mig": "mig-bs",
+		"regions/" + region + "/instanceGroupManagers/r-mig": "r-mig-bs",
+	} {
+		migURL := ts.URL + "/compute/v1/projects/" + testProject + "/" + mig
+
+		st, b := doJSON(t, ts, http.MethodDelete, migURL, "")
+		if st != http.StatusBadRequest || !strings.Contains(b, "resourceInUseByAnotherResource") || !strings.Contains(b, "'"+user+"'") {
+			t.Fatalf("delete in-use MIG %s = %d body=%s, want 400 naming %s", mig, st, b, user)
+		}
+
+		if st, b := doJSON(t, ts, http.MethodGet, migURL, ""); st != http.StatusOK {
+			t.Fatalf("GET %s after refused delete = %d body=%s", mig, st, b)
+		}
+	}
+
+	if st, b := doJSON(t, ts, http.MethodDelete, ts.URL+bsPath+"/mig-bs", ""); st != http.StatusOK {
+		t.Fatalf("delete backend service = %d body=%s", st, b)
+	}
+
+	// Deleting the unused zonal MIG removes its backing instanceGroup.
 	if st, b := doJSON(t, ts, http.MethodDelete, ts.URL+"/compute/v1/projects/"+testProject+"/zones/"+testZone+"/instanceGroupManagers/z-mig", ""); st != http.StatusOK {
 		t.Fatalf("delete MIG = %d body=%s", st, b)
 	}

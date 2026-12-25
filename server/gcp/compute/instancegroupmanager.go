@@ -580,6 +580,17 @@ func (h *Handler) deleteMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
+	// Deleting the manager deletes its instance group, which must not belong to
+	// a backend service.
+	if h.groupUsers != nil {
+		if user := h.groupUsers.InstanceGroupUser(r.Context(), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceName); user != "" {
+			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
+				"The instance_group_manager resource '"+rp.ResourceName+"' is already being used by '"+user+"'")
+
+			return
+		}
+	}
+
 	if err := backend.DeleteInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
