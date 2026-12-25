@@ -646,6 +646,30 @@ func (a *App) k8sHandler(k8s *kubernetes.APIServer, verifiers *kubeserver.Verifi
 	return kubeserver.NewGate(k8s, a.adminToken, verifiers).Server()
 }
 
+// k8sOnCloudPort sends the /k8s/ requests a cloud port receives to the
+// Kubernetes authenticate stage under EnforceAuth, so a cluster takes the same
+// credentials on every port. Left to the cloud's own gate, any credential of
+// that cloud would reach every cluster. k8s is nil when the data plane is off.
+func (a *App) k8sOnCloudPort(cloud http.Handler, k8s *kubernetes.APIServer, verifiers *kubeserver.Verifiers) http.Handler {
+	if !a.cfg.EnforceAuth || k8s == nil {
+		return cloud
+	}
+
+	gated := kubeserver.NewGate(k8s, a.adminToken, verifiers).Server()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, k8sPathPrefix) {
+			gated.ServeHTTP(w, r)
+			return
+		}
+
+		cloud.ServeHTTP(w, r)
+	})
+}
+
+// k8sPathPrefix roots the Kubernetes data plane on every port: /k8s/<uid>/...
+const k8sPathPrefix = "/k8s/"
+
 // buildProvider constructs one provider and its hooks. It shares the single new
 // Kubernetes data-plane k8s across every provider in a rebuild, and the
 // clouds that issue Kubernetes tokens register their verifier in k8sVerifiers.
@@ -656,7 +680,8 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		base := mux.GetOrCreate("") // the default-region provider seeds seed/topology targets
 
 		return builtProvider{
-			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(mux, providerAWS, a.cfg.LogRequests)), providerAWS)),
+			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS,
+				a.cfg.LogRequests)), providerAWS)),
 			target: seed.Target{
 				Storage: base.S3, Database: base.DynamoDB, Secrets: base.SecretsManager, Compute: base.EC2, IAM: base.IAM,
 			},
@@ -673,7 +698,8 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		cloud.GKE.SetK8sAPI(k8s)
 
 		return builtProvider{
-			handler:   a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(gcpserver.New(d), providerGCP, a.cfg.LogRequests)), providerGCP)),
+			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP,
+				a.cfg.LogRequests)), providerGCP)),
 			target:    seed.Target{Storage: cloud.GCS, Database: cloud.Firestore, Secrets: cloud.SecretManager, Compute: cloud.GCE},
 			snap:      cloud.SnapshotServices(),
 			discovery: cloud.ResourceDiscovery,
@@ -697,7 +723,8 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		cloud.ARO.SetK8sAPI(k8s)
 
 		return builtProvider{
-			handler:   a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(azureserver.New(d), providerAzure, a.cfg.LogRequests)), providerAzure)),
+			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure,
+				a.cfg.LogRequests)), providerAzure)),
 			target:    seed.Target{Storage: cloud.BlobStorage, Database: cloud.CosmosDB, Secrets: cloud.KeyVault, Compute: cloud.VirtualMachines},
 			snap:      cloud.SnapshotServices(),
 			discovery: cloud.ResourceDiscovery,
@@ -713,7 +740,8 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		// OCI has no managed-Kubernetes service, so no SetK8sAPI here. Its
 		// provider is closed like the others, which stops any background work.
 		return builtProvider{
-			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(ociserver.New(d), providerOCI, a.cfg.LogRequests)), providerOCI)),
+			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI,
+				a.cfg.LogRequests)), providerOCI)),
 			target: seed.Target{
 				Storage: cloud.ObjectStorage, Database: cloud.NoSQL,
 				Secrets: cloud.Vault, Compute: cloud.Compute,

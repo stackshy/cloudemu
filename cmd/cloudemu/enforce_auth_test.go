@@ -104,6 +104,11 @@ func TestServeEnforceAuth(t *testing.T) {
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  k8sKubectlToken,
 		},
+		{
+			Name: "k8s/auth/cloud-port",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  k8sCloudPortNeedsClusterToken,
+		},
 	})
 }
 
@@ -1376,6 +1381,74 @@ func k8sKubeconfigToken(t *testing.T, inst *servetest.Instance) error {
 		}
 
 		if err := resp.want(c.name, c.want); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// k8sCloudPortNeedsClusterToken: a cluster's API is also mounted under /k8s
+// on the cloud ports, and there it takes the same credentials as on the
+// Kubernetes listener. An ARM token the Azure gate accepts reaches no
+// cluster object, an anonymous request gets AKS's 403, and the cluster's
+// kubeconfig token works.
+func k8sCloudPortNeedsClusterToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	c, err := aksCluster(ctx, inst, "rg-d2", "aks-port")
+	if err != nil {
+		return err
+	}
+
+	u, err := url.Parse(c.endpoint)
+	if err != nil {
+		return err
+	}
+
+	onAzure := inst.URL[servetest.Azure] + u.Path
+	configMaps := "/api/v1/namespaces/default/configmaps"
+	cm := func(name string) string {
+		return `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"` + name + `"}}`
+	}
+	withToken := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + c.token}
+
+	cases := []struct {
+		name, method, url, body string
+		header                  map[string]string
+		want                    int
+	}{
+		{"create a ConfigMap on the Azure port with an ARM token", http.MethodPost, onAzure + configMaps, cm("arm-token"),
+			armHeaders(), http.StatusUnauthorized},
+		{"list namespaces on the Azure port without credentials", http.MethodGet, onAzure + "/api/v1/namespaces", "",
+			nil, http.StatusForbidden},
+		{"create a ConfigMap on the Azure port with the cluster token", http.MethodPost, onAzure + configMaps, cm("cluster-token"),
+			withToken, http.StatusCreated},
+	}
+
+	for _, tc := range cases {
+		resp, err := rawCall(ctx, inst, tc.method, tc.url, tc.body, tc.header)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want(tc.name, tc.want); err != nil {
+			return err
+		}
+	}
+
+	hc, err := k8sHTTPClient(c.endpoint, c.ca, c.token)
+	if err != nil {
+		return err
+	}
+
+	for name, want := range map[string]int{"cluster-token": http.StatusOK, "arm-token": http.StatusNotFound} {
+		resp, err := k8sCall(ctx, hc, http.MethodGet, c.endpoint+configMaps+"/"+name, "")
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("read ConfigMap "+name+" on the Kubernetes listener", want); err != nil {
 			return err
 		}
 	}
