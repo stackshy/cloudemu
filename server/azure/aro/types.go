@@ -71,7 +71,7 @@ func toARMCluster(c *aro.OpenShiftCluster) armOpenShiftCluster {
 			ProvisioningState: c.ProvisioningState,
 			ClusterProfile:    &armClusterProfile{Version: c.Version},
 			ConsoleProfile:    &armConsoleProfile{URL: c.ConsoleURL},
-			APIServerProfile:  &armAPIServerProfile{URL: c.APIServerURL, Visibility: "Public"},
+			APIServerProfile:  &armAPIServerProfile{URL: c.APIServerURL, Visibility: c.APIServerVisibility},
 		},
 	}
 }

@@ -26,9 +26,7 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 		Location:      body.Location,
 		Tags:          fromPtrTags(body.Tags),
 	}
-	if body.Properties != nil && body.Properties.ClusterProfile != nil {
-		in.Version = body.Properties.ClusterProfile.Version
-	}
+	in.Version, in.APIServerVisibility = sentProfile(body.Properties)
 
 	_, getErr := h.be.GetCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	existed := getErr == nil
@@ -50,6 +48,24 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 	azurearm.WriteJSON(w, status, toARMCluster(cluster))
 }
 
+// sentProfile returns the OpenShift version and API server visibility a request
+// body names, empty when absent.
+func sentProfile(p *armOSProperties) (version, visibility string) {
+	if p == nil {
+		return "", ""
+	}
+
+	if p.ClusterProfile != nil {
+		version = p.ClusterProfile.Version
+	}
+
+	if p.APIServerProfile != nil {
+		visibility = p.APIServerProfile.Visibility
+	}
+
+	return version, visibility
+}
+
 func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body armOpenShiftCluster
 	if !azurearm.DecodeJSON(w, r, &body) {
@@ -57,9 +73,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	upd := aro.ClusterUpdate{Tags: fromPtrTags(body.Tags)}
-	if body.Properties != nil && body.Properties.ClusterProfile != nil {
-		upd.Version = body.Properties.ClusterProfile.Version
-	}
+	upd.Version, upd.APIServerVisibility = sentProfile(body.Properties)
 
 	cluster, err := h.be.UpdateCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, upd)
 	if err != nil {

@@ -8,6 +8,7 @@
 package aro
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -34,6 +35,10 @@ const (
 
 	// aroAppsDomain is the synthetic ingress domain ARO console/API URLs hang off.
 	aroAppsDomain = "aroapp.io"
+
+	// defaultVisibility is the API server visibility of a cluster created
+	// without one.
+	defaultVisibility = "Public"
 )
 
 // OpenShiftCluster is a stored ARO cluster.
@@ -47,8 +52,10 @@ type OpenShiftCluster struct {
 	Version           string
 	ConsoleURL        string
 	APIServerURL      string
-	Tags              map[string]string
-	CreatedAt         time.Time
+	// APIServerVisibility is Public or Private, set at creation.
+	APIServerVisibility string
+	Tags                map[string]string
+	CreatedAt           time.Time
 }
 
 // ClusterInput is the create/update payload the server handler decodes from ARM.
@@ -58,18 +65,25 @@ type ClusterInput struct {
 	Name          string
 	Location      string
 	Version       string
-	Tags          map[string]string
+	// APIServerVisibility is Public or Private; empty means Public on create
+	// and the stored value on update.
+	APIServerVisibility string
+	Tags                map[string]string
 }
 
-// ClusterUpdate is the PATCH payload: a nil Tags map and an empty Version leave
+// ClusterUpdate is the PATCH payload: a nil Tags map and an empty string leave
 // that field unchanged.
 type ClusterUpdate struct {
-	Tags    map[string]string
-	Version string
+	Tags                map[string]string
+	Version             string
+	APIServerVisibility string
 }
 
-// versionProperty is the ARM path of the cluster's OpenShift version.
-const versionProperty = "properties.clusterProfile.version"
+// The ARM paths of the cluster properties an update cannot change.
+const (
+	versionProperty    = "properties.clusterProfile.version"
+	visibilityProperty = "properties.apiserverProfile.visibility"
+)
 
 // PropertyChangeError reports an attempt to change a property that ARM does not
 // let a PUT or PATCH change. The ARM handler answers it with 400
@@ -171,26 +185,21 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	key := clusterKey(input.Subscription, input.ResourceGroup, input.Name)
 	existing, found := m.clusters.Get(key)
 
-	// Re-PUT semantics: what the request omits keeps its stored value. Neither
-	// the location nor the OpenShift version can change through ARM: the ARO RP
-	// update policy rejects both with PropertyChangeNotAllowed, and upgrades
-	// happen inside the cluster (ClusterVersion spec.desiredUpdate).
-	version, location := input.Version, input.Location
+	version := cmp.Or(input.Version, defaultOCPVersion)
+	visibility := cmp.Or(input.APIServerVisibility, defaultVisibility)
+	location := input.Location
 
+	// Re-PUT semantics: what the request omits keeps its stored value.
 	if found {
 		if location != "" && !strings.EqualFold(location, existing.Location) {
 			return nil, &PropertyChangeError{Property: "location"}
 		}
 
-		if version != "" && version != existing.Version {
-			return nil, &PropertyChangeError{Property: versionProperty}
+		if err := immutableChange(&existing, input.Version, input.APIServerVisibility); err != nil {
+			return nil, err
 		}
 
-		version, location = existing.Version, existing.Location
-	}
-
-	if version == "" {
-		version = defaultOCPVersion
+		version, visibility, location = existing.Version, existing.APIServerVisibility, existing.Location
 	}
 
 	m.syncDataPlaneLocked(key, location, version)
@@ -202,17 +211,18 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	}
 
 	cluster := OpenShiftCluster{
-		ID:                ClusterResourceID(sub, rg, name),
-		Name:              name,
-		ResourceGroup:     rg,
-		Subscription:      sub,
-		Location:          location,
-		ProvisioningState: "Succeeded",
-		Version:           version,
-		ConsoleURL:        fmt.Sprintf("https://console-openshift-console.apps.%s.%s/", name, aroAppsDomain),
-		APIServerURL:      m.apiServerURL(key, name),
-		Tags:              copyTags(input.Tags),
-		CreatedAt:         created,
+		ID:                  ClusterResourceID(sub, rg, name),
+		Name:                name,
+		ResourceGroup:       rg,
+		Subscription:        sub,
+		Location:            location,
+		ProvisioningState:   "Succeeded",
+		Version:             version,
+		ConsoleURL:          fmt.Sprintf("https://console-openshift-console.apps.%s.%s/", name, aroAppsDomain),
+		APIServerURL:        m.apiServerURL(key, name),
+		APIServerVisibility: visibility,
+		Tags:                copyTags(input.Tags),
+		CreatedAt:           created,
 	}
 
 	m.clusters.Set(key, cluster)
@@ -220,6 +230,22 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	out := cluster
 
 	return &out, nil
+}
+
+// immutableChange refuses a version or API server visibility that differs from
+// the stored one; an empty value was not sent. The ARO RP update policy rejects
+// both with PropertyChangeNotAllowed, and upgrades happen inside the cluster
+// (ClusterVersion spec.desiredUpdate).
+func immutableChange(cluster *OpenShiftCluster, version, visibility string) error {
+	if version != "" && version != cluster.Version {
+		return &PropertyChangeError{Property: versionProperty}
+	}
+
+	if visibility != "" && visibility != cluster.APIServerVisibility {
+		return &PropertyChangeError{Property: visibilityProperty}
+	}
+
+	return nil
 }
 
 // syncDataPlaneLocked registers the cluster's OpenShift data plane on first
@@ -257,8 +283,8 @@ func (m *Mock) apiServerURL(key, name string) string {
 }
 
 // UpdateCluster applies a PATCH: tags are replaced when given. A different
-// version is a PropertyChangeError, as in the ARO RP update policy; the same
-// version is accepted. An unknown cluster is NotFound.
+// version or API server visibility is a PropertyChangeError, as in the ARO RP
+// update policy; the stored value is accepted. An unknown cluster is NotFound.
 func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -270,8 +296,8 @@ func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, u
 		return nil, cerrors.Newf(cerrors.NotFound, "aro: cluster not found: %s", name)
 	}
 
-	if upd.Version != "" && upd.Version != cluster.Version {
-		return nil, &PropertyChangeError{Property: versionProperty}
+	if err := immutableChange(&cluster, upd.Version, upd.APIServerVisibility); err != nil {
+		return nil, err
 	}
 
 	if upd.Tags != nil {

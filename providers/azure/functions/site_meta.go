@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -383,8 +384,19 @@ func (m *Mock) SetSiteState(_ context.Context, subscription, resourceGroup, name
 
 	meta.State = state
 	m.sites.Set(name, meta)
+	m.touchFunction(name)
 
 	return meta.clone(), nil
+}
+
+// touchFunction moves the last-modified time of the function behind a site to
+// now, for the site changes that do not go through UpdateFunction.
+func (m *Mock) touchFunction(name string) {
+	m.funcs.Update(name, func(fd funcData) funcData {
+		fd.info.LastModified = m.opts.Clock.Now().UTC().Format(time.RFC3339)
+
+		return fd
+	})
 }
 
 // GetSiteMeta returns the site metadata, scoped to the given subscription and
@@ -442,6 +454,7 @@ func (m *Mock) UpdateAppSettings(
 
 	meta.AppSettings = maps.Clone(settings)
 	m.sites.Set(name, meta)
+	m.touchFunction(name)
 
 	return meta.clone(), nil
 }

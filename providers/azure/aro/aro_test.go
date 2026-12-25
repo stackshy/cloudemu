@@ -245,6 +245,42 @@ func TestARO_SnapshotRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSnapshotKeepsAPIServerVisibility: a private cluster stays private across
+// a restore, and one created without a visibility is public.
+func TestSnapshotKeepsAPIServerVisibility(t *testing.T) {
+	ctx := context.Background()
+	src := aro.New(config.NewOptions())
+
+	for name, visibility := range map[string]string{"private": "Private", "default": ""} {
+		if _, err := src.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+			Subscription: testSub, ResourceGroup: testRG, Name: name, Location: "eastus", APIServerVisibility: visibility,
+		}); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := aro.New(config.NewOptions())
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	for name, want := range map[string]string{"private": "Private", "default": "Public"} {
+		got, err := dst.GetCluster(ctx, testSub, testRG, name)
+		if err != nil {
+			t.Fatalf("GetCluster %s: %v", name, err)
+		}
+
+		if got.APIServerVisibility != want {
+			t.Errorf("%s: visibility = %q, want %q", name, got.APIServerVisibility, want)
+		}
+	}
+}
+
 // TestARO_APIServerURLIsDataPlane: `oc login $(az aro show --query
 // apiserverProfile.url -o tsv)` must reach the data plane, so with a data plane
 // wired the apiserver URL is the same server the admin kubeconfig names.
