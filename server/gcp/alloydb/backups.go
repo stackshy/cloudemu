@@ -44,6 +44,7 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, p *alloyP
 	snap, err := h.db.CreateClusterSnapshot(r.Context(), rdsdriver.ClusterSnapshotConfig{
 		ID:        r.URL.Query().Get("backupId"),
 		ClusterID: lastSegment(body.ClusterName),
+		Tags:      body.Labels,
 	})
 	if err != nil {
 		writeCErr(w, err)

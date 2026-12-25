@@ -473,3 +473,32 @@ func TestAlloyDBRawGetPromoteRejected(t *testing.T) {
 		t.Errorf("GET :promote: status %d, want 405", resp.StatusCode)
 	}
 }
+
+// TestSDKAlloyDBBackupReadBack: a backup read returns the labels it was
+// created with, its create time and the full resource name of its cluster.
+func TestSDKAlloyDBBackupReadBack(t *testing.T) {
+	svc := newSDKClient(t)
+	ctx := context.Background()
+	cluster := parent() + "/clusters/c1"
+
+	if _, err := svc.Projects.Locations.Clusters.Create(parent(), &alloydb.Cluster{DatabaseVersion: "POSTGRES_15"}).
+		ClusterId("c1").Context(ctx).Do(); err != nil {
+		t.Fatalf("Clusters.Create: %v", err)
+	}
+
+	if _, err := svc.Projects.Locations.Backups.Create(parent(), &alloydb.Backup{
+		ClusterName: cluster, Labels: map[string]string{"env": "prod"},
+	}).BackupId("b1").Context(ctx).Do(); err != nil {
+		t.Fatalf("Backups.Create: %v", err)
+	}
+
+	got, err := svc.Projects.Locations.Backups.Get(parent() + "/backups/b1").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Backups.Get: %v", err)
+	}
+
+	if got.ClusterName != cluster || got.Labels["env"] != "prod" || got.CreateTime != "2025-01-01T00:00:00Z" {
+		t.Errorf("backup = clusterName %q labels %v createTime %q, want %q, env=prod and the create time",
+			got.ClusterName, got.Labels, got.CreateTime, cluster)
+	}
+}

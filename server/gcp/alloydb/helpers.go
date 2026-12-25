@@ -221,14 +221,19 @@ func alloyDBState(driverState string) string {
 }
 
 func toWireBackup(s *rdsdriver.ClusterSnapshot, backupType string) *alloydb.Backup {
+	// A backup lives in its cluster's location, so both names share the prefix.
+	location, _, _ := strings.Cut(s.ARN, "/backups/")
+
 	return &alloydb.Backup{
 		Name:            s.ARN,
 		DisplayName:     s.ID,
-		ClusterName:     s.ClusterID,
+		ClusterName:     location + "/clusters/" + s.ClusterID,
 		DatabaseVersion: s.EngineVersion,
 		Type:            backupType,
 		State:           "READY",
 		Uid:             s.ID,
+		Labels:          s.Tags,
+		CreateTime:      formatTime(s.CreatedAt),
 	}
 }
 
