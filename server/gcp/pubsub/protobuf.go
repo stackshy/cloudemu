@@ -57,6 +57,7 @@ func parseProto(def string) (protoreflect.MessageDescriptor, error) {
 type protoParser struct {
 	src    scanner.Scanner
 	token  string
+	depth  int // open message and group bodies
 	failed bool
 }
 
@@ -141,7 +142,7 @@ func (p *protoParser) file() *descriptorpb.FileDescriptorProto {
 		case protoOption:
 			p.skipStatement()
 		case protoMessage:
-			file.MessageType = append(file.MessageType, p.message(0))
+			file.MessageType = append(file.MessageType, p.message())
 		case ";":
 			continue
 		default:
@@ -152,19 +153,28 @@ func (p *protoParser) file() *descriptorpb.FileDescriptorProto {
 	return file
 }
 
-func (p *protoParser) message(depth int) *descriptorpb.DescriptorProto {
-	if depth >= maxProtoDepth {
+func (p *protoParser) message() *descriptorpb.DescriptorProto {
+	m := &descriptorpb.DescriptorProto{Name: proto.String(p.next())}
+	p.messageBody(m)
+
+	return m
+}
+
+func (p *protoParser) messageBody(m *descriptorpb.DescriptorProto) {
+	if p.depth >= maxProtoDepth {
 		p.failed = true
-		return nil
+		return
 	}
 
-	m := &descriptorpb.DescriptorProto{Name: proto.String(p.next())}
+	p.depth++
+	defer func() { p.depth-- }()
+
 	p.expect("{")
 
 	for !p.failed && !p.accept("}") {
 		switch {
 		case p.accept(protoMessage):
-			m.NestedType = append(m.NestedType, p.message(depth+1))
+			m.NestedType = append(m.NestedType, p.message())
 		case p.accept("enum"):
 			m.EnumType = append(m.EnumType, p.enum())
 		case p.accept("oneof"):
@@ -177,8 +187,6 @@ func (p *protoParser) message(depth int) *descriptorpb.DescriptorProto {
 			m.Field = append(m.Field, p.field(m))
 		}
 	}
-
-	return m
 }
 
 func (p *protoParser) enum() *descriptorpb.EnumDescriptorProto {
@@ -186,12 +194,14 @@ func (p *protoParser) enum() *descriptorpb.EnumDescriptorProto {
 	p.expect("{")
 
 	for !p.failed && !p.accept("}") {
-		if p.accept(protoOption) || p.accept(protoReserved) {
+		switch {
+		case p.accept(protoOption):
+			p.enumOption(e)
+			continue
+		case p.accept(protoReserved):
 			p.skipStatement()
 			continue
-		}
-
-		if p.accept(";") {
+		case p.accept(";"):
 			continue
 		}
 
@@ -203,6 +213,16 @@ func (p *protoParser) enum() *descriptorpb.EnumDescriptorProto {
 	}
 
 	return e
+}
+
+// Only allow_alias changes which enum definitions are valid.
+func (p *protoParser) enumOption(e *descriptorpb.EnumDescriptorProto) {
+	if p.accept("allow_alias") {
+		p.expect("=")
+		e.Options = &descriptorpb.EnumOptions{AllowAlias: proto.Bool(p.token == "true")}
+	}
+
+	p.skipStatement()
 }
 
 func (p *protoParser) oneof(m *descriptorpb.DescriptorProto) {
@@ -238,6 +258,10 @@ func (p *protoParser) field(m *descriptorpb.DescriptorProto) *descriptorpb.Field
 		p.accept("optional")
 	}
 
+	if p.accept("group") {
+		return p.group(m, label)
+	}
+
 	typ := p.qualifiedName()
 
 	var key, value string
@@ -260,6 +284,30 @@ func (p *protoParser) field(m *descriptorpb.DescriptorProto) *descriptorpb.Field
 	f.Label = label.Enum()
 	p.fieldOptions(f)
 	p.expect(";")
+
+	return f
+}
+
+// group reads a proto2 group, which declares a nested message and a field of
+// that type named after it in lower case.
+func (p *protoParser) group(
+	m *descriptorpb.DescriptorProto, label descriptorpb.FieldDescriptorProto_Label,
+) *descriptorpb.FieldDescriptorProto {
+	name := p.next()
+	p.expect("=")
+
+	f := &descriptorpb.FieldDescriptorProto{
+		Name:     proto.String(strings.ToLower(name)),
+		Number:   p.number(),
+		Label:    label.Enum(),
+		Type:     descriptorpb.FieldDescriptorProto_TYPE_GROUP.Enum(),
+		TypeName: proto.String(name),
+	}
+	p.fieldOptions(f)
+
+	body := &descriptorpb.DescriptorProto{Name: proto.String(name)}
+	p.messageBody(body)
+	m.NestedType = append(m.NestedType, body)
 
 	return f
 }

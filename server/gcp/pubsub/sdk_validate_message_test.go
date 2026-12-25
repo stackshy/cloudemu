@@ -164,6 +164,14 @@ func TestSDKPubSubValidateProtobufTypes(t *testing.T) {
 			optional string extra_field = 5 [json_name = "custom"];
 		}`
 	const required = `syntax = 'proto2'; message Item { required int32 count = 1; }`
+	const alias = `syntax = "proto3"; message M {
+		enum E { option allow_alias = true; ZERO = 0; ONE = 1; UNO = 1; }
+		E e = 1;
+	}`
+	const group = `syntax = "proto2"; message M {
+		repeated group Result = 1 { required string url = 2; }
+		oneof kind { group Extra = 3 { optional int32 n = 4; } }
+	}`
 	svc := newSDKService(t)
 
 	for _, tc := range []struct {
@@ -178,6 +186,11 @@ func TestSDKPubSubValidateProtobufTypes(t *testing.T) {
 		{"required", required, "JSON", `{"count":1}`, true},
 		{"missing required", required, "JSON", `{}`, false},
 		{"missing required wire", required, "BINARY", "", false},
+		{"enum alias", alias, "JSON", `{"e":"UNO"}`, true},
+		{"enum number reused without allow_alias", strings.Replace(alias, "true", "false", 1), "JSON", `{"e":"UNO"}`, false},
+		{"group", group, "JSON", `{"result":[{"url":"x"}],"extra":{"n":1}}`, true},
+		{"group wire", group, "BINARY", "\x0b\x12\x01x\x0c", true},
+		{"group missing required", group, "BINARY", "\x0b\x0c", false},
 		{"invalid schema", `syntax = "proto3"; message M { Missing a = 1; }`, "JSON", `{}`, false},
 		{"missing brace", `message M {`, "JSON", `{}`, false},
 	} {
