@@ -31,39 +31,38 @@ import (
 // object after the round trip gets a new id.
 func databricksRows() []servetest.Case {
 	m := modesWithoutCLI()
-	gap := &servetest.Gap{Issues: []string{"A2"}, Symptom: `read after [a-z-]+: servetest: not found`}
 
 	return []servetest.Case{
-		{Name: "azure/databricks/secret-scope+secret+acl", Modes: m, Gap: gap, Create: dbxSecretsCreate, Read: dbxSecretsRead},
-		{Name: "azure/databricks/token", Modes: m, Gap: gap, Create: dbxTokenCreate, Read: dbxTokenRead, Check: dbxTokenCheck},
+		{Name: "azure/databricks/secret-scope+secret+acl", Modes: m, Create: dbxSecretsCreate, Read: dbxSecretsRead},
+		{Name: "azure/databricks/token", Modes: m, Create: dbxTokenCreate, Read: dbxTokenRead, Check: dbxTokenCheck},
 		{
-			Name: "azure/databricks/git-credential", Modes: m, Gap: gap,
+			Name: "azure/databricks/git-credential", Modes: m,
 			Create: dbxGitCredentialCreate, Read: dbxGitCredentialRead, Check: dbxGitCredentialCheck,
 		},
-		{Name: "azure/databricks/repo", Modes: m, Gap: gap, Create: dbxRepoCreate, Read: dbxRepoRead, Check: dbxRepoCheck},
-		{Name: "azure/databricks/dbfs/dir+file", Modes: m, Gap: gap, Create: dbxDBFSCreate, Read: dbxDBFSRead},
+		{Name: "azure/databricks/repo", Modes: m, Create: dbxRepoCreate, Read: dbxRepoRead, Check: dbxRepoCheck},
+		{Name: "azure/databricks/dbfs/dir+file", Modes: m, Create: dbxDBFSCreate, Read: dbxDBFSRead},
 		{
-			Name: "azure/databricks/workspace/dir+notebook", Modes: m, Gap: gap,
+			Name: "azure/databricks/workspace/dir+notebook", Modes: m,
 			Create: dbxNotebookCreate, Read: dbxNotebookRead, Check: dbxNotebookCheck,
 		},
 		{
-			Name: "azure/databricks/sql-warehouse", Modes: m, Gap: gap,
+			Name: "azure/databricks/sql-warehouse", Modes: m,
 			Create: dbxWarehouseCreate, Read: dbxWarehouseRead, Check: dbxWarehouseCheck,
 		},
 		{
-			Name: "azure/databricks/pipeline", Modes: m, Gap: gap,
+			Name: "azure/databricks/pipeline", Modes: m,
 			Create: dbxPipelineCreate, Read: dbxPipelineRead, Check: dbxPipelineCheck,
 		},
 		{
-			Name: "azure/databricks/serving-endpoint", Modes: m, Gap: gap,
+			Name: "azure/databricks/serving-endpoint", Modes: m,
 			Create: dbxServingCreate, Read: dbxServingRead, Check: dbxServingCheck,
 		},
-		{Name: "azure/databricks/unity-catalog/catalog+schema+table", Modes: m, Gap: gap, Create: dbxCatalogCreate, Read: dbxCatalogRead},
+		{Name: "azure/databricks/unity-catalog/catalog+schema+table", Modes: m, Create: dbxCatalogCreate, Read: dbxCatalogRead},
 		{
-			Name: "azure/databricks/unity-catalog/metastore+credential+location+volume", Modes: m, Gap: gap,
+			Name: "azure/databricks/unity-catalog/metastore+credential+location+volume", Modes: m,
 			Create: dbxStorageCreate, Read: dbxStorageRead,
 		},
-		{Name: "azure/databricks/scim/user+group+service-principal", Modes: m, Gap: gap, Create: dbxSCIMCreate, Read: dbxSCIMRead},
+		{Name: "azure/databricks/scim/user+group+service-principal", Modes: m, Create: dbxSCIMCreate, Read: dbxSCIMRead},
 	}
 }
 

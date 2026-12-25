@@ -66,8 +66,8 @@ type endpoint struct {
 	ConfigVersion        int64
 	ServedEntities       []json.RawMessage
 	ServedModels         []json.RawMessage
-	TrafficConfig        json.RawMessage
-	Tags                 json.RawMessage
+	TrafficConfig        json.RawMessage `json:",omitempty"` // absent stays nil after a restore, not null
+	Tags                 json.RawMessage `json:",omitempty"`
 }
 
 // Handler serves the Databricks Serving Endpoints data-plane REST API backed by

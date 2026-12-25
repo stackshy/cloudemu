@@ -505,6 +505,49 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 	}
 }
 
+// TestAzureDatabricksDataPlaneSurvivesRestore covers A2: the Databricks
+// workspace data plane (secrets, tokens, git credentials, repos, DBFS,
+// workspace files, SQL warehouses, pipelines, serving endpoints, Unity
+// Catalog and SCIM) is saved with the provider's snapshot.
+func TestAzureDatabricksDataPlaneSurvivesRestore(t *testing.T) {
+	const (
+		api  = "/api/2.0/"
+		uc   = "/api/2.1/unity-catalog/"
+		scim = api + "preview/scim/v2/"
+	)
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{
+		{http.MethodPost, api + "secrets/scopes/create", `{"scope":"s"}`},
+		{http.MethodPost, api + "secrets/put", `{"scope":"s","key":"k","string_value":"v"}`},
+		{http.MethodPost, api + "token/create", `{"comment":"c"}`},
+		{http.MethodPost, api + "git-credentials", `{"git_provider":"gitHub","git_username":"octocat"}`},
+		{http.MethodPost, api + "repos", `{"url":"https://github.com/example/demo.git","provider":"gitHub","path":"/Repos/a/demo"}`},
+		{http.MethodPost, api + "dbfs/mkdirs", `{"path":"/d"}`},
+		{http.MethodPost, api + "dbfs/put", `{"path":"/d/f","contents":"Ym9keQ==","overwrite":true}`},
+		{http.MethodPost, api + "workspace/mkdirs", `{"path":"/Users/a"}`},
+		{http.MethodPost, api + "sql/warehouses", `{"name":"wh","cluster_size":"Small"}`},
+		{http.MethodPost, api + "pipelines", `{"name":"p"}`},
+		{http.MethodPost, api + "serving-endpoints", `{"name":"ep","config":{"served_entities":[{"name":"m","entity_name":"x","entity_version":"1"}]}}`},
+		{http.MethodPost, uc + "catalogs", `{"name":"c"}`},
+		{http.MethodPost, uc + "metastores", `{"name":"m","region":"eastus"}`},
+		{http.MethodPost, scim + "Users", `{"userName":"alice@example.com"}`},
+	})
+
+	dst := cloudemu.NewAzure()
+	dstSrv := azureserver.NewFromProvider(dst)
+	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+
+	assertSameReads(t, srcSrv, dstSrv, []string{
+		api + "secrets/list?scope=s", api + "secrets/get?scope=s&key=k", api + "token/list", api + "git-credentials/1",
+		api + "repos/1", api + "dbfs/get-status?path=/d/f", api + "dbfs/read?path=/d/f", api + "workspace/get-status?path=/Users/a",
+		api + "sql/warehouses/1", api + "pipelines/pipe-1", api + "serving-endpoints/ep", uc + "catalogs/c",
+		uc + "metastores/metastore-m", scim + "Users/1",
+	})
+}
+
 // TestLibraryStateRoundTrip is the typed-library leg of the state round trip.
 // Each row writes through the typed API of a fresh cloudemu.New<Cloud>()
 // factory, carries the state through persist (export with object bodies, as

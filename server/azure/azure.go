@@ -1483,7 +1483,9 @@ func assemble(d Drivers) (*server.Server, http.Handler) {
 // handlers when the data plane is enabled. The core handler is driver-backed;
 // the rest are self-contained handlers that own their in-memory state and
 // claim disjoint /api path prefixes (so registration order is unconstrained).
-// They sit before the blob fallback so their REST URLs aren't swallowed.
+// The stateful ones register with the handler-state store so a snapshot
+// carries their data until it moves into the provider. They sit before the
+// blob fallback so their REST URLs aren't swallowed.
 func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
 	if d.DatabricksDataPlane == nil {
 		return
@@ -1491,19 +1493,55 @@ func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
 
 	srv.Register(databricks.NewDataPlane(d.DatabricksDataPlane))
 	srv.Register(hostmeta.New())
-	srv.Register(secrets.New())
-	srv.Register(token.New())
-	srv.Register(gitcredentials.New())
-	srv.Register(repos.New())
-	srv.Register(dbfs.New())
-	srv.Register(wsfs.New())
-	srv.Register(sqlwarehouses.New())
 	srv.Register(queryhistory.New())
-	srv.Register(pipelines.New())
-	srv.Register(serving.New())
-	srv.Register(unitycatalog.New())
-	srv.Register(ucstorage.New())
-	srv.Register(scim.New())
+
+	secretsHandler := secrets.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/secrets", secretsHandler)
+	srv.Register(secretsHandler)
+
+	tokenHandler := token.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/token", tokenHandler)
+	srv.Register(tokenHandler)
+
+	gitCredHandler := gitcredentials.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/gitcredentials", gitCredHandler)
+	srv.Register(gitCredHandler)
+
+	reposHandler := repos.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/repos", reposHandler)
+	srv.Register(reposHandler)
+
+	dbfsHandler := dbfs.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/dbfs", dbfsHandler)
+	srv.Register(dbfsHandler)
+
+	wsfsHandler := wsfs.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/wsfs", wsfsHandler)
+	srv.Register(wsfsHandler)
+
+	warehousesHandler := sqlwarehouses.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
+	srv.Register(warehousesHandler)
+
+	pipelinesHandler := pipelines.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/pipelines", pipelinesHandler)
+	srv.Register(pipelinesHandler)
+
+	servingHandler := serving.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
+	srv.Register(servingHandler)
+
+	catalogHandler := unitycatalog.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/unitycatalog", catalogHandler)
+	srv.Register(catalogHandler)
+
+	ucStorageHandler := ucstorage.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/ucstorage", ucStorageHandler)
+	srv.Register(ucStorageHandler)
+
+	scimHandler := scim.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
+	srv.Register(scimHandler)
 }
 
 // persistHandlerState registers h with the handler-state store so a snapshot

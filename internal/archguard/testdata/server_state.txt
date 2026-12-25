@@ -102,9 +102,11 @@ server/azure/databricks/pipelines.Handler.updateID	debt	A5	WS2-36
 server/azure/databricks/repos.Handler.mu	debt	A5	WS2-32
 server/azure/databricks/repos.Handler.nextID	debt	A5	WS2-32
 server/azure/databricks/repos.Handler.repos	debt	A5	WS2-32
+server/azure/databricks/scim.Handler.groups	debt	A5	WS2-35
 server/azure/databricks/scim.Handler.mu	debt	A5	WS2-35
 server/azure/databricks/scim.Handler.nextID	debt	A5	WS2-35
 server/azure/databricks/scim.Handler.servicePrincipals	debt	A5	WS2-35
+server/azure/databricks/scim.Handler.users	debt	A5	WS2-35
 server/azure/databricks/secrets.Handler.mu	debt	A5	WS2-31
 server/azure/databricks/secrets.Handler.scopes	debt	A5	WS2-31
 server/azure/databricks/serving.Handler.items	debt	A5	WS2-36

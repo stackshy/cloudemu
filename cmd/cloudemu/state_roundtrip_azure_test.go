@@ -39,10 +39,12 @@ import (
 )
 
 // azureRows are the Azure state round-trip rows (plan 6.1). Every row first
-// makes sure its subscription exists. The data-plane default-parent rows
-// G25a (Databricks secret scope) and G26a (Kusto table) are not here: both
-// lose their state in every mode today, because the handlers keep it outside
-// the providers (A2); they belong with WS2-31t and WS2-29t.
+// makes sure its subscription exists. The Databricks data-plane rows are in
+// databricksRows. The default-parent rows G25a (Databricks secret scope on a
+// host that names no workspace) and G26a (Kusto table) are not here: G25a
+// belongs with WS2-31t, and G26a loses its state in every mode today, because
+// the Kusto data plane keeps it outside the providers (A2); it belongs with
+// WS2-29t.
 func azureRows() []servetest.Case {
 	m := modesWithoutCLI()
 
