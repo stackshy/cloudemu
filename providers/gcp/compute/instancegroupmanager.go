@@ -2,6 +2,7 @@ package compute
 
 import (
 	"encoding/json"
+	"reflect"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -168,9 +169,10 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
 // UpdateInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
 // to a group: edit builds the new targetSize, base name, template and stored
 // spec from the current group, and the result is stored once the templates it
-// names exist. All of it runs under the template lock, so concurrent updates
-// each see the one before and a template being deleted is never newly
-// referenced. edit must not call methods that take the template lock.
+// names exist. It runs under the template lock, so a template being deleted is
+// never newly referenced. When a resize or a delete changes the group in the
+// meantime, the update starts again from what is stored, so edit may run more
+// than once. edit must not call methods that take the template lock.
 // Returns NotFound when the group does not exist.
 func (m *Mock) UpdateInstanceGroupManagerGCP(project, scope, name string,
 	edit func(InstanceGroupManager) (InstanceGroupManager, error)) error {
@@ -179,20 +181,49 @@ func (m *Mock) UpdateInstanceGroupManagerGCP(project, scope, name string,
 
 	key := migKey(m.orDefault(project), scope, name)
 
-	cur, ok := m.migs.Get(key)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
-	}
+	for {
+		cur, ok := m.migs.Get(key)
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+		}
 
+		next, err := m.editMIG(cur, edit)
+		if err != nil {
+			return err
+		}
+
+		stored := false
+
+		m.migs.Update(key, func(igm InstanceGroupManager) InstanceGroupManager {
+			if !reflect.DeepEqual(igm, cur) {
+				return igm
+			}
+
+			stored = true
+
+			return next
+		})
+
+		if stored {
+			return nil
+		}
+	}
+}
+
+// editMIG returns cur with edit's changes. Caller holds m.templateUse.
+//
+//nolint:gocritic // hugeParam: value struct is the natural record shape here.
+func (m *Mock) editMIG(cur InstanceGroupManager,
+	edit func(InstanceGroupManager) (InstanceGroupManager, error)) (InstanceGroupManager, error) {
 	cur.Spec = append(json.RawMessage(nil), cur.Spec...)
 
 	next, err := edit(cur)
 	if err != nil {
-		return err
+		return cur, err
 	}
 
 	if next.TargetSize < 0 {
-		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
+		return cur, cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
 	}
 
 	cur.TargetSize = next.TargetSize
@@ -200,13 +231,7 @@ func (m *Mock) UpdateInstanceGroupManagerGCP(project, scope, name string,
 	cur.InstanceTemplate = next.InstanceTemplate
 	cur.Spec = append(json.RawMessage(nil), next.Spec...)
 
-	if err := m.checkTemplatesExist(&cur); err != nil {
-		return err
-	}
-
-	m.migs.Set(key, cur)
-
-	return nil
+	return cur, m.checkTemplatesExist(&cur)
 }
 
 // ResizeInstanceGroupManagerGCP sets a MIG's targetSize (instanceGroupManagers.
