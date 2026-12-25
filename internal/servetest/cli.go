@@ -91,6 +91,10 @@ func CLIEnv(tb testing.TB, inst *Instance, c Cloud) []string {
 // finds the endpoints file and admin token there. A non-zero exit is returned
 // in Exit, not as an error.
 func (i *Instance) CLI(ctx context.Context, args ...string) (Exit, error) {
+	if i.bin == "" {
+		i.bin = binary(i.tb) // Docker mode builds the host binary only when a verb runs
+	}
+
 	cmd := exec.CommandContext(ctx, i.bin, args...) //nolint:gosec // the harness runs its own build
 	cmd.Env = i.env()
 

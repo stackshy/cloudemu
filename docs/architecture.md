@@ -210,12 +210,13 @@ Ratchet guards read a file in `internal/archguard/testdata/`. Each line is `path
 | `TestGuardKnownIssueIDs` | every `servetest.Gap` literal and every `debt` or `lock` ratchet line names an `open` issue of the table above; every Deferrals row names an issue that exists | `internal/archguard/issue_ids_test.go` | W0-03 |
 | `TestGuardLeanBuildsHaveNoTestSupport` | the lean binary, the root package and `contrib/server` link none of `internal/servetest`, `internal/sdkconfig`, `internal/compat`, `internal/drivertest`, `internal/archguard` | `cmd/cloudemu/lean_deps_test.go` | W0-03 |
 | `TestGuardOneServeLauncher` | tests start serve only through `servetest.Start`: no `"serve"` as the first element of a `[]string` literal or the first argument after the binary in `exec.Command`/`exec.CommandContext` (except `internal/servetest`, `contrib/testcontainers`, `contrib/server`) | `internal/archguard/launcher_test.go` | W0-03 |
+| `TestGuardRealUserLegs` | the `Real-user (<leg>)` matrix in `ci.yml` equals `servetest.Legs()`; each leg has one binary and one image mode step that fails on every skip marker except `other-leg` and `other-mode`; the "Real-user (Docker)" gate needs the matrix; the Test job sets `CLOUDEMU_SERVE=guards`; servetest skips only through its fixed markers; Format, Lint, every `golangci-lint` step (`--new-from-rev`), the image job and Contrib (testcontainers) fail the PR, with no `continue-on-error` or `\|\| echo` | `internal/archguard/ci_legs_test.go` | W0-04 |
 
 ## Planned guards
 
 Guards that later commits add. This list is not parsed. Each guard moves to the table above in the commit that adds it.
 
-- W0-04: `TestGuardRealUserLegs`. W0-05: `TestGuardDockerfileDataDir`.
+- W0-05: `TestGuardDockerfileDataDir`.
 - W0-06: `TestGuardClock`, `TestGuardGoroutines`, `TestGuardServerImportsDriver`, `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`, `TestGuardOneErrorMapperPerCodec`, `TestGuardHandlersCallNoOtherService`, `TestGuardStructure`, `TestGuardWiringParityAWS`, `TestGuardWiringParityAzure`, `TestGuardWiringParityGCP`, `TestGuardWiringParityOCI`.
 - W0-07: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`, `TestGuardPackageState`, `TestGuardNoWriteThroughGet`, `TestGuardNoServiceCallUnderLock`, `TestGuardDriverMethodsOnlyGrow`, `TestGuardSnapshotKeys`.
 - W0-08: `TestGuardEveryPersistStrategyRestarts`. W0-10: `TestGuardStateRowsCoverSnapshotKeys`. W0-11: `TestGuardEveryListenerEnforcesAuth`. W0-15: `TestGuardEveryFixtureRuns`.
@@ -263,6 +264,10 @@ Real-user tests drive CloudEmu the way a user does: real SDKs, real CLIs and rea
 The serve process gets only `PATH` and a temporary `HOME`, so no real cloud setting reaches it. CLI tests build their environment from scratch (`servetest.CLIEnv`): fake credentials, private config folders, a dead proxy, and `CLOUDSDK_CONFIG` on every `gcloud` call. Tests talk to 127.0.0.1 only.
 
 Each instance gets its own run dir `<temp>/.cloudemu` holding the endpoints file and the admin token. Host verbs run with `HOME=<temp>` (`Instance.CLI`), so `cloudemu snapshot save s` finds the instance the way it finds a user's daemon in `~/.cloudemu`. The Azure listener serves a harness certificate (SANs `127.0.0.1`, `localhost`, `host.docker.internal`, `*.<shard>.azuredatabricks.net`, `*.<region>.kusto.windows.net`) unless the test asks for serve's default one with `WithDefaultTLS`. The harness runs on Linux and macOS, like the verbs it drives.
+
+### Docker mode
+
+With `CLOUDEMU_IMAGE` set, `servetest.Start` runs the image instead of the binary, the way a user runs it: `docker run` with every listener published on `127.0.0.1` with the same port inside and outside, serve bound to `0.0.0.0` with `--advertise-host 127.0.0.1`, and the instance's temp dir (run dir, certificates, state file) bind-mounted at `/run/cloudemu`, so the endpoints file and the state file are on the host. Bind-mount instances run as the host user, because the image user writes state files `0600` that a Linux runner user could not read back. `WithVolume` keeps the image user and puts the state file in a named volume at `/data`, the documented Docker setup; in binary mode such a test skips with `servetest-skip(other-mode)`. A restart is `docker stop` (graceful) or `docker kill -s KILL` (crash), `docker rm -v`, and a new `docker run` with the same ports, flags and volume. Every container and volume carries the label `cloudemu.servetest=<run id>`, and cleanup removes only those of the test. Host-side `cloudemu` verbs use `CLOUDEMU_BIN` in both modes.
 
 ### Legs
 
@@ -328,5 +333,6 @@ done
 
 - Every new PR adds or keeps the real-user tests and guards for what it changes, so no later PR can break a fix without CI going red.
 - Real-user tests cover every way to run CloudEmu: the Docker image, the `cloudemu serve` binary and its commands, the in-process SDK-compat server, the typed Go library with its interceptor features, real SDKs, real CLIs, real Terraform, and persistence round trips.
-- Guards run in the normal Test job. The "Real-user (Docker)" job and "Contrib (terraform)" fail the PR. Format (`gofmt -l .`) and Lint (`golangci-lint --new-from-rev`) fail the PR from W0-04 on. No check is report-only or `continue-on-error`.
+- Guards run in the normal Test job, where only guard and harness instances start serve (`CLOUDEMU_SERVE=guards`). The real-user tests run in the "Real-user (Docker)" job: one leg per cloud, each on the binary from the Build job and then on the Docker image the image job builds once per run. Contrib (testcontainers) runs its container tests on the same image.
+- The "Real-user (Docker)" job and "Contrib (terraform)" fail the PR, and so do Format (`gofmt -l .`) and Lint (`golangci-lint --new-from-rev` against the base branch, in the root module and in the contrib modules). No check is report-only or `continue-on-error`; `TestGuardRealUserLegs` keeps it that way.
 - After this PR merges, the owner marks "Real-user (Docker)" and "Contrib (terraform)" as required checks on `development`. No agent changes GitHub settings.

@@ -1,0 +1,561 @@
+package archguard
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+)
+
+const ciFile = ".github/workflows/ci.yml"
+
+// ciWorkflow is the part of the CI workflow the guard reads.
+type ciWorkflow struct {
+	Jobs map[string]ciJob `yaml:"jobs"`
+}
+
+type ciJob struct {
+	Name            string            `yaml:"name"`
+	Needs           ciList            `yaml:"needs"`
+	ContinueOnError any               `yaml:"continue-on-error"`
+	Env             map[string]string `yaml:"env"`
+	Strategy        struct {
+		Matrix map[string]any `yaml:"matrix"`
+	} `yaml:"strategy"`
+	Steps []ciStep `yaml:"steps"`
+}
+
+type ciStep struct {
+	Name            string            `yaml:"name"`
+	Uses            string            `yaml:"uses"`
+	Run             string            `yaml:"run"`
+	Env             map[string]string `yaml:"env"`
+	ContinueOnError any               `yaml:"continue-on-error"`
+}
+
+// ciList is a needs value: one job id or a list of them.
+type ciList []string
+
+func (l *ciList) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*l = ciList{n.Value}
+
+		return nil
+	}
+
+	var list []string
+	if err := n.Decode(&list); err != nil {
+		return err
+	}
+
+	*l = list
+
+	return nil
+}
+
+const (
+	realUserGateName = "Real-user (Docker)"
+	realUserLegName  = "Real-user (${{ matrix.leg }})"
+	imageJobName     = "Docker image"
+)
+
+// allowedCISkips are the skips a Real-user mode step accepts: a test of
+// another leg or of the other mode (binary or Docker).
+func allowedCISkips() []string { return []string{"other-leg", "other-mode"} }
+
+// fixedSkipMarkers are the only skip reasons servetest may print.
+func fixedSkipMarkers() []string {
+	return []string{"heavy", "other-leg", "other-mode", "real-user-job", "tool-missing"}
+}
+
+// TestGuardRealUserLegs keeps CI running every real-user test and failing on
+// a broken one. The Real-user matrix runs exactly servetest.Legs(), each leg
+// in binary and image mode, and a mode step fails on any skip other than
+// another leg or another mode. The "Real-user (Docker)" gate needs the
+// matrix; the Test job starts serve only for guards (CLOUDEMU_SERVE=guards);
+// every skip servetest prints carries one of the fixed markers; Format,
+// Lint, the contrib lint steps, the image job and Contrib (testcontainers)
+// fail the PR instead of reporting.
+func TestGuardRealUserLegs(t *testing.T) {
+	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
+
+	var legs []string
+	for _, l := range servetest.Legs() {
+		legs = append(legs, string(l))
+	}
+
+	problems := checkRealUserCI(wf, legs)
+
+	s := repo(t)
+	markers := map[string]string{}
+
+	for _, rel := range s.files {
+		if !strings.HasPrefix(rel, "internal/servetest/") || strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+
+		f, err := s.parse(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		problems = append(problems, checkSkipCalls(s.fset, f)...)
+		maps.Copy(markers, skipMarkerConsts(f))
+	}
+
+	problems = append(problems, checkMarkerSet(markers)...)
+
+	for _, p := range problems {
+		t.Error(p)
+	}
+}
+
+func readCI(t *testing.T, path string) ciWorkflow {
+	t.Helper()
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wf ciWorkflow
+	if err := yaml.Unmarshal(b, &wf); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+
+	return wf
+}
+
+// checkRealUserCI returns every way the workflow breaks the rules.
+func checkRealUserCI(wf ciWorkflow, legs []string) []string {
+	var out []string
+
+	matrixID, imageID := jobByName(wf, realUserLegName), jobByName(wf, imageJobName)
+
+	switch {
+	case matrixID == "":
+		out = append(out, fmt.Sprintf("no job named %q", realUserLegName))
+	default:
+		out = append(out, checkLegs(wf.Jobs[matrixID], legs, imageID)...)
+	}
+
+	if gateID := jobByName(wf, realUserGateName); gateID == "" {
+		out = append(out, fmt.Sprintf("no gate job named %q", realUserGateName))
+	} else if gate := wf.Jobs[gateID]; matrixID != "" &&
+		(!slices.Contains(gate.Needs, matrixID) || !strings.Contains(runs(gate), "needs."+matrixID+".result")) {
+		out = append(out, fmt.Sprintf("%q must need %s and fail unless it succeeded", realUserGateName, matrixID))
+	}
+
+	if !testJobStartsOnlyGuards(wf) {
+		out = append(out, "the Test job's go test step must set CLOUDEMU_SERVE=guards")
+	}
+
+	return append(out, checkFailsThePR(wf, imageID)...)
+}
+
+func checkLegs(j ciJob, legs []string, imageID string) []string {
+	var out []string
+
+	if got := matrixValues(j.Strategy.Matrix["leg"]); !slices.Equal(got, legs) {
+		out = append(out, fmt.Sprintf("Real-user matrix legs %v, want servetest.Legs() %v", got, legs))
+	}
+
+	if j.Env["CLOUDEMU_LEG"] != "${{ matrix.leg }}" || j.Env["CLOUDEMU_HEAVY"] != "1" {
+		out = append(out, "the Real-user job must set CLOUDEMU_LEG=${{ matrix.leg }} and CLOUDEMU_HEAVY=1")
+	}
+
+	if imageID == "" || !slices.Contains(j.Needs, imageID) {
+		out = append(out, fmt.Sprintf("the Real-user job must need the %q job", imageJobName))
+	}
+
+	var binary, image int
+
+	for _, st := range j.Steps {
+		if !strings.Contains(st.Run, "go test") {
+			continue
+		}
+
+		if st.Env["CLOUDEMU_IMAGE"] != "" {
+			image++
+		} else {
+			binary++
+		}
+
+		out = append(out, checkModeStep(st)...)
+	}
+
+	if binary != 1 || image != 1 {
+		out = append(out, fmt.Sprintf("the Real-user job runs %d binary and %d image mode steps, want one of each", binary, image))
+	}
+
+	return out
+}
+
+// lintRun matches a golangci-lint run command, quoted binary path or not.
+var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
+
+var allowedSkip = regexp.MustCompile(`-e 'servetest-skip\(([a-z-]+)\)'`)
+
+// checkModeStep wants go test -json over cmd/cloudemu with pipefail, and a
+// last line that fails on any skip marker but the allowed ones.
+func checkModeStep(st ciStep) []string {
+	var out []string
+
+	if !strings.Contains(st.Run, "set -o pipefail") || !strings.Contains(st.Run, "-json") ||
+		!strings.Contains(st.Run, "./cmd/cloudemu") {
+		out = append(out, fmt.Sprintf("mode step %q must run go test -json ./cmd/cloudemu under set -o pipefail", st.Name))
+	}
+
+	var check string
+
+	for _, line := range strings.Split(strings.TrimSpace(st.Run), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "! grep -h 'servetest-skip('") {
+			check = line
+		}
+	}
+
+	var allowed []string
+	for _, m := range allowedSkip.FindAllStringSubmatch(check, -1) {
+		allowed = append(allowed, m[1])
+	}
+
+	slices.Sort(allowed)
+
+	if check == "" || !slices.Equal(allowed, allowedCISkips()) {
+		out = append(out, fmt.Sprintf("mode step %q must fail on every skip marker except %v, got %v",
+			st.Name, allowedCISkips(), allowed))
+	}
+
+	return out
+}
+
+func testJobStartsOnlyGuards(wf ciWorkflow) bool {
+	for _, j := range wf.Jobs {
+		if !strings.HasPrefix(j.Name, "Test (") {
+			continue
+		}
+
+		for _, st := range j.Steps {
+			if strings.Contains(st.Run, "go test") && (st.Env["CLOUDEMU_SERVE"] == "guards" || j.Env["CLOUDEMU_SERVE"] == "guards") {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// checkFailsThePR finds report-only settings in the jobs owner decision 10
+// says must fail the PR.
+func checkFailsThePR(wf ciWorkflow, imageID string) []string {
+	var out []string
+
+	for id, j := range wf.Jobs {
+		strict := j.Name == "Format" || j.Name == "Lint" || j.Name == imageJobName ||
+			strings.HasPrefix(j.Name, "Real-user") || j.Name == "Contrib (testcontainers)"
+
+		for _, st := range j.Steps {
+			lint := lintRun.MatchString(st.Run)
+			if lint && (!strings.Contains(st.Run, "--new-from-rev") || strings.Contains(st.Run, "||")) {
+				out = append(out, fmt.Sprintf("%s: step %q must run golangci-lint --new-from-rev and fail on findings", id, st.Name))
+			}
+
+			if (strict || lint) && (truthy(st.ContinueOnError) || strings.Contains(st.Run, "|| echo")) {
+				out = append(out, fmt.Sprintf("%s: step %q is report-only (continue-on-error or || echo)", id, st.Name))
+			}
+		}
+
+		if strict && truthy(j.ContinueOnError) {
+			out = append(out, fmt.Sprintf("%s: job %q has continue-on-error", id, j.Name))
+		}
+	}
+
+	if !strings.Contains(runs(wf.Jobs[jobByName(wf, "Format")]), `test -z "$unformatted"`) {
+		out = append(out, `the Format job must fail when gofmt -l lists a file (test -z "$unformatted")`)
+	}
+
+	tc := wf.Jobs[jobByName(wf, "Contrib (testcontainers)")]
+	if !slices.Contains(tc.Needs, imageID) || !stepWithEnv(tc, "go test", "CLOUDEMU_TEST_IMAGE") {
+		out = append(out, "Contrib (testcontainers) must need the image job and run its tests with CLOUDEMU_TEST_IMAGE")
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+func stepWithEnv(j ciJob, run, env string) bool {
+	for _, st := range j.Steps {
+		if strings.Contains(st.Run, run) && st.Env[env] != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
+func jobByName(wf ciWorkflow, name string) string {
+	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
+		if wf.Jobs[id].Name == name {
+			return id
+		}
+	}
+
+	return ""
+}
+
+func runs(j ciJob) string {
+	var b strings.Builder
+
+	for _, st := range j.Steps {
+		b.WriteString(st.Run)
+		b.WriteString("\n")
+	}
+
+	return b.String()
+}
+
+func matrixValues(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+
+	for _, e := range list {
+		out = append(out, fmt.Sprint(e))
+	}
+
+	return out
+}
+
+func truthy(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		return x != "" && x != "false"
+	default:
+		return v != nil
+	}
+}
+
+// checkSkipCalls flags a Skip, Skipf or SkipNow call outside skipf, and a
+// skipf call whose marker is not a named constant.
+func checkSkipCalls(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+
+			pos := fset.Position(call.Pos())
+			where := fmt.Sprintf("%s:%d", pos.Filename, pos.Line)
+
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "Skip") && fn.Name.Name != "skipf" {
+				out = append(out, where+": servetest skips only through skipf, so every skip carries a marker")
+			}
+
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "skipf" {
+				if len(call.Args) < 2 || !isMarkerIdent(call.Args[1]) {
+					out = append(out, where+": skipf's marker must be one of the marker constants")
+				}
+			}
+
+			return true
+		})
+	}
+
+	return out
+}
+
+func isMarkerIdent(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+
+	return ok && strings.HasPrefix(id.Name, "marker")
+}
+
+// skipMarkerConsts maps each marker constant of f to its value.
+func skipMarkerConsts(f *ast.File) map[string]string {
+	out := map[string]string{}
+
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+
+			for i, name := range vs.Names {
+				if i < len(vs.Values) && strings.HasPrefix(name.Name, "marker") {
+					if v, ok := stringLit(vs.Values[i]); ok {
+						out[name.Name] = v
+					}
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+var markerValue = regexp.MustCompile(`^servetest-skip\(([a-z-]+)\)$`)
+
+// checkMarkerSet wants the marker constants to be exactly the fixed markers.
+func checkMarkerSet(markers map[string]string) []string {
+	var got []string
+
+	for name, v := range markers {
+		m := markerValue.FindStringSubmatch(v)
+		if m == nil {
+			return []string{fmt.Sprintf("marker %s = %q, want servetest-skip(<reason>)", name, v)}
+		}
+
+		got = append(got, m[1])
+	}
+
+	slices.Sort(got)
+
+	if !slices.Equal(got, fixedSkipMarkers()) {
+		return []string{fmt.Sprintf("servetest skip markers %v, want exactly %v", got, fixedSkipMarkers())}
+	}
+
+	return nil
+}
+
+// TestRealUserLegsCatches proves each CI rule fails when it is broken: the
+// real workflow passes, and every mutation of it is reported.
+func TestRealUserLegsCatches(t *testing.T) {
+	path := filepath.Join(repo(t).root, ciFile)
+	legs := []string{"aws", "azure", "gcp", "other"}
+
+	if p := checkRealUserCI(readCI(t, path), legs); len(p) > 0 {
+		t.Fatalf("the real workflow fails: %v", p)
+	}
+
+	for name, tc := range map[string]struct {
+		mutate func(wf *ciWorkflow)
+		want   string
+	}{
+		"leg-missing": {func(wf *ciWorkflow) { setLegs(wf, []any{"aws", "azure", "gcp"}) }, "matrix legs"},
+		"gate-needs":  {func(wf *ciWorkflow) { editJob(wf, realUserGateName, func(j *ciJob) { j.Needs = ciList{"changes"} }) }, "must need"},
+		"test-serve": {func(wf *ciWorkflow) {
+			editJob(wf, "Test (${{ matrix.shard }}/6)", func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.Env = nil }) })
+		}, "CLOUDEMU_SERVE=guards"},
+		"skip-allowed": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, "-e 'servetest-skip(other-mode)'", "-e 'servetest-skip(real-user-job)'", 1)
+				})
+			})
+		}, "every skip marker"},
+		"one-mode": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.Env = nil }) })
+		}, "binary and"},
+		"lint-report-only": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) { editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run += " || echo warn" }) })
+		}, "fail on findings"},
+		"contrib-lint-old-code": {func(wf *ciWorkflow) {
+			editJob(wf, "Contrib (terraform)", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, "--new-from-rev", "--fast", 1) })
+			})
+		}, "golangci-lint --new-from-rev"},
+		"format-continue": {func(wf *ciWorkflow) {
+			editJob(wf, "Format", func(j *ciJob) { editRunSteps(j, "gofmt", func(st *ciStep) { st.ContinueOnError = true }) })
+		}, "report-only"},
+		"format-warns": {func(wf *ciWorkflow) {
+			editJob(wf, "Format", func(j *ciJob) {
+				editRunSteps(j, "gofmt", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "test -z", "echo") })
+			})
+		}, "gofmt -l lists"},
+		"testcontainers-no-image": {func(wf *ciWorkflow) {
+			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
+		}, "testcontainers"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wf := readCI(t, path)
+			tc.mutate(&wf)
+
+			if p := checkRealUserCI(wf, legs); !strings.Contains(strings.Join(p, "\n"), tc.want) {
+				t.Fatalf("problems = %v, want one with %q", p, tc.want)
+			}
+		})
+	}
+}
+
+func setLegs(wf *ciWorkflow, legs []any) {
+	editJob(wf, realUserLegName, func(j *ciJob) { j.Strategy.Matrix["leg"] = legs })
+}
+
+func editJob(wf *ciWorkflow, name string, fn func(*ciJob)) {
+	id := jobByName(*wf, name)
+	j := wf.Jobs[id]
+	fn(&j)
+	wf.Jobs[id] = j
+}
+
+func editRunSteps(j *ciJob, run string, fn func(*ciStep)) {
+	for i := range j.Steps {
+		if strings.Contains(j.Steps[i].Run, run) {
+			fn(&j.Steps[i])
+		}
+	}
+}
+
+// TestSkipCallsCatches proves the skip scanner flags a bare Skip and a skipf
+// call with a literal marker, and passes skipf with a marker constant.
+func TestSkipCallsCatches(t *testing.T) {
+	const src = `package servetest
+
+const markerHeavy = "servetest-skip(heavy)"
+
+func skipf(tb TB, marker, format string, args ...any) { tb.Skipf(marker+": "+format, args...) }
+
+func good(tb TB) { skipf(tb, markerHeavy, "x") }
+
+func bareSkip(tb TB) { tb.Skip("no marker") }
+
+func literal(tb TB) { skipf(tb, "servetest-skip(heavy)", "x") }
+`
+
+	fset := token.NewFileSet()
+
+	f, err := parser.ParseFile(fset, "fixture.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := checkSkipCalls(fset, f)
+	if len(got) != 2 || !strings.Contains(got[0], "fixture.go:9") || !strings.Contains(got[1], "fixture.go:11") {
+		t.Fatalf("problems = %v, want the bare Skip (line 9) and the literal marker (line 11)", got)
+	}
+
+	if p := checkMarkerSet(skipMarkerConsts(f)); len(p) != 1 {
+		t.Fatalf("a marker set of only heavy = %v, want one problem", p)
+	}
+
+	if p := checkMarkerSet(map[string]string{"markerX": "skip(heavy)"}); len(p) != 1 {
+		t.Fatalf("a marker without the prefix = %v, want one problem", p)
+	}
+}

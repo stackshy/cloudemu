@@ -145,6 +145,15 @@ jobs:
             go-${{ runner.os }}-build-vet-
       - name: go build
         run: go build ./...
+      # The Real-user and Terraform jobs run this binary instead of building
+      # their own.
+      - name: build the cloudemu binary
+        run: go build -o "$RUNNER_TEMP/cloudemu" ./cmd/cloudemu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudemu-linux
+          path: ${{ runner.temp }}/cloudemu
+          retention-days: 1
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -155,17 +164,69 @@ jobs:
             ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
+  # The Docker image, built once per run from the root Dockerfile and passed
+  # to the Real-user legs and Contrib (testcontainers) as an artifact.
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.root != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # The Dockerfile's go-build and module cache mounts live inside
+      # buildkit; cache-dance moves them in from the runner cache and, outside
+      # PRs, back out after the build.
+      - name: restore image Go cache
+        id: imagecache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            go-build-cache
+            go-mod-cache
+          key: image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+            image-go-${{ runner.os }}-
+      - uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          cache-map: |
+            {"go-build-cache": "/root/.cache/go-build", "go-mod-cache": "/go/pkg/mod"}
+          skip-extraction: ${{ github.event_name == 'pull_request' }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: cloudemu:ci
+          cache-from: type=gha,scope=image
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=image' || '' }}
+      - name: save the image
+        run: docker save cloudemu:ci | gzip -1 > "$RUNNER_TEMP/cloudemu-image.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudemu-image
+          path: ${{ runner.temp }}/cloudemu-image.tar.gz
+          retention-days: 1
+      - name: save image Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            go-build-cache
+            go-mod-cache
+          key: ${{ steps.imagecache.outputs.cache-primary-key }}
+
   contrib-testcontainers:
     name: Contrib (testcontainers)
     runs-on: ubuntu-latest
-    needs: changes
+    needs: [changes, image]
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.contrib_testcontainers != 'false' }}
     # Separate Go module (keeps testcontainers-go out of the core module), so
-    # the root build/vet doesn't cover it. Compile + vet only — the container
-    # acceptance test needs Docker and is run on demand (go test ./...).
+    # the root build/vet doesn't cover it. Its container tests run against the
+    # image the image job built.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -194,6 +255,17 @@ jobs:
         run: |
           go build ./...
           go vet ./...
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-image
+          path: ${{ runner.temp }}/img
+      - name: load the image
+        run: gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+      - name: container tests against the image
+        working-directory: contrib/testcontainers
+        env:
+          CLOUDEMU_TEST_IMAGE: cloudemu:ci
+        run: go test -count=1 ./...
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -268,6 +340,8 @@ jobs:
     # (go test ./...), not on every CI run. ubuntu-latest ships Docker for that.
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # golangci-lint --new-from-rev diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -296,9 +370,11 @@ jobs:
           go vet ./...
       - name: install golangci-lint v2
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
-      - name: golangci-lint run (report-only)
+      - name: golangci-lint run (new code)
         working-directory: contrib/dockerengine
-        run: "$(go env GOPATH)/bin/golangci-lint run --timeout=9m ./... || echo '::warning::golangci-lint reported findings (advisory)'"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -324,6 +400,8 @@ jobs:
     # (go test ./...), not on every CI run.
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # golangci-lint --new-from-rev diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -367,9 +445,11 @@ jobs:
         run: "go test -count=1 ./... || echo '::warning::contrib/server go test reported findings (advisory)'"
       - name: install golangci-lint v2
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
-      - name: golangci-lint run (report-only)
+      - name: golangci-lint run (new code)
         working-directory: contrib/server
-        run: "$(go env GOPATH)/bin/golangci-lint run --timeout=9m ./... || echo '::warning::golangci-lint reported findings (advisory)'"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       # Only run the heavy multi-stage engines image build when the trees it is
       # built from change, so it doesn't fire on every repo PR.
       - name: filter engines-image paths
@@ -414,6 +494,8 @@ jobs:
     # runs the real `tofu init/apply/plan/destroy` loop in CI, not just build+vet.
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # golangci-lint --new-from-rev diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -448,9 +530,11 @@ jobs:
         run: go test -timeout 15m ./...
       - name: install golangci-lint v2
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
-      - name: golangci-lint run (report-only)
+      - name: golangci-lint run (new code)
         working-directory: contrib/terraform
-        run: "$(go env GOPATH)/bin/golangci-lint run --timeout=9m ./... || echo '::warning::golangci-lint reported findings (advisory)'"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -503,6 +587,10 @@ jobs:
             go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-test-${{ matrix.shard }}-
       - name: vet + test (shard ${{ matrix.shard }}/6)
+        # Only guards and harness self-tests start serve here; the real-user
+        # tests run in the Real-user legs.
+        env:
+          CLOUDEMU_SERVE: guards
         run: |
           set -euo pipefail
           shard=${{ matrix.shard }}
@@ -577,6 +665,110 @@ jobs:
             exit 0
           fi
           echo "Test gate FAILED: shards did not pass (shard failure, classifier failure, or an unexpected skip)"
+          exit 1
+
+  # Real-user tests (cmd/cloudemu and the harness self-tests in
+  # internal/servetest) against the binary and then the Docker image, one leg
+  # per cloud (servetest.Legs(); TestGuardRealUserLegs keeps the two equal).
+  # A skip other than a test of another leg or another mode fails the step,
+  # so no test can drop out silently.
+  realuser:
+    name: Real-user (${{ matrix.leg }})
+    runs-on: ubuntu-latest
+    needs: [changes, build-vet, image]
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [aws, azure, gcp, other]
+    env:
+      CLOUDEMU_LEG: ${{ matrix.leg }}
+      CLOUDEMU_HEAVY: "1"
+      CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-realuser-${{ matrix.leg }}-
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-linux
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-image
+          path: ${{ runner.temp }}/img
+      - name: load the binary and the image
+        run: chmod +x "$CLOUDEMU_BIN" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+      - name: binary mode
+        env:
+          CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
+          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/binary.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      - name: image mode
+        env:
+          CLOUDEMU_IMAGE: cloudemu:ci
+          CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
+          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      - name: keep the test output of a failed leg
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realuser-${{ matrix.leg }}-json
+          path: ${{ runner.temp }}/*.json
+          retention-days: 7
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
+
+  # Aggregating gate over the legs, fail-closed like the Test gate: a skip
+  # passes only on a genuine docs-only classifier result. After this PR
+  # merges, the owner marks "Real-user (Docker)" as a required check.
+  realuser-gate:
+    name: Real-user (Docker)
+    runs-on: ubuntu-latest
+    needs: [changes, realuser]
+    if: ${{ !cancelled() }}
+    steps:
+      - name: legs result
+        run: |
+          echo "changes.result=${{ needs.changes.result }} changes.root=${{ needs.changes.outputs.root }} realuser.result=${{ needs.realuser.result }}"
+          [ "${{ needs.realuser.result }}" = success ] && exit 0
+          [ "${{ needs.realuser.result }}" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "${{ needs.changes.outputs.root }}" = false ] && exit 0
+          echo "Real-user gate FAILED: a leg failed, the classifier failed, or the legs were skipped unexpectedly"
           exit 1
 
   race:
@@ -773,15 +965,14 @@ jobs:
         with:
           go-version: "1.25"
           cache: true
-      - name: gofmt (report-only)
+      - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
-            echo "::warning::gofmt needed on the following files (advisory):"
+            echo "::error::gofmt needed on these files:"
             echo "$unformatted"
-          else
-            echo "all files gofmt-clean"
           fi
+          test -z "$unformatted"
 
   lint:
     name: Lint
@@ -790,11 +981,15 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # golangci-lint --new-from-rev diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
           cache: true
       - name: install golangci-lint v2
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
-      - name: golangci-lint run (report-only)
-        run: "$(go env GOPATH)/bin/golangci-lint run --timeout=9m ./... || echo '::warning::golangci-lint reported findings (advisory)'"
+      - name: golangci-lint run (new code)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'

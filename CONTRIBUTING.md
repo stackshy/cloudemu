@@ -50,13 +50,14 @@ CLOUDEMU_IMAGE=cloudemu:local CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestSer
 go test -count=1 -race ./internal/archguard ./internal/servetest
 ```
 
-`CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` pin a port range when several runs share a machine. The other settings, the row names and the gap rules are in [docs/architecture.md: Testing like a real user](docs/architecture.md#testing-like-a-real-user).
+`CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` pin a port range when several runs share a machine. In Docker mode the harness labels every container and volume it creates (`cloudemu.servetest=<run id>`) and removes them when the test ends. The other settings, the row names and the gap rules are in [docs/architecture.md: Testing like a real user](docs/architecture.md#testing-like-a-real-user).
 
 ### CI checks that fail a PR
 
 - Build, Test (every shard and the Test gate), Race, Tidy, Compat matrix and Structure.
-- Real-user (Docker): the real-user tests on the binary and on the Docker image, one leg per cloud.
-- Contrib (terraform) and the other Contrib modules.
+- Docker image: the root `Dockerfile`, built once per run and shared with the jobs below.
+- Real-user (Docker): the real-user tests on the binary and on the Docker image, one leg per cloud (`aws`, `azure`, `gcp`, `other`). A test that skips for any reason other than another leg or another mode fails its leg.
+- Contrib (terraform), Contrib (testcontainers) (its container tests run on the image) and the other Contrib modules.
 - CodeQL (SAST) and Dependency Review.
 - Format (`gofmt -l .`) and Lint (`golangci-lint --new-from-rev`).
 

@@ -46,12 +46,13 @@ type Exit struct {
 	Output string
 }
 
-// Instance is one running cloudemu serve.
+// Instance is one running cloudemu serve: the binary, or a container of
+// CLOUDEMU_IMAGE (Docker mode).
 type Instance struct {
 	URL        map[Cloud]string // from the endpoints file serve writes
 	Home       string           // run dir: endpoints.json and admin-token, as ~/.cloudemu
 	AzureCA    string           // PEM the Azure listener presents
-	StateFile  string
+	StateFile  string           // host path of the state file; empty when it lives in a Docker named volume
 	AdminToken string
 
 	tb       testing.TB
@@ -61,8 +62,10 @@ type Instance struct {
 	ports    map[Cloud]string
 	certFile string
 	keyFile  string
+	stateArg string // --state-file as serve sees it
 	log      logBuffer
 	proc     *process
+	docker   *dockerMode // nil in binary mode
 }
 
 type options struct {
@@ -76,6 +79,7 @@ type options struct {
 	logGap      *Gap
 	leg         Leg
 	inTestJob   bool
+	volume      bool
 }
 
 // Option configures Start.
@@ -96,6 +100,14 @@ func WithPersist(strategy string) Option {
 // WithStateFile sets the --state-file path.
 func WithStateFile(path string) Option {
 	return func(o *options) { o.stateFile = path }
+}
+
+// WithVolume runs the image as its own user with a named volume at /data, and
+// puts the state file there (/data/state.json) unless WithStateFile names
+// another path in the volume. Docker mode only: in binary mode the test skips
+// with servetest-skip(other-mode).
+func WithVolume() Option {
+	return func(o *options) { o.volume = true }
 }
 
 // WithEnforceAuth starts serve with --enforce-auth. An empty token lets serve
@@ -202,8 +214,14 @@ func newInstance(tb testing.TB, opts []Option) *Instance {
 
 	admit(tb, cfg.leg, cfg.inTestJob)
 
-	if os.Getenv(envImage) != "" {
-		tb.Fatalf("servetest: %s is set, but this harness only runs the binary so far", envImage)
+	image := os.Getenv(envImage)
+	if cfg.volume && image == "" {
+		skipf(tb, markerOtherMode, "a named volume needs the Docker image (%s)", envImage)
+	}
+
+	if cfg.volume && cfg.enforceAuth && cfg.adminToken == "" {
+		tb.Fatalf("servetest: WithVolume with WithEnforceAuth needs an explicit admin token; " +
+			"the token file the image user writes is not readable on the host")
 	}
 
 	base := tb.TempDir()
@@ -211,25 +229,47 @@ func newInstance(tb testing.TB, opts []Option) *Instance {
 		Home: filepath.Join(base, ".cloudemu"),
 		tb:   tb,
 		cfg:  cfg,
-		bin:  binary(tb),
 	}
 
 	if err := os.MkdirAll(inst.Home, dirMode); err != nil {
 		tb.Fatalf("servetest: %v", err)
 	}
 
-	if cfg.strategy != "" {
-		inst.StateFile = cfg.stateFile
-		if inst.StateFile == "" {
-			inst.StateFile = filepath.Join(base, "state.json")
-		}
-	}
-
-	inst.allocatePorts()
-	inst.writeAzureCert()
 	tb.Cleanup(inst.cleanup)
 
+	if image == "" {
+		inst.bin = binary(tb)
+	} else if err := inst.newDockerMode(image); err != nil {
+		tb.Fatalf("servetest: Docker mode: %v", err)
+	}
+
+	inst.setStateFile(base)
+	inst.allocatePorts()
+	inst.writeAzureCert()
+
 	return inst
+}
+
+// setStateFile picks the state file: WithStateFile, else state.json in the
+// instance's temp dir, else /data/state.json in the named volume.
+func (i *Instance) setStateFile(base string) {
+	switch {
+	case i.cfg.strategy == "":
+		return
+	case i.cfg.volume:
+		i.stateArg = i.cfg.stateFile
+		if i.stateArg == "" {
+			i.stateArg = containerStateFile
+		}
+
+		return
+	case i.cfg.stateFile != "":
+		i.StateFile = i.cfg.stateFile
+	default:
+		i.StateFile = filepath.Join(base, "state.json")
+	}
+
+	i.stateArg = i.servePath(i.StateFile)
 }
 
 // launch starts serve, picking new ports when one was taken between the pick
@@ -290,7 +330,7 @@ func (i *Instance) WaitSaved(since time.Time) {
 	i.tb.Helper()
 
 	if i.StateFile == "" {
-		i.tb.Fatalf("servetest: WaitSaved needs WithPersist")
+		i.tb.Fatalf("servetest: WaitSaved needs WithPersist and a state file on the host")
 	}
 
 	var (
@@ -326,16 +366,21 @@ func (i *Instance) WaitSaved(since time.Time) {
 // Log returns everything serve wrote so far, across restarts.
 func (i *Instance) Log() string { return i.log.String() }
 
+// args is serve's command line. In Docker mode serve binds every interface of
+// the container, advertises 127.0.0.1 and sees paths under /run/cloudemu.
 func (i *Instance) args() []string {
-	args := []string{
-		"serve",
-		"--host", serveHost,
+	host := []string{"--host", serveHost}
+	if i.docker != nil {
+		host = []string{host[0], dockerBindHost, "--advertise-host", serveHost}
+	}
+
+	args := append(append([]string{"serve"}, host...),
 		"--providers", strings.Join(i.providers(), ","),
-		"--endpoints-file", filepath.Join(i.Home, endpointsFileName),
-		"--admin-token-file", filepath.Join(i.Home, adminTokenFileName),
+		"--endpoints-file", i.servePath(filepath.Join(i.Home, endpointsFileName)),
+		"--admin-token-file", i.servePath(filepath.Join(i.Home, adminTokenFileName)),
 		"--quiet",
 		"--k8s-port", i.ports[K8s],
-	}
+	)
 
 	for _, c := range []Cloud{AWS, Azure, GCP, OCI, GCPGRPC} {
 		if p, ok := i.ports[c]; ok {
@@ -344,18 +389,22 @@ func (i *Instance) args() []string {
 	}
 
 	if i.certFile != "" {
-		args = append(args, "--tls-cert", i.certFile, "--tls-key", i.keyFile)
+		args = append(args, "--tls-cert", i.servePath(i.certFile), "--tls-key", i.servePath(i.keyFile))
 	}
 
 	if i.cfg.strategy != "" {
-		args = append(args, "--persist", "--state-file", i.StateFile, "--persist-strategy", i.cfg.strategy)
+		args = append(args, "--persist", "--state-file", i.stateArg, "--persist-strategy", i.cfg.strategy)
 	}
 
 	if i.cfg.enforceAuth {
 		args = append(args, "--enforce-auth")
 	}
 
-	return append(args, i.cfg.flags...)
+	for _, f := range i.cfg.flags {
+		args = append(args, i.serveFlag(f))
+	}
+
+	return args
 }
 
 // providers returns the --providers list for the requested listeners.
@@ -415,8 +464,15 @@ func (i *Instance) spawn() error {
 		_, _ = i.log.Write([]byte("--- servetest: serve started again ---\n"))
 	}
 
-	cmd := exec.Command(i.bin, i.args()...) //nolint:gosec,noctx // the harness runs its own build; the process outlives any request context
-	cmd.Env = i.env()
+	var cmd *exec.Cmd
+
+	if i.docker != nil {
+		cmd = i.dockerCommand()
+	} else {
+		cmd = exec.Command(i.bin, i.args()...) //nolint:gosec,noctx // the harness runs its own build; the process outlives any request context
+		cmd.Env = i.env()
+	}
+
 	cmd.Stdout = &i.log
 	cmd.Stderr = &i.log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -447,7 +503,7 @@ func (i *Instance) waitReady() error {
 	for time.Now().Before(deadline) {
 		select {
 		case <-i.proc.done:
-			if strings.Contains(i.runLog(), "address already in use") {
+			if portTaken(i.runLog()) {
 				return ErrPortInUse
 			}
 
@@ -467,6 +523,10 @@ func (i *Instance) waitReady() error {
 }
 
 func (i *Instance) ready(urls map[Cloud]string) error {
+	if i.docker != nil {
+		loopbackURLs(urls)
+	}
+
 	if err := dialAll(i.tb.Context(), urls); err != nil {
 		return err
 	}
@@ -514,10 +574,14 @@ func (i *Instance) stop(how StopMode) {
 		return
 	}
 
-	pgid := -i.proc.cmd.Process.Pid
+	if i.docker != nil {
+		i.stopContainer(how)
+
+		return
+	}
 
 	if how == StopGraceful {
-		_ = syscall.Kill(pgid, syscall.SIGTERM)
+		_ = syscall.Kill(-i.proc.cmd.Process.Pid, syscall.SIGTERM)
 
 		select {
 		case <-i.proc.done:
@@ -527,9 +591,14 @@ func (i *Instance) stop(how StopMode) {
 		}
 	}
 
-	_ = syscall.Kill(pgid, syscall.SIGKILL)
+	killGroup(i.proc)
 
 	<-i.proc.done
+}
+
+// killGroup sends SIGKILL to the process group of p.
+func killGroup(p *process) {
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 }
 
 func (i *Instance) exit() Exit {
@@ -557,6 +626,10 @@ func (i *Instance) tail() string {
 
 func (i *Instance) cleanup() {
 	i.stop(StopGraceful)
+
+	if i.docker != nil {
+		i.cleanupDocker()
+	}
 
 	if i.hc != nil {
 		i.hc.CloseIdleConnections()

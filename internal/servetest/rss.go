@@ -19,8 +19,9 @@ const kibibyte = 1024
 var ErrNoPeakRSS = errors.New("servetest: no VmHWM in /proc status")
 
 // PeakRSS returns the peak resident set size of serve in bytes (VmHWM). It
-// reads /proc, so it returns errors.ErrUnsupported outside Linux.
-func (i *Instance) PeakRSS(_ context.Context) (int64, error) {
+// reads /proc, so it returns errors.ErrUnsupported outside Linux. In Docker
+// mode it reads the container's serve process (its PID from docker inspect).
+func (i *Instance) PeakRSS(ctx context.Context) (int64, error) {
 	if runtime.GOOS != "linux" {
 		return 0, errors.ErrUnsupported
 	}
@@ -29,7 +30,16 @@ func (i *Instance) PeakRSS(_ context.Context) (int64, error) {
 		return 0, ErrNotReady
 	}
 
-	f, err := os.Open(fmt.Sprintf("/proc/%d/status", i.proc.cmd.Process.Pid))
+	pid := i.proc.cmd.Process.Pid
+
+	if i.docker != nil {
+		var err error
+		if pid, err = i.containerPID(ctx); err != nil {
+			return 0, err
+		}
+	}
+
+	f, err := os.Open(fmt.Sprintf("/proc/%d/status", pid))
 	if err != nil {
 		return 0, err
 	}

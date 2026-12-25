@@ -87,7 +87,13 @@ func (i *Instance) writeAzureCert() {
 		i.tb.Fatalf("servetest: %v", err)
 	}
 
-	if err := os.WriteFile(i.keyFile, keyPEM, keyFileMode); err != nil {
+	// The image user of a WithVolume container is not the file's owner.
+	keyMode := os.FileMode(keyFileMode)
+	if i.docker != nil {
+		keyMode = sharedFileMode
+	}
+
+	if err := os.WriteFile(i.keyFile, keyPEM, keyMode); err != nil {
 		i.tb.Fatalf("servetest: %v", err)
 	}
 

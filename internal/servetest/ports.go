@@ -129,12 +129,15 @@ func staleLock(path string) bool {
 	return err != nil || !alive(pid)
 }
 
+// listenerOrder is every listener serve can start, in a fixed order.
+func listenerOrder() []Cloud { return []Cloud{AWS, Azure, GCP, OCI, K8s, GCPGRPC} }
+
 // allocatePorts picks one distinct port per listener the instance starts.
 func (i *Instance) allocatePorts() {
 	i.ports = map[Cloud]string{}
 	used := map[string]bool{}
 
-	for _, c := range []Cloud{AWS, Azure, GCP, OCI, K8s, GCPGRPC} {
+	for _, c := range listenerOrder() {
 		if !i.wants(c) && (c != GCP || !i.wants(GCPGRPC)) {
 			continue
 		}

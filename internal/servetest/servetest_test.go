@@ -94,6 +94,10 @@ func TestStartRestartKeepsPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if inst.docker != nil {
+		loopbackURLs(fromFile) // serve in the container binds 0.0.0.0
+	}
+
 	got := inst.Listeners()
 	if fmt.Sprint(got) != fmt.Sprint(fromFile) {
 		t.Fatalf("Listeners() = %v, endpoints file = %v", got, fromFile)
