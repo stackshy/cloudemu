@@ -3,16 +3,16 @@ providers/aws/eks/errors.go:resourceInUseErrf	debt	F3	WS3-11
 providers/azure/blobstorage/blob_extensions.go:Mock.AppendBlockWithConditions	debt	F3	WS3-10
 providers/azure/blobstorage/blob_extensions.go:Mock.DeleteBlobSnapshots	debt	F3	WS3-10
 providers/azure/blobstorage/blob_extensions.go:assembleBlocks	debt	F3	WS3-10
-providers/azure/blobstorage/blob_extensions.go:checkAppendConditions	debt	F3	WS3-10
+providers/azure/blobstorage/blob_extensions.go:checkAppendConditions	debt	F3	WS3-10	2
 providers/azure/blobstorage/blob_extensions.go:invalidTierError	debt	F3	WS3-10
 providers/azure/blobstorage/blobstorage.go:Mock.GetObject	debt	F3	WS3-10
 providers/azure/blobstorage/immutability.go:Mock.DeleteBlobImmutabilityPolicy	debt	F3	WS3-10
-providers/azure/blobstorage/immutability.go:immutabilityBlock	debt	F3	WS3-10
+providers/azure/blobstorage/immutability.go:immutabilityBlock	debt	F3	WS3-10	2
 providers/azure/blobstorage/lease.go:containerBeingDeleted	debt	F3	WS3-10
 providers/azure/blobstorage/lease.go:invalidLeaseHeader	debt	F3	WS3-10
 providers/azure/blobstorage/lease.go:leaseManagementError	debt	F3	WS3-10
 providers/azure/blobstorage/lease.go:writeLeaseError	debt	F3	WS3-10
-providers/azure/blobstorage/pageblob.go:Mock.CreatePageBlob	debt	F3	WS3-10
+providers/azure/blobstorage/pageblob.go:Mock.CreatePageBlob	debt	F3	WS3-10	2
 providers/azure/blobstorage/pageblob.go:Mock.PutPage	debt	F3	WS3-10
 providers/azure/blobstorage/pageblob.go:Mock.pageBlob	debt	F3	WS3-10
 providers/azure/blobstorage/pageblob.go:validatePageRange	debt	F3	WS3-10

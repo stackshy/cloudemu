@@ -1246,8 +1246,9 @@ jobs:
           test -z "$unformatted"
 
   # The ratchet files only shrink (owner decision 17): compared with the base
-  # branch, no debt or lock line is added except a moved or renamed site of
-  # the same issue, so a new violation cannot pass by adding its own line.
+  # branch, no debt, lock or drift line is added and no site count rises,
+  # except a moved or renamed site of the same issue, so a new violation
+  # cannot pass by adding its own line or counting itself into a listed one.
   # Push, schedule and dispatch runs compare the branch with itself.
   ratchets:
     name: Ratchets

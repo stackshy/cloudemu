@@ -10,16 +10,19 @@
 // exec.Command, a servetest.Gap literal with an Issues list. A value built in
 // another function or passed through a variable is not seen.
 //
-// Ratchet files live in testdata/<rule>.txt, one site per line:
-// path<TAB>class<TAB>issue<TAB>note, sorted. A debt or lock line names an open
-// issue and the commit that removes it; an allow line, and a line of a class
-// a guard names for its own sites (transient, derived, static and so on), has
-// "-" and a reason.
+// Ratchet files live in testdata/<rule>.txt, one key per line:
+// path<TAB>class<TAB>issue<TAB>note, sorted, with a fifth field <TAB>N when
+// the key holds N sites (N >= 2). A debt or lock line names an open issue and
+// the commit that removes it; an allow line, a drift line, a stage line and a
+// line of a class a guard names for its own sites (transient, derived, static
+// and so on) has "-" and a reason.
 // The path is a file, a package directory, a struct (path:Type) or the
 // top-level declaration that holds the site (path:Func, path:Type.Method,
 // path:var), so editing other code does not move a line. A new site in a
-// declaration that already has a line is not reported. go test -update
-// removes stale lines and never adds one.
+// declaration that already has a line raises its site count past the line's
+// and fails. go test -update removes stale lines and lowers counts, and never
+// adds a line or raises a count. TestGuardRatchetsOnlyShrink fails a new
+// debt, lock or drift line, or a higher count, against the base branch.
 //
 // The layering scanners match by name: a .Go call is taken as a goroutine
 // whatever its receiver, an error constructor is a call whose name contains

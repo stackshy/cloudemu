@@ -4,27 +4,31 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// updateRatchets lets a run remove stale ratchet lines. It never adds one: a
-// new site is fixed, or its line is written by hand with its issue and
-// owner. The driver API golden is the opposite: -update only adds methods.
+// updateRatchets lets a run remove stale ratchet lines and lower the site
+// count of a line whose sites were fixed. It never adds a line or raises a
+// count: a new site is fixed, or its line is written by hand with its issue
+// and owner. The driver API golden is the opposite: -update only adds methods.
 var updateRatchets = flag.Bool("update", false,
-	"remove stale lines from the ratchet files (never adds lines) and add new driver methods to the driver API golden")
+	"remove stale lines and lower site counts in the ratchet files (never adds) and add new driver methods to the driver API golden")
 
 // ratchetLine is one line of a ratchet file: a known site of a rule, with the
-// issue that owns it and a note (the owner commit, or the reason of an allow).
+// issue that owns it, a note (the owner commit, or the reason of an allow)
+// and the number of sites the key holds.
 type ratchetLine struct {
 	Path, Class, Issue, Note string
-	Line                     int
+	Count, Line              int
 }
 
 const (
@@ -33,12 +37,23 @@ const (
 	classAllow = "allow"
 )
 
+// classDrift is a site that predates a rule docs/STRUCTURE.md brings in line
+// over time (its section 7). Like an allow line it has issue "-" and a
+// reason, but like debt it only shrinks: TestGuardRatchetsOnlyShrink fails a
+// new drift line.
+const classDrift = "drift"
+
+// classStage is a gate stage line: the note names the function that runs
+// the stage for the listener, <dir>.<Func> or <dir>.<Type>.<Method>.
+const classStage = "stage"
+
 // allowClasses are the classes that say why a site may stay: the generic
-// allow, the server-state classes and the snapshot-coverage classes. Each
-// has issue "-" and a reason; each guard accepts only its own classes.
+// allow, the server-state classes, the snapshot-coverage classes, the gate
+// stage that names its implementation and drift. Each has issue "-" and a
+// reason; each guard accepts only its own classes.
 func allowClasses() []string {
-	return []string{classAllow, "building-block", "callback", "covered", "derived", "interceptor", "process", "static",
-		"transient"}
+	return []string{classAllow, "building-block", "callback", "covered", "derived", classDrift, "interceptor", "process",
+		classStage, "static", "transient"}
 }
 
 var errBadRatchet = errors.New("bad ratchet line")
@@ -57,8 +72,9 @@ func ratchetFiles(t *testing.T) []string {
 }
 
 // readRatchet reads a ratchet file: path<TAB>class<TAB>issue<TAB>note, one per
-// line, sorted, no duplicates. A debt or lock line names an issue; an allow
-// line has "-" and a reason.
+// line, sorted, no duplicates, with a fifth field <TAB>N when the key holds N
+// sites (N >= 2). A debt or lock line names an issue; an allow line has "-"
+// and a reason.
 func readRatchet(path string) ([]ratchetLine, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -97,11 +113,21 @@ func parseRatchet(name, text string) ([]ratchetLine, error) {
 
 func parseRatchetLine(raw string) (ratchetLine, error) {
 	f := strings.Split(raw, "\t")
-	if len(f) != 4 {
-		return ratchetLine{}, fmt.Errorf("%w: want path<TAB>class<TAB>issue<TAB>note, got %d fields", errBadRatchet, len(f))
+	if len(f) != 4 && len(f) != 5 {
+		return ratchetLine{}, fmt.Errorf("%w: want path<TAB>class<TAB>issue<TAB>note[<TAB>sites], got %d fields", errBadRatchet, len(f))
 	}
 
-	l := ratchetLine{Path: f[0], Class: f[1], Issue: f[2], Note: f[3]}
+	l := ratchetLine{Path: f[0], Class: f[1], Issue: f[2], Note: f[3], Count: 1}
+
+	if len(f) == 5 {
+		n, err := strconv.Atoi(f[4])
+		if err != nil || n < 2 || strconv.Itoa(n) != f[4] {
+			return l, fmt.Errorf("%w: the fifth field is the number of sites the key holds, 2 or more; one site has no "+
+				"fifth field", errBadRatchet)
+		}
+
+		l.Count = n
+	}
 
 	debt := l.Class == classDebt || l.Class == classLock
 
@@ -120,12 +146,15 @@ func parseRatchetLine(raw string) (ratchetLine, error) {
 }
 
 // site is one place a rule finds. key is the ratchet path (path, path:Func,
-// path:Type.Method, or a package directory); pos is where it is.
+// path:Type.Method, or a package directory); pos is where it is. A key may
+// hold several sites; its line counts them.
 type site struct{ key, pos string }
 
 // checkRatchet compares the sites of a rule with testdata/<rule>.txt. A site
-// without a line and a line without a site both fail; with -update the stale
-// lines are removed. The lines may be debt, lock or allow.
+// without a line, a key with more sites than its line counts, a line without a
+// site and a line that counts more sites than its key holds all fail; with
+// -update the stale lines are removed and the counts lowered. The lines may be
+// debt, lock or allow.
 func checkRatchet(t *testing.T, rule string, sites []site) {
 	t.Helper()
 
@@ -152,7 +181,7 @@ func checkRatchetClasses(t *testing.T, rule string, sites []site, classes ...str
 
 	problems, kept := compareRatchet(rule, lines, sites)
 
-	if *updateRatchets && len(kept) < len(lines) {
+	if *updateRatchets && !slices.Equal(kept, lines) {
 		if err := os.WriteFile(path, []byte(formatRatchet(kept)), 0o644); err != nil { //nolint:gosec // a tracked text file
 			t.Fatal(err)
 		}
@@ -163,38 +192,55 @@ func checkRatchetClasses(t *testing.T, rule string, sites []site, classes ...str
 	}
 }
 
-// compareRatchet returns every new site and stale line, and the lines that
-// stay when the stale ones are removed.
+// compareRatchet returns every new site, every key that holds more sites than
+// its line counts, every stale line and every line that counts too many
+// sites, and the lines that stay when the stale ones are removed and the
+// counts lowered.
 func compareRatchet(rule string, lines []ratchetLine, sites []site) ([]string, []ratchetLine) {
-	listed := map[string]bool{}
+	listed := map[string]ratchetLine{}
 	for _, l := range lines {
-		listed[l.Path] = true
+		listed[l.Path] = l
 	}
 
-	found := map[string]bool{}
+	at := map[string][]string{}
+	for _, s := range sites {
+		at[s.key] = append(at[s.key], s.pos)
+	}
 
 	var problems []string
 
-	for _, s := range sites {
-		if !listed[s.key] && !found[s.key] {
-			problems = append(problems, fmt.Sprintf("%s: new %s site %s: fix it; a ratchet line is only for a site that "+
-				"an open issue already owns", s.pos, rule, s.key))
-		}
+	for _, key := range slices.Sorted(maps.Keys(at)) {
+		l, ok := listed[key]
 
-		found[s.key] = true
+		switch pos := at[key]; {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("%s: new %s site %s: fix it; a ratchet line is only for a site that "+
+				"an open issue already owns", pos[0], rule, key))
+		case len(pos) > l.Count:
+			problems = append(problems, fmt.Sprintf("%s: new %s site in %s: it holds %d sites (%s), testdata/%s.txt:%d "+
+				"counts %d. Fix the new site; a listed declaration does not cover a new site in it", pos[0], rule, key,
+				len(pos), strings.Join(pos, ", "), rule, l.Line, l.Count))
+		}
 	}
 
 	var kept []ratchetLine
 
 	for _, l := range lines {
-		if found[l.Path] {
-			kept = append(kept, l)
+		n := len(at[l.Path])
+
+		switch {
+		case n == 0:
+			problems = append(problems, fmt.Sprintf("testdata/%s.txt:%d: stale line %s: the site is gone, remove the line "+
+				"(go test -run . ./internal/archguard -update)", rule, l.Line, l.Path))
 
 			continue
+		case n < l.Count:
+			problems = append(problems, fmt.Sprintf("testdata/%s.txt:%d: %s holds %d sites, the line counts %d: lower the "+
+				"count (go test -run . ./internal/archguard -update)", rule, l.Line, l.Path, n, l.Count))
+			l.Count = n
 		}
 
-		problems = append(problems, fmt.Sprintf("testdata/%s.txt:%d: stale line %s: the site is gone, remove the line "+
-			"(go test -run . ./internal/archguard -update)", rule, l.Line, l.Path))
+		kept = append(kept, l)
 	}
 
 	slices.Sort(problems)
@@ -206,37 +252,64 @@ func formatRatchet(lines []ratchetLine) string {
 	var b strings.Builder
 
 	for _, l := range lines {
-		b.WriteString(strings.Join([]string{l.Path, l.Class, l.Issue, l.Note}, "\t") + "\n")
+		b.WriteString(l.text() + "\n")
 	}
 
 	return b.String()
 }
 
-// TestRatchetUpdateOnlyRemoves proves a new site fails and stays unlisted,
-// and a stale line fails and is the only line -update drops.
+// text renders the line as it is in the file.
+func (l ratchetLine) text() string {
+	f := []string{l.Path, l.Class, l.Issue, l.Note}
+	if l.Count > 1 {
+		f = append(f, strconv.Itoa(l.Count))
+	}
+
+	return strings.Join(f, "\t")
+}
+
+// TestRatchetUpdateOnlyRemoves proves a new site fails and stays unlisted, a
+// new site in a listed key fails and its count stays, a stale line fails and
+// is the only line -update drops, and a fixed site fails until -update lowers
+// its count.
 func TestRatchetUpdateOnlyRemoves(t *testing.T) {
-	lines, err := parseRatchet("r", "a.go\tdebt\tA1\tWS2-53\nb.go\tallow\t-\treason\n")
+	lines, err := parseRatchet("r", "a.go\tdebt\tA1\tWS2-53\nb.go\tallow\t-\treason\nd.go\tdebt\tA1\tWS2-53\t3\n"+
+		"e.go\tdebt\tA1\tWS2-53\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	problems, kept := compareRatchet("r", lines, []site{{"a.go", "a.go:3"}, {"a.go", "a.go:9"}, {"c.go", "c.go:1"}})
+	problems, kept := compareRatchet("r", lines, []site{
+		{"a.go", "a.go:3"}, {"a.go", "a.go:9"}, {"c.go", "c.go:1"}, {"d.go", "d.go:1"}, {"d.go", "d.go:2"}, {"e.go", "e.go:4"},
+	})
 
-	if len(problems) != 2 || !strings.Contains(problems[0], "new r site c.go") || !strings.Contains(problems[1], "stale line b.go") {
-		t.Fatalf("problems = %q, want the new site c.go and the stale line b.go", problems)
+	want := []string{"a.go:3: new r site in a.go: it holds 2 sites", "c.go:1: new r site c.go", "testdata/r.txt:2: stale line b.go",
+		"testdata/r.txt:3: d.go holds 2 sites, the line counts 3"}
+	if len(problems) != len(want) {
+		t.Fatalf("problems = %q, want %d", problems, len(want))
 	}
 
-	if got := formatRatchet(kept); got != "a.go\tdebt\tA1\tWS2-53\n" {
-		t.Fatalf("kept = %q, want only a.go: -update never adds the new site", got)
+	for i := range want {
+		if !strings.HasPrefix(problems[i], want[i]) {
+			t.Errorf("problem %d = %q, want prefix %q", i, problems[i], want[i])
+		}
+	}
+
+	if got := formatRatchet(kept); got != "a.go\tdebt\tA1\tWS2-53\nd.go\tdebt\tA1\tWS2-53\t2\ne.go\tdebt\tA1\tWS2-53\n" {
+		t.Fatalf("kept = %q, want a.go still at one site, d.go lowered to 2 and e.go: -update never adds a site", got)
 	}
 }
 
 func TestRatchetFormat(t *testing.T) {
-	good := "a.go\tallow\t-\tproduct data plane\nb.go\tdebt\tA1\tWS2-53\n"
+	good := "a.go\tallow\t-\tproduct data plane\nb.go\tdebt\tA1\tWS2-53\nc.go\tdebt\tA1\tWS2-53\t12\n"
 
 	lines, err := parseRatchet("good", good)
-	if err != nil || len(lines) != 2 || lines[1].Issue != "A1" || lines[1].Line != 2 {
+	if err != nil || len(lines) != 3 || lines[1].Issue != "A1" || lines[1].Line != 2 || lines[1].Count != 1 || lines[2].Count != 12 {
 		t.Fatalf("parse good = %+v, %v", lines, err)
+	}
+
+	if got := formatRatchet(lines); got != good {
+		t.Fatalf("format = %q, want %q", got, good)
 	}
 
 	if lines, err := parseRatchet("empty", ""); err != nil || len(lines) != 0 {
@@ -245,9 +318,15 @@ func TestRatchetFormat(t *testing.T) {
 
 	for name, text := range map[string]string{
 		"three-fields":    "a.go\tdebt\tA1\n",
+		"six-fields":      "a.go\tdebt\tA1\tWS2-53\t2\tx\n",
+		"count-one":       "a.go\tdebt\tA1\tWS2-53\t1\n",
+		"count-zero":      "a.go\tdebt\tA1\tWS2-53\t0\n",
+		"count-padded":    "a.go\tdebt\tA1\tWS2-53\t02\n",
+		"count-text":      "a.go\tdebt\tA1\tWS2-53\tmany\n",
 		"allow-no-reason": "a.go\tallow\t-\t \n",
 		"allow-issue":     "a.go\tallow\tA1\treason\n",
 		"process-issue":   "a.go\tprocess\tA1\treason\n",
+		"drift-issue":     "a.go\tdrift\tA1\treason\n",
 		"unknown-class":   "a.go\tmaybe\t-\treason\n",
 		"debt-no-issue":   "a.go\tdebt\t-\tWS2-53\n",
 		"unsorted":        "b.go\tdebt\tA1\tWS2-53\na.go\tdebt\tA1\tWS2-53\n",
@@ -265,11 +344,12 @@ func TestRatchetFormat(t *testing.T) {
 const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
 
 // debtLine is one known violation in a ratchet file. site identifies it;
-// group is the issue it belongs to (with the class for a ratchet line). A
-// moved or renamed site keeps its group.
+// group is the issue it belongs to (with the class for a ratchet line);
+// count is the number of sites the line covers. A moved or renamed site
+// keeps its group.
 type debtLine struct {
 	site, group, text string
-	line              int
+	line, count       int
 }
 
 // shrinkFile is a file of known violations that may only shrink, and how to
@@ -313,8 +393,8 @@ func shrinkFiles(t *testing.T, root string) []shrinkFile {
 	)
 }
 
-// ratchetDebts reads the debt and lock lines of a ratchet file; allow lines
-// are reviewed exceptions with a reason, not debt.
+// ratchetDebts reads the debt, lock and drift lines of a ratchet file; allow
+// lines are reviewed exceptions with a reason, not debt.
 func ratchetDebts(name, text string) ([]debtLine, error) {
 	lines, err := parseRatchet(name, text)
 	if err != nil {
@@ -324,9 +404,9 @@ func ratchetDebts(name, text string) ([]debtLine, error) {
 	var out []debtLine
 
 	for _, l := range lines {
-		if l.Class == classDebt || l.Class == classLock {
-			out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, line: l.Line,
-				text: strings.Join([]string{l.Path, l.Class, l.Issue, l.Note}, "\t")})
+		if l.Class == classDebt || l.Class == classLock || l.Class == classDrift {
+			out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, line: l.Line, count: l.Count,
+				text: l.text()})
 		}
 	}
 
@@ -348,49 +428,51 @@ func fieldDebts(sep string) func(name, text string) ([]debtLine, error) {
 				return nil, fmt.Errorf("%s:%d: %w: want site%qissue", name, i+1, errBadRatchet, sep)
 			}
 
-			out = append(out, debtLine{site: f[0], group: f[1], text: raw, line: i + 1})
+			out = append(out, debtLine{site: f[0], group: f[1], text: raw, line: i + 1, count: 1})
 		}
 
 		return out, nil
 	}
 }
 
-// grownDebt returns the debt lines of head that base does not have, for every
-// group whose new lines outnumber the lines head dropped from it. A moved or
-// renamed site drops one line and adds one in the same group, so it passes; a
-// new violation adds a line and fails.
+// grownDebt returns the debt lines of head that are new or count more sites
+// than in base, for every group whose added sites outnumber the sites head
+// dropped from it (removed lines and lowered counts). A moved or renamed site
+// drops one line and adds one in the same group, so it passes; a new
+// violation, as a new line or as a higher count on a listed line, fails.
 func grownDebt(base, head []debtLine) []debtLine {
 	key := func(l debtLine) string { return l.group + "\x00" + l.site }
 
-	inBase, inHead := map[string]bool{}, map[string]bool{}
+	inBase, inHead := map[string]int{}, map[string]int{}
 	for _, l := range base {
-		inBase[key(l)] = true
+		inBase[key(l)] = l.count
 	}
 
 	for _, l := range head {
-		inHead[key(l)] = true
+		inHead[key(l)] = l.count
 	}
 
-	dropped := map[string]int{}
+	dropped, added := map[string]int{}, map[string]int{}
 
 	for _, l := range base {
-		if !inHead[key(l)] {
-			dropped[l.group]++
+		if n := inHead[key(l)]; n < l.count {
+			dropped[l.group] += l.count - n
 		}
 	}
 
-	added := map[string][]debtLine{}
+	grown := map[string][]debtLine{}
 
 	for _, l := range head {
-		if !inBase[key(l)] {
-			added[l.group] = append(added[l.group], l)
+		if n := inBase[key(l)]; l.count > n {
+			added[l.group] += l.count - n
+			grown[l.group] = append(grown[l.group], l)
 		}
 	}
 
 	var out []debtLine
 
-	for g, ls := range added {
-		if len(ls) > dropped[g] {
+	for g, ls := range grown {
+		if added[g] > dropped[g] {
 			out = append(out, ls...)
 		}
 	}
@@ -402,11 +484,12 @@ func grownDebt(base, head []debtLine) []debtLine {
 
 // TestGuardRatchetsOnlyShrink compares every ratchet file with the base
 // revision in CLOUDEMU_RATCHET_BASE (the Ratchets CI job sets the pull
-// request's base branch): a debt or lock line is never added, except for a
-// moved or renamed site that keeps its issue, so a new violation cannot pass
-// by adding its own line (owner decision 17: ratchets only shrink). A file the
-// base does not have starts a new ratchet. Unset, the test skips: the Test
-// job's checkout has no history.
+// request's base branch): a debt, lock or drift line is never added and its
+// site count never raised, except for a moved or renamed site that keeps its
+// issue, so a new violation cannot pass by adding its own line or counting
+// itself into a listed declaration (owner decision 17: ratchets only shrink).
+// A file the base does not have starts a new ratchet. Unset, the test skips:
+// the Test job's checkout has no history.
 func TestGuardRatchetsOnlyShrink(t *testing.T) {
 	base := os.Getenv(envRatchetBase)
 	if base == "" {
@@ -446,8 +529,9 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 		}
 
 		for _, l := range grownDebt(baseDebts, headDebts) {
-			t.Errorf("%s:%d: new debt line %q: the %s lines grew compared with %s. Fix the site instead; a ratchet only "+
-				"shrinks, and a moved or renamed site keeps its issue", f.path, l.line, l.text, l.group, base)
+			t.Errorf("%s:%d: new debt line or higher site count %q: the %s sites grew compared with %s. Fix the site "+
+				"instead; a ratchet only shrinks, and a moved or renamed site keeps its issue", f.path, l.line, l.text,
+				l.group, base)
 		}
 	}
 }
@@ -468,30 +552,36 @@ func gitShow(t *testing.T, root, rev, path string) (string, bool) {
 	return string(out), true
 }
 
-// TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new debt or
-// lock line, an allow line turned into debt and a site moved to another
-// issue, and passes a removed line, a renamed or moved site of the same
-// issue, a changed owner note and a new allow line, in the ratchet format and
-// the site-issue formats.
+// TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new debt,
+// lock or drift line, a raised site count, an allow line turned into debt and
+// a site moved to another issue, and passes a removed line, a lowered count,
+// a renamed or moved site of the same issue, a changed owner note and a new
+// allow line, in the ratchet format and the site-issue formats.
 func TestRatchetsOnlyShrinkCatches(t *testing.T) {
-	const base = "a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\n"
+	const base = "a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nm.go\tdrift\t-\treason\n" +
+		"n.go:N\tdebt\tA2\tWS-2\t3\n"
 
 	for name, tc := range map[string]struct {
 		head string
 		want []string // the sites that must be reported
 	}{
 		"same":          {base, nil},
-		"removed":       {"a.go:F\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\n", nil},
-		"renamed-func":  {"a.go:F\tdebt\tA1\tWS-1\nb.go:H\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\n", nil},
-		"moved-file":    {"a.go:F\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nd/b.go:G\tdebt\tA1\tWS-1\n", nil},
-		"note-changed":  {"a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-2\nc.go\tallow\t-\treason\n", nil},
+		"removed":       {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1\n", "", 1), nil},
+		"renamed-func":  {strings.Replace(base, "b.go:G", "b.go:H", 1), nil},
+		"moved-file":    {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1\n", "", 1) + "d/b.go:G\tdebt\tA1\tWS-1\n", nil},
+		"note-changed":  {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tdebt\tA1\tWS-2", 1), nil},
 		"new-allow":     {base + "d.go\tallow\t-\treason\n", nil},
+		"lower-count":   {strings.Replace(base, "WS-2\t3", "WS-2\t2", 1), nil},
+		"count-to-one":  {strings.Replace(base, "WS-2\t3", "WS-2", 1), nil},
 		"new-debt":      {base + "d.go:H\tdebt\tA1\tWS-1\n", []string{"d.go:H"}},
 		"new-lock":      {base + "d.go:H\tlock\tA1\tWS-1\n", []string{"d.go:H"}},
-		"other-issue":   {"a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA2\tWS-1\nc.go\tallow\t-\treason\n", []string{"b.go:G"}},
-		"allow-to-debt": {"a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tdebt\tA1\tWS-1\n", []string{"c.go"}},
-		"swap-for-two": {"a.go:F\tdebt\tA1\tWS-1\nd.go:H\tdebt\tA1\tWS-1\ne.go:I\tdebt\tA1\tWS-1\n",
-			[]string{"d.go:H", "e.go:I"}},
+		"new-drift":     {base + "o.go\tdrift\t-\treason\n", []string{"o.go"}},
+		"raised-count":  {strings.Replace(base, "WS-2\t3", "WS-2\t4", 1), []string{"n.go:N"}},
+		"counted-in":    {strings.Replace(base, "a.go:F\tdebt\tA1\tWS-1", "a.go:F\tdebt\tA1\tWS-1\t2", 1), []string{"a.go:F"}},
+		"other-issue":   {strings.Replace(base, "b.go:G\tdebt\tA1", "b.go:G\tdebt\tA3", 1), []string{"b.go:G"}},
+		"allow-to-debt": {strings.Replace(base, "c.go\tallow\t-\treason", "c.go\tdebt\tA1\tWS-1", 1), []string{"c.go"}},
+		"swap-for-two": {"a.go:F\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nd.go:H\tdebt\tA1\tWS-1\ne.go:I\tdebt\tA1\tWS-1\n" +
+			"m.go\tdrift\t-\treason\nn.go:N\tdebt\tA2\tWS-2\t3\n", []string{"d.go:H", "e.go:I"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, err := ratchetDebts("base", base)
@@ -499,7 +589,10 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			h, err := ratchetDebts("head", tc.head)
+			lines := strings.Split(strings.TrimSuffix(tc.head, "\n"), "\n")
+			slices.Sort(lines)
+
+			h, err := ratchetDebts("head", strings.Join(lines, "\n")+"\n")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -508,6 +601,8 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 			for _, l := range grownDebt(b, h) {
 				got = append(got, l.site)
 			}
+
+			slices.Sort(got)
 
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("grown = %v, want %v", got, tc.want)

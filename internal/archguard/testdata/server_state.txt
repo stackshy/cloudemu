@@ -173,7 +173,7 @@ server/gcp/firestore.Handler.lastCommit	debt	G1	WS2-63
 server/gcp/firestore.Handler.timeMu	lock	G1	WS2-63
 server/gcp/firestore.transactionRegistry.mu	debt	G1	WS2-63
 server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
-server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47
+server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47	4
 server/gcp/gcs.Handler.resumable	debt	A6	WS2-41
 server/gcp/gcs.Handler.resumableMu	debt	A6	WS2-41
 server/gcp/gcs.resumableSession.buf	debt	A6	WS2-41

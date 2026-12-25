@@ -8,12 +8,12 @@ features/ratelimit/limiter.go:New	debt	G2	WS4-06c
 features/recorder/recorder.go:Recorder.Record	debt	G2	WS4-06c
 features/timetravel/timetravel.go:New	debt	G2	WS1-P16
 features/vcr/vcr.go:New	debt	G2	WS1-P16
-internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a
-internal/k8spki/pki.go:initCA	debt	A12	WS1-P15a
+internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a	2
+internal/k8spki/pki.go:initCA	debt	A12	WS1-P15a	2
 providers/aws/cloudfront/cloudfront.go:Mock.now	debt	G2	WS3-16
 providers/aws/emr/emr.go:New	debt	G2	WS3-16
 providers/aws/eventbridge/api_destination_delivery.go:Mock.callOnce	debt	G2	WS3-16
-providers/aws/eventbridge/api_destination_delivery.go:Mock.dispatchAPIDestination	debt	G2	WS3-16
+providers/aws/eventbridge/api_destination_delivery.go:Mock.dispatchAPIDestination	debt	G2	WS3-16	2
 providers/aws/eventbridge/oauth_token.go:Mock.fetchOAuthToken	debt	G2	WS3-16
 providers/aws/eventbridge/oauth_token.go:Mock.oauthToken	debt	G2	WS3-16
 providers/aws/sqs/sqs.go:Mock.ReceiveMessages	debt	G2	WS1-P09
@@ -42,7 +42,7 @@ server/aws/cloudwatch/widget.go:Handler.widgetImageCore	debt	G1	WS3-15b
 server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS3-15b
 server/aws/ec2/operations.go:Handler.getConsoleOutput	debt	G1	WS3-15b
 server/aws/keyspaces/tables.go:extractRestoreTimestamp	debt	G1	WS3-15b
-server/aws/kinesis/streaming_ops.go:Handler.pushSubscription	debt	G1	WS3-15b
+server/aws/kinesis/streaming_ops.go:Handler.pushSubscription	debt	G1	WS3-15b	2
 server/aws/kinesis/streaming_ops.go:idleWithinHeartbeat	debt	G1	WS3-15b
 server/aws/lambda/functionurl_invoke.go:buildFunctionURLEvent	debt	G1	WS3-15b
 server/aws/redshift/operations.go:Handler.getClusterCredentials	debt	G1	WS3-15b
@@ -56,7 +56,7 @@ server/azure/aad/token.go:NewTokenWithClock	debt	G1	WS3-15a
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-15c
 server/azure/appinsights/keys.go:nowISO8601	debt	G1	WS3-15c
 server/azure/authgate.go:newAuthGate	debt	G1	WS3-15a
-server/azure/azure.go:New	debt	G1	WS3-15a
+server/azure/azure.go:New	debt	G1	WS3-15a	3
 server/azure/blobstorage/handler.go:httpDate	debt	G1	WS3-15c
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-15c
 server/azure/cosmosdb/handler.go:Handler.accountProperties	debt	G1	WS3-15c
@@ -149,33 +149,33 @@ server/gcp/vpc/handler.go:nowRFC3339	debt	G1	WS3-15d
 server/oci/oci.go:New	debt	G1	WS3-15a
 server/openshift/ocm/operations.go:Handler.serveToken	debt	G1	WS3-15e
 server/wire/awsauthz/awsauthz.go:ConditionContext	debt	G1	WS3-15a
-server/wire/gcprest/gcprest.go:NewDoneOperation	debt	G1	WS2-12
-server/wire/gcprest/gcprest.go:newOpName	debt	G1	WS2-12
-services/azureai/azureai.go:AzureAI.do	debt	G2	WS4-06d
-services/azuresearch/azuresearch.go:AzureSearch.do	debt	G2	WS4-06d
-services/bedrock/bedrock.go:Bedrock.do	debt	G2	WS4-06d
-services/bedrockagent/bedrockagent.go:BedrockAgent.do	debt	G2	WS4-06d
-services/bedrockagentruntime/bedrockagentruntime.go:BedrockAgentRuntime.do	debt	G2	WS4-06d
-services/cache/cache.go:Cache.do	debt	G2	WS4-06d
-services/compute/compute.go:Compute.do	debt	G2	WS4-06d
-services/containerregistry/containerregistry.go:ContainerRegistry.do	debt	G2	WS4-06d
-services/database/database.go:Database.do	debt	G2	WS4-06d
-services/databricks/databricks.go:Databricks.do	debt	G2	WS4-06d
-services/databricks/dataplane.go:DataPlane.do	debt	G2	WS4-06d
-services/dns/dns.go:DNS.do	debt	G2	WS4-06d
-services/ecs/ecs.go:ECS.do	debt	G2	WS4-06d
-services/eventbus/eventbus.go:EventBus.do	debt	G2	WS4-06d
-services/iam/iam.go:IAM.do	debt	G2	WS4-06d
-services/loadbalancer/loadbalancer.go:LB.do	debt	G2	WS4-06d
-services/logging/logging.go:Logging.do	debt	G2	WS4-06d
-services/messagequeue/messagequeue.go:MQ.do	debt	G2	WS4-06d
-services/monitoring/monitoring.go:Monitoring.do	debt	G2	WS4-06d
-services/networking/networking.go:Networking.do	debt	G2	WS4-06d
-services/notification/notification.go:Notification.do	debt	G2	WS4-06d
-services/parameterstore/parameterstore.go:ParameterStore.do	debt	G2	WS4-06d
-services/relationaldb/relationaldb.go:DB.do	debt	G2	WS4-06d
-services/sagemaker/sagemaker.go:SageMaker.do	debt	G2	WS4-06d
-services/secrets/secrets.go:Secrets.do	debt	G2	WS4-06d
-services/serverless/serverless.go:Serverless.do	debt	G2	WS4-06d
-services/storage/storage.go:Bucket.do	debt	G2	WS4-06d
-services/vertexai/vertexai.go:VertexAI.do	debt	G2	WS4-06d
+server/wire/gcprest/gcprest.go:NewDoneOperation	debt	G1	WS2-12	2
+server/wire/gcprest/gcprest.go:newOpName	debt	G1	WS2-12	2
+services/azureai/azureai.go:AzureAI.do	debt	G2	WS4-06d	4
+services/azuresearch/azuresearch.go:AzureSearch.do	debt	G2	WS4-06d	4
+services/bedrock/bedrock.go:Bedrock.do	debt	G2	WS4-06d	4
+services/bedrockagent/bedrockagent.go:BedrockAgent.do	debt	G2	WS4-06d	4
+services/bedrockagentruntime/bedrockagentruntime.go:BedrockAgentRuntime.do	debt	G2	WS4-06d	4
+services/cache/cache.go:Cache.do	debt	G2	WS4-06d	4
+services/compute/compute.go:Compute.do	debt	G2	WS4-06d	4
+services/containerregistry/containerregistry.go:ContainerRegistry.do	debt	G2	WS4-06d	4
+services/database/database.go:Database.do	debt	G2	WS4-06d	4
+services/databricks/databricks.go:Databricks.do	debt	G2	WS4-06d	4
+services/databricks/dataplane.go:DataPlane.do	debt	G2	WS4-06d	4
+services/dns/dns.go:DNS.do	debt	G2	WS4-06d	4
+services/ecs/ecs.go:ECS.do	debt	G2	WS4-06d	4
+services/eventbus/eventbus.go:EventBus.do	debt	G2	WS4-06d	4
+services/iam/iam.go:IAM.do	debt	G2	WS4-06d	4
+services/loadbalancer/loadbalancer.go:LB.do	debt	G2	WS4-06d	4
+services/logging/logging.go:Logging.do	debt	G2	WS4-06d	4
+services/messagequeue/messagequeue.go:MQ.do	debt	G2	WS4-06d	4
+services/monitoring/monitoring.go:Monitoring.do	debt	G2	WS4-06d	4
+services/networking/networking.go:Networking.do	debt	G2	WS4-06d	4
+services/notification/notification.go:Notification.do	debt	G2	WS4-06d	4
+services/parameterstore/parameterstore.go:ParameterStore.do	debt	G2	WS4-06d	4
+services/relationaldb/relationaldb.go:DB.do	debt	G2	WS4-06d	4
+services/sagemaker/sagemaker.go:SageMaker.do	debt	G2	WS4-06d	4
+services/secrets/secrets.go:Secrets.do	debt	G2	WS4-06d	4
+services/serverless/serverless.go:Serverless.do	debt	G2	WS4-06d	4
+services/storage/storage.go:Bucket.do	debt	G2	WS4-06d	4
+services/vertexai/vertexai.go:VertexAI.do	debt	G2	WS4-06d	4
