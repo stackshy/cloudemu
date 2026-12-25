@@ -2,13 +2,17 @@ package compute
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	gcpvpc "github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1790,5 +1794,42 @@ func TestSetInstanceVPC(t *testing.T) {
 	t.Run("instance not found", func(t *testing.T) {
 		err := m.SetInstanceVPC("i-nonexistent", "vpc-123")
 		require.Error(t, err)
+	})
+}
+
+// TestRunInstancesInSubnetGetsFirstFreeIP launches two instances into a
+// subnetwork through the Go library without a private IP. Like serve and real
+// GCP, they get the first free host addresses of the subnet's range.
+func TestRunInstancesInSubnetGetsFirstFreeIP(t *testing.T) {
+	ctx := context.Background()
+	opts := config.NewOptions(config.WithRegion("us-central1"), config.WithProjectID("test-project"))
+	network := gcpvpc.New(opts)
+	m := New(opts)
+
+	vpc, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subnet, err := network.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: vpc.ID, CIDRBlock: "10.0.1.0/24", AvailabilityZone: "us-central1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gap := &servetest.Gap{Issues: []string{"A11"}, Symptom: `ip .* want 10\..*\.2`}
+
+	servetest.Expect(t, gap, "first-free-ip", func() error {
+		insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", SubnetID: subnet.ID}, 2)
+		if err != nil {
+			return err
+		}
+
+		for i, want := range []string{"10.0.1.2", "10.0.1.3"} {
+			if insts[i].PrivateIP != want {
+				return fmt.Errorf("instance %d: ip %s, want %s", i, insts[i].PrivateIP, want)
+			}
+		}
+
+		return nil
 	})
 }
