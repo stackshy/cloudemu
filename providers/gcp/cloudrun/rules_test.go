@@ -371,7 +371,10 @@ func TestLabelsAndAnnotationsValidation(t *testing.T) {
 		}, "invalid annotation key"},
 		"valid labels and annotations": {func(c *driver.ServiceConfig) {
 			c.Labels = map[string]string{"env": "prod", "empty": "", "app-1": "web_2"}
-			c.Annotations = map[string]string{"example.com/note": "Hello World!", "cloudfunctions.googleapis.com/function-id": "my-fn", "sub.run.googleapis.com/x": "y"}
+			c.Annotations = map[string]string{
+				"example.com/note": "Hello World!", "cloudfunctions.googleapis.com/function-id": "my-fn",
+				"sub.run.googleapis.com/x": "y",
+			}
 			c.TemplateLabels = map[string]string{"team": "core"}
 			c.TemplateAnnotations = map[string]string{"custom-note": "any value"}
 		}, ""},
