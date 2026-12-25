@@ -73,8 +73,7 @@ func TestAuthGateRejectsCounterGuessedSecret(t *testing.T) {
 		t.Fatalf("parse probe id: %v", err)
 	}
 
-	srv := New(Drivers{IAM: cloud.IAM, EnforceAuth: true})
-	srv.Register(principalProbe{})
+	srv := newProbeServer(Drivers{IAM: cloud.IAM, EnforceAuth: true})
 
 	ts := httptest.NewServer(srv)
 	defer ts.Close()

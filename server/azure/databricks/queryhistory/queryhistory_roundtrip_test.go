@@ -16,8 +16,7 @@ import (
 func newClient(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New()
-	srv.Register(queryhistory.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, queryhistory.New())
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

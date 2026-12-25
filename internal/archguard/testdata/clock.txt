@@ -34,7 +34,7 @@ providers/kubernetes/apiserver.go:NewAPIServer	debt	G2	WS3-16
 providers/kubernetes/state.go:newClusterState	debt	G2	WS3-16
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
 server/aws/authgate.go:newAuthGate	debt	G1	WS3-15a
-server/aws/aws.go:newServer	debt	G1	WS3-15a
+server/aws/aws.go:New	debt	G1	WS3-15a
 server/aws/cloudwatch/core_metrics.go:toMetricDatum	debt	G1	WS3-15b
 server/aws/cloudwatch/widget.go:Handler.widgetImageCore	debt	G1	WS3-15b
 server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS3-15b

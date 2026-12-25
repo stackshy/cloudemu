@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestGuardNoCatchAllGCP asks every handler of the GCP server, built the way
@@ -14,7 +15,6 @@ import (
 // that does not exist. No handler may claim one; the listener answers it
 // not-implemented. servetest.CatchAllFile lists today's catch-alls.
 func TestGuardNoCatchAllGCP(t *testing.T) {
-	srv := goldenServer()
 
 	req := func(method, target string) func() *http.Request {
 		return func() *http.Request {
@@ -25,7 +25,7 @@ func TestGuardNoCatchAllGCP(t *testing.T) {
 		}
 	}
 
-	servetest.CheckNoCatchAll(t, "gcp", srv.Handlers(), map[string]func() *http.Request{
+	servetest.CheckNoCatchAll(t, "gcp", gcpserver.Handlers(goldenDrivers()), map[string]func() *http.Request{
 		"location-collection": req(http.MethodGet, goldenLoc+"/cloudemuNoSuchThings/x"),
 		"project-collection":  req(http.MethodPost, "/v1/projects/demo/cloudemuNoSuchThings"),
 		"global-collection":   req(http.MethodGet, "/v1/cloudemuNoSuchThings"),

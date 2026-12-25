@@ -599,7 +599,7 @@ func NewFromProvider(p *awsprovider.Provider) *server.Server {
 }
 
 // New returns a server that speaks the AWS SDK wire protocols for every
-// non-nil driver in d. Handlers are registered most-specific-first so the
+// non-nil driver in d. Handlers are listed most-specific-first so the
 // dispatch is unambiguous:
 //
 //   - Keyspaces rpc-v2-cbor matches its own /service/KeyspacesService/ path;
@@ -622,23 +622,83 @@ func NewFromProvider(p *awsprovider.Provider) *server.Server {
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func New(d Drivers) *server.Server {
-	srv, _ := newServer(d)
+	// When EnforceAuth is on, STS records the temporary credentials it mints in
+	// a session store so the auth gate can verify signatures made with them (and
+	// reject expired sessions). Off, the store stays nil and STS returns its
+	// fixed synthetic credentials unchanged.
+	authClock := d.Clock
+	if authClock == nil {
+		authClock = config.RealClock{}
+	}
+
+	// Prefer the injected shared session store (multi-region: one store across all
+	// regions so ASIA credentials are global). Fall back to a per-server store
+	// when auth is on and none was injected: the single-server library path.
+	if d.STSSessions == nil && d.EnforceAuth {
+		d.STSSessions = stssrv.NewSessionStore(authClock)
+	}
+
+	hs, sets := handlers(d)
+
+	return assemble(d, authClock, hs, sets)
+}
+
+// assemble builds the AWS server over hs, in that order, and installs its
+// request hooks: the CloudTrail observer, the query router, the region stamp
+// and, under EnforceAuth, the auth gate reading time from clock.
+//
+//nolint:gocritic // by-value Drivers for ergonomics.
+func assemble(d Drivers, clock config.Clock, hs []server.Handler, sets authzSets) *server.Server {
+	srv := server.MustNew(server.Gates{Cloud: cloudName}, hs...)
+
+	// When the CloudTrail backend can record events, observe every served
+	// request and log a management event so LookupEvents reflects real API
+	// activity. This is the one cross-service hook CloudTrail needs.
+	if rec, ok := d.CloudTrail.(cloudtraildriver.EventRecorder); ok {
+		srv.SetHandlerObserver(func(h server.Handler, r *http.Request) { recordManagementEvent(rec, h, r) })
+	}
+
+	// Region awareness always runs; SigV4 authentication is opt-in. Both are
+	// pre-dispatch concerns, so they are composed into one hook: the region
+	// stamper first rewrites the request context with the caller's region (from
+	// the SigV4 credential scope), then the auth gate, when enabled, runs on
+	// that rewritten request. The region stamper does not depend on auth being
+	// on, and adds no request-path change beyond a context value.
+	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
+	if d.EnforceAuth {
+		authGate = newAuthGate(&gateConfig{
+			iam:       d.IAM,
+			scope:     serverScope(&d),
+			sessions:  d.STSSessions,
+			clock:     clock,
+			match:     srv.Match,
+			jsonRPC:   sets.jsonRPC,
+			authnOnly: sets.authnOnly,
+		})
+	}
+
+	srv.SetNotImplemented(writeUnknownOperation)
+	srv.SetRouter(newQueryRouter(sets.query).route)
+	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
 
 	return srv
 }
 
-// authzSets are the handler sets the auth gate needs beyond the handlers'
-// own declarations: which handlers route on X-Amz-Target, and which IAM does
-// not govern.
+// authzSets are the handler sets the server hooks need beyond the handlers'
+// own declarations: for the auth gate, which handlers route on X-Amz-Target
+// and which IAM does not govern; for the query router, the handler of each
+// query API.
 type authzSets struct {
 	jsonRPC, authnOnly map[server.Handler]bool
+	query              map[string]server.Handler
 }
 
-// newServer builds the AWS server and returns it with its authzSets.
+// handlers returns the AWS handlers for every non-nil driver in d, in
+// dispatch order, with their authzSets.
 //
 //nolint:gocritic,gocyclo,funlen,gocognit // by-value Drivers for ergonomics; one if-per-driver dispatch grows with the bundle.
-func newServer(d Drivers) (*server.Server, authzSets) {
-	srv := server.New()
+func handlers(d Drivers) ([]server.Handler, authzSets) {
+	var hs []server.Handler
 
 	// STS records the sessions it mints here; EKS reads the cluster creator and
 	// SQS the message SenderId from it, so all of them see the caller the same
@@ -673,14 +733,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// the AWS Query handlers: several of them claim any form-encoded POST and
 	// would otherwise answer the OCM SSO token request with InvalidAction.
 	if d.OCM != nil {
-		srv.Register(d.OCM)
+		hs = append(hs, d.OCM)
 	}
 
 	// HTTP API invocations come before the REST data plane: the v2 handler claims
 	// an execute-api Host only when its API id belongs to API Gateway v2, so REST
 	// API invocations and unknown ids still reach the v1 handler below.
 	if d.APIGatewayV2 != nil {
-		srv.Register(apigatewayv2srv.NewDataPlane(d.APIGatewayV2))
+		hs = append(hs, apigatewayv2srv.NewDataPlane(d.APIGatewayV2))
 	}
 
 	// API Gateway invocations (an execute-api Host, a /_user_request_/ path or a
@@ -688,7 +748,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// (often application/x-www-form-urlencoded), which the query-protocol handlers
 	// below would otherwise claim by content type and reject as InvalidAction.
 	if d.APIGateway != nil {
-		srv.Register(&apigatewaysrv.DataPlane{Handler: apigatewaysrv.NewDataPlane(d.APIGateway)})
+		hs = append(hs, &apigatewaysrv.DataPlane{Handler: apigatewaysrv.NewDataPlane(d.APIGateway)})
 	}
 
 	// The ECR registry v2 data plane (docker push/pull) routes on /v2/<name>/
@@ -702,7 +762,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// virtual-hosted and execute-api Hosts, and the /v2/apis and /v2/email roots.
 	if d.ECR != nil {
 		if dp, ok := ecr.NewDataPlane(d.ECR, ecr.WithBlobRedirect(!d.ECRServeBlobsDirectly)); ok {
-			srv.Register(dp)
+			hs = append(hs, dp)
 		}
 	}
 
@@ -713,7 +773,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// bodies with a form Content-Type the query handlers would otherwise claim
 	// and reject as InvalidAction; and before the control plane, EKS and S3.
 	if d.BedrockAgentRuntime != nil {
-		srv.Register(bedrockagentruntime.New(d.BedrockAgentRuntime))
+		hs = append(hs, bedrockagentruntime.New(d.BedrockAgentRuntime))
 	}
 
 	// Keyspaces rpc-v2-cbor (aws-sdk-go-v2/service/keyspaces v1.37.0+, so
@@ -721,7 +781,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// It registers before CloudWatch, which claims every other rpc-v2-cbor
 	// request under /service/. The AWS JSON 1.0 handler registers below.
 	if d.Keyspaces != nil {
-		srv.Register(keyspacessrv.NewCBOR(d.Keyspaces))
+		hs = append(hs, keyspacessrv.NewCBOR(d.Keyspaces))
 	}
 
 	if d.CloudWatch != nil {
@@ -730,17 +790,17 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		ipamMetrics, _ := d.VPC.(netdriver.IPAMMetrics)
 		cw := cloudwatch.New(d.CloudWatch)
 		cw.SetIPAMMetrics(ipamMetrics)
-		srv.Register(query(cw, queryCloudWatch))
+		hs = append(hs, query(cw, queryCloudWatch))
 	}
 
 	// DynamoDB, DynamoDB Streams and SQS route on X-Amz-Target but name their
 	// own IAM checks with resource ARNs (Resolvers), so they skip rpc.
 	if d.DynamoDB != nil {
-		srv.Register(dynamodb.New(d.DynamoDB))
+		hs = append(hs, dynamodb.New(d.DynamoDB))
 		// DynamoDB Streams shares the DynamoDB host but uses the disjoint
 		// X-Amz-Target prefix DynamoDBStreams_20120810.* (vs DynamoDB_20120810.*
 		// and AmazonSQS.*), so its Matches predicate never collides.
-		srv.Register(dynamodb.NewStreams(d.DynamoDB))
+		hs = append(hs, dynamodb.NewStreams(d.DynamoDB))
 	}
 
 	// SQS shares the X-Amz-Target header with DynamoDB but uses a different
@@ -750,13 +810,13 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	if d.SQS != nil {
 		sqsHandler := sqs.New(d.SQS)
 		sqsHandler.SetIdentities(identities)
-		srv.Register(query(sqsHandler, querySQS))
+		hs = append(hs, query(sqsHandler, querySQS))
 	}
 
 	// Resource Groups Tagging API: X-Amz-Target prefix
 	// ResourceGroupsTaggingAPI_20170126.*, disjoint from DynamoDB/SQS.
 	if d.ResourceDiscovery != nil {
-		srv.Register(rpc(resourcegroupstaggingapi.New(d.ResourceDiscovery)))
+		hs = append(hs, rpc(resourcegroupstaggingapi.New(d.ResourceDiscovery)))
 	}
 
 	// RDS must be registered before EC2: both speak AWS query-protocol on
@@ -764,7 +824,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// RDS's Matches is action-specific, so a request bound for EC2 will fall
 	// through to the EC2 handler unchanged.
 	if d.RDS != nil {
-		srv.Register(query(rds.New(d.RDS), queryRDS))
+		hs = append(hs, query(rds.New(d.RDS), queryRDS))
 	}
 
 	// ElastiCache is another AWS query-protocol handler; register before the
@@ -772,135 +832,135 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// verbs it shares (CreateUser/DeleteUser with IAM, snapshots with EC2) are
 	// claimed only for requests signed for elasticache, so no shadowing occurs.
 	if d.ElastiCache != nil {
-		srv.Register(query(elasticache.New(d.ElastiCache), queryElastiCache))
+		hs = append(hs, query(elasticache.New(d.ElastiCache), queryElastiCache))
 	}
 
 	// IAM also speaks AWS query-protocol; its action set is disjoint from
 	// RDS, Redshift, and EC2. Registered before EC2 for the same reason.
 	if d.IAM != nil {
-		srv.Register(query(iam.New(d.IAM, d.AccountID), queryIAM))
+		hs = append(hs, query(iam.New(d.IAM, d.AccountID), queryIAM))
 	}
 
 	if d.ECR != nil {
-		srv.Register(rpc(ecr.New(d.ECR)))
+		hs = append(hs, rpc(ecr.New(d.ECR)))
 	}
 
 	// Secrets Manager matches the X-Amz-Target prefix "secretsmanager.",
 	// disjoint from DynamoDB, SQS, ECR, SageMaker, and the tagging API.
 	if d.SecretsManager != nil {
-		srv.Register(rpc(secretsmanagersrv.New(d.SecretsManager)))
+		hs = append(hs, rpc(secretsmanagersrv.New(d.SecretsManager)))
 	}
 
 	// KMS matches the X-Amz-Target prefix "TrentService.", disjoint from
 	// DynamoDB, SQS, ECR, SageMaker, Secrets Manager, and the tagging API.
 	if d.KMS != nil {
-		srv.Register(rpc(kmssrv.New(d.KMS)))
+		hs = append(hs, rpc(kmssrv.New(d.KMS)))
 	}
 
 	// ACM matches the X-Amz-Target prefix "CertificateManager.", disjoint
 	// from the other JSON 1.1 services.
 	if d.ACM != nil {
-		srv.Register(rpc(acmsrv.New(d.ACM)))
+		hs = append(hs, rpc(acmsrv.New(d.ACM)))
 	}
 
 	// Step Functions matches the X-Amz-Target prefix "AWSStepFunctions.",
 	// disjoint from every other JSON-RPC service, so registration order is free.
 	if d.SFN != nil {
-		srv.Register(rpc(sfnsrv.New(d.SFN)))
+		hs = append(hs, rpc(sfnsrv.New(d.SFN)))
 	}
 
 	// Kinesis matches the X-Amz-Target prefix "Kinesis_20131202.", disjoint
 	// from the other JSON 1.1 services, so registration order is unconstrained.
 	if d.Kinesis != nil {
-		srv.Register(rpc(kinesissrv.New(d.Kinesis)))
+		hs = append(hs, rpc(kinesissrv.New(d.Kinesis)))
 	}
 
 	// CloudTrail matches the X-Amz-Target prefix "CloudTrail_20131101.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.CloudTrail != nil {
-		srv.Register(rpc(cloudtrailsrv.New(d.CloudTrail)))
+		hs = append(hs, rpc(cloudtrailsrv.New(d.CloudTrail)))
 	}
 
 	// Glue matches the X-Amz-Target prefix "AWSGlue.", disjoint from the other
 	// JSON 1.1 services, so registration order is unconstrained.
 	if d.Glue != nil {
-		srv.Register(rpc(gluesrv.New(d.Glue)))
+		hs = append(hs, rpc(gluesrv.New(d.Glue)))
 	}
 
 	// AOSS (OpenSearch Serverless) matches the X-Amz-Target prefix
 	// "OpenSearchServerless.", disjoint from the other JSON-RPC services, so
 	// registration order is unconstrained.
 	if d.AOSS != nil {
-		srv.Register(rpc(aosssrv.New(d.AOSS)))
+		hs = append(hs, rpc(aosssrv.New(d.AOSS)))
 	}
 
 	// Kendra matches the X-Amz-Target prefix "AWSKendraFrontendService.",
 	// disjoint from the other JSON 1.1 services, so registration order is
 	// unconstrained.
 	if d.Kendra != nil {
-		srv.Register(rpc(kendrasrv.New(d.Kendra)))
+		hs = append(hs, rpc(kendrasrv.New(d.Kendra)))
 	}
 
 	// Athena matches the X-Amz-Target prefix "AmazonAthena.", disjoint from the
 	// other JSON 1.1 services, so registration order is unconstrained.
 	if d.Athena != nil {
-		srv.Register(rpc(athenasrv.New(d.Athena)))
+		hs = append(hs, rpc(athenasrv.New(d.Athena)))
 	}
 
 	// TimestreamWrite matches the X-Amz-Target prefix "Timestream_20181101.",
 	// disjoint from the other JSON-RPC services, so registration order is
 	// unconstrained.
 	if d.TimestreamWrite != nil {
-		srv.Register(rpc(timestreamwritesrv.New(d.TimestreamWrite)))
+		hs = append(hs, rpc(timestreamwritesrv.New(d.TimestreamWrite)))
 	}
 
 	// HealthLake matches the X-Amz-Target prefix "HealthLake.", disjoint from
 	// the other JSON-RPC services, so registration order is unconstrained.
 	if d.HealthLake != nil {
-		srv.Register(rpc(healthlakesrv.New(d.HealthLake)))
+		hs = append(hs, rpc(healthlakesrv.New(d.HealthLake)))
 	}
 
 	// GlobalAccelerator matches the X-Amz-Target prefix
 	// "GlobalAccelerator_V20180706.", disjoint from the other JSON-RPC targets.
 	if d.GlobalAccelerator != nil {
-		srv.Register(rpc(globalacceleratorsrv.New(d.GlobalAccelerator)))
+		hs = append(hs, rpc(globalacceleratorsrv.New(d.GlobalAccelerator)))
 	}
 
 	// AppRunner matches the X-Amz-Target prefix "AppRunner.", disjoint from the
 	// other JSON-RPC services, so registration order is unconstrained.
 	if d.AppRunner != nil {
-		srv.Register(rpc(apprunnersrv.New(d.AppRunner)))
+		hs = append(hs, rpc(apprunnersrv.New(d.AppRunner)))
 	}
 
 	// Transfer matches the X-Amz-Target prefix "TransferService.", disjoint from
 	// the other JSON 1.1 services, so registration order is unconstrained.
 	if d.Transfer != nil {
-		srv.Register(rpc(transfersrv.New(d.Transfer)))
+		hs = append(hs, rpc(transfersrv.New(d.Transfer)))
 	}
 
 	// Cognito matches the X-Amz-Target prefix
 	// "AWSCognitoIdentityProviderService.", disjoint from the other JSON 1.1
 	// services, so registration order is unconstrained.
 	if d.Cognito != nil {
-		srv.Register(rpc(cognitosrv.New(d.Cognito)))
+		hs = append(hs, rpc(cognitosrv.New(d.Cognito)))
 
 		// The pool's GET /{poolId}/.well-known/* documents must register before
 		// S3, the permissive REST fallback that would otherwise claim the path.
 		if keys, ok := d.Cognito.(cognitodriver.KeySetProvider); ok {
-			srv.Register(cognitosrv.NewWellKnown(keys))
+			hs = append(hs, cognitosrv.NewWellKnown(keys))
 		}
 	}
 
 	// AWS Config matches the X-Amz-Target prefix "StarlingDoveService.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.Config != nil {
-		srv.Register(rpc(configservicesrv.New(d.Config, d.AccountID, d.Region)))
+		hs = append(hs, rpc(configservicesrv.New(d.Config, d.AccountID, d.Region)))
 	}
 
 	// WAFv2 matches the X-Amz-Target prefix "AWSWAF_20190729.", disjoint from
 	// the other JSON 1.1 services, so registration order is unconstrained.
 	if d.WAFv2 != nil {
-		srv.Register(rpc(wafv2srv.New(d.WAFv2)))
+		hs = append(hs, rpc(wafv2srv.New(d.WAFv2)))
 	}
 
 	// Cost Explorer matches the X-Amz-Target prefix "AWSInsightsIndexService.",
@@ -913,19 +973,19 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID, d.Clock))
 		}
 
-		srv.Register(rpc(costexplorersrv.New(d.CostExplorer, ceOpts...)))
+		hs = append(hs, rpc(costexplorersrv.New(d.CostExplorer, ceOpts...)))
 	}
 
 	// Service Quotas matches the X-Amz-Target prefix "ServiceQuotasV20190624.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.ServiceQuotas != nil {
-		srv.Register(rpc(servicequotassrv.New(d.ServiceQuotas, d.AccountID, d.Region)))
+		hs = append(hs, rpc(servicequotassrv.New(d.ServiceQuotas, d.AccountID, d.Region)))
 	}
 
 	// EMR matches the X-Amz-Target prefix "ElasticMapReduce.", disjoint from the
 	// other JSON 1.1 services, so registration order is free.
 	if d.EMR != nil {
-		srv.Register(rpc(emrsrv.NewWithDriver(d.EMR)))
+		hs = append(hs, rpc(emrsrv.NewWithDriver(d.EMR)))
 	}
 
 	// Kinesis Video Streams is a REST-JSON service dispatched on POST to
@@ -937,7 +997,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// body; it must therefore register before Savings Plans (a non-Kinesis-Video
 	// ARN falls through to it) and before S3's permissive REST fallback.
 	if d.KinesisVideo != nil {
-		srv.Register(kinesisvideosrv.New(d.KinesisVideo))
+		hs = append(hs, kinesisvideosrv.New(d.KinesisVideo))
 	}
 
 	// Location is a REST-JSON service dispatched on verb + versioned path (e.g.
@@ -948,7 +1008,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// scopes that path to a Location (:geo:) ARN; it must register before S3's
 	// permissive REST fallback.
 	if d.Location != nil {
-		srv.Register(locationsrv.New(d.Location))
+		hs = append(hs, locationsrv.New(d.Location))
 	}
 
 	// Savings Plans is a REST-JSON service dispatched on POST /{OperationName}
@@ -956,28 +1016,28 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// bucket path, but it must register before S3's permissive REST fallback so
 	// its operation paths aren't swallowed.
 	if d.SavingsPlans != nil {
-		srv.Register(savingsplanssrv.New(d.SavingsPlans))
+		hs = append(hs, savingsplanssrv.New(d.SavingsPlans))
 	}
 
 	// ECS matches the X-Amz-Target prefix "AmazonEC2ContainerServiceV20141113.",
 	// which is disjoint from DynamoDB, SQS, ECR, SageMaker, Secrets Manager, SSM,
 	// EventBridge, and the tagging API, so registration order is unconstrained.
 	if d.ECS != nil {
-		srv.Register(rpc(ecssrv.New(d.ECS)))
+		hs = append(hs, rpc(ecssrv.New(d.ECS)))
 	}
 
 	// VPC Lattice is a REST/JSON service rooted at path prefixes like
 	// /servicenetworks, /services, /targetgroups; its Matches predicate gates on
 	// method+shape and must run before the S3 catch-all.
 	if d.VPCLattice != nil {
-		srv.Register(vpclatticesrv.New(d.VPCLattice))
+		hs = append(hs, vpclatticesrv.New(d.VPCLattice))
 	}
 
 	// EFS uses REST-JSON path routing under the /2015-02-01/ version prefix; its
 	// Matches predicate gates on that prefix, so it must run before the S3
 	// catch-all (no real bucket path begins with /2015-02-01/).
 	if d.EFS != nil {
-		srv.Register(efssrv.New(d.EFS))
+		hs = append(hs, efssrv.New(d.EFS))
 	}
 
 	// Batch uses REST-JSON verb + operation-path routing under the /v1/ prefix;
@@ -986,21 +1046,21 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// shared with MSK, so Batch's Matches claims it only for batch ARNs (see
 	// batch.Handler.Matches) and a kafka ARN falls through to the Kafka handler.
 	if d.Batch != nil {
-		srv.Register(batchsrv.New(d.Batch))
+		hs = append(hs, batchsrv.New(d.Batch))
 	}
 
 	// SES v2 uses REST-JSON path routing under the /v2/email/ version prefix; its
 	// Matches predicate gates on that prefix, so it must run before the S3
 	// catch-all (no real bucket path begins with /v2/email/).
 	if d.SESV2 != nil {
-		srv.Register(sesv2srv.New(d.SESV2))
+		hs = append(hs, sesv2srv.New(d.SESV2))
 	}
 
 	// OpenSearch uses REST-JSON path routing under the /2021-01-01/ version
 	// prefix; its Matches predicate gates on that prefix, so it must run before
 	// the S3 catch-all (no real bucket path begins with /2021-01-01/).
 	if d.OpenSearch != nil {
-		srv.Register(opensearchsrv.New(d.OpenSearch))
+		hs = append(hs, opensearchsrv.New(d.OpenSearch))
 	}
 
 	// AppSync uses REST-JSON verb+path routing under the /v1/ prefix. Its
@@ -1009,14 +1069,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// also uses /v1/ and claims /v1/tags for any ARN) so AppSync tag ops are not
 	// shadowed. It is disjoint from Batch (distinct operation-name roots).
 	if d.AppSync != nil {
-		srv.Register(appsyncsrv.New(d.AppSync))
+		hs = append(hs, appsyncsrv.New(d.AppSync))
 	}
 
 	// AppFlow uses REST-JSON verb + fixed per-operation root paths (e.g.
 	// POST /create-flow) and /tags paths carrying an AppFlow ARN, so its Matches
 	// claims only those exact paths and must run before the S3 catch-all.
 	if d.AppFlow != nil {
-		srv.Register(appflowsrv.New(d.AppFlow))
+		hs = append(hs, appflowsrv.New(d.AppFlow))
 	}
 
 	// MWAA uses REST-JSON verb + path routing at the root (e.g.
@@ -1027,7 +1087,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// (AppFlow, AppSync, Batch, Kafka), which scope their claims to their own
 	// ARN markers.
 	if d.MWAA != nil {
-		srv.Register(mwaasrv.New(d.MWAA))
+		hs = append(hs, mwaasrv.New(d.MWAA))
 	}
 
 	// MQ (Amazon MQ) uses REST-JSON verb + path routing under the /v1/ prefix
@@ -1039,7 +1099,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// /v1/configurations roots are distinct from Batch's operation-name roots,
 	// AppSync's /v1/apis and Kafka's /v1/clusters, so it shadows none of them.
 	if d.MQ != nil {
-		srv.Register(mqsrv.New(d.MQ))
+		hs = append(hs, mqsrv.New(d.MQ))
 	}
 
 	// CodeArtifact uses REST-JSON verb + path routing under the /v1/ prefix with
@@ -1053,7 +1113,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// /v1/tags carries no path segment (it takes ?resourceArn=), unlike the
 	// /v1/tags/{arn} path style of MQ, Batch, AppSync and Kafka.
 	if d.CodeArtifact != nil {
-		srv.Register(codeartifactsrv.New(d.CodeArtifact))
+		hs = append(hs, codeartifactsrv.New(d.CodeArtifact))
 	}
 
 	// Backup (AWS Backup) uses REST-JSON verb + path routing at the root (e.g.
@@ -1064,7 +1124,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// disjoint from the other /tags claimants (FIS, Grafana, Scheduler, APS, ...),
 	// which scope their claims to their own ARN markers.
 	if d.Backup != nil {
-		srv.Register(backupsrv.New(d.Backup))
+		hs = append(hs, backupsrv.New(d.Backup))
 	}
 
 	// FIS (Fault Injection Simulator) uses REST-JSON verb + path routing at the
@@ -1076,7 +1136,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// catch-all and is disjoint from the other /tags claimants, which scope their
 	// claims to their own ARN markers.
 	if d.FIS != nil {
-		srv.Register(fissrv.New(d.FIS))
+		hs = append(hs, fissrv.New(d.FIS))
 	}
 
 	// Grafana (Amazon Managed Grafana) uses REST-JSON verb + path routing at the
@@ -1087,7 +1147,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// claimants (AppFlow, AppSync, Batch, Kafka, MWAA), which scope their claims
 	// to their own ARN markers.
 	if d.Grafana != nil {
-		srv.Register(grafanasrv.New(d.Grafana))
+		hs = append(hs, grafanasrv.New(d.Grafana))
 	}
 
 	// Scheduler (Amazon EventBridge Scheduler) uses REST-JSON verb + path routing
@@ -1099,7 +1159,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// AppSync, Batch, Kafka, Grafana, APS), which scope their claims to their own
 	// ARN markers.
 	if d.Scheduler != nil {
-		srv.Register(schedulersrv.New(d.Scheduler))
+		hs = append(hs, schedulersrv.New(d.Scheduler))
 	}
 
 	// APS (Amazon Managed Service for Prometheus) uses REST-JSON verb + path
@@ -1110,7 +1170,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// (AppFlow, MWAA, AppSync, Batch, Kafka), which scope their claims to their
 	// own ARN markers.
 	if d.APS != nil {
-		srv.Register(apssrv.New(d.APS))
+		hs = append(hs, apssrv.New(d.APS))
 	}
 
 	// MSK (Kafka) uses REST-JSON path routing under the /v1/, /api/v2/, and
@@ -1120,33 +1180,33 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// key segment collided with an MSK root would be shadowed (documented
 	// limitation); such bucket names are not used by real workloads.
 	if d.Kafka != nil {
-		srv.Register(kafkasrv.New(d.Kafka))
+		hs = append(hs, kafkasrv.New(d.Kafka))
 	}
 
 	// Route53Resolver matches the X-Amz-Target prefix "Route53Resolver.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.Route53Resolver != nil {
-		srv.Register(rpc(route53resolversrv.New(d.Route53Resolver)))
+		hs = append(hs, rpc(route53resolversrv.New(d.Route53Resolver)))
 	}
 
 	// SSM Parameter Store matches the X-Amz-Target prefix "AmazonSSM.",
 	// disjoint from DynamoDB, SQS, ECR, SageMaker, Secrets Manager, EventBridge,
 	// CloudWatch Logs, and the tagging API.
 	if d.SSM != nil {
-		srv.Register(rpc(ssmsrv.New(d.SSM)))
+		hs = append(hs, rpc(ssmsrv.New(d.SSM)))
 	}
 
 	// EventBridge matches the X-Amz-Target prefix "AWSEvents.", disjoint from
 	// DynamoDB, SQS, ECR, SageMaker, Secrets Manager, and the tagging API.
 	if d.EventBridge != nil {
-		srv.Register(rpc(eventbridge.New(d.EventBridge, d.AccountID, d.Region)))
+		hs = append(hs, rpc(eventbridge.New(d.EventBridge, d.AccountID, d.Region)))
 	}
 
 	// CloudWatch Logs matches the X-Amz-Target prefix "Logs_20140328.",
 	// disjoint from DynamoDB, SQS, Secrets Manager, ECR, SageMaker, and the
 	// tagging API, so registration order relative to them is unconstrained.
 	if d.CloudWatchLogs != nil {
-		srv.Register(rpc(cloudwatchlogssrv.New(d.CloudWatchLogs)))
+		hs = append(hs, rpc(cloudwatchlogssrv.New(d.CloudWatchLogs)))
 	}
 
 	// Redshift sits with the other query-protocol handlers before the EC2
@@ -1154,7 +1214,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// disjoint from RDS's (CreateDBInstance, …), from IAM's (CreateUser, …),
 	// and from EC2's (RunInstances, …), so no shadowing occurs.
 	if d.Redshift != nil {
-		srv.Register(query(redshift.New(d.Redshift), queryRedshift))
+		hs = append(hs, query(redshift.New(d.Redshift), queryRedshift))
 	}
 
 	// ELBv2 also speaks AWS query-protocol; its action set (CreateLoadBalancer,
@@ -1162,64 +1222,47 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// RDS, IAM, Redshift, and EC2. It must register before the EC2 catch-all so
 	// the EC2 handler doesn't claim ELBv2 form bodies first.
 	if d.ELB != nil {
-		srv.Register(query(elbv2.New(d.ELB), queryELBv2))
+		hs = append(hs, query(elbv2.New(d.ELB), queryELBv2))
 	}
 
 	// MemoryDB speaks AWS JSON 1.1 and matches on the "AmazonMemoryDB." target
 	// prefix, so its dispatch is disjoint from every query-protocol handler and
 	// registration order relative to the EC2 catch-all does not matter.
 	if d.MemoryDB != nil {
-		srv.Register(rpc(memorydbsrv.New(d.MemoryDB)))
+		hs = append(hs, rpc(memorydbsrv.New(d.MemoryDB)))
 	}
 
 	// Network Firewall speaks AWS JSON 1.0 and matches on the
 	// "NetworkFirewall_20201112." target prefix, so its dispatch is disjoint
 	// from every other handler.
 	if d.NetworkFirewall != nil {
-		srv.Register(rpc(networkfirewallsrv.New(d.NetworkFirewall)))
+		hs = append(hs, rpc(networkfirewallsrv.New(d.NetworkFirewall)))
 	}
 
 	// Keyspaces speaks AWS JSON 1.0 and matches on the "KeyspacesService." target
 	// prefix, so its dispatch is disjoint from every other handler.
 	if d.Keyspaces != nil {
-		srv.Register(rpc(keyspacessrv.New(d.Keyspaces)))
+		hs = append(hs, rpc(keyspacessrv.New(d.Keyspaces)))
 	}
 
 	// SNS also speaks the AWS query protocol; its action set (CreateTopic,
 	// Subscribe, Publish, …) is disjoint from RDS, Redshift, IAM, and EC2, so
 	// no shadowing occurs. Registered before the EC2 catch-all.
 	if d.SNS != nil {
-		srv.Register(query(sns.New(d.SNS), querySNS))
+		hs = append(hs, query(sns.New(d.SNS), querySNS))
 	}
 
 	// CloudFormation also speaks the AWS query protocol; its action set
 	// (CreateStack, DescribeStacks, …) is disjoint from RDS, Redshift, IAM, SNS,
 	// and EC2, so no shadowing occurs. Registered before the EC2 catch-all.
 	if d.CloudFormation != nil {
-		srv.Register(query(cloudformationsrv.New(d.CloudFormation), queryCloudFormation))
+		hs = append(hs, query(cloudformationsrv.New(d.CloudFormation), queryCloudFormation))
 	}
 
 	// STS also speaks the AWS query protocol; its action set (GetCallerIdentity,
 	// AssumeRole, GetSessionToken) is disjoint from RDS, Redshift, IAM, ELBv2,
 	// ElastiCache, SNS, and EC2, so no shadowing occurs. It has no driver, so
 	// it's gated on the STS bool. Registered before the EC2 catch-all.
-	// When EnforceAuth is on, STS records the temporary credentials it mints in a
-	// session store so the auth gate can verify signatures made with them (and
-	// reject expired sessions). Off, the store stays nil and STS returns its
-	// fixed synthetic credentials unchanged.
-	authClock := d.Clock
-	if authClock == nil {
-		authClock = config.RealClock{}
-	}
-
-	// Prefer the injected shared session store (multi-region: one store across all
-	// regions so ASIA credentials are global). Fall back to a per-server store
-	// when auth is on and none was injected: the single-server library path.
-	stsSessions := d.STSSessions
-	if stsSessions == nil && d.EnforceAuth {
-		stsSessions = stssrv.NewSessionStore(authClock)
-	}
-
 	if d.STS {
 		// Pass the IAM driver so AssumeRole can enforce the target role's trust
 		// policy and existence. d.IAM may be nil (standalone STS-only), in which
@@ -1227,11 +1270,11 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		stsHandler := stssrv.New(d.AccountID, d.Region, d.IAM)
 		stsHandler.SetIdentities(identities)
 
-		if stsSessions != nil {
-			stsHandler.SetSessions(stsSessions)
+		if d.STSSessions != nil {
+			stsHandler.SetSessions(d.STSSessions)
 		}
 
-		srv.Register(query(stsHandler, querySTS))
+		hs = append(hs, query(stsHandler, querySTS))
 	}
 
 	if d.EC2 != nil || d.VPC != nil {
@@ -1239,7 +1282,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		// store (d.ReservedInstances). Its purchased reservations also implement
 		// cost.Commitments: union them with the Savings Plans source via
 		// cost.Combine for the CE reservation coverage/utilization consumer.
-		srv.Register(query(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithReservedInstances(d.ReservedInstances)),
+		hs = append(hs, query(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithReservedInstances(d.ReservedInstances)),
 			queryEC2, queryAutoScaling))
 	}
 
@@ -1254,7 +1297,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 
 		lambdaOpts = append(lambdaOpts, lambda.WithEnforceAuth(d.EnforceAuth), lambda.WithScope(d.AccountID, d.Region))
 
-		srv.Register(lambda.New(d.Lambda, lambdaOpts...))
+		hs = append(hs, lambda.New(d.Lambda, lambdaOpts...))
 	}
 
 	// EKS is a REST/JSON service rooted at /clusters. It must register
@@ -1268,7 +1311,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// that path for GuardDuty ARNs, so EKS (and other services') tag requests
 	// fall through to their own handlers.
 	if d.GuardDuty != nil {
-		srv.Register(guarddutysrv.New(d.GuardDuty))
+		hs = append(hs, guarddutysrv.New(d.GuardDuty))
 	}
 
 	// API Gateway REST v1: the restJson1 control plane roots at /restapis and the
@@ -1277,7 +1320,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// Lambda control plane (/2015-03-31/functions) and must register before S3's
 	// permissive REST fallback, which would otherwise claim /restapis.
 	if d.APIGateway != nil {
-		srv.Register(apigatewaysrv.New(d.APIGateway))
+		hs = append(hs, apigatewaysrv.New(d.APIGateway))
 	}
 
 	// API Gateway v2 (HTTP/WebSocket APIs): the restJson1 control plane roots at
@@ -1286,7 +1329,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// register before S3's permissive REST fallback, which would otherwise claim
 	// /v2/apis as a bucket path.
 	if d.APIGatewayV2 != nil {
-		srv.Register(apigatewayv2srv.New(d.APIGatewayV2))
+		hs = append(hs, apigatewayv2srv.New(d.APIGatewayV2))
 	}
 
 	// bedrock-agent control plane: agents, knowledge bases, data sources, flows,
@@ -1295,7 +1338,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// registers before EKS, whose Matches claims every /tags request, and
 	// before S3's permissive REST fallback.
 	if d.BedrockAgent != nil {
-		srv.Register(bedrockagent.New(d.BedrockAgent))
+		hs = append(hs, bedrockagent.New(d.BedrockAgent))
 	}
 
 	// Resource Explorer 2 uses REST-JSON with fixed top-level paths
@@ -1310,7 +1353,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 			rxLister = d.ResourceExplorerLister
 		}
 
-		srv.Register(resourceexplorer2.New(rxLister, d.ResourceExplorer, d.AccountID))
+		hs = append(hs, resourceexplorer2.New(rxLister, d.ResourceExplorer, d.AccountID))
 	}
 
 	// before S3 because S3 is the permissive REST fallback that would
@@ -1319,7 +1362,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	if d.EKS != nil {
 		eksHandler := eks.New(d.EKS)
 		eksHandler.SetIdentities(identities)
-		srv.Register(eksHandler)
+		hs = append(hs, eksHandler)
 	}
 
 	// Bedrock is a REST/JSON service rooted at /foundation-models,
@@ -1327,7 +1370,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// converse}. It must register before S3 because S3 is the permissive
 	// REST fallback that would otherwise claim those paths.
 	if d.Bedrock != nil {
-		srv.Register(bedrock.New(d.Bedrock))
+		hs = append(hs, bedrock.New(d.Bedrock))
 	}
 
 	// SageMaker control plane matches the X-Amz-Target prefix "SageMaker."
@@ -1335,7 +1378,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// matches /endpoints/{name}/invocations. The runtime path must register
 	// before S3's permissive REST fallback.
 	if d.SageMaker != nil {
-		srv.Register(sagemakersrv.New(d.SageMaker))
+		hs = append(hs, sagemakersrv.New(d.SageMaker))
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from
@@ -1344,7 +1387,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 
 	if d.K8sAPI != nil {
 		// The Kubernetes data plane is governed by Kubernetes RBAC, not IAM.
-		srv.Register(d.K8sAPI)
+		hs = append(hs, d.K8sAPI)
 
 		authnOnly[d.K8sAPI] = true
 	}
@@ -1354,7 +1397,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// before S3 because S3 is the permissive REST fallback that would otherwise
 	// claim those paths.
 	if d.Route53 != nil {
-		srv.Register(route53.New(d.Route53))
+		hs = append(hs, route53.New(d.Route53))
 	}
 
 	// CloudFront is a REST/XML service rooted at /2020-05-31/distribution and
@@ -1362,47 +1405,17 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// handler. It must register before S3 because S3 is the permissive REST
 	// fallback that would otherwise claim those paths.
 	if d.CloudFront != nil {
-		srv.Register(cloudfrontsrv.New(d.CloudFront, cloudfrontsrv.WithAccount(d.AccountID)))
+		hs = append(hs, cloudfrontsrv.New(d.CloudFront, cloudfrontsrv.WithAccount(d.AccountID)))
 	}
 
 	if d.S3 != nil {
 		// S3 Control tagging shares the bucket driver. Its /v20180820/tags/
 		// paths would otherwise be read by the S3 fallback as a bucket.
-		srv.Register(s3control.New(d.S3))
-		srv.Register(s3.New(d.S3))
+		hs = append(hs, s3control.New(d.S3))
+		hs = append(hs, s3.New(d.S3))
 	}
 
-	// When the CloudTrail backend can record events, observe every served
-	// request and log a management event so LookupEvents reflects real API
-	// activity. This is the one cross-service hook CloudTrail needs.
-	if rec, ok := d.CloudTrail.(cloudtraildriver.EventRecorder); ok {
-		srv.SetHandlerObserver(func(h server.Handler, r *http.Request) { recordManagementEvent(rec, h, r) })
-	}
-
-	// Region awareness always runs; SigV4 authentication is opt-in. Both are
-	// pre-dispatch concerns, so they are composed into one hook: the region
-	// stamper first rewrites the request context with the caller's region (from
-	// the SigV4 credential scope), then the auth gate, when enabled, runs on
-	// that rewritten request. The region stamper does not depend on auth being
-	// on, and adds no request-path change beyond a context value.
-	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
-	if d.EnforceAuth {
-		authGate = newAuthGate(&gateConfig{
-			iam:       d.IAM,
-			scope:     serverScope(&d),
-			sessions:  stsSessions,
-			clock:     authClock,
-			match:     srv.Match,
-			jsonRPC:   jsonRPC,
-			authnOnly: authnOnly,
-		})
-	}
-
-	srv.SetNotImplemented(writeUnknownOperation)
-	srv.SetRouter(newQueryRouter(queryHandlers).route)
-	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
-
-	return srv, authzSets{jsonRPC: jsonRPC, authnOnly: authnOnly}
+	return hs, authzSets{jsonRPC: jsonRPC, authnOnly: authnOnly, query: queryHandlers}
 }
 
 // serverScope is the account, region and partition the gate authorizes in.
@@ -1441,3 +1454,6 @@ func composePreDispatch(
 		return r, true
 	}
 }
+
+// cloudName names the cloud in the server's gates.
+const cloudName = "aws"

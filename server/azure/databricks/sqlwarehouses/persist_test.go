@@ -20,7 +20,7 @@ import (
 func clientFor(t *testing.T, h server.Handler) *databricks.WorkspaceClient {
 	t.Helper()
 
-	ts := httptest.NewServer(server.New(h))
+	ts := httptest.NewServer(server.MustNew(server.Gates{Cloud: "azure"}, h))
 	t.Cleanup(ts.Close)
 
 	w, err := databricks.NewWorkspaceClient(&databricks.Config{Host: ts.URL, Token: "x", Credentials: config.PatCredentials{}})

@@ -13,15 +13,18 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
-// fullServer builds the AWS server with every handler registered.
-func fullServer(t *testing.T) (*server.Server, authzSets) {
+// fullServer builds every AWS handler with its authzSets, and a server over
+// them for the routing checks.
+func fullServer(t *testing.T) (*server.Server, []server.Handler, authzSets) {
 	t.Helper()
 
 	d := DriversFrom(cloudemu.NewAWS())
 	d.EnforceAuth = true
 	d.K8sAPI = kubernetes.NewAPIServer()
 
-	return newServer(d)
+	hs, sets := handlers(d)
+
+	return server.MustNew(server.Gates{Cloud: "aws"}, hs...), hs, sets
 }
 
 // TestEveryHandlerDeclaresAuthorization fails when a handler is registered
@@ -29,19 +32,18 @@ func fullServer(t *testing.T) (*server.Server, authzSets) {
 // IAM service; a JSON-RPC handler's service must be in the target table; only
 // the Kubernetes data plane is left to authentication alone.
 func TestEveryHandlerDeclaresAuthorization(t *testing.T) {
-	srv, sets := fullServer(t)
+	_, hs, sets := fullServer(t)
 
 	tableServices := map[string]bool{}
 	for _, svc := range jsonRPCServiceByTarget {
 		tableServices[svc] = true
 	}
 
-	handlers := srv.Handlers()
-	if len(handlers) < 70 {
-		t.Fatalf("only %d handlers registered; the full server should have every service", len(handlers))
+	if len(hs) < 70 {
+		t.Fatalf("only %d handlers registered; the full server should have every service", len(hs))
 	}
 
-	for _, h := range handlers {
+	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
 		svc := iamService(h)
 		_, resolver := h.(awsauthz.Resolver)
@@ -102,9 +104,9 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*kubernetes.APIServer": "",
 	}
 
-	srv, sets := fullServer(t)
+	srv, hs, sets := fullServer(t)
 
-	for _, h := range srv.Handlers() {
+	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
 
 		svc, ok := want[name]
@@ -158,9 +160,9 @@ func TestOpLevelRESTHandlersAreResolvers(t *testing.T) {
 		"*s3.Handler": true, "*lambda.Handler": true, "*route53.Handler": true, "*cloudfront.Handler": true,
 	}
 
-	srv, _ := fullServer(t)
+	_, hs, _ := fullServer(t)
 
-	for _, h := range srv.Handlers() {
+	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
 		if !want[name] {
 			continue

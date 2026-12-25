@@ -26,8 +26,8 @@ var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_g
 // region's copy of that dispatcher runs. The Kubernetes listener has no
 // dispatcher, so its [k8s] rows record what it answers: status and kind, or
 // the document type. {api} in an [aws] host is an HTTP API that exists and
-// {uid} in a [k8s] target a registered cluster. A row must reach every
-// handler of the AWS port.
+// {uid} in a [k8s] target a registered cluster. server/aws checks that a row
+// reaches every handler of the AWS port (TestRoutingGoldenReachesEveryHandler).
 func TestRoutingGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
@@ -41,7 +41,7 @@ func TestRoutingGolden(t *testing.T) {
 
 	apiID := seedHTTPAPI(t, awsPort)
 
-	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
+	servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
 		switch row.Section {
 		case "aws":
 			row.Host = strings.ReplaceAll(row.Host, "{api}", apiID)
@@ -57,8 +57,6 @@ func TestRoutingGolden(t *testing.T) {
 
 		return ""
 	})
-
-	servetest.CheckRoutingCoverage(t, rows, awsPort.Handlers())
 }
 
 // seedHTTPAPI creates an API Gateway v2 HTTP API on the AWS port and returns

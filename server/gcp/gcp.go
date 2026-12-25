@@ -427,13 +427,14 @@ type Drivers struct {
 //
 // GCS's Matches() also accepts /{bucket}/{object} for direct-media downloads,
 // which is broad enough to swallow Firestore and Cloud Monitoring traffic if
-// it registers first. Register more-specific handlers (compute, networks,
-// firestore, monitoring) ahead of GCS so first-match-wins keeps each on the
+// it comes first. More-specific handlers (compute, networks, firestore,
+// monitoring) are listed ahead of GCS so first-match-wins keeps each on the
 // correct package.
 //
-//nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver, grows with the bundle.
+//nolint:gocritic // Drivers is all interface fields, passed by value.
 func New(d Drivers) *server.Server {
-	srv := server.New()
+	hs, tokens, iamH := handlers(d)
+	srv := server.MustNew(server.Gates{Cloud: "gcp"}, hs...)
 
 	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
 	// than one service serves (see sharedpath). Any other path is untouched.
@@ -441,6 +442,27 @@ func New(d Drivers) *server.Server {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
+	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
+
+	if d.EnforceAuth && d.K8sVerifiers != nil {
+		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, tokens, iamH)))
+	}
+
+	// When Cloud Logging is present, observe every served request and write a
+	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
+	// trail reflects real API activity. This is the GCP analog of the AWS
+	// CloudTrail observer.
+	installAuditObserver(srv, &d)
+
+	return srv
+}
+
+// handlers returns the GCP handlers for every non-nil driver in d, in
+// dispatch order, with the token store and IAM handler the auth gate uses.
+//
+//nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver, grows with the bundle.
+func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
+	var hs []server.Handler
 
 	iamStore := d.ResourceIAM
 	if iamStore == nil {
@@ -457,13 +479,7 @@ func New(d Drivers) *server.Server {
 	if d.IAM != nil {
 		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
 		iamH.SetIAMStore(iamStore)
-		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
-	}
-
-	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
-
-	if d.EnforceAuth && d.K8sVerifiers != nil {
-		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, tokens, iamH)))
+		hs = append(hs, oauth.NewHandler(tokens, iamH, d.Clock))
 	}
 
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
@@ -476,7 +492,7 @@ func New(d Drivers) *server.Server {
 	crmH.SetIAMStore(iamStore)
 	crmH.SetProjects(d.ResourceManager)
 	crmH.SetClock(d.Clock)
-	srv.Register(crmH)
+	hs = append(hs, crmH)
 
 	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
 	// grammar with GKE and AlloyDB (all greedy on that collection), so it
@@ -501,7 +517,7 @@ func New(d Drivers) *server.Server {
 			kafkaH.SetClusterSibling(alloyDBClusterSibling{db: d.AlloyDB})
 		}
 
-		srv.Register(kafkaH)
+		hs = append(hs, kafkaH)
 	}
 
 	// GKE registers ahead of the shared LRO poller because it answers a richer
@@ -523,7 +539,7 @@ func New(d Drivers) *server.Server {
 			gkeH.SetAlloyDBOwner(alloyDBClusterSibling{db: d.AlloyDB})
 		}
 
-		srv.Register(gkeH)
+		hs = append(hs, gkeH)
 	}
 
 	// Shared location-operations poller. Registered ahead of the remaining
@@ -534,7 +550,7 @@ func New(d Drivers) *server.Server {
 	// poller replays their typed response and 404s an operation name that was
 	// never created (as real GCP does).
 	opsReg := lro.NewRegistry()
-	srv.Register(lro.New(opsReg))
+	hs = append(hs, lro.New(opsReg))
 
 	if kafkaH != nil {
 		kafkaH.SetOperationRegistry(opsReg)
@@ -558,7 +574,7 @@ func New(d Drivers) *server.Server {
 		computeH = compute.New(d.Compute, d.Networking)
 		computeH.SetOperationRegistry(computeOps)
 		computeH.SetIAMStore(iamStore)
-		srv.Register(computeH)
+		hs = append(hs, computeH)
 	}
 
 	if d.Networking != nil {
@@ -567,7 +583,7 @@ func New(d Drivers) *server.Server {
 		netH = vpc.New(d.Networking, d.Compute)
 		netH.SetOperationRegistry(computeOps)
 		netH.SetIAMStore(iamStore)
-		srv.Register(netH)
+		hs = append(hs, netH)
 	}
 
 	// Service Networking: a private-services connection is a provider record,
@@ -575,7 +591,7 @@ func New(d Drivers) *server.Server {
 	if d.ServiceNetworking != nil {
 		snH := servicenetworking.New(d.ServiceNetworking)
 		snH.SetOperationRegistry(opsReg)
-		srv.Register(snH)
+		hs = append(hs, snH)
 	}
 
 	// Cloud Load Balancing shares the /compute/v1/projects/… URL space with the
@@ -598,7 +614,7 @@ func New(d Drivers) *server.Server {
 			lbH.SetBucketLister(d.Storage)
 		}
 
-		srv.Register(lbH)
+		hs = append(hs, lbH)
 	}
 
 	// Compute-space catch-all. Registered AFTER the compute, networks and load-
@@ -606,7 +622,7 @@ func New(d Drivers) *server.Server {
 	// path on its real handler; this only claims the leftovers, answering with a
 	// GCP JSON error envelope instead of the dispatcher's bare-text 501.
 	if d.Compute != nil || d.Networking != nil || d.LB != nil {
-		srv.Register(compute.NewFallback())
+		hs = append(hs, compute.NewFallback())
 	}
 
 	// Access Context Manager owns /v1/accessPolicies[/…] and, at the service
@@ -619,7 +635,7 @@ func New(d Drivers) *server.Server {
 	if d.AccessContextManager != nil {
 		acmH := acmsrv.New(d.AccessContextManager)
 		acmH.SetOperationRegistry(opsReg)
-		srv.Register(acmH)
+		hs = append(hs, acmH)
 	}
 
 	// CloudFunctions matches /v1/projects/{p}/locations/{l}/functions paths
@@ -645,7 +661,7 @@ func New(d Drivers) *server.Server {
 			cfHandler.SetRunServices(d.CloudRun)
 		}
 
-		srv.Register(cfHandler)
+		hs = append(hs, cfHandler)
 	}
 
 	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|operations}[/…].
@@ -665,7 +681,7 @@ func New(d Drivers) *server.Server {
 			})
 		}
 
-		srv.Register(crH)
+		hs = append(hs, crH)
 	}
 
 	// PubSub matches /v1/projects/{p}/{topics|subscriptions}/...; register
@@ -693,13 +709,13 @@ func New(d Drivers) *server.Server {
 			setter.SetPubSubPublisher(monitoringPubSubAdapter{h: pubsubHandler})
 		}
 
-		srv.Register(pubsubHandler)
+		hs = append(hs, pubsubHandler)
 	}
 
 	// Cloud SQL matches /v1/projects/{p}/{instances|operations}/...; same
 	// /v1/projects/ space as Firestore, so register first.
 	if d.Bigtable != nil {
-		srv.Register(bigtableserver.New(d.Bigtable))
+		hs = append(hs, bigtableserver.New(d.Bigtable))
 	}
 
 	// BigQuery matches /bigquery/v2/projects/{p}/datasets[...], its own
@@ -709,7 +725,7 @@ func New(d Drivers) *server.Server {
 	if d.BigQuery != nil {
 		bqH := bigqueryserver.New(d.BigQuery)
 		bqH.SetIAMStore(iamStore)
-		srv.Register(bqH)
+		hs = append(hs, bqH)
 	}
 
 	// Spanner shares the /v1/projects/{p}/instances URL space with Cloud SQL, so
@@ -724,11 +740,11 @@ func New(d Drivers) *server.Server {
 			spannerH.SetSharedPath()
 		}
 
-		srv.Register(spannerH)
+		hs = append(hs, spannerH)
 	}
 
 	if d.CloudSQL != nil {
-		srv.Register(cloudsql.New(d.CloudSQL))
+		hs = append(hs, cloudsql.New(d.CloudSQL))
 	}
 
 	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]. Its
@@ -739,7 +755,7 @@ func New(d Drivers) *server.Server {
 	// only the /locations/ space), and Compute's regional paths are under the
 	// separate /compute/v1/ prefix, so the two never collide.
 	if d.Dataproc != nil {
-		srv.Register(dataprocsrv.New(d.Dataproc))
+		hs = append(hs, dataprocsrv.New(d.Dataproc))
 	}
 
 	// Composer matches /v1/projects/{p}/locations/{l}/environments[/…]. Its
@@ -752,7 +768,7 @@ func New(d Drivers) *server.Server {
 	if d.Composer != nil {
 		composerH := composersrv.New(d.Composer)
 		composerH.SetOperationRegistry(opsReg)
-		srv.Register(composerH)
+		hs = append(hs, composerH)
 	}
 
 	// Cloud Deploy matches /v1/projects/{p}/locations/{l}/{deliveryPipelines|
@@ -765,7 +781,7 @@ func New(d Drivers) *server.Server {
 	if d.CloudDeploy != nil {
 		clouddeployH := clouddeploysrv.New(d.CloudDeploy)
 		clouddeployH.SetOperationRegistry(opsReg)
-		srv.Register(clouddeployH)
+		hs = append(hs, clouddeployH)
 	}
 
 	// Datastream matches /v1/projects/{p}/locations/{l}/{connectionProfiles|
@@ -778,7 +794,7 @@ func New(d Drivers) *server.Server {
 	if d.Datastream != nil {
 		datastreamH := datastreamsrv.New(d.Datastream)
 		datastreamH.SetOperationRegistry(opsReg)
-		srv.Register(datastreamH)
+		hs = append(hs, datastreamH)
 	}
 
 	// CertificateManager matches /v1/projects/{p}/locations/{l}/{certificates|
@@ -791,7 +807,7 @@ func New(d Drivers) *server.Server {
 	if d.CertificateManager != nil {
 		certmanagerH := certmanagersrv.New(d.CertificateManager)
 		certmanagerH.SetOperationRegistry(opsReg)
-		srv.Register(certmanagerH)
+		hs = append(hs, certmanagerH)
 	}
 
 	// PrivateCA matches /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
@@ -806,7 +822,7 @@ func New(d Drivers) *server.Server {
 		privatecaH := privatecasrv.New(d.PrivateCA)
 		privatecaH.SetOperationRegistry(opsReg)
 		privatecaH.SetIAMStore(iamStore)
-		srv.Register(privatecaH)
+		hs = append(hs, privatecaH)
 	}
 
 	// GKEBackup matches /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}
@@ -823,7 +839,7 @@ func New(d Drivers) *server.Server {
 		if d.BackupDR != nil {
 			gkebackupH.SetSharedPath()
 		}
-		srv.Register(gkebackupH)
+		hs = append(hs, gkebackupH)
 	}
 
 	// GKEHub matches /v1/projects/{p}/locations/{l}/{memberships|features|fleets}
@@ -834,7 +850,7 @@ func New(d Drivers) *server.Server {
 	if d.GKEHub != nil {
 		gkehubH := gkehubsrv.New(d.GKEHub)
 		gkehubH.SetOperationRegistry(opsReg)
-		srv.Register(gkehubH)
+		hs = append(hs, gkehubH)
 	}
 
 	// Dataplex matches /v1/projects/{p}/locations/{l}/lakes[/{lake}/zones[/{zone}/
@@ -847,7 +863,7 @@ func New(d Drivers) *server.Server {
 	if d.Dataplex != nil {
 		dataplexH := dataplexsrv.New(d.Dataplex)
 		dataplexH.SetOperationRegistry(opsReg)
-		srv.Register(dataplexH)
+		hs = append(hs, dataplexH)
 	}
 
 	// Metastore matches /v1/projects/{p}/locations/{l}/services[/…]. Its services
@@ -860,7 +876,7 @@ func New(d Drivers) *server.Server {
 	if d.Metastore != nil {
 		metastoreH := metastoresrv.New(d.Metastore)
 		metastoreH.SetOperationRegistry(opsReg)
-		srv.Register(metastoreH)
+		hs = append(hs, metastoreH)
 	}
 
 	// VPCAccess matches /v1/projects/{p}/locations/{l}/connectors[/…]. Its
@@ -879,7 +895,7 @@ func New(d Drivers) *server.Server {
 			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
 		}
 
-		srv.Register(vpcaccessH)
+		hs = append(hs, vpcaccessH)
 	}
 
 	// CloudIDS matches /v1/projects/{p}/locations/{l}/endpoints[/…]. Its endpoints
@@ -896,7 +912,7 @@ func New(d Drivers) *server.Server {
 		if d.VertexAI != nil {
 			cloudidsH.SetSharedPath()
 		}
-		srv.Register(cloudidsH)
+		hs = append(hs, cloudidsH)
 	}
 
 	// BackupDR matches /v1/projects/{p}/locations/{l}/backupVaults[/…]. Its
@@ -908,7 +924,7 @@ func New(d Drivers) *server.Server {
 	if d.BackupDR != nil {
 		backupdrH := backupdrsrv.New(d.BackupDR)
 		backupdrH.SetOperationRegistry(opsReg)
-		srv.Register(backupdrH)
+		hs = append(hs, backupdrH)
 	}
 
 	// Data Fusion (datafusion.googleapis.com) shares the EXACT same instances path
@@ -923,7 +939,7 @@ func New(d Drivers) *server.Server {
 	if d.DataFusion != nil {
 		datafusionH := datafusionsrv.New(d.DataFusion)
 		datafusionH.SetOperationRegistry(opsReg)
-		srv.Register(datafusionH)
+		hs = append(hs, datafusionH)
 	}
 
 	// SecureSourceManager matches /v1/projects/{p}/locations/{l}/{instances|
@@ -941,7 +957,7 @@ func New(d Drivers) *server.Server {
 		ssmH := securesourcemanagersrv.New(d.SecureSourceManager)
 		ssmH.SetOperationRegistry(opsReg)
 		ssmH.SetIAMStore(iamStore)
-		srv.Register(ssmH)
+		hs = append(hs, ssmH)
 	}
 
 	// NetworkConnectivity matches /v1/projects/{p}/locations/{l}/{hubs|spokes}
@@ -954,7 +970,7 @@ func New(d Drivers) *server.Server {
 	if d.NetworkConnectivity != nil {
 		nccH := networkconnectivitysrv.New(d.NetworkConnectivity)
 		nccH.SetOperationRegistry(opsReg)
-		srv.Register(nccH)
+		hs = append(hs, nccH)
 	}
 
 	// Workflows matches /v1/projects/{p}/locations/{l}/workflows[/…]. Its
@@ -967,7 +983,7 @@ func New(d Drivers) *server.Server {
 	if d.Workflows != nil {
 		workflowsH := workflowssrv.New(d.Workflows)
 		workflowsH.SetOperationRegistry(opsReg)
-		srv.Register(workflowsH)
+		hs = append(hs, workflowsH)
 	}
 
 	// ServiceDirectory matches /v1/projects/{p}/locations/{l}/namespaces[/…]. Its
@@ -976,7 +992,7 @@ func New(d Drivers) *server.Server {
 	// registered before Firestore's permissive prefix. CRUD is synchronous REST:
 	// no operation registry is wired.
 	if d.ServiceDirectory != nil {
-		srv.Register(servicedirectorysrv.New(d.ServiceDirectory))
+		hs = append(hs, servicedirectorysrv.New(d.ServiceDirectory))
 	}
 
 	// DataCatalog matches /v1/projects/{p}/locations/{l}/{entryGroups|tagTemplates}
@@ -985,7 +1001,7 @@ func New(d Drivers) *server.Server {
 	// unconstrained; registered before Firestore's permissive prefix. CRUD is
 	// synchronous REST: no operation registry is wired.
 	if d.DataCatalog != nil {
-		srv.Register(datacatalogsrv.New(d.DataCatalog))
+		hs = append(hs, datacatalogsrv.New(d.DataCatalog))
 	}
 
 	// Dataform matches /v1beta1/projects/{p}/locations/{l}/repositories[/…]. Its
@@ -999,7 +1015,7 @@ func New(d Drivers) *server.Server {
 			dataformH.SetSharedPath()
 		}
 
-		srv.Register(dataformH)
+		hs = append(hs, dataformH)
 	}
 
 	// API Gateway matches /{v1beta,v1}/projects/{p}/locations/{l}/{apis|gateways}
@@ -1013,7 +1029,7 @@ func New(d Drivers) *server.Server {
 	if d.APIGateway != nil {
 		apigatewayH := apigatewaysrv.New(d.APIGateway)
 		apigatewayH.SetOperationRegistry(opsReg)
-		srv.Register(apigatewayH)
+		hs = append(hs, apigatewayH)
 	}
 
 	// AlloyDB matches /v1/projects/{p}/locations/{l}/{clusters|backups|
@@ -1029,7 +1045,7 @@ func New(d Drivers) *server.Server {
 			alloyH.SetSharedPath(gkeNamer{m: d.GKE})
 		}
 
-		srv.Register(alloyH)
+		hs = append(hs, alloyH)
 	}
 
 	// GKE is registered ahead of the LRO poller above (see the top of New) so
@@ -1040,7 +1056,7 @@ func New(d Drivers) *server.Server {
 	// Disjoint from GKE/functions/instances; registered before Firestore's
 	// permissive /v1/projects/ prefix.
 	if d.VertexAI != nil {
-		srv.Register(vertexaisrv.New(d.VertexAI))
+		hs = append(hs, vertexaisrv.New(d.VertexAI))
 	}
 
 	// Cloud Asset Inventory matches /v1/{scope}:method and /v1/{parent}/
@@ -1048,7 +1064,7 @@ func New(d Drivers) *server.Server {
 	// is /v1/projects/ broadly, which would otherwise swallow the colon-
 	// suffix custom methods that share the same prefix.
 	if d.ResourceDiscovery != nil && d.CloudAsset != nil {
-		srv.Register(cloudasset.New(d.ResourceDiscovery, d.CloudAsset, d.ProjectID))
+		hs = append(hs, cloudasset.New(d.ResourceDiscovery, d.CloudAsset, d.ProjectID))
 	}
 
 	// IAM matches /v1/projects/{p}/{serviceAccounts|roles}[/…]; its
@@ -1058,7 +1074,7 @@ func New(d Drivers) *server.Server {
 	// among the /v1/projects/ family. Registered before Firestore for
 	// consistency with the pattern above.
 	if iamH != nil {
-		srv.Register(iamH)
+		hs = append(hs, iamH)
 	}
 
 	// Artifact Registry matches /v1/projects/{p}/locations/{l}/repositories[/…],
@@ -1068,14 +1084,14 @@ func New(d Drivers) *server.Server {
 		arH := artifactregistry.New(d.ArtifactRegistry)
 		arH.SetOperationRegistry(opsReg)
 		arH.SetIAMStore(iamStore)
-		srv.Register(arH)
+		hs = append(hs, arH)
 	}
 
 	// Secret Manager matches /v1/projects/{p}/secrets[/…], disjoint from IAM
 	// (serviceAccounts|roles), Artifact Registry (locations/…), and the rest
 	// of the /v1/projects/ family. Registered before Firestore's catch-all.
 	if d.SecretManager != nil {
-		srv.Register(secretmanagersrv.New(d.SecretManager))
+		hs = append(hs, secretmanagersrv.New(d.SecretManager))
 	}
 
 	// Eventarc matches /v1/projects/{p}/locations/{l}/{triggers|channels|
@@ -1113,7 +1129,7 @@ func New(d Drivers) *server.Server {
 			pubsubHandler.SetTriggerDeliverer(eaH)
 		}
 
-		srv.Register(eaH)
+		hs = append(hs, eaH)
 	}
 
 	// Cloud DNS matches /dns/v1/projects/{p}/managedZones[...], a distinct
@@ -1123,7 +1139,7 @@ func New(d Drivers) *server.Server {
 	if d.CloudDNS != nil {
 		dnsH := clouddns.New(d.CloudDNS)
 		dnsH.SetIAMStore(iamStore)
-		srv.Register(dnsH)
+		hs = append(hs, dnsH)
 	}
 
 	// Cloud Logging matches /v2/entries:{write,list} and /v2/projects/{p}/logs,
@@ -1131,7 +1147,7 @@ func New(d Drivers) *server.Server {
 	// family, /compute/v1/, and /dns/v1/, so registration order relative to them
 	// is unconstrained. Registered before the GCS fallback for consistency.
 	if d.CloudLogging != nil {
-		srv.Register(cloudloggingsrv.New(d.CloudLogging))
+		hs = append(hs, cloudloggingsrv.New(d.CloudLogging))
 	}
 
 	// Filestore (file.googleapis.com) shares the exact same path grammar as
@@ -1152,7 +1168,7 @@ func New(d Drivers) *server.Server {
 			filestoreH.SetSharedPath()
 		}
 
-		srv.Register(filestoreH)
+		hs = append(hs, filestoreH)
 	}
 
 	// Memorystore matches /v1/projects/{p}/locations/{l}/{instances|operations},
@@ -1166,7 +1182,7 @@ func New(d Drivers) *server.Server {
 		msH := memorystoresrv.New(d.Memorystore)
 		msH.SetSharedPath()
 		msH.SetOperationRegistry(opsReg)
-		srv.Register(msH)
+		hs = append(hs, msH)
 	}
 
 	// Cloud Scheduler matches /v1/projects/{p}/locations/{l}/jobs[/…]; its jobs
@@ -1175,7 +1191,7 @@ func New(d Drivers) *server.Server {
 	// family; Cloud Run's jobs are under the /v2/ prefix. All eight methods are
 	// synchronous (no LRO). Registered before Firestore's permissive prefix.
 	if d.Scheduler != nil {
-		srv.Register(schedulersrv.New(d.Scheduler))
+		hs = append(hs, schedulersrv.New(d.Scheduler))
 	}
 
 	// Cloud Tasks matches /v2/projects/{p}/locations/{l}/queues[/…]; its queues
@@ -1184,7 +1200,7 @@ func New(d Drivers) *server.Server {
 	// (including Firestore's permissive prefix), so registration order is
 	// unconstrained. All eleven methods are synchronous (no LRO).
 	if d.CloudTasks != nil {
-		srv.Register(cloudtaskssrv.New(d.CloudTasks))
+		hs = append(hs, cloudtaskssrv.New(d.CloudTasks))
 	}
 
 	// Binary Authorization matches /v1/projects/{p}/policy and
@@ -1193,14 +1209,14 @@ func New(d Drivers) *server.Server {
 	// claims operations. All ten methods are synchronous (no LRO). Registered
 	// before Firestore's permissive /v1/projects/ prefix.
 	if d.BinaryAuthorization != nil {
-		srv.Register(binauthzsrv.New(d.BinaryAuthorization))
+		hs = append(hs, binauthzsrv.New(d.BinaryAuthorization))
 	}
 
 	// FCM matches /v1/projects/{p}/messages:send, disjoint from every other
 	// /v1/projects/ handler (none use the messages:send suffix). Registered
 	// before Firestore's permissive /v1/projects/ prefix match.
 	if d.FCM != nil {
-		srv.Register(fcmsrv.New(d.FCM))
+		hs = append(hs, fcmsrv.New(d.FCM))
 	}
 
 	// Cloud Billing (cloudbilling.googleapis.com) + Budget API
@@ -1212,7 +1228,7 @@ func New(d Drivers) *server.Server {
 	if d.CloudBilling != nil {
 		billingH := cloudbilling.New(d.CloudBilling)
 		billingH.SetIAMStore(iamStore)
-		srv.Register(billingH)
+		hs = append(hs, billingH)
 	}
 
 	// Project-level IAM policy (cloudresourcemanager.googleapis.com):
@@ -1237,7 +1253,7 @@ func New(d Drivers) *server.Server {
 		kmsMock = kmsprov.New(&config.Options{Clock: d.Clock})
 	}
 
-	srv.Register(kmssrv.New(kmsMock, iamStore))
+	hs = append(hs, kmssrv.New(kmsMock, iamStore))
 
 	if d.Firestore != nil {
 		// The Firestore Admin API (projects.databases[.collectionGroups.indexes])
@@ -1248,18 +1264,18 @@ func New(d Drivers) *server.Server {
 		// two disjoint on one server (google_firestore_database provisions via the
 		// admin handler; app document reads/writes hit the data plane).
 		data := firestore.New(d.Firestore, firestore.WithClock(d.Clock))
-		srv.Register(firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
-		srv.Register(data)
+		hs = append(hs, firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
+		hs = append(hs, data)
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring))
+		hs = append(hs, monitoring.New(d.Monitoring))
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other GCP path. Registered before the GCS fallback.
 	if d.K8sAPI != nil {
-		srv.Register(d.K8sAPI)
+		hs = append(hs, d.K8sAPI)
 	}
 
 	if d.Storage != nil {
@@ -1289,16 +1305,10 @@ func New(d Drivers) *server.Server {
 			gcsHandler.SetFunctionInvoker(objectEvents)
 		}
 
-		srv.Register(gcsHandler)
+		hs = append(hs, gcsHandler)
 	}
 
-	// When Cloud Logging is present, observe every served request and write a
-	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
-	// trail reflects real API activity. This is the GCP analog of the AWS
-	// CloudTrail observer.
-	installAuditObserver(srv, &d)
-
-	return srv
+	return hs, tokens, iamH
 }
 
 // installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging

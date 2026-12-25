@@ -16,8 +16,7 @@ import (
 func newWarehouseClient(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New()
-	srv.Register(sqlwarehouses.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, sqlwarehouses.New())
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

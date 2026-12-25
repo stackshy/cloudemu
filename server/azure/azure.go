@@ -375,7 +375,7 @@ const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 //
 //	/subscriptions/{sub}/resourceGroups/{rg}/providers/{provider}/{type}/...
 //
-// so handlers can register independently; virtualMachines doesn't conflict
+// so handlers can be listed independently; virtualMachines doesn't conflict
 // with future blob storage or networking handlers.
 //
 // New returns an http.Handler speaking the Azure ARM JSON wire protocol for
@@ -383,9 +383,118 @@ const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 // request properties survive into responses (see echoUnmodeledProperties)
 // rather than being silently dropped.
 //
-//nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver is the simplest expression
+//nolint:gocritic // Drivers is all interface fields, passed by value.
 func New(d Drivers) http.Handler {
-	srv := server.New()
+	hs, wired := handlers(d)
+	providersHandler, rgHandler, locksHandler := wired.providers, wired.rg, wired.locks
+	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
+	routed, scopeTags := wired.routed, wired.scopeTags
+
+	// Pre-dispatch chokepoint. Two hooks share the single slot, composed so both
+	// run before handler matching (and before the unmodeled-property overlay
+	// wraps the response):
+	//   - Opt-in claims-based bearer authentication (nil unless EnforceAuth), so
+	//     the default request path is byte-for-byte unchanged when it is off.
+	//   - Always-on management-lock enforcement, matching real Azure which has no
+	//     enforce toggle. It is inert until a caller creates a lock.
+	// Auth runs first for fidelity (authenticate, then evaluate locks); since
+	// neither mutates the body the order is behaviorally irrelevant.
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, hs...)
+
+	var authGate preDispatch
+	if d.EnforceAuth {
+		authGate = newAuthGate(config.RealClock{})
+	}
+
+	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
+			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
+	})
+	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(config.RealClock{}),
+		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
+		newLockGate(locksHandler)))
+
+	// When the monitoring backend can record Activity Log events, observe every
+	// served ARM request and log a management event so the Activity Log API
+	// reflects real API activity. This is the Azure analog of the AWS
+	// CloudTrail observer.
+	if rec, ok := d.Monitor.(mondriver.ActivityLogRecorder); ok {
+		srv.SetObserver(func(r *http.Request) { recordActivityLogEvent(rec, r) })
+	}
+
+	// Every handler is listed now, so collect the resource-group purgers.
+	rgHandler.SetPurgers(resourcegroups.CollectPurgers(hs))
+	// The same handler list backs moveResources: every handler that implements
+	// ResourceMover can re-scope its resources into another group.
+	rgHandler.SetMovers(resourcegroups.CollectMovers(hs))
+	rgHandler.SetLockChecker(locksHandler)
+
+	ops := newAsyncOps(srv, config.RealClock{})
+	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
+
+	overlay := newPropertyOverlay(d.PropertyOverlay)
+
+	// A moved resource takes what the server keeps by its id along: its
+	// unmodeled properties, its management locks and its scope tags.
+	// Every handler that implements IDRekeyer (locks, diagnostic settings)
+	// joins automatically.
+	rekeyers := resourcegroups.CollectRekeyers(hs)
+
+	rgHandler.SetMoveObserver(func(mv scope.Move) {
+		overlay.moveTree(mv)
+		scopeTags.MoveTree(mv)
+
+		for _, k := range rekeyers {
+			k.MoveTree(mv)
+		}
+	})
+
+	router := echoUnmodeledProperties(ops, overlay,
+		append([]treeEvicter{scopeTags}, resourcegroups.Collect[treeEvicter](hs)...),
+		resourcegroups.Collect[resourceWriteObserver](hs))
+
+	// The Tags API reads and writes resource and resource-group tags on the
+	// resource itself, through the full router so locks and overlays apply.
+	tagsHandler.SetRouter(router)
+	deploymentsHandler.SetRouter(router)
+	deploymentsHandler.SetRegistrar(providersHandler.Register)
+	deploymentsHandler.SetLockCheck(func(id string) bool {
+		_, _, blocked := locksHandler.Enforce(id, http.MethodDelete)
+		return blocked
+	})
+
+	// Role assignments confirm their scope resource exists by reading it through
+	// the same router, so every resource type the server serves is covered.
+	if iamHandler != nil {
+		iamHandler.SetRouter(router)
+	}
+
+	for _, h := range routed {
+		h.SetRouter(router)
+	}
+
+	return router
+}
+
+// wiring holds the handlers New connects to the dispatcher, the router and
+// each other once the handler list is complete.
+type wiring struct {
+	providers   *providerssrv.Handler
+	rg          *resourcegroups.Handler
+	locks       *locks.Handler
+	tags        *tagssrv.Handler
+	deployments *deploymentssrv.Handler
+	iam         *iam.Handler
+	routed      []interface{ SetRouter(router http.Handler) }
+	scopeTags   *tagsatscope.Mock
+}
+
+// handlers returns the Azure handlers for every non-nil driver in d, in
+// dispatch order, and the ones New wires after building the dispatcher.
+//
+//nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver is the simplest expression
+func handlers(d Drivers) ([]server.Handler, wiring) {
+	var hs []server.Handler
 
 	// Management locks are constructed once and shared: the same instance is
 	// registered as the CRUD handler and handed to the enforcement gate below,
@@ -399,11 +508,11 @@ func New(d Drivers) http.Handler {
 
 	// The subscriptions endpoints (list / get / locations) have no driver: the
 	// emulator serves a single estate under one subscription and echoes it back.
-	srv.Register(subscriptions.New(d.SubscriptionID, tenantID))
+	hs = append(hs, subscriptions.New(d.SubscriptionID, tenantID))
 
 	// The global tenants list is a non-/subscriptions ARM path; register it
 	// before the permissive blob fallback so it isn't swallowed as a blob call.
-	srv.Register(tenants.New(tenantID))
+	hs = append(hs, tenants.New(tenantID))
 
 	// Resource-provider registration (Microsoft.Resources "providers" surface):
 	// the bare /subscriptions/{sub}/providers list, a single-namespace get, and
@@ -413,7 +522,7 @@ func New(d Drivers) http.Handler {
 	// /providers/{namespace}/{resourceType}/... paths owned by the service
 	// handlers, so it does not shadow them.
 	providersHandler := providerssrv.New(d.RPRegistration)
-	srv.Register(providersHandler)
+	hs = append(hs, providersHandler)
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
 	// other SDKs resolving a custom cloud via ARM_METADATA_HOSTNAME) can discover
@@ -422,16 +531,16 @@ func New(d Drivers) http.Handler {
 	// /{tenant}/oauth2/...token suffix match, disjoint from every ARM and blob
 	// data-plane path. So they are registered here, ahead of the permissive blob
 	// fallback, and shadow nothing.
-	srv.Register(aad.NewMetadata())
-	srv.Register(aad.NewToken(tenantID))
+	hs = append(hs, aad.NewMetadata())
+	hs = append(hs, aad.NewToken(tenantID))
 	// OpenID Connect discovery (/{tenant}/[v2.0/].well-known/openid-configuration)
 	// and its keys: MSAL, and so `az login`, fetches the document to find the
 	// token endpoint above. Its paths are disjoint from ARM and from path-style
 	// blob URLs (see OpenIDHandler.Matches).
-	srv.Register(aad.NewOpenID())
+	hs = append(hs, aad.NewOpenID())
 	// The device code, authorize and logout endpoints the documents name answer
 	// an Entra-style JSON error (the emulator supports only client credentials).
-	srv.Register(aad.NewUnsupportedFlow())
+	hs = append(hs, aad.NewUnsupportedFlow())
 
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
@@ -445,7 +554,7 @@ func New(d Drivers) http.Handler {
 	// are a pure management-plane concept with no backing driver, so the handler
 	// is always registered (like subscriptions/tenants). This same instance
 	// backs the always-on enforcement gate wired via SetPreDispatch below.
-	srv.Register(locksHandler)
+	hs = append(hs, locksHandler)
 
 	// IAM matches /providers/Microsoft.Authorization/role{Definitions,Assignments}
 	// and denyAssignments at any scope, including the extension form under an
@@ -479,7 +588,7 @@ func New(d Drivers) http.Handler {
 		}
 
 		iamHandler = iam.New(drv)
-		srv.Register(iamHandler)
+		hs = append(hs, iamHandler)
 	}
 
 	// Build the per-service handlers that own resource-group-scoped resources up
@@ -784,7 +893,7 @@ func New(d Drivers) http.Handler {
 	// delete into its resources.
 	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
 	persistHandlerState(d.HandlerState, "azure/resourcegroup-operations", rgHandler)
-	srv.Register(rgHandler)
+	hs = append(hs, rgHandler)
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
 	// and resource scopes read and write the resource's own tags through the
@@ -798,34 +907,34 @@ func New(d Drivers) http.Handler {
 	}
 
 	tagsHandler := tagssrv.New(scopeTags)
-	srv.Register(tagsHandler)
+	hs = append(hs, tagsHandler)
 
 	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
 	// The path is disjoint from every other handler's; deployed resources are
 	// created through the router (wired at the end), and the handler joins the
 	// purge cascade so a group delete drops its deployment history.
 	deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID)
-	srv.Register(deploymentsHandler)
+	hs = append(hs, deploymentsHandler)
 
 	// microsoft.insights extension resources (metrics, metricDefinitions,
 	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
 	// those paths before the underlying resource's own handler. Registered first.
 	if d.Monitor != nil {
 		metricsHandler := monitor.NewMetricsHandler(d.Monitor)
-		srv.Register(metricsHandler)
+		hs = append(hs, metricsHandler)
 
 		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
 		// Settings persist in the insights store; the handler stays registered
 		// so snapshots from before that still load.
 		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
-		srv.Register(diagSettings)
+		hs = append(hs, diagSettings)
 
 		routed = append(routed, metricsHandler, diagSettings)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
 		if alh := monitor.NewActivityLogHandler(d.Monitor); alh != nil {
-			srv.Register(alh)
+			hs = append(hs, alh)
 		}
 	}
 
@@ -833,61 +942,61 @@ func New(d Drivers) http.Handler {
 	// resourceType match wins over virtualMachines (which also accepts the
 	// locations sub-path used for async-operation polling).
 	if d.Disks != nil {
-		srv.Register(disks.New(d.Disks))
+		hs = append(hs, disks.New(d.Disks))
 	}
 
 	if d.Snapshots != nil {
-		srv.Register(snapshots.New(d.Snapshots))
+		hs = append(hs, snapshots.New(d.Snapshots))
 	}
 
 	if d.Images != nil {
-		srv.Register(images.New(d.Images))
+		hs = append(hs, images.New(d.Images))
 	}
 
 	if d.SSHPublicKeys != nil {
-		srv.Register(sshpublickeys.New(d.SSHPublicKeys))
+		hs = append(hs, sshpublickeys.New(d.SSHPublicKeys))
 	}
 
 	// Cosmos DB matches on /dbs/* paths; register before the catch-all
 	// blob handler.
 	if d.CosmosDB != nil {
 		cosmosDataPlane := cosmosdb.New(d.CosmosDB)
-		srv.Register(cosmosDataPlane)
+		hs = append(hs, cosmosDataPlane)
 		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /
 		// throughputSettings). Shares cosmosDataPlane's state so a control-plane
 		// database/container/throughput is visible on the data plane and vice
 		// versa. Registered BEFORE cosmosaccount so it wins the first-match over
 		// the shared databaseAccounts path for the /sqlDatabases sub-tree; the
 		// account handler still serves the account-level path and its actions.
-		srv.Register(cosmosdb.NewARM(cosmosDataPlane))
+		hs = append(hs, cosmosdb.NewARM(cosmosDataPlane))
 		// Cosmos Mongo-API ARM control plane (mongodbDatabases / collections /
 		// throughputSettings). Shares cosmosDataPlane's state like the SQL plane;
 		// its mongodbDatabases sub-tree is disjoint from sqlDatabases, so order
 		// relative to the SQL handler is unconstrained. Registered before
 		// cosmosaccount so it wins the first-match over the shared databaseAccounts
 		// path for the /mongodbDatabases sub-tree.
-		srv.Register(cosmosdb.NewMongoARM(cosmosDataPlane))
+		hs = append(hs, cosmosdb.NewMongoARM(cosmosDataPlane))
 		// Cosmos-account ARM control plane (Microsoft.DocumentDB/databaseAccounts).
 		// Claims only the /providers/Microsoft.DocumentDB/databaseAccounts/
 		// management path, disjoint from the /dbs data plane above and from
 		// managedcassandra (cassandraClusters), so order is unconstrained. Account
 		// DELETE is delegated to the data-plane handler so the account is torn
 		// down fully (tables, attributes and data-plane bookkeeping).
-		srv.Register(cosmosaccount.New(d.CosmosDB, cosmosDataPlane))
+		hs = append(hs, cosmosaccount.New(d.CosmosDB, cosmosDataPlane))
 	}
 
 	// Managed Cassandra matches ARM Microsoft.DocumentDB/cassandraClusters paths
 	// (disjoint from every other Azure handler).
 	if d.ManagedCassandra != nil {
-		srv.Register(managedcassandra.New(d.ManagedCassandra))
+		hs = append(hs, managedcassandra.New(d.ManagedCassandra))
 	}
 
 	if d.CosmosPostgreSQL != nil {
-		srv.Register(cosmospostgresql.New(d.CosmosPostgreSQL))
+		hs = append(hs, cosmospostgresql.New(d.CosmosPostgreSQL))
 	}
 
 	if vnetHandler != nil {
-		srv.Register(vnetHandler)
+		hs = append(hs, vnetHandler)
 	}
 
 	// Azure DNS shares the Microsoft.Network ARM provider with the network
@@ -896,7 +1005,7 @@ func New(d Drivers) http.Handler {
 	// order relative to it is unconstrained. Registered before the BlobStorage
 	// fallback.
 	if d.DNS != nil {
-		srv.Register(dnssrv.New(d.DNS))
+		hs = append(hs, dnssrv.New(d.DNS))
 	}
 
 	// Azure Load Balancer shares the Microsoft.Network ARM provider with the
@@ -905,7 +1014,7 @@ func New(d Drivers) http.Handler {
 	// locations / dnsZones), so registration order relative to them is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if lbHandler != nil {
-		srv.Register(lbHandler)
+		hs = append(hs, lbHandler)
 	}
 
 	// Application Gateway shares the Microsoft.Network ARM provider with the
@@ -913,7 +1022,7 @@ func New(d Drivers) http.Handler {
 	// type (applicationGateways), so registration order relative to them is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if appGwHandler != nil {
-		srv.Register(appGwHandler)
+		hs = append(hs, appGwHandler)
 	}
 
 	// Azure Firewall shares the Microsoft.Network ARM provider with the network /
@@ -922,7 +1031,7 @@ func New(d Drivers) http.Handler {
 	// relative to them is unconstrained. Registered before the BlobStorage
 	// fallback.
 	if firewallHandler != nil {
-		srv.Register(firewallHandler)
+		hs = append(hs, firewallHandler)
 	}
 
 	// Azure Bastion shares the Microsoft.Network ARM provider with the network /
@@ -930,14 +1039,14 @@ func New(d Drivers) http.Handler {
 	// disjoint resource type (bastionHosts), so registration order relative to
 	// them is unconstrained. Registered before the BlobStorage fallback.
 	if bastionHandler != nil {
-		srv.Register(bastionHandler)
+		hs = append(hs, bastionHandler)
 	}
 
 	// Azure Front Door claims the new Microsoft.Cdn ARM provider namespace,
 	// disjoint from every existing handler, so registration order is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if frontDoorHandler != nil {
-		srv.Register(frontDoorHandler)
+		hs = append(hs, frontDoorHandler)
 	}
 
 	// Private DNS claims Microsoft.Network/privateDnsZones, disjoint from the
@@ -945,7 +1054,7 @@ func New(d Drivers) http.Handler {
 	// Microsoft.Network handler, so registration order relative to them is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if privateDNS != nil {
-		srv.Register(privateDNS)
+		hs = append(hs, privateDNS)
 	}
 
 	// Event Grid claims Microsoft.EventGrid/topics: a distinct ARM provider
@@ -954,17 +1063,17 @@ func New(d Drivers) http.Handler {
 	if d.EventGrid != nil {
 		egHandler := eventgridsrv.New(d.EventGrid)
 		persistHandlerState(d.HandlerState, "azure/eventgrid", egHandler)
-		srv.Register(egHandler)
+		hs = append(hs, egHandler)
 		routed = append(routed, egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the
 		// request Host). Registered before the BlobStorage fallback.
 		publish := eventgridsrv.NewPublishHandler(d.EventGrid)
 		publish.SetKeySource(egHandler)
-		srv.Register(publish)
+		hs = append(hs, publish)
 		// Namespace (v2) data plane: publish to a namespace topic and pull from
 		// its queue subscriptions, addressed by the namespace host.
 		if nsData := eventgridsrv.NewNamespaceDataPlaneHandler(d.EventGrid); nsData != nil {
-			srv.Register(nsData)
+			hs = append(hs, nsData)
 		}
 	}
 
@@ -972,14 +1081,14 @@ func New(d Drivers) http.Handler {
 	// distinct ARM provider name from every other Azure handler, so registration
 	// order is unconstrained. Registered before the BlobStorage fallback.
 	if d.LogAnalytics != nil {
-		srv.Register(loganalyticssrv.New(d.LogAnalytics))
+		hs = append(hs, loganalyticssrv.New(d.LogAnalytics))
 	}
 
 	// Azure Cache for Redis matches on the Microsoft.Cache ARM provider: a
 	// unique provider name among Azure handlers, so registration order is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if d.Cache != nil {
-		srv.Register(cachesrv.New(d.Cache))
+		hs = append(hs, cachesrv.New(d.Cache))
 	}
 
 	// Notification Hubs matches on the Microsoft.NotificationHubs provider: a
@@ -987,29 +1096,29 @@ func New(d Drivers) http.Handler {
 	// registration order is unconstrained. Registered before the BlobStorage
 	// fallback.
 	if d.NotificationHubs != nil {
-		srv.Register(notificationhubssrv.New(d.NotificationHubs))
+		hs = append(hs, notificationhubssrv.New(d.NotificationHubs))
 		// Data-plane device registration API on
 		// {namespace}.servicebus.windows.net. Registered before the BlobStorage
 		// fallback.
-		srv.Register(notificationhubssrv.NewRegistrationHandler(d.NotificationHubs))
+		hs = append(hs, notificationhubssrv.NewRegistrationHandler(d.NotificationHubs))
 	}
 
 	if d.Monitor != nil {
 		monitorHandler := monitor.New(d.Monitor, d.Insights)
 		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
-		srv.Register(monitorHandler)
+		hs = append(hs, monitorHandler)
 
 		routed = append(routed, monitorHandler)
 	}
 
 	if d.Functions != nil {
-		srv.Register(functions.New(d.Functions))
+		hs = append(hs, functions.New(d.Functions))
 	}
 
 	if d.ServiceBus != nil {
 		sbHandler := servicebus.New(d.ServiceBus)
 		persistHandlerState(d.HandlerState, "azure/servicebus", sbHandler)
-		srv.Register(sbHandler)
+		hs = append(hs, sbHandler)
 	}
 
 	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,
@@ -1020,7 +1129,7 @@ func New(d Drivers) http.Handler {
 	// registered. The Event Hubs data plane is AMQP/Kafka only and out of scope.
 	ehHandler := eventhubsrv.New()
 	persistHandlerState(d.HandlerState, "azure/eventhub", ehHandler)
-	srv.Register(ehHandler)
+	hs = append(hs, ehHandler)
 
 	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
 	// databases): a distinct ARM provider name from every other Azure handler,
@@ -1029,7 +1138,7 @@ func New(d Drivers) http.Handler {
 	// like Event Hubs), so it is always registered.
 	kustoHandler := kustosrv.New()
 	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
-	srv.Register(kustoHandler)
+	hs = append(hs, kustoHandler)
 
 	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
 	// paths clients POST to the cluster host. The paths collide with no other
@@ -1037,7 +1146,7 @@ func New(d Drivers) http.Handler {
 	// is driverless, holding the ingested tables in memory. This increment serves
 	// the control commands (.create/.show/.drop table); the KQL query evaluator
 	// arrives in a later increment.
-	srv.Register(kustosrv.NewDataPlane())
+	hs = append(hs, kustosrv.NewDataPlane())
 
 	// Synapse claims Microsoft.Synapse/workspaces (and their sqlPools,
 	// bigDataPools and integrationRuntimes): a distinct ARM provider name from
@@ -1046,7 +1155,7 @@ func New(d Drivers) http.Handler {
 	// driver (its state is workspace-scoped ARM containers), so it is always
 	// registered. Created above and joined to the resource-group purge cascade.
 	persistHandlerState(d.HandlerState, "azure/synapse", synapseHandler)
-	srv.Register(synapseHandler)
+	hs = append(hs, synapseHandler)
 
 	// Application Insights components share the microsoft.insights ARM provider
 	// with the Azure Monitor handler above but claim the disjoint "components"
@@ -1054,99 +1163,99 @@ func New(d Drivers) http.Handler {
 	// Driverless and always registered; must precede the BlobStorage fallback so
 	// a components request is not swallowed as a blob call. Created above and
 	// joined to the resource-group purge cascade.
-	srv.Register(appInsightsHandler)
+	hs = append(hs, appInsightsHandler)
 
 	// Microsoft.Sql provider: distinct ARM provider name from compute and
 	// network so registration order is unconstrained.
 	if d.SQL != nil {
-		srv.Register(sql.New(d.SQL))
+		hs = append(hs, sql.New(d.SQL))
 	}
 
 	// Postgres Flex matches on a distinct provider name
 	// (Microsoft.DBforPostgreSQL) so registration order is unconstrained.
 	if d.PostgresFlex != nil {
-		srv.Register(postgresflex.New(d.PostgresFlex))
+		hs = append(hs, postgresflex.New(d.PostgresFlex))
 	}
 
 	// MySQL Flex matches on Microsoft.DBforMySQL provider: distinct from
 	// Postgres Flex and SQL, so registration order is unconstrained.
 	if d.MySQLFlex != nil {
-		srv.Register(mysqlflex.New(d.MySQLFlex))
+		hs = append(hs, mysqlflex.New(d.MySQLFlex))
 	}
 
 	// AKS matches on Microsoft.ContainerService provider: distinct ARM
 	// provider name from compute / network / database, so registration order
 	// is unconstrained.
 	if d.AKS != nil {
-		srv.Register(aksserver.New(d.AKS))
+		hs = append(hs, aksserver.New(d.AKS))
 	}
 
 	// ARO matches on Microsoft.RedHatOpenShift: a distinct ARM provider, so
 	// registration order relative to AKS/compute/etc. is unconstrained.
 	if d.ARO != nil {
-		srv.Register(aroserver.New(d.ARO))
+		hs = append(hs, aroserver.New(d.ARO))
 	}
 
 	// Databricks matches on Microsoft.Databricks/workspaces: a distinct ARM
 	// provider name, so registration order is unconstrained.
 	if d.Databricks != nil {
-		srv.Register(databricks.New(d.Databricks))
+		hs = append(hs, databricks.New(d.Databricks))
 	}
 
-	registerDatabricksDataPlane(srv, &d)
+	hs = append(hs, databricksDataPlane(&d)...)
 
 	// Data Factory matches on Microsoft.DataFactory/factories: a distinct ARM
 	// provider namespace, so registration order is unconstrained. Must precede the
 	// BlobStorage fallback so a factory request is not swallowed as a blob call.
 	// Created above and joined to the resource-group purge cascade.
 	if dataFactoryHandler != nil {
-		srv.Register(dataFactoryHandler)
+		hs = append(hs, dataFactoryHandler)
 	}
 
 	// Cognitive Services matches on Microsoft.CognitiveServices/accounts: a
 	// distinct ARM provider name, so registration order is unconstrained.
 	if d.CognitiveServices != nil {
-		srv.Register(azureaiserver.NewCognitiveServices(d.CognitiveServices))
+		hs = append(hs, azureaiserver.NewCognitiveServices(d.CognitiveServices))
 	}
 
 	// Azure ML matches on Microsoft.MachineLearningServices: a distinct ARM
 	// provider name, so registration order is unconstrained.
 	if d.MachineLearning != nil {
-		srv.Register(azureaiserver.NewMachineLearning(d.MachineLearning))
+		hs = append(hs, azureaiserver.NewMachineLearning(d.MachineLearning))
 	}
 
 	// Azure AI data plane (Azure OpenAI inference + Assistants, AML scoring).
 	// Matches on /openai/ and /score, disjoint from the ARM /subscriptions/
 	// prefix, so registration order is unconstrained.
 	if d.AzureAIDataPlane != nil {
-		srv.Register(azureaiserver.NewDataPlane(d.AzureAIDataPlane))
+		hs = append(hs, azureaiserver.NewDataPlane(d.AzureAIDataPlane))
 	}
 
 	// Azure AI Search: ARM control plane on Microsoft.Search, plus the
 	// host/path-routed search data plane (/indexes, /indexers, …).
 	if d.SearchControl != nil {
-		srv.Register(azuresearchserver.NewControl(d.SearchControl))
+		hs = append(hs, azuresearchserver.NewControl(d.SearchControl))
 	}
 
 	if d.SearchDataPlane != nil {
-		srv.Register(azuresearchserver.NewDataPlane(d.SearchDataPlane))
+		hs = append(hs, azuresearchserver.NewDataPlane(d.SearchDataPlane))
 	}
 
 	if vmHandler != nil {
-		srv.Register(vmHandler)
+		hs = append(hs, vmHandler)
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other Azure path. Registered before the BlobStorage fallback.
 	if d.K8sAPI != nil {
-		srv.Register(d.K8sAPI)
+		hs = append(hs, d.K8sAPI)
 	}
 
 	// Resource Graph matches /providers/Microsoft.ResourceGraph/...,
 	// distinct from any service-scoped ARM URL, so registration order is
 	// unconstrained relative to the resource handlers above.
 	if d.ResourceDiscovery != nil {
-		srv.Register(resourcegraph.New(d.ResourceDiscovery, d.SubscriptionID))
+		hs = append(hs, resourcegraph.New(d.ResourceDiscovery, d.SubscriptionID))
 		// Generic Microsoft.Resources listing (az resource list) at subscription
 		// and resource-group scope, backed by the same discovery engine. Gate the
 		// RG-scoped variant on group existence so a nonexistent group returns the
@@ -1156,7 +1265,7 @@ func New(d Drivers) http.Handler {
 		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
 		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
 		resourcesHandler.SetPredefinedTags(d.PredefinedTags)
-		srv.Register(resourcesHandler)
+		hs = append(hs, resourcesHandler)
 		// Unregister is refused while the subscription has resources of the
 		// namespace.
 		providersHandler.SetInventory(resourcesHandler.HasNamespace)
@@ -1164,7 +1273,7 @@ func New(d Drivers) http.Handler {
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
 		// name from every other handler, so registration order is unconstrained.
 		// Backed by the same discovery engine, priced through services/cost.
-		srv.Register(costmanagement.New(d.ResourceDiscovery))
+		hs = append(hs, costmanagement.New(d.ResourceDiscovery))
 	}
 
 	// Managed identities claim Microsoft.ManagedIdentity/userAssignedIdentities:
@@ -1172,102 +1281,102 @@ func New(d Drivers) http.Handler {
 	// registration order is unconstrained. Registered before the BlobStorage
 	// fallback.
 	if managedIdentityHandler != nil {
-		srv.Register(managedIdentityHandler)
+		hs = append(hs, managedIdentityHandler)
 	}
 
 	if loadTestingHandler != nil {
-		srv.Register(loadTestingHandler)
+		hs = append(hs, loadTestingHandler)
 	}
 
 	if signalRHandler != nil {
-		srv.Register(signalRHandler)
+		hs = append(hs, signalRHandler)
 	}
 
 	if webPubSubHandler != nil {
-		srv.Register(webPubSubHandler)
+		hs = append(hs, webPubSubHandler)
 	}
 
 	if communicationHandler != nil {
-		srv.Register(communicationHandler)
+		hs = append(hs, communicationHandler)
 	}
 
 	if digitalTwinsHandler != nil {
-		srv.Register(digitalTwinsHandler)
+		hs = append(hs, digitalTwinsHandler)
 	}
 
 	if managedGrafanaHandler != nil {
-		srv.Register(managedGrafanaHandler)
+		hs = append(hs, managedGrafanaHandler)
 	}
 
 	if devCenterHandler != nil {
-		srv.Register(devCenterHandler)
+		hs = append(hs, devCenterHandler)
 	}
 
 	if purviewHandler != nil {
-		srv.Register(purviewHandler)
+		hs = append(hs, purviewHandler)
 	}
 
 	if chaosStudioHandler != nil {
-		srv.Register(chaosStudioHandler)
+		hs = append(hs, chaosStudioHandler)
 	}
 
 	if elasticSanHandler != nil {
-		srv.Register(elasticSanHandler)
+		hs = append(hs, elasticSanHandler)
 	}
 
 	if managedLustreHandler != nil {
-		srv.Register(managedLustreHandler)
+		hs = append(hs, managedLustreHandler)
 	}
 
 	if appConfigHandler != nil {
-		srv.Register(appConfigHandler)
+		hs = append(hs, appConfigHandler)
 	}
 
 	// Redis Enterprise claims Microsoft.Cache/redisEnterprise: a distinct resource
 	// type from the standard Azure Cache for Redis (Microsoft.Cache/redis), so
 	// registration order relative to it is unconstrained.
 	if redisEnterpriseHandler != nil {
-		srv.Register(redisEnterpriseHandler)
+		hs = append(hs, redisEnterpriseHandler)
 	}
 
 	// Health Data Services claims Microsoft.HealthcareApis/workspaces: a distinct
 	// provider namespace, so registration order relative to other services is
 	// unconstrained.
 	if healthcareApisHandler != nil {
-		srv.Register(healthcareApisHandler)
+		hs = append(hs, healthcareApisHandler)
 	}
 
 	// Mongo clusters claim Microsoft.DocumentDB/mongoClusters: a distinct resource
 	// type from the Cosmos DB core (Microsoft.DocumentDB/databaseAccounts), so
 	// registration order relative to it is unconstrained.
 	if mongoClusterHandler != nil {
-		srv.Register(mongoClusterHandler)
+		hs = append(hs, mongoClusterHandler)
 	}
 
 	// Batch claims Microsoft.Batch/batchAccounts: a distinct ARM provider name
 	// from every other Azure handler, so registration order is unconstrained.
 	if batchHandler != nil {
-		srv.Register(batchHandler)
+		hs = append(hs, batchHandler)
 	}
 
 	// Stream Analytics claims Microsoft.StreamAnalytics/streamingjobs: a distinct
 	// ARM provider name from every other Azure handler, so registration order is
 	// unconstrained.
 	if streamAnalyticsHandler != nil {
-		srv.Register(streamAnalyticsHandler)
+		hs = append(hs, streamAnalyticsHandler)
 	}
 
 	// Recovery Services claims Microsoft.RecoveryServices/vaults: a distinct ARM
 	// provider name from every other Azure handler, so registration order is
 	// unconstrained.
 	if recoveryServicesHandler != nil {
-		srv.Register(recoveryServicesHandler)
+		hs = append(hs, recoveryServicesHandler)
 	}
 
 	// IoT Hub claims Microsoft.Devices/IotHubs: a distinct ARM provider name from
 	// every other Azure handler, so registration order is unconstrained.
 	if iotHubHandler != nil {
-		srv.Register(iotHubHandler)
+		hs = append(hs, iotHubHandler)
 	}
 
 	// API Management claims Microsoft.ApiManagement (service, deletedservices,
@@ -1275,40 +1384,40 @@ func New(d Drivers) http.Handler {
 	// provider name from every other Azure handler, so registration order is
 	// unconstrained.
 	if apiManagementHandler != nil {
-		srv.Register(apiManagementHandler)
+		hs = append(hs, apiManagementHandler)
 	}
 
 	// Logic Apps claims Microsoft.Logic/workflows (and only its enable / disable
 	// actions): a distinct ARM provider name from every other Azure handler, so
 	// registration order is unconstrained.
 	if logicHandler != nil {
-		srv.Register(logicHandler)
+		hs = append(hs, logicHandler)
 	}
 
 	// SQL virtual machines claim Microsoft.SqlVirtualMachine/sqlVirtualMachines:
 	// a distinct ARM provider name from every other Azure handler, so registration
 	// order is unconstrained. Registered before the BlobStorage fallback.
 	if sqlVMHandler != nil {
-		srv.Register(sqlVMHandler)
+		hs = append(hs, sqlVMHandler)
 	}
 
 	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps,jobs}: a
 	// distinct ARM provider name from every other Azure handler, so registration
 	// order is unconstrained. Registered before the BlobStorage fallback.
 	if containerAppsHandler != nil {
-		srv.Register(containerAppsHandler)
+		hs = append(hs, containerAppsHandler)
 	}
 
 	// ACR data-plane catalog API matches /acr/v1/…, disjoint from ARM, and
 	// must register before the permissive BlobStorage fallback below.
 	if d.ACR != nil {
-		srv.Register(acr.New(d.ACR))
+		hs = append(hs, acr.New(d.ACR))
 
 		// ACR ARM management plane (Microsoft.ContainerRegistry/registries) is
 		// an Azure-specific optional capability; register it when the driver
 		// implements the manager surface.
 		if mgr, ok := d.ACR.(crdriver.AzureRegistryManager); ok {
-			srv.Register(acr.NewARM(mgr))
+			hs = append(hs, acr.NewARM(mgr))
 		}
 	}
 
@@ -1316,27 +1425,27 @@ func New(d Drivers) http.Handler {
 	// (Microsoft.ContainerInstance), so registration order is unconstrained;
 	// registered before the BlobStorage fallback.
 	if d.ContainerInstances != nil {
-		srv.Register(containerinstancessrv.New(d.ContainerInstances))
+		hs = append(hs, containerinstancessrv.New(d.ContainerInstances))
 	}
 
 	// Key Vault secrets data-plane API matches /secrets/…, disjoint from ARM
 	// and from the Databricks secrets API (/api/{ver}/secrets), and must
 	// register before the permissive BlobStorage fallback below.
 	if d.KeyVault != nil {
-		srv.Register(keyvaultsrv.New(d.KeyVault))
+		hs = append(hs, keyvaultsrv.New(d.KeyVault))
 		// Key Vault ARM control plane (Microsoft.KeyVault/vaults). A unique ARM
 		// provider name among Azure handlers, so registration order is
 		// unconstrained; registered only when the backend implements the
 		// KeyVaultVaults surface. Disjoint from the /secrets, /keys and
 		// /certificates data-plane handlers below.
 		if vaults, ok := d.KeyVault.(secretsdriver.KeyVaultVaults); ok {
-			srv.Register(keyvaultsrv.NewVaultARM(vaults))
+			hs = append(hs, keyvaultsrv.NewVaultARM(vaults))
 		}
 		// Keys data-plane matches /keys and /deletedkeys, disjoint from the
 		// /secrets surface above and from ARM. Registered only when the backend
 		// implements the KeyVaultKeys surface.
 		if _, ok := d.KeyVault.(secretsdriver.KeyVaultKeys); ok {
-			srv.Register(keyvaultsrv.NewKeys(d.KeyVault))
+			hs = append(hs, keyvaultsrv.NewKeys(d.KeyVault))
 		}
 		// Certificates data-plane matches /certificates and /deletedcertificates.
 		// Registering here, before the permissive Table/Blob storage fallbacks
@@ -1344,7 +1453,7 @@ func New(d Drivers) http.Handler {
 		// through to storage and return an odata error instead of a Key Vault
 		// response. Registered only when the backend implements the surface.
 		if _, ok := d.KeyVault.(secretsdriver.KeyVaultCertificates); ok {
-			srv.Register(keyvaultsrv.NewCerts(d.KeyVault))
+			hs = append(hs, keyvaultsrv.NewCerts(d.KeyVault))
 		}
 	}
 
@@ -1358,7 +1467,7 @@ func New(d Drivers) http.Handler {
 	storageAccounts, _ := d.BlobStorage.(storagedriver.AzureStorageAccounts)
 
 	if d.TableStorage != nil {
-		srv.Register(tablesrv.New(d.TableStorage).WithAccounts(storageAccounts))
+		hs = append(hs, tablesrv.New(d.TableStorage).WithAccounts(storageAccounts))
 	}
 
 	// Queue Storage matches the queue data-plane surface (/{queue}/messages,
@@ -1367,7 +1476,7 @@ func New(d Drivers) http.Handler {
 	// carries OData parentheses). Registered before the permissive Blob
 	// fallback.
 	if d.QueueStorage != nil {
-		srv.Register(queue.New(d.QueueStorage).WithAccounts(storageAccounts))
+		hs = append(hs, queue.New(d.QueueStorage).WithAccounts(storageAccounts))
 	}
 
 	// Storage-account ARM control plane (Microsoft.Storage/storageAccounts).
@@ -1375,163 +1484,91 @@ func New(d Drivers) http.Handler {
 	// path (which starts with /subscriptions/), disjoint from the blob
 	// data-plane fallback below, so it must register before that fallback.
 	if storageHandler != nil {
-		srv.Register(storageHandler)
+		hs = append(hs, storageHandler)
 	}
 
 	// BlobStorage handler is the data-plane fallback for non-ARM URLs. It
 	// must register last so its permissive Matches() doesn't shadow the
 	// ARM-specific resource handlers.
 	if d.BlobStorage != nil {
-		srv.Register(blobstorage.New(d.BlobStorage))
+		hs = append(hs, blobstorage.New(d.BlobStorage))
 	}
 
-	// Pre-dispatch chokepoint. Two hooks share the single slot, composed so both
-	// run before handler matching (and before the unmodeled-property overlay
-	// wraps the response):
-	//   - Opt-in claims-based bearer authentication (nil unless EnforceAuth), so
-	//     the default request path is byte-for-byte unchanged when it is off.
-	//   - Always-on management-lock enforcement, matching real Azure which has no
-	//     enforce toggle. It is inert until a caller creates a lock.
-	// Auth runs first for fidelity (authenticate, then evaluate locks); since
-	// neither mutates the body the order is behaviorally irrelevant.
-	var authGate preDispatch
-	if d.EnforceAuth {
-		authGate = newAuthGate(config.RealClock{})
+	return hs, wiring{
+		providers:   providersHandler,
+		rg:          rgHandler,
+		locks:       locksHandler,
+		tags:        tagsHandler,
+		deployments: deploymentsHandler,
+		iam:         iamHandler,
+		routed:      routed,
+		scopeTags:   scopeTags,
 	}
-
-	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
-	})
-	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(config.RealClock{}),
-		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
-		newLockGate(locksHandler)))
-
-	// When the monitoring backend can record Activity Log events, observe every
-	// served ARM request and log a management event so the Activity Log API
-	// reflects real API activity. This is the Azure analog of the AWS
-	// CloudTrail observer.
-	if rec, ok := d.Monitor.(mondriver.ActivityLogRecorder); ok {
-		srv.SetObserver(func(r *http.Request) { recordActivityLogEvent(rec, r) })
-	}
-
-	// Every handler is registered now, so collect the resource-group purgers.
-	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
-	// The same handler list backs moveResources: every handler that implements
-	// ResourceMover can re-scope its resources into another group.
-	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
-	rgHandler.SetLockChecker(locksHandler)
-
-	ops := newAsyncOps(srv, config.RealClock{})
-	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
-
-	overlay := newPropertyOverlay(d.PropertyOverlay)
-
-	// A moved resource takes what the server keeps by its id along: its
-	// unmodeled properties, its management locks and its scope tags.
-	// Every handler that implements IDRekeyer (locks, diagnostic settings)
-	// joins automatically.
-	rekeyers := resourcegroups.CollectRekeyers(srv.Handlers())
-
-	rgHandler.SetMoveObserver(func(mv scope.Move) {
-		overlay.moveTree(mv)
-		scopeTags.MoveTree(mv)
-
-		for _, k := range rekeyers {
-			k.MoveTree(mv)
-		}
-	})
-
-	handlers := srv.Handlers()
-	router := echoUnmodeledProperties(ops, overlay, append([]treeEvicter{scopeTags}, collectTreeEvicters(handlers)...),
-		collectWriteObservers(handlers))
-
-	// The Tags API reads and writes resource and resource-group tags on the
-	// resource itself, through the full router so locks and overlays apply.
-	tagsHandler.SetRouter(router)
-	deploymentsHandler.SetRouter(router)
-	deploymentsHandler.SetRegistrar(providersHandler.Register)
-	deploymentsHandler.SetLockCheck(func(id string) bool {
-		_, _, blocked := locksHandler.Enforce(id, http.MethodDelete)
-		return blocked
-	})
-
-	// Role assignments confirm their scope resource exists by reading it through
-	// the same router, so every resource type the server serves is covered.
-	if iamHandler != nil {
-		iamHandler.SetRouter(router)
-	}
-
-	for _, h := range routed {
-		h.SetRouter(router)
-	}
-
-	return router
 }
 
-// registerDatabricksDataPlane registers the Databricks workspace data-plane
-// handlers when the data plane is enabled. The core handler is driver-backed;
-// the rest are self-contained handlers that own their in-memory state and
-// claim disjoint /api path prefixes (so registration order is unconstrained).
+// databricksDataPlane returns the Databricks workspace data-plane handlers
+// when the data plane is enabled. The core handler is driver-backed; the rest
+// are self-contained handlers that own their in-memory state and claim
+// disjoint /api path prefixes (so their order is unconstrained).
 // The stateful ones register with the handler-state store so a snapshot
 // carries their data until it moves into the provider. They sit before the
 // blob fallback so their REST URLs aren't swallowed.
-func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
+func databricksDataPlane(d *Drivers) []server.Handler {
 	if d.DatabricksDataPlane == nil {
-		return
+		return nil
 	}
 
-	srv.Register(databricks.NewDataPlane(d.DatabricksDataPlane))
-	srv.Register(hostmeta.New())
-	srv.Register(queryhistory.New())
+	hs := []server.Handler{databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(), queryhistory.New()}
 
 	secretsHandler := secrets.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/secrets", secretsHandler)
-	srv.Register(secretsHandler)
+	hs = append(hs, secretsHandler)
 
 	tokenHandler := token.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/token", tokenHandler)
-	srv.Register(tokenHandler)
+	hs = append(hs, tokenHandler)
 
 	gitCredHandler := gitcredentials.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/gitcredentials", gitCredHandler)
-	srv.Register(gitCredHandler)
+	hs = append(hs, gitCredHandler)
 
 	reposHandler := repos.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/repos", reposHandler)
-	srv.Register(reposHandler)
+	hs = append(hs, reposHandler)
 
 	dbfsHandler := dbfs.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/dbfs", dbfsHandler)
-	srv.Register(dbfsHandler)
+	hs = append(hs, dbfsHandler)
 
 	wsfsHandler := wsfs.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/wsfs", wsfsHandler)
-	srv.Register(wsfsHandler)
+	hs = append(hs, wsfsHandler)
 
 	warehousesHandler := sqlwarehouses.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
-	srv.Register(warehousesHandler)
+	hs = append(hs, warehousesHandler)
 
 	pipelinesHandler := pipelines.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/pipelines", pipelinesHandler)
-	srv.Register(pipelinesHandler)
+	hs = append(hs, pipelinesHandler)
 
 	servingHandler := serving.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
-	srv.Register(servingHandler)
+	hs = append(hs, servingHandler)
 
 	catalogHandler := unitycatalog.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/unitycatalog", catalogHandler)
-	srv.Register(catalogHandler)
+	hs = append(hs, catalogHandler)
 
 	ucStorageHandler := ucstorage.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/ucstorage", ucStorageHandler)
-	srv.Register(ucStorageHandler)
+	hs = append(hs, ucStorageHandler)
 
 	scimHandler := scim.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
-	srv.Register(scimHandler)
+	hs = append(hs, scimHandler)
+
+	return hs
 }
 
 // persistHandlerState registers h with the handler-state store so a snapshot

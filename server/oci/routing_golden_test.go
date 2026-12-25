@@ -25,5 +25,5 @@ func TestRoutingGolden(t *testing.T) {
 		return fmt.Sprintf("%T", srv.Match(row.Request()))
 	})
 
-	servetest.CheckRoutingCoverage(t, rows, srv.Handlers())
+	servetest.CheckRoutingCoverage(t, rows, ociserver.Handlers(d))
 }

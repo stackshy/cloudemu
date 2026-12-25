@@ -16,7 +16,7 @@ import (
 func newWorkspace(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New(gitcredentials.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, gitcredentials.New())
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

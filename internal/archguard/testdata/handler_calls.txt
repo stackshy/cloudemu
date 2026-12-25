@@ -2,9 +2,9 @@ server/aws/aws.go:Drivers	allow	-	the cloud's driver set handed to each handler 
 server/aws/cloudwatch/handler.go:Handler	debt	G1	G1-def-server-rules
 server/aws/ec2/handler.go:Handler	allow	-	one cloud API: EC2 serves instances and VPC networking
 server/azure/azure.go:Drivers	allow	-	the cloud's driver set handed to each handler at assembly, not a handler
-server/azure/azure.go:New	debt	D3	WS3-35c	4
 server/azure/loadbalancer/handler.go:Handler	debt	G1	G1-def-server-rules
 server/azure/queue/handler.go:Handler	allow	-	one cloud API: queues live in a storage account
+server/azure/resourcegroups/handler.go:Collect	debt	D3	WS3-35c
 server/azure/storageaccount/handler.go:Handler	allow	-	one cloud API: a storage account holds the blob, queue and table services
 server/azure/tablestorage/handler.go:Handler	allow	-	one cloud API: tables live in a storage account
 server/azure/virtualmachines/handler.go:Handler	debt	G1	G1-def-server-rules

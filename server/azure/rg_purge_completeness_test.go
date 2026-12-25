@@ -120,11 +120,15 @@ func driversWithEverything(t *testing.T) Drivers {
 	return d
 }
 
-// assembledServer returns the dispatcher New wraps in the property overlay.
-func assembledServer(t *testing.T, d Drivers) *server.Server {
+// assembledServer returns the dispatcher New wraps in the property overlay
+// and the handlers New lists for d, in dispatch order. The list is built
+// apart from the server, so compare its handlers by type.
+func assembledServer(t *testing.T, d Drivers) (*server.Server, []server.Handler) {
 	t.Helper()
 
-	return dispatcherOf(t, New(d))
+	hs, _ := handlers(d)
+
+	return dispatcherOf(t, New(d)), hs
 }
 
 // dispatcherOf returns the dispatcher inside a handler New returned.
@@ -174,8 +178,7 @@ func purgerKeys(handlers []server.Handler) map[string]bool {
 // joins the resource-group cascade nor has a recorded reason not to, so a new
 // resource-group-scoped service cannot be forgotten.
 func TestEveryHandlerPurgesOrIsExempt(t *testing.T) {
-	srv := assembledServer(t, driversWithEverything(t))
-	handlers := srv.Handlers()
+	_, handlers := assembledServer(t, driversWithEverything(t))
 	purgers := purgerKeys(handlers)
 	seen := map[string]bool{}
 
@@ -244,8 +247,8 @@ func TestPurgeDriversImplementNarrowInterfaces(t *testing.T) {
 // before auto-collection, and the dependency order between compute, network
 // consumers and the network itself.
 func TestPurgerSetSupersetOfLegacy(t *testing.T) {
-	srv := assembledServer(t, driversWithEverything(t))
-	purgers := purgerKeys(srv.Handlers())
+	_, handlers := assembledServer(t, driversWithEverything(t))
+	purgers := purgerKeys(handlers)
 
 	legacy := []string{
 		"virtualmachines", "vnet", "loadbalancer", "applicationgateway", "firewall", "bastion", "frontdoor",
@@ -263,7 +266,7 @@ func TestPurgerSetSupersetOfLegacy(t *testing.T) {
 	}
 
 	order := map[string]int{}
-	for i, p := range resourcegroups.CollectPurgers(srv.Handlers()) {
+	for i, p := range resourcegroups.CollectPurgers(handlers) {
 		order[strings.TrimSuffix(strings.TrimPrefix(handlerKey(p.(server.Handler)), "server/azure/"), ".Handler")] = i
 	}
 
@@ -287,8 +290,8 @@ func TestPurgerSetSupersetOfLegacy(t *testing.T) {
 // taken over a resource-group-scoped ARM type: each type's PUT must be served
 // by a purger, by an exempt handler with PurgedBy, or by a pending family.
 func TestRGScopedTypesRouteToPurger(t *testing.T) {
-	srv := assembledServer(t, driversWithEverything(t))
-	purgers := purgerKeys(srv.Handlers())
+	srv, handlers := assembledServer(t, driversWithEverything(t))
+	purgers := purgerKeys(handlers)
 
 	types := []string{
 		"Microsoft.Compute/virtualMachines", "Microsoft.Compute/virtualMachineScaleSets",

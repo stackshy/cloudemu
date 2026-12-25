@@ -12,7 +12,7 @@ import (
 func TestRouterDecidesBeforeMatches(t *testing.T) {
 	claimed, routed := pathHandler("/x"), pathHandler("/routed")
 
-	srv := New(claimed)
+	srv := MustNew(Gates{Cloud: "aws"}, claimed)
 	srv.SetNotImplemented(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	srv.SetRouter(func(r *http.Request) (Handler, bool) {
 		switch r.URL.Query().Get("route") {

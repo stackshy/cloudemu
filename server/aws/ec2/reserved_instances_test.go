@@ -31,8 +31,7 @@ func newRIClient(t *testing.T) (*awsec2.Client, *ec2prov.ReservedInstances, *clo
 	fc := cloudconfig.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	ri := ec2prov.NewReservedInstances(cloudconfig.NewOptions(cloudconfig.WithClock(fc), cloudconfig.WithRegion("us-east-1")))
 
-	srv := server.New()
-	srv.Register(ec2srv.New(nil, nil, "000000000000", ec2srv.WithReservedInstances(ri)))
+	srv := server.MustNew(server.Gates{Cloud: "aws"}, ec2srv.New(nil, nil, "000000000000", ec2srv.WithReservedInstances(ri)))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

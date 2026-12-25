@@ -15,7 +15,10 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
+	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -43,6 +46,20 @@ func (principalProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, p.UserName+"|"+p.ARN)
 }
 
+// newProbeServer builds the AWS server for d the way New does, with
+// principalProbe after the built-in handlers.
+//
+//nolint:gocritic // by-value Drivers like New's.
+func newProbeServer(d Drivers) *server.Server {
+	if d.STSSessions == nil && d.EnforceAuth {
+		d.STSSessions = stssrv.NewSessionStore(config.RealClock{})
+	}
+
+	hs, sets := handlers(d)
+
+	return assemble(d, config.RealClock{}, append(hs, principalProbe{}), sets)
+}
+
 // TestAuthGatePropagatesPrincipal signs a request with the real aws-sdk-go-v2
 // v4 signer using a registered access key, and asserts the gate verified it and
 // placed the resolved principal on the request context that the handler sees.
@@ -59,8 +76,7 @@ func TestAuthGatePropagatesPrincipal(t *testing.T) {
 		t.Fatalf("CreateAccessKey: %v", err)
 	}
 
-	srv := New(Drivers{IAM: cloud.IAM, EnforceAuth: true})
-	srv.Register(principalProbe{})
+	srv := newProbeServer(Drivers{IAM: cloud.IAM, EnforceAuth: true})
 
 	ts := httptest.NewServer(srv)
 	defer ts.Close()

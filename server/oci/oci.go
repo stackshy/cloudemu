@@ -103,8 +103,7 @@ func New(d Drivers) *server.Server {
 		d.WorkRequests = workrequest.New(config.NewOptions(d.identityOptions()...))
 	}
 
-	srv := server.New()
-	checker := compartmentChecker(d.Identity)
+	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
 
 	if d.EnforceAuth {
 		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)
@@ -115,37 +114,47 @@ func New(d Drivers) *server.Server {
 		srv.SetPreDispatch(newAuthGate(keys, d.AdminToken, d.Clock))
 	}
 
-	// Registered first so it owns every work request poll uniformly, rather
-	// than a service handler greedily claiming polls it did not create.
-	srv.Register(workrequest.NewHandler(d.WorkRequests))
+	return srv
+}
+
+// handlers returns the OCI handlers for every non-nil driver in d, in
+// dispatch order. d.WorkRequests must be set.
+//
+//nolint:gocritic // Drivers is all interface fields, passed by value like New's.
+func handlers(d Drivers) []server.Handler {
+	checker := compartmentChecker(d.Identity)
+
+	// First so it owns every work request poll uniformly, rather than a
+	// service handler greedily claiming polls it did not create.
+	hs := []server.Handler{workrequest.NewHandler(d.WorkRequests)}
 
 	if d.Identity != nil {
-		srv.Register(identity.New(d.Identity, d.WorkRequests))
+		hs = append(hs, identity.New(d.Identity, d.WorkRequests))
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring))
+		hs = append(hs, monitoring.New(d.Monitoring))
 	}
 
 	if d.Logging != nil {
 		logHandler := ocilogging.New(d.Logging, d.WorkRequests)
 		logHandler.SetCompartmentChecker(checker)
 
-		srv.Register(logHandler)
+		hs = append(hs, logHandler)
 	}
 
 	if d.ObjectStorage != nil {
 		osHandler := objectstorage.New(d.ObjectStorage, d.WorkRequests)
 		osHandler.SetCompartmentChecker(checker)
 
-		srv.Register(osHandler)
+		hs = append(hs, osHandler)
 	}
 
 	if d.VCN != nil {
 		vcnHandler := vcn.New(d.VCN, d.WorkRequests)
 		vcnHandler.SetCompartmentChecker(checker)
 
-		srv.Register(vcnHandler)
+		hs = append(hs, vcnHandler)
 	}
 
 	// Compute shares VCN's /20160918 prefix; the two claim disjoint
@@ -154,21 +163,21 @@ func New(d Drivers) *server.Server {
 		computeHandler := compute.New(d.Compute, d.WorkRequests)
 		computeHandler.SetCompartmentChecker(checker)
 
-		srv.Register(computeHandler)
+		hs = append(hs, computeHandler)
 	}
 
 	if d.Notifications != nil {
 		notifHandler := notifications.New(d.Notifications, d.WorkRequests)
 		notifHandler.SetCompartmentChecker(checker)
 
-		srv.Register(notifHandler)
+		hs = append(hs, notifHandler)
 	}
 
 	if d.NoSQL != nil {
 		nosqlHandler := nosql.New(d.NoSQL, d.WorkRequests)
 		nosqlHandler.SetCompartmentChecker(checker)
 
-		srv.Register(nosqlHandler)
+		hs = append(hs, nosqlHandler)
 	}
 
 	if d.Vault != nil {
@@ -176,16 +185,16 @@ func New(d Drivers) *server.Server {
 		vaultHandler.SetEndpointDomain(d.KMSEndpointDomain)
 		vaultHandler.SetCompartmentChecker(checker)
 
-		srv.Register(vaultHandler)
+		hs = append(hs, vaultHandler)
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other OCI path, as on the AWS, Azure and GCP ports.
 	if d.K8sAPI != nil {
-		srv.Register(d.K8sAPI)
+		hs = append(hs, d.K8sAPI)
 	}
 
-	return srv
+	return hs
 }
 
 // compartmentChecker reports whether a compartment exists in the wired

@@ -61,14 +61,19 @@ func goldenSeed(t *testing.T, srv *server.Server) {
 	}
 }
 
-// goldenServer builds the GCP server the way serve does: with the shared
-// Kubernetes data plane and an admin token.
-func goldenServer() *server.Server {
+// goldenDrivers returns the GCP drivers the way serve wires them: with the
+// shared Kubernetes data plane and an admin token.
+func goldenDrivers() gcpserver.Drivers {
 	d := gcpserver.DriversFrom(cloudemu.NewGCP())
 	d.K8sAPI = kubernetes.NewAPIServer()
 	d.AdminToken = "routing-golden-admin-token"
 
-	return gcpserver.New(d)
+	return d
+}
+
+// goldenServer builds the GCP server the way serve does.
+func goldenServer() *server.Server {
+	return gcpserver.New(goldenDrivers())
 }
 
 // TestRoutingGolden pins which handler type the GCP server picks for each
@@ -91,5 +96,5 @@ func TestRoutingGolden(t *testing.T) {
 		return fmt.Sprintf("%T", srv.Match(req))
 	})
 
-	servetest.CheckRoutingCoverage(t, rows, seeded.Handlers())
+	servetest.CheckRoutingCoverage(t, rows, gcpserver.Handlers(goldenDrivers()))
 }

@@ -22,7 +22,7 @@ func TestSDKSNSCreateTopicStandardNameRejectsFifoSuffix(t *testing.T) {
 	const region = "us-east-1"
 	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	provider := snsprovider.New(config.NewOptions(config.WithClock(clock), config.WithRegion(region)))
-	httpServer := httptest.NewServer(server.New(snspkg.New(provider)))
+	httpServer := httptest.NewServer(server.MustNew(server.Gates{Cloud: "aws"}, snspkg.New(provider)))
 	t.Cleanup(httpServer.Close)
 
 	client := awssns.New(awssns.Options{

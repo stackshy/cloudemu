@@ -18,8 +18,7 @@ import (
 func newWorkspace(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New()
-	srv.Register(dbfs.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, dbfs.New())
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

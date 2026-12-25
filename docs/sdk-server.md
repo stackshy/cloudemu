@@ -291,7 +291,7 @@ type Handler interface {
 }
 ```
 
-`server.Server` goes through the registered handlers in order and dispatches to the first one that claims the request. A new service is one new package plus one `Register` call; the core doesn't change.
+`server.Server` goes through its handlers in the order given to `server.New` and dispatches to the first one that claims the request. A new service is one new package plus one entry in its cloud's handler list; the core doesn't change.
 
 ### Protocol detection
 
@@ -336,7 +336,7 @@ Each handler matches on a different signal, so dispatch within a provider is una
 | GCP GCS | Fallback (`/storage/v1/` and `/{bucket}/{object}` direct-media) |
 | **Kubernetes data plane** (shared across all 3 providers) | URL prefix `/k8s/{cluster-uid}/`. Registered on AWS, Azure, and GCP servers; cluster UID is the one minted by the matching control-plane handler on Create. |
 
-Registration order matters when handlers share a path prefix. `awsserver.New`, `azureserver.New` and `gcpserver.New` register the more specific handlers before the catch-alls (S3, Blob, GCS), so the first match is the right one.
+Handler order matters when handlers share a path prefix. `awsserver.New`, `azureserver.New` and `gcpserver.New` list the more specific handlers before the catch-alls (S3, Blob, GCS), so the first match is the right one.
 
 ## Coverage status
 
@@ -393,7 +393,7 @@ Bedrock caveats: long-running jobs (model customization, import and copy jobs; e
 
 ## Writing your own handler
 
-If you need a service we don't cover yet, implement the `server.Handler` interface in your own package and register it:
+If you need a service we don't cover yet, implement the `server.Handler` interface in your own package and build a server with it:
 
 ```go
 type MyHandler struct{ /* driver */ }
@@ -406,11 +406,10 @@ func (h *MyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     // your logic
 }
 
-srv := server.New()
-srv.Register(&MyHandler{...})
+srv := server.MustNew(server.Gates{Cloud: "aws"}, &MyHandler{...})
 ```
 
-The `Handler` interface is the only contract; nothing needs to be registered in core CloudEmu. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
+The `Handler` interface is the only contract; nothing needs to change in core CloudEmu. `server.New` returns an error instead of panicking when `Gates.Cloud` is empty or a handler is nil. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
 
 ## Limitations
 

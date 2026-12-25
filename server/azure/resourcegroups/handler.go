@@ -86,17 +86,26 @@ const (
 	PhaseNetwork = 90
 )
 
-// CollectPurgers returns every handler in handlers that implements
-// ResourceGroupPurger, stably sorted by PurgePhase. Ties keep registration
-// order, so the result is deterministic.
-func CollectPurgers[H any](handlers []H) []ResourceGroupPurger {
-	var out []ResourceGroupPurger
+// Collect returns every element of handlers that implements T, in their
+// order. It is the one place a server's handler list is searched for the
+// handlers that join a cross-handler hook (purge, move, property overlay).
+func Collect[T, H any](handlers []H) []T {
+	var out []T
 
 	for _, h := range handlers {
-		if p, ok := any(h).(ResourceGroupPurger); ok {
-			out = append(out, p)
+		if x, ok := any(h).(T); ok {
+			out = append(out, x)
 		}
 	}
+
+	return out
+}
+
+// CollectPurgers returns every handler in handlers that implements
+// ResourceGroupPurger, stably sorted by PurgePhase. Ties keep the list
+// order, so the result is deterministic.
+func CollectPurgers[H any](handlers []H) []ResourceGroupPurger {
+	out := Collect[ResourceGroupPurger](handlers)
 
 	sort.SliceStable(out, func(i, j int) bool { return purgePhase(out[i]) < purgePhase(out[j]) })
 

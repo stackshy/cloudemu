@@ -154,8 +154,7 @@ func TestAuthGateVerifiesAssumedRoleCredential(t *testing.T) {
 		t.Fatalf("CreateRole: %v", err)
 	}
 
-	srv := New(Drivers{IAM: cloud.IAM, STS: true, AccountID: tempTestAccount, EnforceAuth: true})
-	srv.Register(principalProbe{})
+	srv := newProbeServer(Drivers{IAM: cloud.IAM, STS: true, AccountID: tempTestAccount, EnforceAuth: true})
 
 	ts := httptest.NewServer(srv)
 	defer ts.Close()

@@ -1,18 +1,24 @@
 // Package server provides a pluggable SDK-compatible HTTP server.
 //
 // The core Server is protocol-agnostic: it dispatches incoming requests to
-// registered Handlers via a Matches predicate. Each Handler is a self-contained
+// its Handlers via a Matches predicate. Each Handler is a self-contained
 // package (e.g. server/aws/s3, server/aws/dynamodb) that speaks its own wire
-// format. Adding a new service (AWS EC2, Azure Blob, GCP GCS) is one new
-// package and one Register call; the core server never changes.
+// format. A cloud builds its Server once, with New or MustNew, from its gates
+// and its handlers in dispatch order; adding a service is one new package and
+// one entry in that cloud's handler list.
 package server
 
-import "net/http"
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+)
 
-// Handler is a self-contained protocol handler registered with a Server.
-// Matches inspects the request and returns true if this handler should serve
-// it; ServeHTTP writes the response. Handlers are evaluated in registration
-// order, first match wins.
+// Handler is a self-contained protocol handler served by a Server. Matches
+// inspects the request and returns true if this handler should serve it;
+// ServeHTTP writes the response. Handlers are evaluated in the order given to
+// New, first match wins.
 type Handler interface {
 	Matches(r *http.Request) bool
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
@@ -30,7 +36,18 @@ type PublicRequester interface {
 	PublicRequest(r *http.Request) bool
 }
 
-// Server routes incoming HTTP requests to registered Handlers. Server itself
+// Gates holds what a cloud's server needs besides its handlers. Cloud names
+// the cloud the server speaks for, such as "aws" or "gcp".
+type Gates struct {
+	Cloud string
+}
+
+var (
+	errNoCloud    = errors.New("server: Gates.Cloud is empty")
+	errNilHandler = errors.New("server: nil handler")
+)
+
+// Server routes incoming HTTP requests to its Handlers. Server itself
 // implements http.Handler, so httptest.NewServer(srv) works.
 type Server struct {
 	handlers []Handler
@@ -59,25 +76,32 @@ type Server struct {
 	router func(*http.Request) (Handler, bool)
 }
 
-// New creates a Server preloaded with the given handlers. Additional handlers
-// can be added later via Register.
-func New(handlers ...Handler) *Server {
-	return &Server{handlers: handlers}
+// New builds the Server of one cloud from its gates and its handlers in
+// dispatch order: an earlier handler takes precedence, so more specific
+// handlers come before catch-all ones. The server keeps its own copy of hs.
+func New(g Gates, hs ...Handler) (*Server, error) {
+	if g.Cloud == "" {
+		return nil, errNoCloud
+	}
+
+	for i, h := range hs {
+		if h == nil {
+			return nil, fmt.Errorf("%w at position %d of the %s handlers", errNilHandler, i, g.Cloud)
+		}
+	}
+
+	return &Server{handlers: slices.Clone(hs)}, nil
 }
 
-// Register appends a handler. Handlers registered earlier take precedence, so
-// register more specific handlers before catch-all ones.
-func (s *Server) Register(h Handler) {
-	s.handlers = append(s.handlers, h)
-}
+// MustNew is New for a cloud's assembly code, whose gates and handlers are
+// fixed: an error there is a programming mistake, so it panics.
+func MustNew(g Gates, hs ...Handler) *Server {
+	s, err := New(g, hs...)
+	if err != nil {
+		panic(err)
+	}
 
-// Handlers returns the registered handlers in registration order. The slice is
-// a copy, so a caller cannot reorder or replace the server's handlers through it.
-func (s *Server) Handlers() []Handler {
-	out := make([]Handler, len(s.handlers))
-	copy(out, s.handlers)
-
-	return out
+	return s
 }
 
 // SetObserver installs a post-dispatch hook called with each request a handler
@@ -162,8 +186,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // Match returns the handler that would serve r (the router's choice, else the
-// first registered handler whose Matches returns true), or nil when none would.
-// A pre-dispatch hook uses it to bind a decision to the handler that actually
+// first handler whose Matches returns true), or nil when none would. A
+// pre-dispatch hook uses it to bind a decision to the handler that actually
 // runs. The router and Matches may read the request body (form parsing), so a
 // caller that needs the body afterwards must buffer and restore it.
 func (s *Server) Match(r *http.Request) Handler {

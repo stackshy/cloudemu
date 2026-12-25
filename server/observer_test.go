@@ -19,7 +19,7 @@ func (okHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) { w.WriteHead
 // neither fires for a request no handler matched.
 func TestObserversFireAfterHandlerServes(t *testing.T) {
 	h := okHandler{match: true}
-	srv := server.New(h)
+	srv := server.MustNew(server.Gates{Cloud: "aws"}, h)
 
 	var plain, withHandler int
 
@@ -37,7 +37,7 @@ func TestObserversFireAfterHandlerServes(t *testing.T) {
 		t.Fatalf("plain=%d withHandler=%d handler=%v", plain, withHandler, gotHandler)
 	}
 
-	miss := server.New(okHandler{})
+	miss := server.MustNew(server.Gates{Cloud: "aws"}, okHandler{})
 	miss.SetObserver(func(*http.Request) { plain++ })
 	miss.SetHandlerObserver(func(server.Handler, *http.Request) { withHandler++ })
 	miss.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))

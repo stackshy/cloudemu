@@ -241,7 +241,7 @@ func TestGen2PubsubTriggerRecursionBounded(t *testing.T) {
 	cfHandler := cloudfunctions.New(cloud.CloudFunctions)
 	psHandler.SetFunctionInvoker(cfHandler)
 
-	srv := httptest.NewServer(server.New(cfHandler, psHandler))
+	srv := httptest.NewServer(server.MustNew(server.Gates{Cloud: "gcp"}, cfHandler, psHandler))
 	t.Cleanup(srv.Close)
 
 	doRequest(t, srv, http.MethodPut, topicURL("loopback"), `{}`)

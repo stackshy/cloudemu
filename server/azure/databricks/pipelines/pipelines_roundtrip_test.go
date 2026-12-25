@@ -16,8 +16,7 @@ import (
 func newPipelineClient(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New()
-	srv.Register(pipelineshandler.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, pipelineshandler.New())
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

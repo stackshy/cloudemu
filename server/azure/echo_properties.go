@@ -138,34 +138,6 @@ type resourceWriteObserver interface {
 	ObserveResourceWrite(r *http.Request)
 }
 
-// collectTreeEvicters returns the handlers that implement treeEvicter, in
-// registration order.
-func collectTreeEvicters[H any](handlers []H) []treeEvicter {
-	var out []treeEvicter
-
-	for _, h := range handlers {
-		if e, ok := any(h).(treeEvicter); ok {
-			out = append(out, e)
-		}
-	}
-
-	return out
-}
-
-// collectWriteObservers returns the handlers that implement
-// resourceWriteObserver, in registration order.
-func collectWriteObservers[H any](handlers []H) []resourceWriteObserver {
-	var out []resourceWriteObserver
-
-	for _, h := range handlers {
-		if o, ok := any(h).(resourceWriteObserver); ok {
-			out = append(out, o)
-		}
-	}
-
-	return out
-}
-
 // overlayHandler is the handler echoUnmodeledProperties returns: next wrapped
 // by the unmodeled-property overlay.
 type overlayHandler struct {

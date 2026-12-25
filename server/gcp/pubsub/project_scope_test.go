@@ -30,7 +30,7 @@ func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
 	cloud := cloudemu.NewGCP()
 	h := pubsub.New(cloud.PubSub, projA)
 
-	ts := httptest.NewServer(server.New(h))
+	ts := httptest.NewServer(server.MustNew(server.Gates{Cloud: "gcp"}, h))
 	t.Cleanup(ts.Close)
 
 	svc, err := pubsubv1.NewService(context.Background(),

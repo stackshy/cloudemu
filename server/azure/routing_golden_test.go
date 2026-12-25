@@ -21,16 +21,18 @@ var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_g
 const goldenSub = "/subscriptions/00000000-0000-0000-0000-000000000000"
 
 // goldenAssemble builds the Azure server the way serve does, with the shared
-// Kubernetes data plane, and returns the handler New returns with the
-// dispatcher inside it.
-func goldenAssemble(t *testing.T) (*server.Server, http.Handler) {
+// Kubernetes data plane, and returns its dispatcher, the handler New returns
+// with the dispatcher inside it, and the handlers New lists for the same
+// drivers.
+func goldenAssemble(t *testing.T) (*server.Server, http.Handler, []server.Handler) {
 	t.Helper()
 
 	d := DriversFrom(cloudemu.NewAzure())
 	d.K8sAPI = kubernetes.NewAPIServer()
 	h := New(d)
+	hs, _ := handlers(d)
 
-	return dispatcherOf(t, h), h
+	return dispatcherOf(t, h), h, hs
 }
 
 // TestRoutingGolden pins which handler type the Azure dispatcher picks for each
@@ -40,9 +42,9 @@ func goldenAssemble(t *testing.T) (*server.Server, http.Handler) {
 // one answered, read from the seeded marker in the answer (account or
 // default) or its status.
 func TestRoutingGolden(t *testing.T) {
-	empty, _ := goldenAssemble(t)
+	empty, _, hs := goldenAssemble(t)
 
-	storageSrv, storage := goldenAssemble(t)
+	storageSrv, storage, _ := goldenAssemble(t)
 	seedSameNameStorage(t, storage)
 
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
@@ -58,7 +60,7 @@ func TestRoutingGolden(t *testing.T) {
 		return ""
 	})
 
-	servetest.CheckRoutingCoverage(t, rows, empty.Handlers())
+	servetest.CheckRoutingCoverage(t, rows, hs)
 }
 
 // Marker bodies of the seeded same-name storage.

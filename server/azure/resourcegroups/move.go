@@ -102,31 +102,15 @@ type IDRekeyer interface {
 }
 
 // CollectRekeyers returns every handler in handlers that implements
-// IDRekeyer, in registration order.
+// IDRekeyer, in list order.
 func CollectRekeyers[H any](handlers []H) []IDRekeyer {
-	var out []IDRekeyer
-
-	for _, h := range handlers {
-		if k, ok := any(h).(IDRekeyer); ok {
-			out = append(out, k)
-		}
-	}
-
-	return out
+	return Collect[IDRekeyer](handlers)
 }
 
 // CollectMovers returns every handler in handlers that implements
-// ResourceMover, in registration order.
+// ResourceMover, in list order.
 func CollectMovers[H any](handlers []H) []ResourceMover {
-	var out []ResourceMover
-
-	for _, h := range handlers {
-		if m, ok := any(h).(ResourceMover); ok {
-			out = append(out, m)
-		}
-	}
-
-	return out
+	return Collect[ResourceMover](handlers)
 }
 
 // SetMovers replaces the movers a moveResources request is dispatched to. The

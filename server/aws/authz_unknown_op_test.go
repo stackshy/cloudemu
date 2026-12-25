@@ -56,15 +56,17 @@ func TestUnknownQueryActionHasNoSideEffect(t *testing.T) {
 	d := DriversFrom(cloud)
 	d.EnforceAuth = true
 
-	srv, _ := newServer(d)
-
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(New(d))
 	defer ts.Close()
 
 	boot := userWithPolicy(t, cloud, "boot", "")
 
+	// The same handlers the server serves, built from the same drivers, to
+	// call each default branch directly.
+	hs, _ := handlers(d)
+
 	byType := map[string]server.Handler{}
-	for _, h := range srv.Handlers() {
+	for _, h := range hs {
 		byType[fmt.Sprintf("%T", h)] = h
 	}
 
@@ -135,9 +137,7 @@ func TestUnknownRESTOpHasNoSideEffect(t *testing.T) {
 	d := DriversFrom(cloud)
 	d.EnforceAuth = true
 
-	srv, _ := newServer(d)
-
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(New(d))
 	defer ts.Close()
 
 	boot := userWithPolicy(t, cloud, "boot", "")
