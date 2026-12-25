@@ -3,10 +3,11 @@
 
 provider-native `cloudbuild` wire service (GCP-only) · no portable driver · [GCP index](./README.md)
 
-## Operations (0)
+## Operations (1)
 
 | Operation | Description |
 | --- | --- |
+| `GetDefaultServiceAccount` |  |
 
 ## Not in scope
 

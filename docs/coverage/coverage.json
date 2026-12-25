@@ -4782,7 +4782,11 @@
   {
     "service": "cloudbuild",
     "interface": "provider-native",
-    "operations": [],
+    "operations": [
+      {
+        "name": "GetDefaultServiceAccount"
+      }
+    ],
     "providers": {
       "gcp": "Cloudbuild"
     }
