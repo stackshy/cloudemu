@@ -272,12 +272,14 @@ func validateLimits(at string, limits map[string]string, execEnv string) error {
 	cpu := millisPerCPU
 
 	if v, ok := limits["cpu"]; ok {
-		cpu = parseCPUMilli(v)
+		var valid bool
+
+		cpu, valid = parseCPUMilliChecked(v)
 		whole := cpu / millisPerCPU
 		fractional := cpu >= minCPUMilli && cpu < millisPerCPU
 		allowed := cpu%millisPerCPU == 0 && slices.Contains([]int{1, twoCPU, fourCPU, sixCPU, eightCPU}, whole)
 
-		if !fractional && !allowed {
+		if !valid || (!fractional && !allowed) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"%s.cpu: Invalid value %q; CPU must be between 0.08 and 1, or 1, 2, 4, 6 or 8.", at, v)
 		}

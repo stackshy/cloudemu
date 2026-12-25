@@ -82,6 +82,43 @@ func TestServiceTemplateLimits(t *testing.T) {
 	wantCode(t, err, cerrors.InvalidArgument, "cpu < 1")
 }
 
+func TestServiceCPUValidation(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	for _, bad := range []string{"lots", "banana", "", "0", "-1", "0.07", "1.5", "1.0001", "3", "NaN", "+Inf", "1.5m"} {
+		t.Run("reject/"+bad, func(t *testing.T) {
+			sm := newMock(t, nil)
+			cfg := svcCfg()
+			cfg.Containers[0].Resources = &driver.ResourceRequirements{Limits: map[string]string{"cpu": bad, "memory": "512Mi"}}
+			_, err := sm.CreateService(ctx, cfg)
+			wantCode(t, err, cerrors.InvalidArgument, "CPU must be")
+		})
+	}
+
+	for _, good := range []struct{ cpu, mem string }{
+		{"0.08", "512Mi"},
+		{"0.1666", "512Mi"},
+		{"0.5", "512Mi"},
+		{"500m", "512Mi"},
+		{"1", "512Mi"},
+		{"1000m", "512Mi"},
+		{"2", "1Gi"},
+		{"4", "2Gi"},
+		{"6", "4Gi"},
+		{"8", "4Gi"},
+	} {
+		t.Run("accept/"+good.cpu, func(t *testing.T) {
+			cfg := svcCfg()
+			cfg.Name = "cpu-" + strings.ReplaceAll(good.cpu, ".", "-")
+			cfg.Containers[0].Resources = &driver.ResourceRequirements{Limits: map[string]string{"cpu": good.cpu, "memory": good.mem}}
+			if _, err := m.CreateService(ctx, cfg); err != nil {
+				t.Fatalf("CreateService cpu=%q mem=%q: %v", good.cpu, good.mem, err)
+			}
+		})
+	}
+}
+
 func limits(cpu, mem string) func(*driver.ServiceConfig) {
 	return func(c *driver.ServiceConfig) {
 		c.Containers[0].Resources = &driver.ResourceRequirements{Limits: map[string]string{"cpu": cpu, "memory": mem}}

@@ -342,6 +342,31 @@ func TestSDKRuntimeValidation(t *testing.T) {
 	}
 }
 
+func TestSDKGen2AvailableCPUValidation(t *testing.T) {
+	fns, _, _ := newFunctionsAndRun(t)
+	ctx := context.Background()
+
+	for _, bad := range []string{"lots", "1.5", "3"} {
+		t.Run("create/reject/"+bad, func(t *testing.T) {
+			body := gen2Body()
+			body.ServiceConfig = &cloudfunctions2.ServiceConfig{AvailableCpu: bad}
+			_, err := fns.Projects.Locations.Functions.Create(runParent, body).FunctionId("cpu-bad").Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
+		})
+	}
+
+	ok := gen2Body()
+	ok.ServiceConfig = &cloudfunctions2.ServiceConfig{AvailableCpu: "0.5", AvailableMemory: "512M"}
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, ok).FunctionId("cpu-ok").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create cpu=0.5: %v", err)
+	}
+
+	_, err := fns.Projects.Locations.Functions.Patch(runParent+"/functions/cpu-ok", &cloudfunctions2.Function{
+		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableCpu: "lots"},
+	}).UpdateMask("serviceConfig.availableCpu").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest)
+}
+
 func TestSDKGen2ListFilterAndRuntimes(t *testing.T) {
 	fns, _, ts := newFunctionsAndRun(t)
 	ctx := context.Background()
