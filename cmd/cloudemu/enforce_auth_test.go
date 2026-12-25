@@ -5,8 +5,14 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/md5" //nolint:gosec // the OCI key fingerprint format
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +35,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/core"
+	"github.com/oracle/oci-go-sdk/v65/identity"
 	gcpiam "google.golang.org/api/iam/v1"
 	"google.golang.org/api/option"
 	storagev1 "google.golang.org/api/storage/v1"
@@ -37,6 +46,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -63,6 +73,36 @@ func TestServeEnforceAuth(t *testing.T) {
 			Name: "k8s/auth/eks-get-token",
 			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.K8s)),
 			Run:  eksGetTokenAccepted,
+		},
+		{
+			Name: "oci/auth/unsigned",
+			Opts: append(auth, servetest.WithProviders(servetest.OCI)),
+			Gap:  &servetest.Gap{Issues: []string{"D2"}, Symptom: "status 200"},
+			Run:  ociUnsignedRejected,
+		},
+		{
+			Name: "oci/auth/signed-key",
+			Opts: append(auth, servetest.WithProviders(servetest.OCI)),
+			Gap:  &servetest.Gap{Issues: []string{"D2"}, Symptom: "UploadApiKey"},
+			Run:  ociSignedKeyWorks,
+		},
+		{
+			Name: "k8s/auth/anonymous",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.K8s)),
+			Gap:  &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "status 20[01]"},
+			Run:  k8sAnonymousRefused,
+		},
+		{
+			Name: "k8s/auth/kubeconfig-token",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Gap:  &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "status 200"},
+			Run:  k8sKubeconfigToken,
+		},
+		{
+			Name: "k8s/auth/kubectl",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Gap:  &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "garbage token succeeded"},
+			Run:  k8sKubectlToken,
 		},
 	})
 }
@@ -839,4 +879,486 @@ func readListenerAuth(path string) (map[string]listenerAuthLine, error) {
 	}
 
 	return out, sc.Err()
+}
+
+// ociVCNClient is the oci-go-sdk networking client aimed at the OCI listener.
+func ociVCNClient(inst *servetest.Instance, cp common.ConfigurationProvider) (core.VirtualNetworkClient, error) {
+	c, err := core.NewVirtualNetworkClientWithConfigurationProvider(cp)
+	if err != nil {
+		return c, err
+	}
+
+	c.Host = inst.URL[servetest.OCI]
+
+	return c, nil
+}
+
+// wantOCIError checks that an oci-go-sdk call failed with status and code.
+func wantOCIError(op string, err error, status int, code string) error {
+	if err == nil {
+		return fmt.Errorf("%w: %s: succeeded, want %d %s", errUnexpected, op, status, code)
+	}
+
+	se, ok := common.IsServiceError(err)
+	if !ok || se.GetHTTPStatusCode() != status || se.GetCode() != code {
+		return fmt.Errorf("%w: %s: %v, want %d %s", errUnexpected, op, err, status, code)
+	}
+
+	return nil
+}
+
+// ociUnsignedRejected is G11: under --enforce-auth an OCI call with no
+// credentials, with a garbage signature, or signed with a key no user holds
+// answers 401 NotAuthenticated.
+func ociUnsignedRejected(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	u := inst.URL[servetest.OCI] + "/20160918/vcns"
+	body := `{"compartmentId":"` + config.DefaultTenancyOCID + `","cidrBlock":"10.0.0.0/16"}`
+
+	for _, c := range []struct{ name, auth string }{
+		{"create VCN without credentials", ""},
+		{"create VCN with a garbage signature",
+			`Signature version="1",keyId="t/u/f",algorithm="rsa-sha256",headers="date",signature="Z2FyYmFnZQ=="`},
+	} {
+		hdr := map[string]string{"Content-Type": "application/json"}
+		if c.auth != "" {
+			hdr["Authorization"] = c.auth
+		}
+
+		resp, err := rawCall(ctx, inst, http.MethodPost, u, body, hdr)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want(c.name, http.StatusUnauthorized); err != nil {
+			return err
+		}
+
+		if code := resp.jsonField("code"); code != "NotAuthenticated" {
+			return fmt.Errorf("%w: %s: code %v, want NotAuthenticated", errUnexpected, c.name, code)
+		}
+	}
+
+	cp, err := sdkconfig.OCI()
+	if err != nil {
+		return err
+	}
+
+	vcn, err := ociVCNClient(inst, cp)
+	if err != nil {
+		return err
+	}
+
+	_, err = vcn.ListVcns(ctx, core.ListVcnsRequest{
+		CompartmentId: common.String(config.DefaultTenancyOCID), RequestMetadata: ociNoRetry(),
+	})
+
+	return wantOCIError("ListVcns signed with an unknown key", err, http.StatusUnauthorized, "NotAuthenticated")
+}
+
+// ociSignedKeyWorks: with the admin token a user is created and given an API
+// key, the way the console bootstraps the first key. oci-go-sdk signing with
+// that key creates and reads a VCN and lists the key; once the key is
+// deleted, the same signature is refused.
+func ociSignedKeyWorks(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	userID, fp, keyPEM, err := ociUserWithAPIKey(ctx, inst, "d2-user")
+	if err != nil {
+		return err
+	}
+
+	cp := common.NewRawConfigurationProvider(config.DefaultTenancyOCID, userID, "us-ashburn-1", fp, keyPEM, nil)
+
+	vcn, err := ociVCNClient(inst, cp)
+	if err != nil {
+		return err
+	}
+
+	created, err := vcn.CreateVcn(ctx, core.CreateVcnRequest{
+		CreateVcnDetails: core.CreateVcnDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), CidrBlock: common.String("10.0.0.0/16"),
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return fmt.Errorf("CreateVcn signed with the uploaded key: %w", err)
+	}
+
+	get := core.GetVcnRequest{VcnId: created.Id, RequestMetadata: ociNoRetry()}
+	if _, err := vcn.GetVcn(ctx, get); err != nil {
+		return fmt.Errorf("GetVcn signed with the uploaded key: %w", err)
+	}
+
+	iam, err := identity.NewIdentityClientWithConfigurationProvider(cp)
+	if err != nil {
+		return err
+	}
+
+	iam.Host = inst.URL[servetest.OCI]
+
+	keys, err := iam.ListApiKeys(ctx, identity.ListApiKeysRequest{UserId: &userID, RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return fmt.Errorf("ListApiKeys: %w", err)
+	}
+
+	if len(keys.Items) != 1 || keys.Items[0].Fingerprint == nil || *keys.Items[0].Fingerprint != fp {
+		return fmt.Errorf("%w: ListApiKeys = %+v, want the one key %s", errUnexpected, keys.Items, fp)
+	}
+
+	del := identity.DeleteApiKeyRequest{UserId: &userID, Fingerprint: &fp, RequestMetadata: ociNoRetry()}
+	if _, err := iam.DeleteApiKey(ctx, del); err != nil {
+		return fmt.Errorf("DeleteApiKey: %w", err)
+	}
+
+	_, err = vcn.GetVcn(ctx, get)
+
+	return wantOCIError("GetVcn after its key was deleted", err, http.StatusUnauthorized, "NotAuthenticated")
+}
+
+// ociUserWithAPIKey creates user name with the admin token and uploads a new
+// RSA public key for it. It returns the user OCID, the key fingerprint the
+// emulator reports (checked against the OCI format) and the private key PEM.
+func ociUserWithAPIKey(ctx context.Context, inst *servetest.Instance, name string) (userID, fp, keyPEM string, err error) {
+	base := inst.URL[servetest.OCI] + "/20160918/users"
+	admin := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + inst.AdminToken}
+
+	resp, err := rawCall(ctx, inst, http.MethodPost, base,
+		`{"compartmentId":"`+config.DefaultTenancyOCID+`","name":"`+name+`","description":"signs OCI calls"}`, admin)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if err := resp.want("CreateUser with the admin token", http.StatusOK); err != nil {
+		return "", "", "", err
+	}
+
+	userID, _ = resp.jsonField("id").(string)
+
+	key, err := rsa.GenerateKey(rand.Reader, ociKeyBits)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	upload, _ := json.Marshal(map[string]string{"key": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))})
+
+	resp, err = rawCall(ctx, inst, http.MethodPost, base+"/"+userID+"/apiKeys", string(upload), admin)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if err := resp.want("UploadApiKey with the admin token", http.StatusOK); err != nil {
+		return "", "", "", err
+	}
+
+	fp, _ = resp.jsonField("fingerprint").(string)
+	if want := ociFingerprint(der); fp != want {
+		return "", "", "", fmt.Errorf("%w: UploadApiKey fingerprint %q, want %q", errUnexpected, fp, want)
+	}
+
+	keyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+
+	return userID, fp, keyPEM, nil
+}
+
+// ociKeyBits is the size of the API signing keys the rows make.
+const ociKeyBits = 2048
+
+// ociFingerprint is OCI's API key fingerprint: the MD5 of the DER public key
+// as colon-separated hex, what `openssl md5 -c` prints.
+func ociFingerprint(der []byte) string {
+	sum := md5.Sum(der) //nolint:gosec // the OCI fingerprint format, not a security hash
+
+	parts := make([]string, len(sum))
+	for i, b := range sum {
+		parts[i] = hex.EncodeToString([]byte{b})
+	}
+
+	return strings.Join(parts, ":")
+}
+
+// issuedCluster is a cluster's API endpoint, the CA it advertises and the
+// bearer token of the kubeconfig the cloud issued ("" when it issues none).
+type issuedCluster struct {
+	endpoint string
+	ca       []byte
+	token    string
+	raw      []byte // the kubeconfig, when the cloud issued one
+}
+
+// aksCluster creates resource group rg and AKS cluster name over ARM and
+// returns the admin kubeconfig listClusterAdminCredential gives.
+func aksCluster(ctx context.Context, inst *servetest.Instance, rg, name string) (*issuedCluster, error) {
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return nil, err
+	}
+
+	rgPath := "/subscriptions/" + azureSub + "/resourcegroups/" + rg
+
+	resp, err := rawCall(ctx, inst, http.MethodPut, armURL(inst, rgPath, "2021-04-01"), `{"location":"eastus"}`, armHeaders())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := resp.want("create resource group", http.StatusOK, http.StatusCreated); err != nil {
+		return nil, err
+	}
+
+	cluster := rgPath + "/providers/Microsoft.ContainerService/managedClusters/" + name
+
+	resp, err = rawCall(ctx, inst, http.MethodPut, armURL(inst, cluster, aksAPIVersion),
+		`{"location":"eastus","properties":{"dnsPrefix":"`+name+`","agentPoolProfiles":[{"name":"nodepool1","count":1,"mode":"System"}]}}`,
+		armHeaders())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := resp.want("create AKS cluster", http.StatusOK, http.StatusCreated); err != nil {
+		return nil, err
+	}
+
+	resp, err = rawCall(ctx, inst, http.MethodPost, armURL(inst, cluster+"/listClusterAdminCredential", aksAPIVersion), "", armHeaders())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := resp.want("listClusterAdminCredential", http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	var creds struct {
+		Kubeconfigs []struct{ Value []byte } `json:"kubeconfigs"`
+	}
+
+	if err := json.Unmarshal(resp.Body, &creds); err != nil || len(creds.Kubeconfigs) == 0 {
+		return nil, fmt.Errorf("%w: listClusterAdminCredential: %s", errUnexpected, resp.Body)
+	}
+
+	return issuedFromKubeconfig(creds.Kubeconfigs[0].Value)
+}
+
+// aksAPIVersion is a Microsoft.ContainerService api-version.
+const aksAPIVersion = "2024-02-01"
+
+// issuedFromKubeconfig reads the cluster, CA and token of a kubeconfig.
+func issuedFromKubeconfig(raw []byte) (*issuedCluster, error) {
+	cfg, err := clientcmd.RESTConfigFromKubeConfig(raw)
+	if err != nil {
+		return nil, fmt.Errorf("kubeconfig: %w", err)
+	}
+
+	return &issuedCluster{endpoint: cfg.Host, ca: cfg.CAData, token: cfg.BearerToken, raw: raw}, nil
+}
+
+// gkeCluster creates GKE cluster name with the admin token and returns what
+// GetCluster advertises, as `gcloud container clusters get-credentials`
+// reads it.
+func gkeCluster(ctx context.Context, inst *servetest.Instance, name string) (*issuedCluster, error) {
+	base := inst.URL[servetest.GCP] + "/v1/projects/" + defaultProject + "/locations/us-central1/clusters"
+	hdr := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + inst.AdminToken}
+
+	resp, err := rawCall(ctx, inst, http.MethodPost, base, `{"cluster":{"name":"`+name+`","initialNodeCount":1}}`, hdr)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := resp.want("create GKE cluster", http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	resp, err = rawCall(ctx, inst, http.MethodGet, base+"/"+name, "", hdr)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := resp.want("get GKE cluster", http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	endpoint, _ := resp.jsonField("endpoint").(string)
+	caB64, _ := resp.jsonField("masterAuth.clusterCaCertificate").(string)
+
+	ca, err := base64.StdEncoding.DecodeString(caB64)
+	if err != nil || endpoint == "" {
+		return nil, fmt.Errorf("%w: GKE cluster endpoint %q, CA %q", errUnexpected, endpoint, caB64)
+	}
+
+	return &issuedCluster{endpoint: "https://" + endpoint, ca: ca}, nil
+}
+
+// k8sAnonymousRefused is G12a, G12c and G12d: an anonymous request to an EKS
+// cluster answers 401 Unauthorized outside the health endpoints, and to an AKS
+// or GKE cluster 403 Forbidden, where system:anonymous may read only health
+// and /version.
+func k8sAnonymousRefused(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	eks, err := seededEKSCluster(ctx, inst, "d2-eks")
+	if err != nil {
+		return err
+	}
+
+	if err := anonymousK8s(ctx, "EKS", &issuedCluster{endpoint: eks.endpoint, ca: eks.ca}, http.StatusUnauthorized); err != nil {
+		return err
+	}
+
+	aks, err := aksCluster(ctx, inst, "rg-d2", "aks-d2")
+	if err != nil {
+		return err
+	}
+
+	if err := anonymousK8s(ctx, "AKS", aks, http.StatusForbidden); err != nil {
+		return err
+	}
+
+	gke, err := gkeCluster(ctx, inst, "d2-gke")
+	if err != nil {
+		return err
+	}
+
+	return anonymousK8s(ctx, "GKE", gke, http.StatusForbidden)
+}
+
+// anonymousK8s sends anonymous requests to cluster c: a ConfigMap create
+// answers want with a Kubernetes Status, the health endpoints answer 200, and
+// /version answers 200 unless anonymous requests get 401.
+func anonymousK8s(ctx context.Context, flavor string, c *issuedCluster, want int) error {
+	hc, err := k8sHTTPClient(c.endpoint, c.ca, "")
+	if err != nil {
+		return err
+	}
+
+	resp, err := k8sCall(ctx, hc, http.MethodPost, c.endpoint+"/api/v1/namespaces/default/configmaps",
+		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"anonymous"}}`)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want(flavor+" anonymous ConfigMap create", want); err != nil {
+		return err
+	}
+
+	if kind := resp.jsonField("kind"); kind != "Status" {
+		return fmt.Errorf("%w: %s anonymous: kind %v, want a Kubernetes Status", errUnexpected, flavor, kind)
+	}
+
+	open := []string{"/healthz", "/livez", "/readyz"}
+	if want != http.StatusUnauthorized {
+		open = append(open, "/version")
+	}
+
+	for _, p := range open {
+		resp, err := k8sCall(ctx, hc, http.MethodGet, c.endpoint+p, "")
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want(flavor+" anonymous GET "+p, http.StatusOK); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// k8sKubeconfigToken is G12e and G19: the token of a cluster's admin
+// kubeconfig works on that cluster; the token of another cluster and a
+// garbage token answer 401 and create nothing.
+func k8sKubeconfigToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	a, err := aksCluster(ctx, inst, "rg-d2", "aks-a")
+	if err != nil {
+		return err
+	}
+
+	b, err := aksCluster(ctx, inst, "rg-d2", "aks-b")
+	if err != nil {
+		return err
+	}
+
+	configMaps := a.endpoint + "/api/v1/namespaces/default/configmaps"
+
+	cases := []struct {
+		name, token, method, url, body string
+		want                           int
+	}{
+		{"list namespaces with the cluster's own token", a.token, http.MethodGet, a.endpoint + "/api/v1/namespaces", "", http.StatusOK},
+		{"list namespaces with the token of another cluster", b.token, http.MethodGet, a.endpoint + "/api/v1/namespaces", "",
+			http.StatusUnauthorized},
+		{"create a ConfigMap with a garbage token", "garbage", http.MethodPost, configMaps,
+			`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"garbage"}}`, http.StatusUnauthorized},
+		{"read the ConfigMap the garbage token sent", a.token, http.MethodGet, configMaps + "/garbage", "", http.StatusNotFound},
+	}
+
+	for _, c := range cases {
+		hc, err := k8sHTTPClient(a.endpoint, a.ca, c.token)
+		if err != nil {
+			return err
+		}
+
+		resp, err := k8sCall(ctx, hc, c.method, c.url, c.body)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want(c.name, c.want); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// k8sKubectlToken is CL3: kubectl with an AKS cluster's admin kubeconfig
+// lists namespaces; with the token swapped for a garbage one kubectl reports
+// Unauthorized.
+func k8sKubectlToken(t *testing.T, inst *servetest.Instance) error {
+	kubectl := servetest.RequireTool(t, "kubectl")
+	ctx := t.Context()
+
+	c, err := aksCluster(ctx, inst, "rg-d2", "aks-kubectl")
+	if err != nil {
+		return err
+	}
+
+	dir := t.TempDir()
+	env := servetest.CLIEnv(t, inst, servetest.K8s)
+
+	run := func(kubeconfig []byte) (string, error) {
+		path := filepath.Join(dir, "kubeconfig")
+		if err := os.WriteFile(path, kubeconfig, 0o600); err != nil {
+			return "", err
+		}
+
+		cmd := exec.CommandContext(ctx, kubectl, "--kubeconfig", path, "get", "namespaces", "-o", "name")
+		cmd.Env = env
+
+		out, err := cmd.CombinedOutput()
+
+		return string(out), err
+	}
+
+	out, err := run(c.raw)
+	if err != nil || !strings.Contains(out, "namespace/default") {
+		return fmt.Errorf("%w: kubectl get namespaces with the issued kubeconfig: %v: %s", errUnexpected, err, out)
+	}
+
+	garbage := strings.Replace(string(c.raw), "token: "+c.token, "token: garbage", 1)
+
+	out, err = run([]byte(garbage))
+	if err == nil {
+		return fmt.Errorf("%w: kubectl with a garbage token succeeded: %s", errUnexpected, out)
+	}
+
+	if !strings.Contains(out, "Unauthorized") {
+		return fmt.Errorf("%w: kubectl with a garbage token: %s, want Unauthorized", errUnexpected, out)
+	}
+
+	return nil
 }
