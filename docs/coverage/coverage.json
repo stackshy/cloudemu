@@ -4780,18 +4780,6 @@
     }
   },
   {
-    "service": "cloudbuild",
-    "interface": "provider-native",
-    "operations": [
-      {
-        "name": "GetDefaultServiceAccount"
-      }
-    ],
-    "providers": {
-      "gcp": "Cloudbuild"
-    }
-  },
-  {
     "service": "clouddeploy",
     "interface": "CloudDeploy",
     "operations": [
