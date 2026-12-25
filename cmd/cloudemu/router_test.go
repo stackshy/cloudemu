@@ -5,16 +5,21 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/firestore"
 	"cloud.google.com/go/storage"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -39,6 +44,18 @@ func TestServeRouter(t *testing.T) {
 		{Name: "gcp/router/firestore-documents", Run: gcpFirestoreDocuments},
 		{Name: "aws/router/ocm-unknown", Run: awsOCMUnknown},
 		{Name: "k8s/router/unknown-cluster", Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: k8sUnknownCluster},
+		{
+			Name: "aws/router/sns-subscribe-confirm",
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.GCP)},
+			Run:  awsSNSSubscribeConfirm,
+		},
+		{Name: "k8s/router/openapi-v2", Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: k8sOpenAPIV2},
+		{Name: "k8s/router/openapi-v3", Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: k8sOpenAPIV3},
+		{
+			Name: "k8s/router/openapi-v3-group",
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
+			Run:  k8sOpenAPIV3Group,
+		},
 	})
 }
 
@@ -422,6 +439,182 @@ func awsOCMUnknown(t *testing.T, inst *servetest.Instance) error {
 
 	if code, _ := resp.jsonField("code").(string); code != "CLUSTERS-MGMT-404" {
 		return fmt.Errorf("%w: code %q, want CLUSTERS-MGMT-404", errUnexpected, code)
+	}
+
+	return nil
+}
+
+// snsSink is the GCS bucket the sns-subscribe-confirm row's subscriber writes
+// to.
+const snsSink = "ws3-sns-sink"
+
+// awsSNSSubscribeConfirm is a WS3 row: an http subscriber confirms through the
+// SubscribeURL SNS sends it, an unsigned GET with no Version. The subscriber
+// is a GCS object the confirmation POST uploads through the media upload
+// endpoint of the same serve process: serve reaches it from the binary and
+// from the container alike, where a listener in the test process is not
+// reachable from the container.
+func awsSNSSubscribeConfirm(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	resp, err := rawCall(ctx, inst, http.MethodPost, inst.URL[servetest.GCP]+"/storage/v1/b?project="+defaultProject,
+		`{"name":"`+snsSink+`"}`, map[string]string{"Content-Type": "application/json"})
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("create the sink bucket", http.StatusOK); err != nil {
+		return err
+	}
+
+	c := sns.NewFromConfig(awsConfig(inst, "us-east-1", fakeAWSKey))
+
+	topic, err := c.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String("ws3-confirm")})
+	if err != nil {
+		return fmt.Errorf("CreateTopic: %w", err)
+	}
+
+	endpoint := inst.URL[servetest.GCP] + "/upload/storage/v1/b/" + snsSink + "/o?uploadType=media&name=confirm"
+	if _, err := c.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: topic.TopicArn, Protocol: aws.String("http"), Endpoint: aws.String(endpoint),
+	}); err != nil {
+		return fmt.Errorf("Subscribe: %w", err)
+	}
+
+	var msg struct{ Type, SubscribeURL string }
+
+	body, err := awaitSinkObject(ctx, inst, "confirm")
+	if err != nil {
+		return err
+	}
+
+	if err := json.Unmarshal(body, &msg); err != nil || msg.Type != "SubscriptionConfirmation" {
+		return fmt.Errorf("%w: subscriber got %s (%v)", errUnexpected, body, err)
+	}
+
+	if u, err := url.Parse(msg.SubscribeURL); err != nil || u.Query().Has("Version") {
+		return fmt.Errorf("%w: SubscribeURL %q, want one with no Version (%v)", errUnexpected, msg.SubscribeURL, err)
+	}
+
+	resp, err = rawCall(ctx, inst, http.MethodGet, msg.SubscribeURL, "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET SubscribeURL", http.StatusOK); err != nil {
+		return err
+	}
+
+	if err := bodyContains(resp, "<ConfirmSubscriptionResult>"); err != nil {
+		return err
+	}
+
+	subs, err := c.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topic.TopicArn})
+	if err != nil {
+		return fmt.Errorf("ListSubscriptionsByTopic: %w", err)
+	}
+
+	if len(subs.Subscriptions) != 1 || !strings.HasPrefix(aws.ToString(subs.Subscriptions[0].SubscriptionArn), "arn:aws:sns:") {
+		return fmt.Errorf("%w: subscriptions after confirming = %+v", errUnexpected, subs.Subscriptions)
+	}
+
+	return nil
+}
+
+// awaitSinkObject reads object name from the SNS sink bucket, waiting for the
+// delivery to write it.
+func awaitSinkObject(ctx context.Context, inst *servetest.Instance, name string) ([]byte, error) {
+	const wait, tick = 10 * time.Second, 100 * time.Millisecond
+
+	u := inst.URL[servetest.GCP] + "/storage/v1/b/" + snsSink + "/o/" + name + "?alt=media"
+
+	for deadline := time.Now().Add(wait); ; {
+		resp, err := rawCall(ctx, inst, http.MethodGet, u, "", nil)
+		if err != nil {
+			return nil, err
+		}
+
+		if resp.Status == http.StatusOK {
+			return resp.Body, nil
+		}
+
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("%w: no delivery to the subscriber in %s: %d %s", errUnexpected, wait, resp.Status, resp.Body)
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(tick):
+		}
+	}
+}
+
+// k8sOpenAPIV2 is a WS3 row: GET /openapi/v2 on the Kubernetes listener
+// answers a Swagger 2.0 document, as helm and older kubectl fetch it.
+func k8sOpenAPIV2(t *testing.T, inst *servetest.Instance) error {
+	resp, err := k8sCall(t.Context(), k8sClient(t, inst), http.MethodGet, inst.URL[servetest.K8s]+"/openapi/v2", "")
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET /openapi/v2", http.StatusOK); err != nil {
+		return err
+	}
+
+	if v := resp.jsonField("swagger"); v != "2.0" {
+		return fmt.Errorf("%w: swagger %v, want 2.0", errUnexpected, v)
+	}
+
+	return nil
+}
+
+// k8sOpenAPIV3 is a WS3 row: GET /openapi/v3 lists a document per served
+// group-version, apps/v1 among them, as kubectl's validation reads it.
+func k8sOpenAPIV3(t *testing.T, inst *servetest.Instance) error {
+	resp, err := k8sCall(t.Context(), k8sClient(t, inst), http.MethodGet, inst.URL[servetest.K8s]+"/openapi/v3", "")
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET /openapi/v3", http.StatusOK); err != nil {
+		return err
+	}
+
+	ref, _ := resp.jsonField("paths.apis/apps/v1.serverRelativeURL").(string)
+	if !strings.HasPrefix(ref, "/openapi/v3/apis/apps/v1") {
+		return fmt.Errorf("%w: apps/v1 serverRelativeURL %q: %s", errUnexpected, ref, resp.Body)
+	}
+
+	return nil
+}
+
+// k8sOpenAPIV3Group is a WS3 row: the apps/v1 document the discovery links to
+// is OpenAPI 3.0 and has a Deployment schema.
+func k8sOpenAPIV3Group(t *testing.T, inst *servetest.Instance) error {
+	resp, err := k8sCall(t.Context(), k8sClient(t, inst), http.MethodGet,
+		inst.URL[servetest.K8s]+"/openapi/v3/apis/apps/v1?hash=cloudemu", "")
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET /openapi/v3/apis/apps/v1", http.StatusOK); err != nil {
+		return err
+	}
+
+	var doc struct {
+		OpenAPI    string `json:"openapi"`
+		Components struct {
+			Schemas map[string]any `json:"schemas"`
+		} `json:"components"`
+	}
+
+	if err := json.Unmarshal(resp.Body, &doc); err != nil {
+		return fmt.Errorf("%w: apps/v1 document: %v", errUnexpected, err)
+	}
+
+	if !strings.HasPrefix(doc.OpenAPI, "3.0") || doc.Components.Schemas["io.k8s.api.apps.v1.Deployment"] == nil {
+		return fmt.Errorf("%w: apps/v1 document openapi %q without a Deployment schema", errUnexpected, doc.OpenAPI)
 	}
 
 	return nil

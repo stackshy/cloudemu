@@ -1,0 +1,187 @@
+# Routing golden of serve's listeners. [aws]: the AWS port as serve builds
+# it (OCM and the Kubernetes data plane mounted); each row records the handler
+# type the region server's dispatcher picks. [k8s]: the Kubernetes listener,
+# which has no dispatcher, so each row records what it answers
+# (kubernetes:<status>:<kind or document>); {uid} is a registered cluster.
+# Format: internal/servetest/routing.go. -update rewrites rows without an
+# expected-after value; those are pinned by hand.
+
+[aws]
+# One or two probes per handler: an unsigned and a SigV4-signed request.
+GET - /api/clusters_mgmt/v1/clusters -> *ocm.Handler
+GET - /api/clusters_mgmt/v1/clusters sigv4=ocm -> *ocm.Handler
+GET - /v2 -> *ecr.DataPlane
+GET - /v2 sigv4=ecr -> *ecr.DataPlane
+POST - /agents/x1 Content-Type:application/json body={} -> *bedrockagentruntime.Handler
+POST - /agents/x1 sigv4=bedrockagentruntime Content-Type:application/json body={} -> *bedrockagentruntime.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:GraniteServiceVersion20100801.PutMetricData body={} -> *cloudwatch.Handler
+POST - / sigv4=monitoring Content-Type:application/x-www-form-urlencoded body=Action=PutMetricData -> *cloudwatch.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:DynamoDB_20120810.CreateGlobalTable body={} -> *dynamodb.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:DynamoDBStreams_20120810.ScannedCount body={} -> *dynamodb.StreamsHandler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonSQS.ReceiveMessage body={} -> *sqs.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:ResourceGroupsTaggingAPI_20170126.GetResources body={} -> *resourcegroupstaggingapi.Handler
+POST - / sigv4=rds Content-Type:application/x-www-form-urlencoded body=Action=CreateDBSubnetGroup&Version=2014-10-31 -> *rds.Handler
+POST - / sigv4=elasticache Content-Type:application/x-www-form-urlencoded body=Action=DescribeEvents&Version=2015-02-02 -> *elasticache.Handler
+POST - / sigv4=iam Content-Type:application/x-www-form-urlencoded body=Action=CreateUser -> *iam.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonEC2ContainerRegistry_V20150921.ListImages body={} -> *ecr.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:secretsmanager.CreateSecret body={} -> *secretsmanager.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:TrentService.CreateKey body={} -> *kms.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:CertificateManager.DescribeCertificate body={} -> *acm.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSStepFunctions.CreateStateMachine body={} -> *sfn.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:Kinesis_20131202.CreateStream body={} -> *kinesis.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:CloudTrail_20131101.CreateTrail body={} -> *cloudtrail.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSGlue.CreateDatabase body={} -> *glue.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:OpenSearchServerless.TagResource body={} -> *aoss.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSKendraFrontendService.QueryText body={} -> *kendra.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonAthena.QueryExecutions body={} -> *athena.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:Timestream_20181101.CreateTable body={} -> *timestreamwrite.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:HealthLake.TagResource body={} -> *healthlake.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:GlobalAccelerator_V20180706.CreateAccelerator body={} -> *globalaccelerator.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AppRunner.CreateObservabilityConfiguration body={} -> *apprunner.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:TransferService.CreateServer body={} -> *transfer.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSCognitoIdentityProviderService.CreateUserPool body={} -> *cognito.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:StarlingDoveService.PutConfigurationRecorder body={} -> *configservice.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSWAF_20190729.CreateWebACL body={} -> *wafv2.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSInsightsIndexService.GetCostAndUsage body={} -> *costexplorer.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:ServiceQuotasV20190624.GetServiceQuota body={} -> *servicequotas.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:ElasticMapReduce.RunJobFlow body={} -> *emr.Handler
+POST - /createStream sigv4=kinesisvideo Content-Type:application/json body={} -> *kinesisvideo.Handler
+POST - /CreateSavingsPlan sigv4=savingsplans Content-Type:application/json body={} -> *savingsplans.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonEC2ContainerServiceV20141113.TagResource body={} -> *ecs.Handler
+GET - /servicenetworks Content-Type:application/json body={} -> *vpclattice.Handler
+GET - /servicenetworks sigv4=vpclattice Content-Type:application/json body={} -> *vpclattice.Handler
+GET - /2015-02-01/file-systems sigv4=efs -> *efs.Handler
+GET - /2015-02-01/file-systems -> *efs.Handler
+GET - /v1/createcomputeenvironment sigv4=batch -> *batch.Handler
+GET - /v1/createcomputeenvironment -> *batch.Handler
+GET - /v2/email/suppression sigv4=sesv2 -> *sesv2.Handler
+GET - /v2/email/suppression -> *sesv2.Handler
+GET - /2021-01-01/opensearch sigv4=opensearch -> *opensearch.Handler
+GET - /2021-01-01/opensearch -> *opensearch.Handler
+GET - /v1/apis sigv4=appsync -> *appsync.Handler
+GET - /v1/apis -> *appsync.Handler
+POST - /create-flow Content-Type:application/json body={} -> *appflow.Handler
+POST - /create-flow sigv4=appflow Content-Type:application/json body={} -> *appflow.Handler
+GET - /environments Content-Type:application/json body={} -> *mwaa.Handler
+GET - /environments sigv4=mwaa Content-Type:application/json body={} -> *mwaa.Handler
+GET - /v1/configurations sigv4=mq -> *mq.Handler
+GET - /v1/configurations -> *mq.Handler
+GET - /v1/domain -> *codeartifact.Handler
+GET - /v1/domain sigv4=codeartifact -> *codeartifact.Handler
+GET - /backup-vaults Content-Type:application/json body={} -> *backup.Handler
+GET - /backup-vaults sigv4=backup Content-Type:application/json body={} -> *backup.Handler
+GET - /experimentTemplates Content-Type:application/json body={} -> *fis.Handler
+GET - /experimentTemplates sigv4=fis Content-Type:application/json body={} -> *fis.Handler
+GET - /workspaces Content-Type:application/json body={} -> *grafana.Handler
+GET - /workspaces sigv4=grafana Content-Type:application/json body={} -> *grafana.Handler
+GET - /schedules Content-Type:application/json body={} -> *eventbridgescheduler.Handler
+GET - /schedules sigv4=eventbridgescheduler Content-Type:application/json body={} -> *eventbridgescheduler.Handler
+GET - /workspaces sigv4=aps Content-Type:application/json body={} -> *aps.Handler
+GET - /v1/replicators sigv4=kafka -> *kafka.Handler
+GET - /v1/replicators -> *kafka.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:Route53Resolver.CreatedFirewallRules body={} -> *route53resolver.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonSSM.CreateDocument body={} -> *ssm.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSEvents.CreateConnection body={} -> *eventbridge.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:Logs_20140328.CreateLogGroup body={} -> *cloudwatchlogs.Handler
+POST - / sigv4=redshift Content-Type:application/x-www-form-urlencoded body=Action=CreateCluster&Version=2012-12-01 -> *redshift.Handler
+POST - / sigv4=elbv2 Content-Type:application/x-www-form-urlencoded body=Action=DescribeTargetGroupAttributes -> *elbv2.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonMemoryDB.CreateCluster body={} -> *memorydb.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:NetworkFirewall_20201112.UpdateToken body={} -> *networkfirewall.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:KeyspacesService.GetTableAutoScalingSettings body={} -> *keyspaces.Handler
+POST - / sigv4=sns Content-Type:application/x-www-form-urlencoded body=Action=CreateTopic -> *sns.Handler
+POST - / sigv4=cloudformation Content-Type:application/x-www-form-urlencoded body=Action=CreateChangeSet -> *cloudformation.Handler
+POST - / sigv4=sts Content-Type:application/x-www-form-urlencoded body=Action=GetCallerIdentity -> *sts.Handler
+POST - / sigv4=ec2 Content-Type:application/x-www-form-urlencoded body=Action=DescribePrefixLists -> *ec2.Handler
+GET - /2015-03-31/functions -> *lambda.Handler
+GET - /2015-03-31/functions sigv4=lambda -> *lambda.Handler
+GET - /detector Content-Type:application/json body={} -> *guardduty.Handler
+GET - /detector sigv4=guardduty Content-Type:application/json body={} -> *guardduty.Handler
+GET - /restapis -> *apigateway.Handler
+GET - /restapis sigv4=apigateway -> *apigateway.Handler
+GET - /v2/apis -> *apigatewayv2.Handler
+GET - /v2/apis sigv4=apigatewayv2 -> *apigatewayv2.Handler
+GET - /agents -> *bedrockagent.Handler
+GET - /agents sigv4=bedrockagent -> *bedrockagent.Handler
+POST - /CreateView sigv4=resourceexplorer2 Content-Type:application/json body={} -> *resourceexplorer2.Handler
+GET - /clusters -> *eks.Handler
+GET - /clusters sigv4=eks -> *eks.Handler
+GET - /foundation-models -> *bedrock.Handler
+GET - /foundation-models sigv4=bedrock -> *bedrock.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:SageMaker.StartTime body={} -> *sagemaker.Handler
+GET - /FeatureGroup/ sigv4=sagemaker -> *sagemaker.Handler
+GET - /k8s/ -> *kubernetes.APIServer
+GET - /k8s/ sigv4=kubernetes -> *kubernetes.APIServer
+GET - /2013-04-01/hostedzone -> *route53.Handler
+GET - /2013-04-01/hostedzone sigv4=route53 -> *route53.Handler
+GET - /2020-05-31/distribution -> *cloudfront.Handler
+GET - /2020-05-31/distribution sigv4=cloudfront -> *cloudfront.Handler
+GET - /io Content-Type:application/json body={} -> *s3.Handler
+GET - /io sigv4=s3 Content-Type:application/json body={} -> *s3.Handler
+
+# Handlers no simple probe reaches: invocation hosts, CBOR, user-pool
+# documents, Location, S3 Control and S3. /workspaces is shared by Grafana
+# and APS: the signing name picks.
+GET abc123.execute-api.us-east-1.amazonaws.com /prod/pets -> *apigateway.DataPlane
+GET {api}.execute-api.us-east-1.amazonaws.com /pets -> *apigatewayv2.DataPlane
+GET {api}.execute-api.us-east-1.amazonaws.com /$default/pets -> *apigatewayv2.DataPlane
+GET - /restapis/abc123/prod/_user_request_/pets -> *apigateway.DataPlane
+POST - /service/KeyspacesService/operation/ListKeyspaces Smithy-Protocol:rpc-v2-cbor Content-Type:application/cbor -> *keyspaces.CBORHandler
+GET - /us-east-1_abc123/.well-known/jwks.json -> *cognito.WellKnown
+GET - /us-east-1_abc123/.well-known/openid-configuration -> *cognito.WellKnown
+GET - /maps/v0/list-maps -> *location.Handler
+POST - /maps/v0/list-maps sigv4=geo -> *location.Handler
+GET - /workspaces sigv4=aps -> *aps.Handler
+GET - /workspaces sigv4=grafana -> *grafana.Handler
+GET - /workspaces -> *grafana.Handler
+GET - /v20180820/tags/arn:aws:s3:::b X-Amz-Account-Id:000000000000 -> *s3control.Handler
+GET - /my-bucket -> *s3.Handler
+PUT - /my-bucket/key.txt body=hello -> *s3.Handler
+GET my-bucket.s3.amazonaws.com /key.txt -> *s3.Handler
+
+# OCM (ROSA) on the AWS port, before the query handlers.
+GET - /api/clusters_mgmt/v1/clusters -> *ocm.Handler
+POST - /auth/realms/redhat-external/protocol/openid-connect/token Content-Type:application/x-www-form-urlencoded body=grant_type=client_credentials -> *ocm.Handler
+GET - /api/clusters_mgmt/v1/frob -> *ocm.Handler
+
+# The Kubernetes data plane under /k8s/{uid} on the AWS port.
+GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
+
+# E2: SQS speaks the AWS query protocol too. A form POST signed for sqs and an
+# unsigned one with SQS's API version both belong to SQS.
+POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&QueueName=q1&Version=2012-11-05 -> *ec2.Handler expected-after sqs
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&QueueName=q1&Version=2012-11-05 -> *ec2.Handler expected-after sqs
+POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=ListQueues&Version=2012-11-05 -> *ec2.Handler expected-after sqs
+POST - / sigv4=sqs Content-Type:application/x-amz-json-1.0 X-Amz-Target:AmazonSQS.ListQueues body={} -> *sqs.Handler
+
+# SNS links handed to subscribers: unsigned, and the SubscribeURL carries no
+# Version. Today the EC2 query handler claims the UnsubscribeURL.
+GET - /?Action=ConfirmSubscription&TopicArn=arn:aws:sns:us-east-1:000000000000:t1&Token=abc -> *sns.Handler
+GET - /SimpleNotificationService-0000000000000000000000.pem -> *sns.Handler
+GET - /?Action=Unsubscribe&SubscriptionArn=arn:aws:sns:us-east-1:000000000000:t1:abc -> *ec2.Handler
+
+# Query actions shared between services go by the signing name.
+POST - / sigv4=elasticache Content-Type:application/x-www-form-urlencoded body=Action=CreateUser&Version=2015-02-02 -> *elasticache.Handler
+POST - / sigv4=iam Content-Type:application/x-www-form-urlencoded body=Action=CreateUser&Version=2010-05-08 -> *iam.Handler
+POST - / sigv4=rds Content-Type:application/x-www-form-urlencoded body=Action=DescribeDBInstances&Version=2014-10-31 -> *rds.Handler
+POST - / sigv4=ec2 Content-Type:application/x-www-form-urlencoded body=Action=DescribeInstances&Version=2016-11-15 -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeInstances&Version=2016-11-15 -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=FrobnicateThings&Version=2016-11-15 -> *ec2.Handler
+GET - /?Action=DescribeRegions&Version=2016-11-15 -> *ec2.Handler
+
+[k8s]
+GET - /openapi/v2 -> kubernetes:200:swagger-2.0
+GET - /openapi/v2 Accept:application/com.github.proto-openapi.spec.v2@v1.0+protobuf -> kubernetes:200:application/octet-stream
+GET - /openapi/v3 -> kubernetes:200:openapi-v3-discovery
+GET - /openapi/v3/apis/apps/v1?hash=cloudemu -> kubernetes:200:openapi-3.0.0
+GET - /openapi/v3/api/v1?hash=cloudemu -> kubernetes:200:openapi-3.0.0
+GET - /k8s/{uid}/openapi/v3 -> kubernetes:200:openapi-v3-discovery
+GET - /k8s/{uid}/version -> kubernetes:200:application/json
+GET - /k8s/{uid}/api -> kubernetes:200:APIVersions
+GET - /k8s/{uid}/apis -> kubernetes:200:APIGroupList
+GET - /k8s/{uid}/api/v1/namespaces -> kubernetes:200:NamespaceList
+GET - /k8s/{uid}/apis/apps/v1/namespaces/default/deployments -> kubernetes:200:DeploymentList
+GET - /k8s/{uid}/apis/frob.example.com/v1/namespaces/default/things -> kubernetes:404:Status
+GET - /k8s/no-such-cluster/api/v1/namespaces -> kubernetes:404:Status
+GET - /k8s/ -> kubernetes:404:Status
+GET - / -> kubernetes:404:Status
+GET - /version -> kubernetes:404:Status

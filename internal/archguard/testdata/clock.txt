@@ -64,7 +64,7 @@ server/azure/aad/token.go:NewTokenWithClock	debt	G1	WS3-15a
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-15c
 server/azure/appinsights/keys.go:nowISO8601	debt	G1	WS3-15c
 server/azure/authgate.go:newAuthGate	debt	G1	WS3-15a
-server/azure/azure.go:New	debt	G1	WS3-15a
+server/azure/azure.go:assemble	debt	G1	WS3-15a
 server/azure/blobstorage/handler.go:httpDate	debt	G1	WS3-15c
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-15c
 server/azure/cosmosdb/handler.go:Handler.accountProperties	debt	G1	WS3-15c

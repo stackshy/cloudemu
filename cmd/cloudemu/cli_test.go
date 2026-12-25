@@ -265,9 +265,10 @@ spec:
         image: nginx:1.27
 `
 
-// cliKubectl is CL2: an EKS cluster from the aws CLI, `aws eks
-// update-kubeconfig`, then kubectl applies a deployment, sees its pod
-// Running and deletes it.
+// cliKubectl is CL2: an EKS cluster from the aws CLI and `aws eks
+// update-kubeconfig`, then kubectl as a user runs it, one sub-case per
+// command. An explain sub-case waits for def-kubectl-explain in
+// docs/architecture.md.
 func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	aws := awsCLI(t, inst)
@@ -282,7 +283,34 @@ func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	manifest := filepath.Join(t.TempDir(), "deployment.yaml")
+	var failed []string
+
+	for _, sc := range []struct {
+		name string
+		run  func(context.Context, *testing.T, cli) error
+	}{
+		{"apply-deploy-yaml", cliKubectlApply},
+	} {
+		t.Run(sc.name, func(t *testing.T) {
+			if err := sc.run(t.Context(), t, kubectl); err != nil {
+				failed = append(failed, sc.name)
+
+				t.Error(err)
+			}
+		})
+	}
+
+	if len(failed) > 0 {
+		return fmt.Errorf("%w: CL2 sub-cases failed: %s", errUnexpected, strings.Join(failed, ", "))
+	}
+
+	return nil
+}
+
+// cliKubectlApply is CL2/apply-deploy-yaml: `kubectl apply -f deploy.yaml`
+// creates the deployment, its pod runs, and deleting it removes the pod.
+func cliKubectlApply(ctx context.Context, t *testing.T, kubectl cli) error {
+	manifest := filepath.Join(t.TempDir(), "deploy.yaml")
 	if err := os.WriteFile(manifest, []byte(cl2Deployment), 0o600); err != nil {
 		return err
 	}

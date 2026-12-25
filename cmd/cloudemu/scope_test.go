@@ -5,11 +5,18 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armlocks"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -38,6 +45,9 @@ func TestServeScope(t *testing.T) {
 		},
 		{Name: "gcp/scope/project", Run: gcpProjectScope},
 		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
+		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},
+		{Name: "azure/scope/delete-removes-extensions", Run: azureDeleteRemovesExtensions},
+		{Name: "azure/scope/tags-api-patch", Run: azureTagsAPIPatch},
 	})
 }
 
@@ -298,4 +308,319 @@ func ociClients(inst *servetest.Instance) (identity.IdentityClient, core.Virtual
 	vn.Host = inst.URL[servetest.OCI]
 
 	return idc, vn, nil
+}
+
+// Names of the extension resources the Azure extension rows attach.
+const (
+	extLock = "ext-lock"
+	extDiag = "ext-diag"
+	// extPartner is a diagnostic setting destination the server does not look
+	// up, so the setting needs no workspace or storage account.
+	extPartner = "/subscriptions/" + azureSub + "/resourceGroups/rg-ext/providers/Microsoft.Datadog/monitors/m1"
+)
+
+// azureExtensions are the clients of the extension resources a resource
+// carries: management locks, tags at scope and diagnostic settings.
+type azureExtensions struct {
+	*azureClients
+	locks *armlocks.ManagementLocksClient
+	tags  *armresources.TagsClient
+	diags *armmonitor.DiagnosticSettingsClient
+	moves *armresources.Client
+}
+
+func newAzureExtensions(ctx context.Context, inst *servetest.Instance) (*azureExtensions, error) {
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return nil, err
+	}
+
+	cred, opts := sdkconfig.AzureCredential(), azureOpts(inst)
+	e := &azureExtensions{azureClients: c}
+
+	if e.locks, err = armlocks.NewManagementLocksClient(azureSub, cred, opts); err != nil {
+		return nil, err
+	}
+
+	if e.tags, err = armresources.NewTagsClient(azureSub, cred, opts); err != nil {
+		return nil, err
+	}
+
+	if e.diags, err = armmonitor.NewDiagnosticSettingsClient(cred, opts); err != nil {
+		return nil, err
+	}
+
+	if e.moves, err = armresources.NewClient(azureSub, cred, opts); err != nil {
+		return nil, err
+	}
+
+	return e, nil
+}
+
+// armID is the ARM id of a resource in the default subscription.
+func armID(rg, typ, name string) string {
+	return "/subscriptions/" + azureSub + "/resourceGroups/" + rg + "/providers/" + typ + "/" + name
+}
+
+// scope is id as the SDK scope parameters take it, without the leading slash.
+func scope(id string) string { return strings.TrimPrefix(id, "/") }
+
+// attach puts a CanNotDelete lock, the tag ext=tag through the tags API and a
+// diagnostic setting on the resource id.
+func (e *azureExtensions) attach(ctx context.Context, id string, diag bool) error {
+	if _, err := e.locks.CreateOrUpdateByScope(ctx, scope(id), extLock, armlocks.ManagementLockObject{
+		Properties: &armlocks.ManagementLockProperties{Level: to.Ptr(armlocks.LockLevelCanNotDelete)},
+	}, nil); err != nil {
+		return fmt.Errorf("create lock: %w", err)
+	}
+
+	if _, err := e.tags.CreateOrUpdateAtScope(ctx, scope(id), armresources.TagsResource{
+		Properties: &armresources.Tags{Tags: map[string]*string{"ext": to.Ptr("tag")}},
+	}, nil); err != nil {
+		return fmt.Errorf("put scope tags: %w", err)
+	}
+
+	if !diag {
+		return nil
+	}
+
+	if _, err := e.diags.CreateOrUpdate(ctx, scope(id), extDiag, armmonitor.DiagnosticSettingsResource{
+		Properties: &armmonitor.DiagnosticSettings{MarketplacePartnerID: to.Ptr(extPartner)},
+	}, nil); err != nil {
+		return fmt.Errorf("create diagnostic setting: %w", err)
+	}
+
+	return nil
+}
+
+// scopeTags reads the tags at id through the tags API.
+func (e *azureExtensions) scopeTags(ctx context.Context, id string) (map[string]string, error) {
+	out, err := e.tags.GetAtScope(ctx, scope(id), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	tags := map[string]string{}
+
+	if out.Properties != nil {
+		for k, v := range out.Properties.Tags {
+			tags[k] = aws.ToString(v)
+		}
+	}
+
+	return tags, nil
+}
+
+// lockNames lists the names of the locks at id.
+func (e *azureExtensions) lockNames(ctx context.Context, id string) ([]string, error) {
+	var names []string
+
+	for pager := e.locks.NewListByScopePager(scope(id), nil); pager.More(); {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, l := range page.Value {
+			names = append(names, aws.ToString(l.Name))
+		}
+	}
+
+	return names, nil
+}
+
+// azureMoveWithExtensions is a WS3 row: moving a storage account to another
+// resource group carries its lock, its scope tags and its diagnostic setting
+// to the new id, and none stays at the old one.
+func azureMoveWithExtensions(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	e, err := newAzureExtensions(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	const src, dst, acct = "rg-ws3-move-src", "rg-ws3-move-dst", "ws3moveacct"
+
+	for _, rg := range []string{src, dst} {
+		if err := e.group(ctx, rg); err != nil {
+			return err
+		}
+	}
+
+	if err := e.storageAccount(ctx, src, acct); err != nil {
+		return fmt.Errorf("create storage account: %w", err)
+	}
+
+	oldID, newID := armID(src, "Microsoft.Storage/storageAccounts", acct), armID(dst, "Microsoft.Storage/storageAccounts", acct)
+
+	if err := e.attach(ctx, oldID, true); err != nil {
+		return err
+	}
+
+	poller, err := e.moves.BeginMoveResources(ctx, src, armresources.MoveInfo{
+		Resources: []*string{to.Ptr(oldID)}, TargetResourceGroup: to.Ptr("/subscriptions/" + azureSub + "/resourceGroups/" + dst),
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("MoveResources: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: 100 * time.Millisecond}); err != nil {
+		return fmt.Errorf("MoveResources poll: %w", err)
+	}
+
+	if _, err := e.locks.GetByScope(ctx, scope(newID), extLock, nil); err != nil {
+		return fmt.Errorf("lock at the new id: %w", err)
+	}
+
+	if tags, err := e.scopeTags(ctx, newID); err != nil || tags["ext"] != "tag" {
+		return fmt.Errorf("%w: scope tags at the new id = %v, %v", errUnexpected, tags, err)
+	}
+
+	if _, err := e.diags.Get(ctx, scope(newID), extDiag, nil); err != nil {
+		return fmt.Errorf("diagnostic setting at the new id: %w", err)
+	}
+
+	_, err = e.locks.GetByScope(ctx, scope(oldID), extLock, nil)
+	if err := wantAPIError("lock at the old id", err, http.StatusNotFound, ""); err != nil {
+		return err
+	}
+
+	_, err = e.diags.Get(ctx, scope(oldID), extDiag, nil)
+
+	return wantAPIError("diagnostic setting at the old id", err, http.StatusNotFound, "")
+}
+
+// azureDeleteRemovesExtensions is a WS3 row: a VNet with a CanNotDelete lock
+// refuses deletion; once the lock is removed the VNet deletes, and a VNet
+// created again under the same name has no locks and no scope tags.
+func azureDeleteRemovesExtensions(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	e, err := newAzureExtensions(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	const rg, vnet = "rg-ws3-delete", "ws3-delete-vnet"
+
+	if err := e.group(ctx, rg); err != nil {
+		return err
+	}
+
+	if err := e.vnet(ctx, rg, vnet); err != nil {
+		return fmt.Errorf("create vnet: %w", err)
+	}
+
+	id := armID(rg, "Microsoft.Network/virtualNetworks", vnet)
+
+	if err := e.attach(ctx, id, false); err != nil {
+		return err
+	}
+
+	_, err = e.vnets.BeginDelete(ctx, rg, vnet, nil)
+	if err := wantAPIError("delete the locked vnet", err, http.StatusConflict, "ScopeLocked"); err != nil {
+		return err
+	}
+
+	if _, err := e.locks.DeleteByScope(ctx, scope(id), extLock, nil); err != nil {
+		return fmt.Errorf("delete lock: %w", err)
+	}
+
+	poller, err := e.vnets.BeginDelete(ctx, rg, vnet, nil)
+	if err != nil {
+		return fmt.Errorf("delete vnet: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: 100 * time.Millisecond}); err != nil {
+		return fmt.Errorf("delete vnet poll: %w", err)
+	}
+
+	_, err = e.tags.GetAtScope(ctx, scope(id), nil)
+	if err := wantAPIError("scope tags of the deleted vnet", err, http.StatusNotFound, ""); err != nil {
+		return err
+	}
+
+	if err := e.vnet(ctx, rg, vnet); err != nil {
+		return fmt.Errorf("create the vnet again: %w", err)
+	}
+
+	if names, err := e.lockNames(ctx, id); err != nil || len(names) != 0 {
+		return fmt.Errorf("%w: locks of the new vnet = %v, %v", errUnexpected, names, err)
+	}
+
+	if tags, err := e.scopeTags(ctx, id); err != nil || len(tags) != 0 {
+		return fmt.Errorf("%w: scope tags of the new vnet = %v, %v", errUnexpected, tags, err)
+	}
+
+	return nil
+}
+
+// azureTagsAPIPatch is a WS3 row: TagsClient.UpdateAtScope merges, deletes and
+// replaces the tags of a VNet, and the VNet reads them back.
+func azureTagsAPIPatch(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	e, err := newAzureExtensions(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	const rg, vnet = "rg-ws3-tags", "ws3-tags-vnet"
+
+	if err := e.group(ctx, rg); err != nil {
+		return err
+	}
+
+	poller, err := e.vnets.BeginCreateOrUpdate(ctx, rg, vnet, armnetwork.VirtualNetwork{
+		Location: to.Ptr("eastus"),
+		Tags:     map[string]*string{"env": to.Ptr("a")},
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.41.0.0/16")}},
+		},
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("create vnet: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		return fmt.Errorf("create vnet poll: %w", err)
+	}
+
+	id := armID(rg, "Microsoft.Network/virtualNetworks", vnet)
+
+	for _, step := range []struct {
+		op   armresources.TagsPatchOperation
+		tags map[string]string
+		want map[string]string
+	}{
+		{armresources.TagsPatchOperationMerge, map[string]string{"team": "b"}, map[string]string{"env": "a", "team": "b"}},
+		{armresources.TagsPatchOperationDelete, map[string]string{"env": "a"}, map[string]string{"team": "b"}},
+		{armresources.TagsPatchOperationReplace, map[string]string{"only": "c"}, map[string]string{"only": "c"}},
+	} {
+		patch := armresources.TagsPatchResource{Operation: to.Ptr(step.op), Properties: &armresources.Tags{Tags: map[string]*string{}}}
+		for k, v := range step.tags {
+			patch.Properties.Tags[k] = to.Ptr(v)
+		}
+
+		if _, err := e.tags.UpdateAtScope(ctx, scope(id), patch, nil); err != nil {
+			return fmt.Errorf("UpdateAtScope %s: %w", step.op, err)
+		}
+
+		got, err := e.vnets.Get(ctx, rg, vnet, nil)
+		if err != nil {
+			return fmt.Errorf("get vnet after %s: %w", step.op, err)
+		}
+
+		tags := map[string]string{}
+		for k, v := range got.Tags {
+			tags[k] = aws.ToString(v)
+		}
+
+		if !maps.Equal(tags, step.want) {
+			return fmt.Errorf("%w: vnet tags after %s = %v, want %v", errUnexpected, step.op, tags, step.want)
+		}
+	}
+
+	return nil
 }

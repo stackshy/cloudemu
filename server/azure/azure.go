@@ -383,8 +383,18 @@ const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 // request properties survive into responses (see echoUnmodeledProperties)
 // rather than being silently dropped.
 //
-//nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver is the simplest expression
+//nolint:gocritic // Drivers is all interface fields
 func New(d Drivers) http.Handler {
+	_, h := assemble(d)
+
+	return h
+}
+
+// assemble builds the dispatcher and the handler New returns around it. The
+// routing golden reads the dispatcher to see which handler a request reaches.
+//
+//nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver is the simplest expression
+func assemble(d Drivers) (*server.Server, http.Handler) {
 	srv := server.New()
 
 	// Management locks are constructed once and shared: the same instance is
@@ -1463,7 +1473,7 @@ func New(d Drivers) http.Handler {
 		h.SetRouter(router)
 	}
 
-	return router
+	return srv, router
 }
 
 // registerDatabricksDataPlane registers the Databricks workspace data-plane

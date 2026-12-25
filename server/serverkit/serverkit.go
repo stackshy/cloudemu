@@ -714,49 +714,10 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer) builtProvider {
 // plane, STS session store, and cross-region cost/Resource-Explorer aggregator,
 // so global state and account-wide inventory are consistent across regions.
 func (a *App) buildAWSMux(k8s *kubernetes.APIServer) (*awsserver.RegionMux, *ocm.Mock) {
-	base := cloudemu.NewAWS(a.baseOpts...)
-	globals := base.Globals()
-
-	// One STS session store across every region: an ASIA credential minted in one
-	// region verifies in another (real STS tokens are global).
-	sharedSTS := stssrv.NewSessionStore(awsAuthClock(base.Clock))
-
-	// One identity resolver too, so a session minted in one region resolves
-	// to the same caller in every region.
-	sharedIdentities := awsidentity.New(base.AccountID, base.IAM)
-
 	var mux *awsserver.RegionMux
 
-	// The aggregator fans cost / Resource-Explorer queries out over every live
-	// region's engine, resolved at call time so newly-created regions are
-	// included. Before the mux is assigned it falls back to the base engine.
-	aggregator := awsserver.NewAggregatingInventory(func() []*resourcediscovery.Engine {
-		if mux == nil {
-			return []*resourcediscovery.Engine{base.ResourceDiscovery}
-		}
-
-		return mux.LiveEngines()
-	})
-
-	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
-	// endpoint (rosa is AWS-only). OCM is account-wide, not regional, so one
-	// handler serves every region, and it shares the data plane so
-	// rosa-created clusters yield a working oc kubeconfig.
-	ocmMock := ocm.New(config.NewOptions(a.baseOpts...))
-	ocmMock.SetK8sAPI(k8s)
-	ocmHandler := ocmserver.New(ocmMock)
-
-	buildServer := func(prov *awsprovider.Provider) http.Handler {
-		d := awsserver.DriversFrom(prov)
-		d.K8sAPI = k8s
-		d.OCM = ocmHandler
-		d.STSSessions = sharedSTS
-		d.Identities = sharedIdentities
-		d.CostExplorer = aggregator
-		d.ResourceExplorerLister = aggregator
-
-		return awsserver.New(d)
-	}
+	b := a.newAWSBuild(k8s, func() *awsserver.RegionMux { return mux })
+	globals := b.base.Globals()
 
 	newRegional := func(region string) awsserver.RegionEntry {
 		opts := make([]config.Option, len(a.baseOpts), len(a.baseOpts)+1)
@@ -767,13 +728,73 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer) (*awsserver.RegionMux, *ocm
 		// the server's path routing, or it advertises the sentinel endpoint.
 		prov.EKS.SetK8sAPI(k8s)
 
-		return awsserver.RegionEntry{Server: buildServer(prov), Provider: prov}
+		return awsserver.RegionEntry{Server: b.server(prov), Provider: prov}
 	}
 
-	base.EKS.SetK8sAPI(k8s)
-	mux = awsserver.NewRegionMux(base.Region, awsserver.RegionEntry{Server: buildServer(base), Provider: base}, newRegional)
+	b.base.EKS.SetK8sAPI(k8s)
+	mux = awsserver.NewRegionMux(b.base.Region, awsserver.RegionEntry{Server: b.server(b.base), Provider: b.base}, newRegional)
 
-	return mux, ocmMock
+	return mux, b.ocm
+}
+
+// awsBuild is what every region of the AWS port is built from: the
+// default-region provider, the account-wide OCM mock and the function that
+// wires one region's wire server.
+type awsBuild struct {
+	base   *awsprovider.Provider
+	ocm    *ocm.Mock
+	server func(*awsprovider.Provider) http.Handler
+}
+
+// newAWSBuild builds the default-region provider and the shared pieces every
+// region's wire server uses. mux returns the region mux once it exists; until
+// then the cost and Resource Explorer aggregator reads the base engine only.
+func (a *App) newAWSBuild(k8s *kubernetes.APIServer, mux func() *awsserver.RegionMux) awsBuild {
+	base := cloudemu.NewAWS(a.baseOpts...)
+
+	// One STS session store across every region: an ASIA credential minted in one
+	// region verifies in another (real STS tokens are global).
+	sharedSTS := stssrv.NewSessionStore(awsAuthClock(base.Clock))
+
+	// One identity resolver too, so a session minted in one region resolves
+	// to the same caller in every region.
+	sharedIdentities := awsidentity.New(base.AccountID, base.IAM)
+
+	// The aggregator fans cost / Resource-Explorer queries out over every live
+	// region's engine, resolved at call time so newly-created regions are
+	// included. Before the mux is assigned it falls back to the base engine.
+	aggregator := awsserver.NewAggregatingInventory(func() []*resourcediscovery.Engine {
+		m := mux()
+		if m == nil {
+			return []*resourcediscovery.Engine{base.ResourceDiscovery}
+		}
+
+		return m.LiveEngines()
+	})
+
+	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
+	// endpoint (rosa is AWS-only). OCM is account-wide, not regional, so one
+	// handler serves every region, and it shares the data plane so
+	// rosa-created clusters yield a working oc kubeconfig.
+	ocmMock := ocm.New(config.NewOptions(a.baseOpts...))
+	ocmMock.SetK8sAPI(k8s)
+	ocmHandler := ocmserver.New(ocmMock)
+
+	return awsBuild{
+		base: base,
+		ocm:  ocmMock,
+		server: func(prov *awsprovider.Provider) http.Handler {
+			d := awsserver.DriversFrom(prov)
+			d.K8sAPI = k8s
+			d.OCM = ocmHandler
+			d.STSSessions = sharedSTS
+			d.Identities = sharedIdentities
+			d.CostExplorer = aggregator
+			d.ResourceExplorerLister = aggregator
+
+			return awsserver.New(d)
+		},
+	}
 }
 
 // awsAuthClock returns the clock the STS session store uses, defaulting to the

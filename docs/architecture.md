@@ -197,6 +197,7 @@ Gaps left on purpose, each with the place in the code where it sits. `servetest.
 | Id | Issue | What | Where | Why | Fix locus | GitHub |
 |---|---|---|---|---|---|---|
 | T1-def-keys-without-row | T1 | 166 of the 202 snapshot keys have no state row that writes them; they are listed with T1 in `cmd/cloudemu/testdata/snapshot_keys_without_row.txt` | `cmd/cloudemu/testdata/snapshot_keys_without_row.txt:1`, `cmd/cloudemu/state_roundtrip_test.go:45` | the baseline rows cover the services the persistence fixes touch; rows for the other keys are outside this PR | a state row per listed service in `cmd/cloudemu/state_roundtrip_<cloud>_test.go`, removing its line; `TestGuardStateRowsCoverSnapshotKeys` fails until the line goes | - |
+| def-kubectl-explain | - | `kubectl explain deployment` exits 1 with "GVR (apps/v1, Resource=deployments) not found in OpenAPI schema", so `TestCLI/CL2` has no explain sub-case | providers/kubernetes/openapi.go:162 | kubectl explain finds a kind through the GET operation of its item path in the group document, and `openAPIV3Doc` serves no paths; WS3-00 adds only test rows, and its rows must pass on the parent | `openAPIV3Doc`: a GET operation per served kind with `x-kubernetes-group-version-kind`, then the `CL2/explain-deployment` sub-case | - |
 
 ## Rules and guards
 
