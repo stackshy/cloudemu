@@ -27,8 +27,7 @@ type namedStore struct {
 // stores is the single list of every store the SageMaker mock persists. A new
 // resource family adds its store HERE and nowhere else: Snapshot and Restore
 // both iterate this list, and TestSnapshot_ReflectionAllStores fails when a
-// store field of Mock is missing from it. Keys are stable on-disk names, so an
-// older snapshot (which lacks the keys of newer stores) restores unchanged.
+// store field of Mock is missing from it. Keys are stable on-disk names.
 //
 // The pkgMu mutex, the wired *config.Options, the monitoring backend and the
 // event publisher are intentionally not serialized.
@@ -180,7 +179,7 @@ func (m *Mock) tagsWithout(endpoints map[string]struct{}) *memstore.Store[[]driv
 
 // Restore rebuilds the mock's state under the original identities: every job,
 // model, endpoint, and registry resource is reinstated under its stored id.
-// Stores absent from the snapshot (written by an older version) stay empty.
+// A key absent from the data, as in an empty section, leaves its store empty.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap map[string]json.RawMessage
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -198,25 +197,5 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	m.backfillEndpointSummaries()
-
 	return nil
-}
-
-// backfillEndpointSummaries gives endpoints restored from an older snapshot
-// (which stored only the config's variants) the runtime variant view Describe
-// reports, so they answer exactly as a freshly created endpoint does.
-func (m *Mock) backfillEndpointSummaries() {
-	m.epMu.Lock()
-	defer m.epMu.Unlock()
-
-	for _, ep := range m.endpoints.All() {
-		if len(ep.VariantSummaries) > 0 || len(ep.Variants) == 0 {
-			continue
-		}
-
-		updated := cloneEndpoint(ep)
-		updated.VariantSummaries = m.variantSummaries(ep.Variants, ep.CreationTime)
-		m.endpoints.Set(ep.EndpointName, updated)
-	}
 }

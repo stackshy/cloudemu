@@ -152,24 +152,18 @@ func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.Invoke
 		}
 	}
 
-	t.authorizer = frozenAuthorizer(ad, rec, match.route.AuthorizerID)
+	t.authorizer = frozenAuthorizer(rec, match.route.AuthorizerID)
 
 	return t, nil
 }
 
-// frozenAuthorizer returns the authorizer as the stage's deployment captured it;
-// a deployment that predates authorizer capture falls back to the live one.
-func frozenAuthorizer(ad *apiData, rec *deploymentRecord, id string) *driver.Authorizer {
+// frozenAuthorizer returns the authorizer as the stage's deployment captured it.
+func frozenAuthorizer(rec *deploymentRecord, id string) *driver.Authorizer {
 	if id == "" {
 		return nil
 	}
 
-	src := rec.Authorizers
-	if src == nil {
-		src = ad.authorizers
-	}
-
-	if az, ok := src[id]; ok {
+	if az, ok := rec.Authorizers[id]; ok {
 		cp := copyAuthorizer(az)
 
 		return &cp

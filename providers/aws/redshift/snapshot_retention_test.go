@@ -68,24 +68,3 @@ func TestSnapshotRemainingDaysOmittedWhenIndefinite(t *testing.T) {
 		t.Fatalf("remaining days = %d, want none for -1", *snap.ManualSnapshotRemainingDays)
 	}
 }
-
-// TestLegacySnapshotRetentionReadsIndefinite covers rows saved before the
-// retention field existed (zero value).
-func TestLegacySnapshotRetentionReadsIndefinite(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	_, err := m.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "c1"})
-	requireNoError(t, err)
-
-	_, err = m.CreateClusterSnapshot(ctx, rdbdriver.ClusterSnapshotConfig{ID: "s1", ClusterID: "c1"})
-	requireNoError(t, err)
-
-	row, _ := m.clusterSnapshots.Get("s1")
-	row.ManualSnapshotRetentionPeriod = 0
-	m.clusterSnapshots.Set("s1", row)
-
-	snaps, err := m.DescribeClusterSnapshots(ctx, []string{"s1"}, "")
-	requireNoError(t, err)
-	assertEqual(t, -1, snaps[0].ManualSnapshotRetentionPeriod)
-}

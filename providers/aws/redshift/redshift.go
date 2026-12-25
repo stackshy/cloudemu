@@ -1317,7 +1317,8 @@ func resolveKMSKeyID(encrypted bool, kmsKeyID string) string {
 // restoredKMSKeyID picks the encryption key for a cluster restored from a
 // snapshot: an unencrypted snapshot yields no key; a RestoreFromClusterSnapshot
 // KmsKeyId override wins; otherwise the restored cluster inherits the snapshot's
-// key (falling back to the account default if the snapshot predates key capture).
+// key, or the account default when the snapshot names none (a cluster that
+// ModifyCluster encrypted carries no key).
 func restoredKMSKeyID(encrypted bool, snapKmsKeyID, overrideKmsKeyID string) string {
 	if !encrypted {
 		return ""

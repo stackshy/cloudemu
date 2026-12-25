@@ -358,18 +358,8 @@ func (h *Handler) describeCodeRepository(w http.ResponseWriter, r *http.Request)
 			"SecretArn":     repo.SecretARN,
 		},
 		"CreationTime":     epoch(repo.CreationTime),
-		"LastModifiedTime": epoch(modifiedOrCreated(repo.LastModifiedTime, repo.CreationTime)),
+		"LastModifiedTime": epoch(repo.LastModifiedTime),
 	})
-}
-
-// modifiedOrCreated is a resource's LastModifiedTime, falling back to its
-// creation time for state restored from a snapshot that predates the field.
-func modifiedOrCreated(modified, created string) string {
-	if modified == "" {
-		return created
-	}
-
-	return modified
 }
 
 func (h *Handler) listCodeRepositories(w http.ResponseWriter, r *http.Request) {
@@ -390,7 +380,7 @@ func (h *Handler) listCodeRepositories(w http.ResponseWriter, r *http.Request) {
 			"CodeRepositoryName": repo.Name,
 			"CodeRepositoryArn":  repo.ARN,
 			"CreationTime":       epoch(repo.CreationTime),
-			"LastModifiedTime":   epoch(modifiedOrCreated(repo.LastModifiedTime, repo.CreationTime)),
+			"LastModifiedTime":   epoch(repo.LastModifiedTime),
 		}
 	})
 }

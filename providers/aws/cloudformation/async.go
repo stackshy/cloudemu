@@ -259,19 +259,6 @@ func (m *Mock) failStranded(sd *stackData, reason string) {
 	}
 }
 
-// normalizeStranded fixes a restored stack left in an *_IN_PROGRESS status
-// with no operation to finish it, such as one saved by an older snapshot.
-func normalizeStranded(sd *stackData) {
-	if sd.pending != nil {
-		return
-	}
-
-	if next, ok := strandedOutcome(sd.stack.Status); ok {
-		sd.stack.Status = next
-		sd.stack.StatusReason = reasonInternalFailure
-	}
-}
-
 func (sd *stackData) setBusy(busy bool) {
 	sd.mu.Lock()
 	defer sd.mu.Unlock()

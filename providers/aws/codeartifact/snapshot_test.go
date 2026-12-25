@@ -140,25 +140,27 @@ func TestSnapshotWithoutAssetsKeepsMetadata(t *testing.T) {
 	}
 }
 
-func TestSnapshotFromBeforePackagesLoads(t *testing.T) {
-	legacy := []byte(`{"domains":{"dom":{"Name":"dom","Owner":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:domain/dom","Status":"Active"}},` +
+// A snapshot with domains and repositories but no packages or groups loads,
+// and the repository accepts a publish.
+func TestSnapshotWithoutPackagesLoads(t *testing.T) {
+	raw := []byte(`{"domains":{"dom":{"Name":"dom","Owner":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:domain/dom","Status":"Active"}},` +
 		`"repositories":{"dom/repo":{"Name":"repo","DomainName":"dom","DomainOwner":"123456789012","AdministratorAccount":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:repository/dom/repo"}}}`)
 
 	m := newMock()
-	requireNoError(t, m.Restore(context.Background(), legacy))
+	requireNoError(t, m.Restore(context.Background(), raw))
 
 	d, err := m.DescribeDomain(context.Background(), "dom", "")
 	requireNoError(t, err)
 
 	if d.RepositoryCount != 1 || d.AssetSizeBytes != 0 {
-		t.Fatalf("legacy domain = %+v", d)
+		t.Fatalf("restored domain = %+v", d)
 	}
 
 	pkgs, _, err := m.ListPackages(context.Background(), &driver.ListPackagesInput{Repository: driver.RepositoryRef{Domain: "dom", Repository: "repo"}})
 	requireNoError(t, err)
 
 	if len(pkgs) != 0 {
-		t.Fatalf("legacy snapshot restored %d packages", len(pkgs))
+		t.Fatalf("snapshot restored %d packages", len(pkgs))
 	}
 
 	publishAsset(t, m, pkgRef("repo", "pkg"), "1", "f", []byte("x"), false)

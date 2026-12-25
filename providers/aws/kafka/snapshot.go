@@ -31,7 +31,7 @@ type kafkaSnapshot struct {
 	Configs      map[string]driver.Configuration `json:"configs,omitempty"`
 	VPCConns     map[string]driver.VpcConnection `json:"vpcConns,omitempty"`
 	// VPCConnReadyAt holds the CREATING deadline of each VPC connection still
-	// inside its window (kept beside VPCConns so older snapshots still load).
+	// inside its window.
 	VPCConnReadyAt map[string]time.Time           `json:"vpcConnReadyAt,omitempty"`
 	Replicators    map[string]*replicatorSnapshot `json:"replicators,omitempty"`
 }

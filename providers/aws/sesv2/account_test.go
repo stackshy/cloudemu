@@ -2,7 +2,6 @@ package sesv2_test
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -161,49 +160,6 @@ func TestAccountVdmAndWarmup(t *testing.T) {
 
 	if a := account(t, restored); a.Vdm != vdm || a.DedicatedIPAutoWarmup {
 		t.Fatalf("restored: vdm %+v, warm-up %v", a.Vdm, a.DedicatedIPAutoWarmup)
-	}
-}
-
-// Files written before VDM and warm-up were reported leave out what was off.
-func TestRestoreOldAccountFlags(t *testing.T) {
-	ctx := context.Background()
-
-	for name, tc := range map[string]struct {
-		vdm  any
-		want string
-	}{
-		"never set":   {nil, driver.FeatureDisabled},
-		"vdm enabled": {true, driver.FeatureEnabled},
-	} {
-		raw, err := newMock(t).Snapshot(ctx, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var file map[string]any
-		if err := json.Unmarshal(raw, &file); err != nil {
-			t.Fatal(err)
-		}
-
-		delete(file, "vdm")
-		delete(file, "autoWarmupEnabled")
-
-		if tc.vdm != nil {
-			file["vdmEnabled"] = tc.vdm
-		}
-
-		if raw, err = json.Marshal(file); err != nil {
-			t.Fatal(err)
-		}
-
-		m := newMock(t)
-		if err := m.Restore(ctx, raw); err != nil {
-			t.Fatal(err)
-		}
-
-		if a := account(t, m); a.Vdm.Status != tc.want || !a.DedicatedIPAutoWarmup {
-			t.Errorf("%s: vdm %+v, warm-up %v", name, a.Vdm, a.DedicatedIPAutoWarmup)
-		}
 	}
 }
 

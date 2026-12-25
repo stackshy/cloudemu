@@ -14,8 +14,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // grafanaSnapshot is the full serialized state of the Grafana mock, keyed by
 // workspace id. API key and token secrets are not in it because the mock never
 // keeps them. Transitional statuses are not saved: a restored workspace has
-// settled, and one that was being deleted is gone. Access is absent from
-// snapshots written before it existed.
+// settled, and one that was being deleted is gone. Access is created on first
+// use, so a workspace may have none.
 type grafanaSnapshot struct {
 	Workspaces map[string]driver.Workspace `json:"workspaces,omitempty"`
 	Access     map[string]*workspaceAccess `json:"access,omitempty"`

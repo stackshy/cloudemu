@@ -1,6 +1,9 @@
 package athena
 
-import "github.com/stackshy/cloudemu/v2/services/athena/driver"
+import (
+	"github.com/stackshy/cloudemu/v2/services/athena/driver"
+	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
+)
 
 // The stored driver values carry pointer and map members, so every store
 // read/write deep-copies to keep callers from aliasing internal state.
@@ -116,7 +119,8 @@ func copyQueryExecution(in driver.QueryExecution) driver.QueryExecution {
 	return out
 }
 
-func copyDatabase(in driver.Database) driver.Database {
+//nolint:gocritic // hugeParam: value signature required by the func(V) V copy callback
+func copyGlueDatabase(in gluedriver.Database) gluedriver.Database {
 	out := in
 	out.Parameters = copyStringMap(in.Parameters)
 

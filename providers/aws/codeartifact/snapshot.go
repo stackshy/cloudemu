@@ -99,8 +99,7 @@ func stripAssetBytes(in map[string]*packageRecord) map[string]*packageRecord {
 // Restore rebuilds the mock's state under the original identities: every domain
 // name, repository key, package, group and policy (and the ARN and computed
 // fields derived from them) is preserved, so a restore is transparent to
-// clients. A snapshot written before packages and groups existed restores with
-// those stores empty.
+// clients.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap codeartifactSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {

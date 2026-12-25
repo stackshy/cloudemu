@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -129,11 +128,6 @@ func eventState(value, reason, reasonData string, at time.Time) alarmEventState 
 func eventMetricsLocked(a *alarmData) []alarmEventMetric {
 	if len(a.Metrics) > 0 {
 		return mathEventMetrics(a.Metrics)
-	}
-
-	// Alarms restored from an older snapshot have no query id yet.
-	if a.MetricQueryID == "" {
-		a.MetricQueryID = idgen.UUID()
 	}
 
 	stat := a.Stat

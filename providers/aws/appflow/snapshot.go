@@ -17,9 +17,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type appflowSnapshot struct {
 	Flows    map[string]driver.Flow             `json:"flows,omitempty"`
 	Profiles map[string]driver.ConnectorProfile `json:"connectorProfiles,omitempty"`
-	// Executions is keyed by flow name; absent in older snapshots.
+	// Executions is keyed by flow name.
 	Executions map[string][]executionRecord `json:"executions,omitempty"`
-	// Connectors is keyed by connector label; absent in older snapshots.
+	// Connectors is keyed by connector label.
 	Connectors map[string]connectorRecord `json:"connectors,omitempty"`
 }
 
@@ -62,10 +62,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	for name := range snap.Flows {
-		f := snap.Flows[name]
-		// Snapshots taken before schema versions were tracked carry none.
-		f.SchemaVersion = max(f.SchemaVersion, initialSchemaVersion)
-		m.flows.Set(name, f)
+		m.flows.Set(name, snap.Flows[name])
 	}
 
 	for name := range snap.Profiles {

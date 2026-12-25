@@ -84,99 +84,12 @@ func TestSnapshotRoundTripRDS(t *testing.T) {
 	}
 }
 
-// TestRestoreLegacySnapshotDropsZeroBackupRetention reproduces the old-release
-// JSON shape where PendingModifiedValues.BackupRetentionPeriod was a plain int
-// (no omitempty), so any pending modification serialized "BackupRetentionPeriod":0
-// and no pendingModSchedule existed. Restoring it must drop the legacy 0
-// artifact while preserving genuine deferred 0 changes from new snapshots.
-func TestRestoreLegacySnapshotDropsZeroBackupRetention(t *testing.T) {
+// TestRestoreKeepsDeferredZeroBackupRetention checks that a deferred
+// BackupRetentionPeriod=0 survives a snapshot round trip and applies in the
+// maintenance window.
+func TestRestoreKeepsDeferredZeroBackupRetention(t *testing.T) {
 	ctx := context.Background()
 
-	legacyJSON := []byte(`{
-		"instances": {
-			"legacy-class": {
-				"ID": "legacy-class",
-				"ARN": "arn:aws:rds:us-east-1:000000000000:db:legacy-class",
-				"Engine": "mysql",
-				"InstanceClass": "db.t3.micro",
-				"BackupRetentionPeriod": 7,
-				"PreferredBackupWindow": "02:00-02:30",
-				"PreferredMaintenanceWindow": "sun:05:00-sun:05:30",
-				"State": "available",
-				"PendingModifiedValues": {
-					"InstanceClass": "db.t3.large",
-					"AllocatedStorage": 0,
-					"EngineVersion": "",
-					"MasterUserPassword": "",
-					"BackupRetentionPeriod": 0,
-					"MultiAZ": null,
-					"Iops": 0,
-					"StorageType": ""
-				}
-			},
-			"legacy-empty": {
-				"ID": "legacy-empty",
-				"ARN": "arn:aws:rds:us-east-1:000000000000:db:legacy-empty",
-				"Engine": "mysql",
-				"InstanceClass": "db.t3.micro",
-				"BackupRetentionPeriod": 7,
-				"PreferredBackupWindow": "02:00-02:30",
-				"PreferredMaintenanceWindow": "sun:05:00-sun:05:30",
-				"State": "available",
-				"PendingModifiedValues": {
-					"InstanceClass": "",
-					"AllocatedStorage": 0,
-					"EngineVersion": "",
-					"MasterUserPassword": "",
-					"BackupRetentionPeriod": 0,
-					"MultiAZ": null,
-					"Iops": 0,
-					"StorageType": ""
-				}
-			}
-		}
-	}`)
-
-	m, fc := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
-	requireNoError(t, m.Restore(ctx, legacyJSON))
-
-	// Immediately after restore, legacy-class must not carry a pending retention=0
-	// and legacy-empty must have nil PendingModifiedValues and no schedule entry.
-	gotClass := describeOne(t, m, "legacy-class")
-	if gotClass.PendingModifiedValues == nil || gotClass.PendingModifiedValues.InstanceClass != "db.t3.large" {
-		t.Fatalf("expected legacy-class pending InstanceClass=db.t3.large, got %+v", gotClass.PendingModifiedValues)
-	}
-	if gotClass.PendingModifiedValues.BackupRetentionPeriod != nil {
-		t.Fatalf("legacy-class should drop BackupRetentionPeriod=0 artifact, got %d",
-			*gotClass.PendingModifiedValues.BackupRetentionPeriod)
-	}
-
-	gotEmpty := describeOne(t, m, "legacy-empty")
-	if gotEmpty.PendingModifiedValues != nil {
-		t.Fatalf("expected legacy-empty PendingModifiedValues nil after dropping 0 artifact, got %+v",
-			gotEmpty.PendingModifiedValues)
-	}
-
-	m.mu.RLock()
-	_, emptyScheduled := m.pendingModSchedule[gotEmpty.ARN]
-	m.mu.RUnlock()
-	if emptyScheduled {
-		t.Fatal("legacy-empty must not have a pendingModSchedule entry")
-	}
-
-	// Advance past maintenance window and tick: legacy-class updates InstanceClass
-	// and keeps BackupRetentionPeriod=7; legacy-empty keeps BackupRetentionPeriod=7.
-	fc.Advance(20 * time.Minute)
-	if !m.Tick(context.Background(), fc.Now()) {
-		t.Fatal("expected Tick to apply legacy-class pending InstanceClass")
-	}
-
-	afterClass := describeOne(t, m, "legacy-class")
-	assertEqual(t, "db.t3.large", afterClass.InstanceClass)
-	assertEqual(t, 7, afterClass.BackupRetentionPeriod)
-	assertEqual(t, 7, describeOne(t, m, "legacy-empty").BackupRetentionPeriod)
-
-	// New-shape snapshot WITH pendingModSchedule preserves a genuine deferred 0.
 	mNew, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
 	_, err := mNew.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID: "new-ret0", Engine: "mysql", BackupRetentionPeriod: 7,
@@ -197,7 +110,7 @@ func TestRestoreLegacySnapshotDropsZeroBackupRetention(t *testing.T) {
 	beforeTick := describeOne(t, mRestored, "new-ret0")
 	if beforeTick.PendingModifiedValues == nil || beforeTick.PendingModifiedValues.BackupRetentionPeriod == nil ||
 		*beforeTick.PendingModifiedValues.BackupRetentionPeriod != 0 {
-		t.Fatalf("new-shape snapshot must preserve genuine pending BackupRetentionPeriod=0, got %+v",
+		t.Fatalf("restore must keep the pending BackupRetentionPeriod=0, got %+v",
 			beforeTick.PendingModifiedValues)
 	}
 

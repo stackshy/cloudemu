@@ -75,20 +75,13 @@ func (m *Mock) completeRollbackCreate(ctx context.Context, sd *stackData) {
 	m.emitStackEvent(sd, cfn.StatusRollbackComplete, "")
 }
 
-// stableState returns the stack's last stable state, or its current one
-// when none was recorded, such as after a restore of an older snapshot.
+// stableState returns the stack's state before the first of the failed
+// updates that left it UPDATE_FAILED.
 func (sd *stackData) stableState() *storedPrior {
 	sd.mu.RLock()
-	stable := sd.stable
-	sd.mu.RUnlock()
+	defer sd.mu.RUnlock()
 
-	if stable != nil {
-		return stable
-	}
-
-	cur := sd.priorState()
-
-	return storePrior(&cur)
+	return sd.stable
 }
 
 // keepStable records the state before the first of a run of failed updates

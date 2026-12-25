@@ -140,7 +140,6 @@ providers/aws/sqs/movetask.go:Mock.drainSourceQueue	debt	A10	WS4-22
 providers/aws/sqs/sqs.go:Mock.moveToDLQ	debt	A10	WS4-22
 providers/aws/ssm/document_list.go:Mock.TagDocument	debt	A10	WS4-23	2
 providers/aws/ssm/document_list.go:Mock.UntagDocument	debt	A10	WS4-23
-providers/aws/ssm/snapshot.go:Mock.restoreCommands	debt	A10	WS4-23	2
 providers/aws/ssm/tags.go:Mock.TagParameter	debt	A10	WS4-23	2
 providers/aws/ssm/tags.go:Mock.UntagParameter	debt	A10	WS4-23
 providers/aws/vpc/acl.go:Mock.AddNetworkACLRule	debt	A10	WS4-22

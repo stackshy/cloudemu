@@ -480,51 +480,9 @@ func toReplicationGroupXML(rg *cachedriver.ReplicationGroup) replicationGroupXML
 		x.ConfigurationEndpoint = &endpointXML{Address: rg.ConfigurationAddress, Port: rg.ConfigurationPort}
 	}
 
-	if len(rg.NodeGroups) > 0 {
-		x.NodeGroups = shardsXML(rg)
-
-		return x
-	}
-
-	// Legacy shape for a group without node groups: the primary endpoint is how
-	// a caller reaches the cache at all.
-	if rg.PrimaryAddress != "" {
-		ng := nodeGroupXML{
-			NodeGroupID:      "0001",
-			Status:           rg.Status,
-			PrimaryEndpoint:  &endpointXML{Address: rg.PrimaryAddress, Port: rg.PrimaryPort},
-			NodeGroupMembers: nodeGroupMembers(rg.MemberClusters),
-		}
-
-		if rg.ReaderAddress != "" {
-			ng.ReaderEndpoint = &endpointXML{Address: rg.ReaderAddress, Port: rg.ReaderPort}
-		}
-
-		x.NodeGroups = []nodeGroupXML{ng}
-	}
+	x.NodeGroups = shardsXML(rg)
 
 	return x
-}
-
-// nodeGroupMembers builds the per-node membership list from the group's member
-// cluster ids: the first is the primary and the rest are replicas.
-func nodeGroupMembers(members []string) []nodeGroupMemberXML {
-	out := make([]nodeGroupMemberXML, 0, len(members))
-
-	for i, id := range members {
-		role := "replica"
-		if i == 0 {
-			role = "primary"
-		}
-
-		out = append(out, nodeGroupMemberXML{
-			CacheClusterID: id,
-			CacheNodeID:    "0001",
-			CurrentRole:    role,
-		})
-	}
-
-	return out
 }
 
 // shardsXML renders the shards. A cluster-mode-disabled group exposes primary

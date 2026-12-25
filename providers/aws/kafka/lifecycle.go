@@ -76,7 +76,7 @@ func (m *Mock) requireActive(cd *clusterData) error {
 
 // goneAt reports whether a stored cluster is DELETING and its delete window has
 // elapsed at t, i.e. real MSK would no longer return it. A DELETING cluster with
-// no window (restored from a snapshot that predates windows) counts as elapsed.
+// no window (deleted without AsyncSettle) counts as elapsed.
 func goneAt(cd *clusterData, t time.Time) bool {
 	cd.mu.RLock()
 	defer cd.mu.RUnlock()

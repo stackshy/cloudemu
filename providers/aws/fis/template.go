@@ -44,15 +44,7 @@ func (m *Mock) createExperimentTemplate(
 		return nil, validation("at least one action is required")
 	}
 
-	if err := validateStopConditions(in.StopConditions); err != nil {
-		return nil, err
-	}
-
-	if err := validateStartAfter(in.Actions); err != nil {
-		return nil, err
-	}
-
-	if err := validateActionTargets(in.Actions, in.Targets); err != nil {
+	if err := validateTemplateRefs(in.StopConditions, in.Actions, in.Targets); err != nil {
 		return nil, err
 	}
 
@@ -78,6 +70,22 @@ func (m *Mock) createExperimentTemplate(
 	out := copyTemplate(&t)
 
 	return &out, nil
+}
+
+// validateTemplateRefs checks the stop condition sources and the action
+// references of a template.
+func validateTemplateRefs(
+	conditions []driver.StopCondition, actions map[string]driver.Action, targets map[string]driver.Target,
+) error {
+	if err := validateStopConditions(conditions); err != nil {
+		return err
+	}
+
+	if err := validateStartAfter(actions); err != nil {
+		return err
+	}
+
+	return validateActionTargets(actions, targets)
 }
 
 // validateStopConditions rejects a stop condition with an unknown source.
@@ -172,7 +180,7 @@ func (m *Mock) UpdateExperimentTemplate(
 		t := cur
 		applyTemplateUpdate(&t, in)
 
-		if err = validateTemplateUpdate(&t, in); err != nil {
+		if err = validateTemplateRefs(t.StopConditions, t.Actions, t.Targets); err != nil {
 			return cur
 		}
 
@@ -190,28 +198,6 @@ func (m *Mock) UpdateExperimentTemplate(
 	}
 
 	return &out, nil
-}
-
-// validateTemplateUpdate checks the updated template t, but only the members in
-// touches, so a template restored from an older snapshot stays editable.
-func validateTemplateUpdate(t *driver.ExperimentTemplate, in *driver.UpdateExperimentTemplateInput) error {
-	if in.StopConditions != nil {
-		if err := validateStopConditions(t.StopConditions); err != nil {
-			return err
-		}
-	}
-
-	if in.Actions != nil {
-		if err := validateStartAfter(t.Actions); err != nil {
-			return err
-		}
-	}
-
-	if in.Actions != nil || in.Targets != nil {
-		return validateActionTargets(t.Actions, t.Targets)
-	}
-
-	return nil
 }
 
 // applyTemplateUpdate replaces the members of t that are present in the request.

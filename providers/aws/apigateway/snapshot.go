@@ -309,8 +309,8 @@ func (m *Mock) restoreRegionExt(snap *apigatewaySnapshot) {
 	}
 }
 
-// restoreAPIExt restores the per-API extension stores. A snapshot written before
-// they existed has none, so the default models stay.
+// restoreAPIExt restores the per-API extension stores over the ones newAPIExt
+// made. The default models cannot be deleted, so the snapshot holds them too.
 func restoreAPIExt(ad *apiData, as *apiSnapshot) {
 	for id, az := range as.Authorizers {
 		ad.authorizers[id] = az
@@ -329,9 +329,8 @@ func restoreAPIExt(ad *apiData, as *apiSnapshot) {
 	}
 }
 
-// restoreAPI rebuilds an apiData from its exported snapshot form. A snapshot
-// written before deployments captured their own tree has none, so each such
-// deployment falls back to a copy of the restored live tree.
+// restoreAPI rebuilds an apiData from its exported snapshot form, each
+// deployment with the tree it captured.
 func restoreAPI(as *apiSnapshot) *apiData {
 	ad := &apiData{
 		api:         as.API,
@@ -358,12 +357,7 @@ func restoreAPI(as *apiSnapshot) *apiData {
 
 	for did, d := range as.Deployments {
 		ad.deployments[did] = d
-
-		if tree, ok := as.DeploymentTrees[did]; ok {
-			ad.trees[did] = tree
-		} else {
-			ad.trees[did] = copyTree(ad.resources)
-		}
+		ad.trees[did] = as.DeploymentTrees[did]
 	}
 
 	for name, s := range as.Stages {

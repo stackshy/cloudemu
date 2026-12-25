@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -249,69 +248,5 @@ func (m *Mock) restorePendingStateLocked(snap *rdsSnapshot) {
 		m.pendingMaint = pm
 	} else {
 		m.pendingMaint = map[string]*pendingMaintenanceEntry{}
-	}
-
-	m.rebuildMissingPendingModScheduleLocked()
-}
-
-func (m *Mock) rebuildMissingPendingModScheduleLocked() {
-	m.rebuildInstancePendingModScheduleLocked()
-	m.rebuildClusterPendingModScheduleLocked()
-}
-
-func (m *Mock) rebuildInstancePendingModScheduleLocked() {
-	allInst := m.instances.All()
-	for id := range allInst {
-		inst := allInst[id]
-		if inst.PendingModifiedValues == nil {
-			continue
-		}
-
-		if m.normalizeLegacyPendingMod(&inst) {
-			m.instances.Set(id, inst)
-		}
-
-		if inst.PendingModifiedValues == nil || inst.PendingModifiedValues.IsEmpty() {
-			continue
-		}
-
-		if m.pendingModSchedule[inst.ARN] == nil {
-			m.schedulePendingModLocked(inst.ARN, inst.ID, maintKindInstance, inst.PreferredMaintenanceWindow, false)
-		}
-	}
-}
-
-// normalizeLegacyPendingMod drops a BackupRetentionPeriod=0 artifact decoded
-// from old-release snapshots (plain int without omitempty; old code never
-// deferred 0) when the row has no pendingModSchedule entry.
-func (m *Mock) normalizeLegacyPendingMod(inst *rdsdriver.Instance) bool {
-	if m.pendingModSchedule[inst.ARN] != nil {
-		return false
-	}
-
-	pmv := inst.PendingModifiedValues
-	if pmv.BackupRetentionPeriod == nil || *pmv.BackupRetentionPeriod != 0 {
-		return false
-	}
-
-	pmv.BackupRetentionPeriod = nil
-	if pmv.IsEmpty() {
-		inst.PendingModifiedValues = nil
-	}
-
-	return true
-}
-
-func (m *Mock) rebuildClusterPendingModScheduleLocked() {
-	allClusters := m.clusters.All()
-	for id := range allClusters {
-		cl := allClusters[id]
-		if cl.PendingModifiedValues == nil || cl.PendingModifiedValues.IsEmpty() {
-			continue
-		}
-
-		if m.pendingModSchedule[cl.ARN] == nil {
-			m.schedulePendingModLocked(cl.ARN, cl.ID, maintKindCluster, cl.PreferredMaintenanceWindow, false)
-		}
 	}
 }

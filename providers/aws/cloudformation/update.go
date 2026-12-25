@@ -315,7 +315,7 @@ func (m *Mock) planUpdate(ctx context.Context, sd *stackData, in *cfn.UpdateStac
 		return nil, err
 	}
 
-	backfillProps(sd, p.oldT, p.oldRes)
+	seedResolver(sd, p.oldT, p.oldRes)
 
 	if st := sd.status(); st == cfn.StatusUpdateFailed || st == cfn.StatusCreateFailed {
 		p.oldT = appliedTemplate(sd, p.oldT, p.oldRes)
@@ -427,26 +427,6 @@ func (m *Mock) preparedTemplate(sd *stackData, st *priorState) (*cfn.Template, *
 	}
 
 	return prepared, res, nil
-}
-
-// backfillProps records the applied properties of live resources that have
-// none, such as those restored from an older snapshot, by resolving them from
-// the template they were created with.
-func backfillProps(sd *stackData, t *cfn.Template, res *cfn.Resolver) {
-	seedResolver(sd, t, res)
-
-	for id, rdef := range t.Resources {
-		live, ok := sd.live(id)
-		if !ok || live.props != nil || live.typ != rdef.Type {
-			continue
-		}
-
-		if props, err := resolveProps(res, rdef.Properties); err == nil {
-			sd.mu.Lock()
-			sd.props[id] = props
-			sd.mu.Unlock()
-		}
-	}
 }
 
 // noChanges reports an update that would change nothing: the same resources

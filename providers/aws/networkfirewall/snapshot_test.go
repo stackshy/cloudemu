@@ -1,7 +1,6 @@
 package networkfirewall
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -82,34 +81,4 @@ func TestSnapshotRoundTripNetworkFirewall(t *testing.T) {
 
 	_, err = dst.GetAnalysisReport(bg, "fw-1", "", rep.ID)
 	require.NoError(t, err)
-}
-
-// TestRestoreLegacySnapshot loads state written before update tokens, status
-// fields and the logging-configuration object existed.
-func TestRestoreLegacySnapshot(t *testing.T) {
-	legacy := map[string]any{
-		"firewalls": json.RawMessage(`{"fw-old":{"Name":"fw-old","ARN":"arn:aws:network-firewall:us-east-1:000000000000:firewall/fw-old","VPCID":"vpc-1","Status":"READY"}}`),
-		"policies":  json.RawMessage(`{"pol-old":{"Name":"pol-old","ARN":"arn:aws:network-firewall:us-east-1:000000000000:firewall-policy/pol-old"}}`),
-		"logging":   json.RawMessage(`{"fw-old":[{"LogType":"FLOW","LogDestinationType":"S3","LogDestination":{"bucketName":"b"}}]}`),
-	}
-	raw, err := json.Marshal(legacy)
-	require.NoError(t, err)
-
-	m := newMock()
-	require.NoError(t, m.Restore(bg, raw))
-
-	fw, err := m.DescribeFirewall(bg, "fw-old", "")
-	require.NoError(t, err)
-	assert.Regexp(t, `^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$`, fw.UpdateToken)
-	assert.False(t, fw.SubnetChangeProtection)
-
-	pol, err := m.DescribeFirewallPolicy(bg, "pol-old", "")
-	require.NoError(t, err)
-	assert.NotEmpty(t, pol.UpdateToken)
-	assert.Equal(t, "ACTIVE", pol.Status)
-
-	logs, err := m.DescribeLoggingConfiguration(bg, "fw-old")
-	require.NoError(t, err)
-	require.Len(t, logs.Destinations, 1)
-	assert.Equal(t, "S3", logs.Destinations[0].LogDestinationType)
 }

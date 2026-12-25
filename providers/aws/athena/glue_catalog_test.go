@@ -3,8 +3,6 @@ package athena
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -246,62 +244,6 @@ func TestUnwiredCatalogFallback(t *testing.T) {
 	}
 }
 
-// TestLegacySnapshotImportsIntoGlue restores a snapshot written before the
-// Glue unification. Persist restores athena before glue, and the glue restore
-// clears the store, so the import must happen after both.
-func TestLegacySnapshotImportsIntoGlue(t *testing.T) {
-	ctx := context.Background()
-
-	raw, err := os.ReadFile("testdata/legacy_databases_snapshot.json")
-	requireNoError(t, err, "read fixture")
-
-	m, g := newGlueMock(t)
-	requireNoError(t, m.Restore(ctx, raw), "athena Restore")
-	requireNoError(t, g.Restore(ctx, []byte(`{}`)), "glue Restore")
-
-	dbs, _, err := m.ListDatabases(ctx, "", driver.Pagination{})
-	requireNoError(t, err, "ListDatabases")
-
-	if len(dbs) != 2 || dbs[0].Name != "analytics" || dbs[1].Name != "sales" || dbs[1].Description != "legacy sales" {
-		t.Fatalf("ListDatabases after legacy restore = %+v", dbs)
-	}
-
-	gdb, err := g.GetDatabase(ctx, "", "sales")
-	requireNoError(t, err, "glue GetDatabase of imported database")
-
-	if gdb.Parameters["owner"] != "bi" {
-		t.Fatalf("imported glue database = %+v", gdb)
-	}
-
-	// Imported databases now live in Glue only. The one under an unknown
-	// catalog stays pending so it is not lost.
-	snap, err := m.Snapshot(ctx, false)
-	requireNoError(t, err, "Snapshot")
-
-	s := string(snap)
-	if strings.Contains(s, "AwsDataCatalog/sales") || !strings.Contains(s, "ghostcatalog/orphan") {
-		t.Fatalf("athena snapshot after import = %s", s)
-	}
-}
-
-func TestLegacyImportKeepsExistingGlueDatabase(t *testing.T) {
-	ctx := context.Background()
-
-	raw, err := os.ReadFile("testdata/legacy_databases_snapshot.json")
-	requireNoError(t, err, "read fixture")
-
-	m, g := newGlueMock(t)
-	requireNoError(t, m.Restore(ctx, raw), "athena Restore")
-	requireNoError(t, g.CreateDatabase(ctx, "", gluedriver.Database{Name: "sales", Description: "glue wins"}), "glue CreateDatabase")
-
-	db, err := m.GetDatabase(ctx, "", "sales")
-	requireNoError(t, err, "GetDatabase")
-
-	if db.Description != "glue wins" {
-		t.Fatalf("GetDatabase = %+v, want the existing Glue database kept", db)
-	}
-}
-
 // reentrantCatalog calls back into Athena from inside every catalog call, so
 // a service lock held across the DDL and list seam deadlocks or trips -race.
 type reentrantCatalog struct {
@@ -333,16 +275,7 @@ func (r *reentrantCatalog) GetDatabases(
 func TestCatalogSeamReentrantConcurrent(t *testing.T) {
 	ctx := context.Background()
 
-	raw, err := os.ReadFile("testdata/legacy_databases_snapshot.json")
-	requireNoError(t, err, "read fixture")
-
 	m, g := newGlueMock(t)
-	requireNoError(t, m.Restore(ctx, raw), "Restore")
-
-	// The legacy import holds importMu across catalog calls and may not be
-	// re-entered, so finish it before wiring the re-entrant catalog.
-	_, _, err = m.ListDatabases(ctx, "", driver.Pagination{})
-	requireNoError(t, err, "ListDatabases import")
 	m.SetCatalog(&reentrantCatalog{Catalog: g, m: m})
 
 	const workers = 8
@@ -370,8 +303,8 @@ func TestCatalogSeamReentrantConcurrent(t *testing.T) {
 	dbs, _, err := m.ListDatabases(ctx, "", driver.Pagination{MaxResults: 50})
 	requireNoError(t, err, "ListDatabases")
 
-	if len(dbs) != workers+2 {
-		t.Fatalf("databases = %d, want %d", len(dbs), workers+2)
+	if len(dbs) != workers {
+		t.Fatalf("databases = %d, want %d", len(dbs), workers)
 	}
 }
 

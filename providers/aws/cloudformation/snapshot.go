@@ -114,8 +114,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			sd.props = map[string]map[string]any{}
 		}
 
-		normalizeStranded(sd)
-
 		m.stacks.Set(name, sd)
 	}
 

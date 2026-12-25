@@ -363,29 +363,6 @@ func TestSnapshotKeepsUnfinishedRunAndConnectors(t *testing.T) {
 	}
 }
 
-// TestRestoreOlderSnapshot loads the shape written before schema versions,
-// settling runs and connectors existed.
-func TestRestoreOlderSnapshot(t *testing.T) {
-	m := newMock()
-	rec := &recorder{}
-	m.SetEventPublisher(rec)
-
-	requireNoError(t, m.Restore(context.Background(), json.RawMessage(`{"flows":{"old":{"FlowName":"old","FlowStatus":"Active",
-		"TriggerType":"OnDemand"}},"executions":{"old":[{"ExecutionID":"e1","ExecutionStatus":"Successful",
-		"StartedAt":"2026-01-01T00:00:00Z","LastUpdatedAt":"2026-01-01T00:00:01Z"}]}}`)))
-
-	f, err := m.DescribeFlow(context.Background(), "old")
-	requireNoError(t, err)
-
-	if f.SchemaVersion != 1 || f.LastRun == nil || f.LastRun.Status != driver.ExecutionStatusSuccessful {
-		t.Fatalf("restored flow = %+v", f)
-	}
-
-	if got := records(t, m, "old"); len(got) != 1 || got[0].ExecutionID != "e1" || len(rec.types()) != 0 {
-		t.Fatalf("records = %+v, events = %v", got, rec.types())
-	}
-}
-
 func TestConcurrentUse(t *testing.T) {
 	ctx := context.Background()
 	m, clk, _ := asyncMock(t)

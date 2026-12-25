@@ -218,28 +218,3 @@ func TestSnapshot_RoundTripAllNewFamilies(t *testing.T) { // T16
 	require.NoError(t, err)
 	assert.Equal(t, wantSched, gotSched)
 }
-
-// TestSnapshot_OldEndpointGetsVariantSummaries pins that an endpoint written by
-// a build that stored only the config's variants still reports ProductionVariants.
-func TestSnapshot_OldEndpointGetsVariantSummaries(t *testing.T) { // T14
-	const old = `{
-	  "endpoints": {"ep-old": {"EndpointName":"ep-old","EndpointARN":"arn:aws:sagemaker:us-east-1:123456789012:endpoint/ep-old",
-	    "ConfigName":"cfg","Status":"InService","CreationTime":"2025-01-01T00:00:00Z","LastModifiedTime":"2025-01-01T00:00:00Z",
-	    "Variants":[{"VariantName":"A","ModelName":"m","InstanceType":"ml.m5.large","InitialInstanceCount":2,"InitialVariantWeight":0.5}]}}
-	}`
-
-	m := newTestMock()
-	ctx := context.Background()
-	require.NoError(t, m.Restore(ctx, json.RawMessage(old)))
-
-	ep, err := m.DescribeEndpoint(ctx, "ep-old")
-	require.NoError(t, err)
-	require.Len(t, ep.VariantSummaries, 1)
-	assert.Equal(t, "A", ep.VariantSummaries[0].VariantName)
-	assert.Equal(t, 2, ep.VariantSummaries[0].CurrentInstanceCount)
-	assert.InDelta(t, 0.5, ep.VariantSummaries[0].DesiredWeight, 0)
-
-	out, err := m.InvokeEndpoint(ctx, driver.InvokeEndpointInput{EndpointName: "ep-old", Body: []byte("x")})
-	require.NoError(t, err)
-	assert.Equal(t, "A", out.InvokedVariant)
-}

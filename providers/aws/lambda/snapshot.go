@@ -59,13 +59,7 @@ type funcSnapshot struct {
 
 	// URLConfigs is the Function URL config per qualifier (see funcData.urlConfigs).
 	URLConfigs map[string]*driver.FunctionURLConfig `json:"urlConfigs,omitempty"`
-	// URLConfig is the legacy single-URL shape a snapshot taken before Function
-	// URLs gained qualifier scoping used ("urlConfig", singular). Never written
-	// (snapshotFunc only populates URLConfigs), but still read on restore so an
-	// old on-disk snapshot's Function URL config isn't silently dropped. See
-	// restoreFunc.
-	URLConfig *driver.FunctionURLConfig `json:"urlConfig,omitempty"`
-	AWSConfig driver.AWSFunctionConfig  `json:"awsConfig"`
+	AWSConfig  driver.AWSFunctionConfig             `json:"awsConfig"`
 	// EventInvokeConfigs is the async-invoke config per qualifier (retries,
 	// event age, OnSuccess/OnFailure destinations).
 	EventInvokeConfigs map[string]driver.EventInvokeConfig `json:"eventInvokeConfigs,omitempty"`
@@ -86,8 +80,7 @@ type versionSnapshot struct {
 	RevisionID string                `json:"revisionId,omitempty"`
 	CreatedAt  string                `json:"createdAt,omitempty"`
 	// CodeSize, Description and AWSConfig are the version's frozen package
-	// size, description and AWS-only settings. A snapshot taken before they
-	// were tracked restores them empty.
+	// size, description and AWS-only settings.
 	CodeSize    int64                     `json:"codeSize,omitempty"`
 	Description string                    `json:"description,omitempty"`
 	AWSConfig   *driver.AWSFunctionConfig `json:"awsConfig,omitempty"`
@@ -344,7 +337,7 @@ func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
 		info: fs.Info, engineBacked: fs.EngineBacked, engineName: fs.EngineName, nextVersion: fs.NextVersion,
 		retired: slices.Clone(fs.RetiredEngineNames),
 		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
-		policies: fs.Policies, urlConfigs: legacyURLConfigs(fs), awsConfig: fs.AWSConfig,
+		policies: fs.Policies, urlConfigs: fs.URLConfigs, awsConfig: fs.AWSConfig,
 		eventInvokeConfigs:            fs.EventInvokeConfigs,
 		provisionedConcurrencyConfigs: fs.ProvisionedConcurrencyConfigs,
 		codeSigningConfigARN:          fs.CodeSigningConfigARN,
@@ -374,17 +367,4 @@ func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
 	}
 
 	return fd
-}
-
-// legacyURLConfigs returns fs.URLConfigs, migrating a pre-qualifier-scoping
-// snapshot's legacy singular "urlConfig" field (fs.URLConfig) into the new
-// per-qualifier map when the snapshot predates it; otherwise a Function URL
-// config in an old on-disk snapshot would silently vanish on restore, since
-// the new map field isn't present in that JSON.
-func legacyURLConfigs(fs *funcSnapshot) map[string]*driver.FunctionURLConfig {
-	if len(fs.URLConfigs) > 0 || fs.URLConfig == nil {
-		return fs.URLConfigs
-	}
-
-	return map[string]*driver.FunctionURLConfig{policyKey(fs.URLConfig.Qualifier): fs.URLConfig}
 }

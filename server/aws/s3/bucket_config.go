@@ -225,8 +225,8 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 
 // lifecycleTransitionMinSize returns the TransitionDefaultMinimumObjectSize
 // value stored alongside the bucket's lifecycle document, falling back to the
-// real-S3 default for a general purpose bucket when none was ever recorded
-// (e.g. a document written before this side-channel existed).
+// real-S3 default for a general purpose bucket when none was recorded (a
+// document stored through the driver's PutBucketConfig, which has no header).
 func (h *Handler) lifecycleTransitionMinSize(r *http.Request, bucket string) string {
 	stored, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, transitionDefaultMinimumObjectSizeKey)
 	if err != nil {

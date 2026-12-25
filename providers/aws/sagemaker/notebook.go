@@ -111,11 +111,6 @@ func cloneNotebook(in *driver.NotebookInstance) *driver.NotebookInstance {
 // copy of a stored notebook instance.
 func (m *Mock) observeNotebook(nb *driver.NotebookInstance) *driver.NotebookInstance {
 	out := cloneNotebook(nb)
-	// Instances restored from an older snapshot predate these members.
-	out.DirectInternetAccess = orDefault(out.DirectInternetAccess, driver.NotebookRootAccessOn)
-	out.PlatformIdentifier = orDefault(out.PlatformIdentifier, "notebook-al2-v2")
-	out.IMDSVersion = orDefault(out.IMDSVersion, "1")
-	out.IPAddressType = orDefault(out.IPAddressType, "ipv4")
 	out.Status = m.nbSettle.State(nb.Name, m.opts.Clock.Now(), nb.Status)
 
 	return out
@@ -471,11 +466,9 @@ func (m *Mock) DescribeCodeRepository(_ context.Context, name string) (*driver.C
 //nolint:gocritic // large value params mirror the driver interface
 func (m *Mock) ListCodeRepositories(_ context.Context, opts driver.ListOptions) (driver.ListPage[driver.CodeRepository], error) {
 	return listFrom(m.codeRepos, listSpec[driver.CodeRepository]{
-		name:    func(t *driver.CodeRepository) string { return t.Name },
-		created: func(t *driver.CodeRepository) string { return t.CreationTime },
-		modified: func(t *driver.CodeRepository) string {
-			return modifiedOrCreated(t.LastModifiedTime, t.CreationTime)
-		},
+		name:     func(t *driver.CodeRepository) string { return t.Name },
+		created:  func(t *driver.CodeRepository) string { return t.CreationTime },
+		modified: func(t *driver.CodeRepository) string { return t.LastModifiedTime },
 		// AWS defaults ListCodeRepositories SortBy to Name.
 		defaultSortBy: driver.SortByName,
 	}, opts)

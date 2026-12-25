@@ -57,7 +57,7 @@ func (h *Handler) describeSpace(w http.ResponseWriter, r *http.Request) {
 		"SpaceArn":         sp.SpaceARN,
 		"Status":           sp.Status,
 		"CreationTime":     epoch(sp.CreationTime),
-		"LastModifiedTime": epoch(modifiedOrCreated(sp.LastModifiedTime, sp.CreationTime)),
+		"LastModifiedTime": epoch(sp.LastModifiedTime), //nolint:goconst // SDK wire field name
 	})
 }
 
@@ -80,7 +80,7 @@ func (h *Handler) listSpaces(w http.ResponseWriter, r *http.Request) {
 			"SpaceName":        s.SpaceName,
 			"Status":           s.Status,
 			"CreationTime":     epoch(s.CreationTime),
-			"LastModifiedTime": epoch(modifiedOrCreated(s.LastModifiedTime, s.CreationTime)),
+			"LastModifiedTime": epoch(s.LastModifiedTime),
 		}
 	})
 }
@@ -240,7 +240,7 @@ func (h *Handler) describeUserProfile(w http.ResponseWriter, r *http.Request) {
 		"UserProfileArn":   up.UserProfileARN,
 		"Status":           up.Status,
 		"CreationTime":     epoch(up.CreationTime),
-		"LastModifiedTime": epoch(modifiedOrCreated(up.LastModifiedTime, up.CreationTime)),
+		"LastModifiedTime": epoch(up.LastModifiedTime),
 	})
 }
 
@@ -263,7 +263,7 @@ func (h *Handler) listUserProfiles(w http.ResponseWriter, r *http.Request) {
 			"UserProfileName":  u.UserProfileName,
 			"Status":           u.Status,
 			"CreationTime":     epoch(u.CreationTime),
-			"LastModifiedTime": epoch(modifiedOrCreated(u.LastModifiedTime, u.CreationTime)),
+			"LastModifiedTime": epoch(u.LastModifiedTime),
 		}
 	})
 }

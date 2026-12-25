@@ -107,18 +107,12 @@ func policyOf(rdef *cfn.ResourceDef) resourcePolicy {
 	return resourcePolicy{Deletion: rdef.EffectiveDeletionPolicy(), Replace: rdef.EffectiveReplacePolicy()}
 }
 
-// policy returns the policies a resource was applied with. A resource
-// without a record, such as one restored from an older snapshot, has the
-// defaults.
+// policy returns the policies a resource was applied with.
 func (sd *stackData) policy(id string) resourcePolicy {
 	sd.mu.RLock()
 	defer sd.mu.RUnlock()
 
-	if p, ok := sd.policies[id]; ok {
-		return p
-	}
-
-	return resourcePolicy{Deletion: cfn.PolicyValueDelete, Replace: cfn.PolicyValueDelete}
+	return sd.policies[id]
 }
 
 func (sd *stackData) setPolicy(id string, p resourcePolicy) {

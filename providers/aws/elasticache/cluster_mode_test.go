@@ -384,21 +384,6 @@ func TestPersistRoundTripNodeGroups(t *testing.T) {
 	assert.NotEmpty(t, events)
 }
 
-func TestUpgradeLegacyGroups(t *testing.T) {
-	ctx := context.Background()
-	m, _ := newTestMock()
-
-	m.replicationGroups.Set("old", driver.ReplicationGroup{
-		ID: "old", ARN: "arn:aws:elasticache:us-east-1:1:replicationgroup:old", MemberClusters: []string{"old-001", "old-002"},
-	})
-	m.upgradeLegacyGroups()
-
-	rg, err := m.DescribeReplicationGroups(ctx, []string{"old"})
-	require.NoError(t, err)
-	require.Len(t, rg[0].NodeGroups, 1)
-	assert.Equal(t, "replica", rg[0].NodeGroups[0].Members[1].Role)
-}
-
 func TestClusterModeGroupUsesEngineForConfigurationEndpoint(t *testing.T) {
 	eng := &recordingCacheEngine{host: "127.0.0.1", port: 6411}
 	m := New(config.NewOptions(config.WithCacheEngine(eng)))

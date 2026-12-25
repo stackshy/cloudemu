@@ -140,8 +140,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	m.upgradeLegacyGroups()
-
 	m.ensureDefaultUser()
 
 	m.tagsByARN = snap.TagsByARN
@@ -169,7 +167,7 @@ func (m *Mock) clearStores() {
 }
 
 // ensureDefaultUser puts the built-in default user back when the restored state
-// (an older snapshot, or none) does not carry it. The caller holds mu.
+// does not carry it, as an empty section does. The caller holds mu.
 func (m *Mock) ensureDefaultUser() {
 	if !m.users.Has(defaultUserID) {
 		m.users.Set(defaultUserID, newUserStore().All()[defaultUserID])
@@ -217,41 +215,4 @@ func (m *Mock) restoreStores(snap *persistSnapshot) error {
 	}
 
 	return nil
-}
-
-// upgradeLegacyGroups gives a group persisted before node groups existed a
-// single shard built from its member clusters (first member is the primary).
-func (m *Mock) upgradeLegacyGroups() {
-	all := m.replicationGroups.All()
-
-	for id := range all {
-		rg := all[id]
-		if len(rg.NodeGroups) > 0 || len(rg.MemberClusters) == 0 {
-			continue
-		}
-
-		ng := cachedriver.NodeGroup{ID: firstNodeID, Status: statusAvailable}
-
-		for i, member := range rg.MemberClusters {
-			role := roleReplica
-			if i == 0 {
-				role = rolePrimary
-			}
-
-			ng.Members = append(ng.Members, cachedriver.NodeGroupMember{
-				ClusterID: member, NodeID: firstNodeID, Role: role, AvailabilityZone: az(arnRegion(rg.ARN, m.opts.Region), i),
-			})
-		}
-
-		rg.NodeGroups = []cachedriver.NodeGroup{ng}
-		if rg.ClusterMode == "" {
-			rg.ClusterMode = clusterModeDisabled
-		}
-
-		if rg.MultiAZ == "" {
-			rg.MultiAZ = clusterModeDisabled
-		}
-
-		m.replicationGroups.Set(id, rg)
-	}
 }

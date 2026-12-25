@@ -24,10 +24,9 @@ func (p panicProv) Delete(ctx context.Context, physicalID string, props map[stri
 	return p.slowProv.Delete(ctx, physicalID, props)
 }
 
-// A stack saved in an *_IN_PROGRESS status with nothing pending, as an
-// older snapshot could hold, is not stranded: the gate looks at the running
-// operation, and a restore moves it to the outcome of that operation.
-func TestStrandedInProgressStackIsNotStuck(t *testing.T) {
+// An *_IN_PROGRESS status with nothing pending does not block a delete: the
+// gate looks at the running operation, not the status.
+func TestInProgressStatusWithoutOperationDoesNotBlockDelete(t *testing.T) {
 	ctx := context.Background()
 	p := newSlowProv()
 	m, fc := newSlowAsyncMock(p)
@@ -42,20 +41,6 @@ func TestStrandedInProgressStackIsNotStuck(t *testing.T) {
 	sd.stack.Status = cfn.StatusUpdateCompleteCleanupInProgress
 	sd.mu.Unlock()
 
-	data, err := m.Snapshot(ctx, false)
-	requireNoError(t, err)
-
-	restored, _ := newSlowAsyncMock(p)
-	requireNoError(t, restored.Restore(ctx, data))
-
-	st := stackStatus(t, restored, "s")
-	assertEqual(t, st.Status, cfn.StatusUpdateComplete, "restored status")
-	assertEqual(t, st.StatusReason, reasonInternalFailure, "restored reason")
-
-	_, err = restored.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: slowTemplate("a2")})
-	requireNoError(t, err)
-
-	// Without a restore, the stranded status alone does not block a delete.
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 }
 

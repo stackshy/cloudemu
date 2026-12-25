@@ -1175,38 +1175,6 @@ func TestReviewRound4Regressions(t *testing.T) {
 			t.Fatal("expected overlap error on ModifyCluster")
 		}
 	})
-
-	t.Run("point9_restore_rebuilds_missing_pending_mod_schedule", func(t *testing.T) {
-		m, fc := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
-		ctx := context.Background()
-
-		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-			ID: "old-snap-db", Engine: "mysql", InstanceClass: "db.t3.micro",
-			PreferredMaintenanceWindow: "sun:05:00-sun:05:30",
-		})
-		requireNoError(t, err)
-
-		_, err = m.ModifyInstance(ctx, "old-snap-db", rdsdriver.ModifyInstanceInput{InstanceClass: "db.t3.large"})
-		requireNoError(t, err)
-
-		// Simulate an old state file that stored PendingModifiedValues without pendingModSchedule.
-		m.mu.Lock()
-		m.pendingModSchedule = map[string]*pendingModEntry{}
-		m.mu.Unlock()
-
-		raw, err := m.Snapshot(ctx, false)
-		requireNoError(t, err)
-
-		m2, fc2 := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
-		requireNoError(t, m2.Restore(ctx, raw))
-
-		fc2.Advance(15 * time.Minute) // 05:00 UTC
-		if !m2.Tick(context.Background(), fc2.Now()) {
-			t.Fatal("expected restored mock to rebuild pendingModSchedule and apply at maintenance window")
-		}
-		assertEqual(t, "db.t3.large", describeOne(t, m2, "old-snap-db").InstanceClass)
-		_ = fc
-	})
 }
 
 func TestReviewRound5Regressions(t *testing.T) {

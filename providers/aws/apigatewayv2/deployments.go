@@ -21,8 +21,7 @@ type deploymentRecord struct {
 	Deployment   driver.Deployment              `json:"deployment"`
 	Routes       map[string]*driver.Route       `json:"routes,omitempty"`
 	Integrations map[string]*driver.Integration `json:"integrations,omitempty"`
-	// Authorizers is what the stage serves at request time; always non-nil so a
-	// restored snapshot can tell it from a deployment that predates the field.
+	// Authorizers is what the stage serves at request time.
 	Authorizers map[string]*driver.Authorizer `json:"authorizers"`
 }
 

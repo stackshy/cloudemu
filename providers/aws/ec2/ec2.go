@@ -608,7 +608,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 }
 
 // clientTokenLaunch is the shared result of an in-flight tokened RunInstances:
-// waiters block on done, then read ids/err (written before done is closed).
+// waiters block on done, then read ids/err (set before done is closed).
 type clientTokenLaunch struct {
 	done chan struct{}
 	ids  []string

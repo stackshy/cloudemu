@@ -2,7 +2,6 @@ package keyspaces
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
@@ -72,8 +71,7 @@ func TestTTLAndClientSideTimestampsTrackSet(t *testing.T) {
 	check("enabled", "ENABLED", "ENABLED")
 }
 
-// A snapshot keeps whether each setting was set, and a snapshot from an older
-// build, which stored DISABLED on every table, restores as not set.
+// A snapshot keeps whether each setting was set.
 func TestSnapshotTracksTTLAndClientSideTimestamps(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
@@ -93,59 +91,19 @@ func TestSnapshotTracksTTLAndClientSideTimestamps(t *testing.T) {
 		t.Fatalf("snapshot: %v", err)
 	}
 
-	legacy := legacyDisabledSnapshot(t, raw)
+	dst := newTestMock()
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
 
-	for label, data := range map[string]json.RawMessage{"current": raw, "legacy": legacy} {
-		dst := newTestMock()
-		if err := dst.Restore(ctx, data); err != nil {
-			t.Fatalf("%s restore: %v", label, err)
+	for name, want := range map[string]string{"plain": "", "on": "ENABLED"} {
+		got, err := dst.GetTable(ctx, "app", name)
+		if err != nil {
+			t.Fatalf("GetTable %s: %v", name, err)
 		}
 
-		for name, want := range map[string]string{"plain": "", "on": "ENABLED"} {
-			got, err := dst.GetTable(ctx, "app", name)
-			if err != nil {
-				t.Fatalf("%s GetTable %s: %v", label, name, err)
-			}
-
-			if got.TTLStatus != want || got.ClientSideTimestamps != want {
-				t.Fatalf("%s %s: ttl=%q cst=%q, want %q", label, name, got.TTLStatus, got.ClientSideTimestamps, want)
-			}
+		if got.TTLStatus != want || got.ClientSideTimestamps != want {
+			t.Fatalf("%s: ttl=%q cst=%q, want %q", name, got.TTLStatus, got.ClientSideTimestamps, want)
 		}
 	}
-}
-
-// legacyDisabledSnapshot rewrites raw the way an older build stored it: every
-// table that never set ttl or clientSideTimestamps carries DISABLED.
-func legacyDisabledSnapshot(t *testing.T, raw json.RawMessage) json.RawMessage {
-	t.Helper()
-
-	var snap keyspacesSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatalf("parse snapshot: %v", err)
-	}
-
-	var tables map[string]ksdriver.Table
-	if err := json.Unmarshal(snap.Tables, &tables); err != nil {
-		t.Fatalf("parse tables: %v", err)
-	}
-
-	for k, tbl := range tables {
-		tbl.TTLStatus = disabledIfEmpty(tbl.TTLStatus)
-		tbl.ClientSideTimestamps = disabledIfEmpty(tbl.ClientSideTimestamps)
-		tables[k] = tbl
-	}
-
-	b, err := json.Marshal(tables)
-	if err != nil {
-		t.Fatalf("encode tables: %v", err)
-	}
-
-	snap.Tables = b
-
-	out, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("encode snapshot: %v", err)
-	}
-
-	return out
 }

@@ -192,7 +192,7 @@ func (m *Mock) ListObjectVersions(_ context.Context, bucket string, opts driver.
 }
 
 // versionedKeys is the sorted union of keys with history and keys present only
-// as current objects (written before versioning was enabled).
+// as current objects (put while versioning was off: the null version).
 func versionedKeys(bkt *bucketMeta) []string {
 	keys := bkt.objects.Keys()
 	for k := range bkt.versions {
