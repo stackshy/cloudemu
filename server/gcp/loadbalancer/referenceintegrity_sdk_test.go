@@ -1253,3 +1253,24 @@ func TestSDKGCPInstanceGroupAIZoneAggregated(t *testing.T) {
 		t.Fatalf("aggregated/instanceGroups = %s, want scope zones/%s", body, aiZone)
 	}
 }
+
+// TestSDKGCPNetworkEndpointGroupAIZone verifies that a network endpoint group in
+// an AI zone is zonal: its type defaults to GCE_VM_IP_PORT, and a regional-only
+// type is refused.
+func TestSDKGCPNetworkEndpointGroupAIZone(t *testing.T) {
+	ts := newGCPLBServer(t)
+	negs := ts.URL + "/compute/v1/projects/" + testProject + "/zones/us-central1-ai1a/networkEndpointGroups"
+
+	if st, b := doJSON(t, ts, http.MethodPost, negs, `{"name":"ai-neg","defaultPort":80}`); st != http.StatusOK {
+		t.Errorf("NEG insert in an AI zone = %d body=%s, want 200", st, b)
+	}
+
+	if _, b := doJSON(t, ts, http.MethodGet, negs+"/ai-neg", ""); !strings.Contains(b, `"GCE_VM_IP_PORT"`) {
+		t.Errorf("NEG in an AI zone = %s, want type GCE_VM_IP_PORT", b)
+	}
+
+	if st, b := doJSON(t, ts, http.MethodPost, negs,
+		`{"name":"ai-run","networkEndpointType":"SERVERLESS"}`); st != http.StatusBadRequest {
+		t.Errorf("SERVERLESS NEG insert in an AI zone = %d body=%s, want 400", st, b)
+	}
+}
