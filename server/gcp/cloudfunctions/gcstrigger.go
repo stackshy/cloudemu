@@ -137,12 +137,12 @@ func gen1StorageTriggerMatches(et *eventTrigger, bucket, gen2EventType string) b
 		return false
 	}
 
-	direct, legacy, ok := gen1StorageEventType(gen2EventType)
+	direct, ok := gen1StorageEventType(gen2EventType)
 	if !ok {
 		return false
 	}
 
-	if et.EventType != direct && et.EventType != legacy && et.EventType != gen1LegacyStorageChange {
+	if et.EventType != direct && et.EventType != gen1LegacyStorageChange {
 		return false
 	}
 
@@ -154,18 +154,18 @@ func gen1StorageTriggerMatches(et *eventTrigger, bucket, gen2EventType string) b
 		parts[3] == bucket
 }
 
-func gen1StorageEventType(gen2EventType string) (direct, legacy string, ok bool) {
+func gen1StorageEventType(gen2EventType string) (string, bool) {
 	switch gen2EventType {
 	case "google.cloud.storage.object.v1.finalized":
-		return "google.storage.object.finalize", "providers/cloud.storage/eventTypes/object.finalize", true
+		return "google.storage.object.finalize", true
 	case "google.cloud.storage.object.v1.deleted":
-		return "google.storage.object.delete", "providers/cloud.storage/eventTypes/object.delete", true
+		return "google.storage.object.delete", true
 	case "google.cloud.storage.object.v1.archived":
-		return "google.storage.object.archive", "providers/cloud.storage/eventTypes/object.archive", true
+		return "google.storage.object.archive", true
 	case "google.cloud.storage.object.v1.metadataUpdated":
-		return "google.storage.object.metadataUpdate", "providers/cloud.storage/eventTypes/object.metadataUpdate", true
+		return "google.storage.object.metadataUpdate", true
 	default:
-		return "", "", false
+		return "", false
 	}
 }
 

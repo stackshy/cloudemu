@@ -496,12 +496,14 @@ func TestGen1StorageTriggerFiresOnUpload(t *testing.T) {
 
 	e.createGen1StorageFunction(t, "on-gen1-finalize", bucket, "google.storage.object.finalize")
 	e.createGen1StorageFunction(t, "on-gen1-legacy", bucket, "providers/cloud.storage/eventTypes/object.change")
+	e.createGen1StorageFunction(t, "on-gen1-undocumented", bucket, "providers/cloud.storage/eventTypes/object.finalize")
 	e.createGen1StorageFunction(t, "on-gen1-other", otherBucket, "google.storage.object.finalize")
 
 	var (
 		mu       sync.Mutex
 		gotFinal [][]byte
 		gotLeg   [][]byte
+		gotUndoc int
 		gotOther int
 	)
 
@@ -515,6 +517,13 @@ func TestGen1StorageTriggerFiresOnUpload(t *testing.T) {
 	e.cloud.CloudFunctions.RegisterHandler("on-gen1-legacy", func(_ context.Context, payload []byte) ([]byte, error) {
 		mu.Lock()
 		gotLeg = append(gotLeg, append([]byte(nil), payload...))
+		mu.Unlock()
+
+		return nil, nil
+	})
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-undocumented", func(_ context.Context, _ []byte) ([]byte, error) {
+		mu.Lock()
+		gotUndoc++
 		mu.Unlock()
 
 		return nil, nil
@@ -551,6 +560,10 @@ func TestGen1StorageTriggerFiresOnUpload(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
+
+	if gotUndoc != 0 {
+		t.Fatalf("undocumented providers/cloud.storage/eventTypes/object.finalize trigger invoked %d times, want 0", gotUndoc)
+	}
 
 	if gotOther != 0 {
 		t.Fatalf("other-bucket gen1 trigger invoked %d times, want 0", gotOther)
