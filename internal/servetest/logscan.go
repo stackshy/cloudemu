@@ -1,6 +1,8 @@
 package servetest
 
 import (
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +28,69 @@ func scanLog(log string) map[string]string {
 	}
 
 	return found
+}
+
+// raceHeader starts a race detector report and raceRule ends it.
+const (
+	raceHeader = "WARNING: DATA RACE"
+	raceRule   = "=================="
+)
+
+// raceAccess is the line that opens each access of a report: "Write at 0x..
+// by goroutine 7:", "Previous read at ...".
+var raceAccess = regexp.MustCompile(`^(Previous )?(read|write|Read|Write) at 0x[0-9a-f]+`)
+
+// raceReports returns every distinct data race in log with its report in
+// full, so a failing row shows both stacks and not only the tail of the log.
+// Two reports are the same race when both accesses start in the same
+// function; the first report is printed, with how many times it came.
+func raceReports(log string) string {
+	var (
+		order  []string
+		blocks = map[string][]string{}
+		counts = map[string]int{}
+		lines  = strings.Split(log, "\n")
+		start  = -1
+	)
+
+	for n, line := range lines {
+		switch {
+		case strings.Contains(line, raceHeader):
+			start = n
+		case start >= 0 && strings.TrimSpace(line) == raceRule:
+			block := lines[start:n]
+
+			key := raceKey(block)
+			if counts[key] == 0 {
+				order = append(order, key)
+				blocks[key] = block
+			}
+
+			counts[key]++
+			start = -1
+		}
+	}
+
+	var b strings.Builder
+
+	for n, key := range order {
+		fmt.Fprintf(&b, "data race %d of %d, reported %d time(s):\n%s\n", n+1, len(order), counts[key], strings.Join(blocks[key], "\n"))
+	}
+
+	return b.String()
+}
+
+// raceKey is the kind and the first frame of every access in a report.
+func raceKey(block []string) string {
+	var key []string
+
+	for n, line := range block {
+		if m := raceAccess.FindStringSubmatch(strings.TrimSpace(line)); m != nil && n+1 < len(block) {
+			key = append(key, m[1]+strings.ToLower(m[2])+" "+strings.TrimSpace(block[n+1]))
+		}
+	}
+
+	return strings.Join(key, "\n")
 }
 
 // checkLog fails the test for every finding in log that gap does not expect,

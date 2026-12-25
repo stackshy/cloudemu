@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -110,8 +112,13 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for key, n := range floors {
-		if n > 1 {
+	// A step that counts every row, so the summary says "1 rows passed"; the
+	// Terraform steps count only TestTerraformLifecycle rows. Sorted, so the
+	// pick does not depend on map order.
+	keys := slices.Sorted(maps.Keys(floors))
+	for _, key := range keys {
+		step, _, _ := strings.Cut(key, "/")
+		if n := floors[key]; n > 1 && countedTests()[step] == "" {
 			if code := run([]string{"-rows", key, path}, &out, &errOut); code != 1 {
 				t.Errorf("one row against %s (minimum %d) exits %d, want 1", key, n, code)
 			}

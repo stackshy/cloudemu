@@ -511,6 +511,37 @@ func TestLogScan(t *testing.T) {
 	}
 }
 
+// A failing row prints each distinct race once, in full: two reports whose
+// accesses start in the same functions are one race, however deep the stack.
+func TestRaceReports(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "logs", "race-reports.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := raceReports(string(b))
+
+	for _, want := range []string{
+		"data race 1 of 2, reported 2 time(s):\nWARNING: DATA RACE\nWrite at 0x00c000123456 by goroutine 12:",
+		"Previous read at 0x00c000123456 by goroutine 9:\n  github.com/stackshy/cloudemu/v2/providers/aws/s3.snapshotBucket()",
+		"Goroutine 12 (running) created at:",
+		"data race 2 of 2, reported 1 time(s):\nWARNING: DATA RACE\nRead at 0x00c000777777 by goroutine 40:",
+		"Previous write at 0x00c000777777 by goroutine 41:",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("raceReports misses %q in:\n%s", want, got)
+		}
+	}
+
+	if strings.Contains(got, "goroutine 31") || strings.Contains(got, "cloudemu: serving") {
+		t.Errorf("raceReports printed a repeated race or a non-race line:\n%s", got)
+	}
+
+	if raceReports("cloudemu: serving\n") != "" {
+		t.Error("raceReports of a clean log is not empty")
+	}
+}
+
 func TestLogGap(t *testing.T) {
 	issues := mustParseIssues(t, "valid.md")
 	found := map[string]string{"tick panicked": "background tick panicked: boom"}

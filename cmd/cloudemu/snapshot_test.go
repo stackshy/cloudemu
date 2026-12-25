@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -127,7 +128,78 @@ func TestCLISnapshot(t *testing.T) {
 			Run: cliSnapshotOnly("oci", ociVCNResource())},
 		{Name: "CL6-azure", Leg: servetest.LegAzure, Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
 			Run: cliSnapshotOnly("azure", azureGroupResource())},
+		{Name: "CL6-azure-all-interfaces", Leg: servetest.LegAzure, Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
+			Run: cliSnapshotAllInterfaces},
 	})
+}
+
+// cliSnapshotAllInterfaces is CL6 on an Azure-only daemon bound to all
+// interfaces, the way serve runs in a container. serve records
+// https://0.0.0.0:<port>, and its certificate (the harness one, like a user's
+// own) names 127.0.0.1 but not 0.0.0.0, so `cloudemu status`, `snapshot save`
+// and `snapshot load` must dial loopback. A resource saved before a reset is
+// back after the load.
+func cliSnapshotAllInterfaces(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	home := t.TempDir()
+	port := servetest.Port(t)
+	cert, key := inst.AzureCertFiles()
+
+	t.Cleanup(func() { _, _ = inst.CLI(context.Background(), "delete", "--home", home) })
+
+	if _, err := cloudemuVerb(ctx, inst, "start", "--home", home, "--host", "0.0.0.0", "--providers", "azure",
+		"--azure-port", port, "--k8s-port", "", "--tls-cert", cert, "--tls-key", key); err != nil {
+		return err
+	}
+
+	status, err := cloudemuVerb(ctx, inst, "status", "--home", home)
+	if err != nil {
+		return err
+	}
+
+	base := "https://" + net.JoinHostPort("127.0.0.1", port)
+	if !strings.Contains(status, base) || strings.Contains(status, "0.0.0.0") {
+		return fmt.Errorf("%w: status = %q, want the endpoint %s", errUnexpected, status, base)
+	}
+
+	_, hc, err := daemonClient(home, "azure")
+	if err != nil {
+		return err
+	}
+
+	res := azureGroupResource()
+
+	id, err := res.create(ctx, base, hc)
+	if err != nil {
+		return err
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "save", "all-interfaces", "--home", home); err != nil {
+		return err
+	}
+
+	reset, err := daemonCall(ctx, hc, http.MethodPost, base+"/_cloudemu/reset", "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := reset.want("reset", http.StatusOK, http.StatusNoContent); err != nil {
+		return err
+	}
+
+	if ok, err := res.read(ctx, base, hc, id); err != nil || ok {
+		return fmt.Errorf("%w: %s after the reset: exists %v, %v; want gone", errUnexpected, id, ok, err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "load", "all-interfaces", "--home", home); err != nil {
+		return err
+	}
+
+	if ok, err := res.read(ctx, base, hc, id); err != nil || !ok {
+		return fmt.Errorf("%w: %s after snapshot load: exists %v, %v", errUnexpected, id, ok, err)
+	}
+
+	return nil
 }
 
 // cliSnapshot is CL6: save a snapshot, list it, lose the state, load it back,

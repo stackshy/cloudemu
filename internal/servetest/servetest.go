@@ -665,6 +665,10 @@ func (i *Instance) cleanup() {
 	checkLog(i.tb, i.log.String(), i.cfg.logGap)
 
 	if i.tb.Failed() {
+		if races := raceReports(i.log.String()); races != "" {
+			i.tb.Log("serve data races:\n" + races)
+		}
+
 		i.tb.Log(i.tail())
 	}
 }
