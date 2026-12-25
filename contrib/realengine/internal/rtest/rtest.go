@@ -78,7 +78,9 @@ func CreateResourceGroup(t *testing.T, ts *httptest.Server, sub, rg string) {
 func FreePort(t *testing.T) int {
 	t.Helper()
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("free port: %v", err)
 	}
