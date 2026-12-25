@@ -113,3 +113,46 @@ func TestSnapshot_NewStoresRoundTrip(t *testing.T) {
 	assert.True(t, described[0].EnableExecuteCommand)
 	assert.Equal(t, tasks[0].EventVersion, described[0].EventVersion)
 }
+
+// TestSnapshotKeepsUnsetRawBlocks proves the pass-through blocks nobody set stay
+// unset after a restore, instead of becoming the JSON value null.
+func TestSnapshotKeepsUnsetRawBlocks(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+
+	_, err = src.RegisterTaskDefinition(ctx, driver.RegisterTaskDefinitionInput{
+		Family:               "web",
+		ContainerDefinitions: []driver.ContainerDefinition{{Name: "c", Image: "img"}},
+		Volumes:              []driver.Volume{{Name: "data"}},
+	})
+	require.NoError(t, err)
+
+	_, err = src.CreateCapacityProvider(ctx, asgInput("cp"))
+	require.NoError(t, err)
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, raw))
+
+	clusters, err := dst.ListClusters(ctx)
+	require.NoError(t, err)
+	require.Len(t, clusters, 1)
+	assert.Nil(t, clusters[0].Configuration)
+
+	td, err := dst.DescribeTaskDefinition(ctx, "web")
+	require.NoError(t, err)
+	assert.Nil(t, td.ContainerDefinitions[0].LinuxParameters)
+	assert.Nil(t, td.ContainerDefinitions[0].FirelensConfiguration)
+	require.Len(t, td.Volumes, 1)
+	assert.Nil(t, td.Volumes[0].EFSVolumeConfiguration)
+	assert.Nil(t, td.Volumes[0].DockerVolumeConfiguration)
+
+	cp, ok := dst.capacityProviders.Get("cp")
+	require.True(t, ok)
+	assert.Nil(t, cp.ManagedInstancesProvider)
+}

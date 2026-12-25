@@ -63,10 +63,10 @@ type Schedule struct {
 	ScheduleExpressionTimezone string
 	State                      string
 	KmsKeyArn                  string
-	StartDate                  json.RawMessage
-	EndDate                    json.RawMessage
-	FlexibleTimeWindow         json.RawMessage
-	Target                     json.RawMessage
+	StartDate                  json.RawMessage `json:",omitempty"`
+	EndDate                    json.RawMessage `json:",omitempty"`
+	FlexibleTimeWindow         json.RawMessage `json:",omitempty"`
+	Target                     json.RawMessage `json:",omitempty"`
 	CreationDate               time.Time
 	LastModificationDate       time.Time
 }
