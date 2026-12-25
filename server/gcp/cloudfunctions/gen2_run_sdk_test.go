@@ -367,6 +367,77 @@ func TestSDKGen2AvailableCPUValidation(t *testing.T) {
 	wantAPIError(t, err, http.StatusBadRequest)
 }
 
+func TestSDKPaginationValidation(t *testing.T) {
+	fns, _, ts := newFunctionsAndRun(t)
+	v1 := v1Client(t, ts.URL)
+	ctx := context.Background()
+
+	for _, id := range []string{"p1", "p2", "p3"} {
+		if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+			Name: runParent + "/functions/" + id, Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Create v1 %s: %v", id, err)
+		}
+
+		if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("g" + id).Context(ctx).Do(); err != nil {
+			t.Fatalf("Create v2 %s: %v", id, err)
+		}
+	}
+
+	badQueries := []string{
+		"/v1/" + runParent + "/functions?pageToken=%40%40bad",
+		"/v1/" + runParent + "/functions?pageToken=LTE=", // base64("-1")
+		"/v1/" + runParent + "/functions?pageSize=-1",
+		"/v1/" + runParent + "/functions?pageSize=abc",
+		"/v1/" + runParent + "/functions?pageSize=2147483648",
+		"/v2/" + runParent + "/functions?pageToken=%40%40bad",
+		"/v2/" + runParent + "/functions?pageSize=-1",
+		"/v2/" + runParent + "/functions?pageSize=abc",
+		"/v1/projects/demo/locations?pageToken=%40%40bad",
+		"/v1/projects/demo/locations?pageSize=-1",
+		"/v1/projects/demo/locations?pageSize=abc",
+	}
+
+	for _, q := range badQueries {
+		t.Run("reject"+q, func(t *testing.T) {
+			resp, err := http.Get(ts.URL + q) //nolint:noctx // test helper
+			if err != nil {
+				t.Fatalf("GET %s: %v", q, err)
+			}
+			resp.Body.Close()
+
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("GET %s = %d, want 400", q, resp.StatusCode)
+			}
+		})
+	}
+
+	p1, err := v1.Projects.Locations.Functions.List(runParent).PageSize(2).Context(ctx).Do()
+	if err != nil || len(p1.Functions) != 2 || p1.NextPageToken == "" {
+		t.Fatalf("v1 page 1 = %d items token=%q err=%v, want 2 items + token", len(p1.Functions), p1.NextPageToken, err)
+	}
+
+	p2, err := v1.Projects.Locations.Functions.List(runParent).PageSize(2).PageToken(p1.NextPageToken).Context(ctx).Do()
+	if err != nil || len(p2.Functions) != 1 || p2.NextPageToken != "" {
+		t.Fatalf("v1 page 2 = %d items token=%q err=%v, want 1 item + empty token", len(p2.Functions), p2.NextPageToken, err)
+	}
+
+	gp1, err := fns.Projects.Locations.Functions.List(runParent).PageSize(2).Context(ctx).Do()
+	if err != nil || len(gp1.Functions) != 2 || gp1.NextPageToken == "" {
+		t.Fatalf("v2 page 1 = %d items token=%q err=%v, want 2 items + token", len(gp1.Functions), gp1.NextPageToken, err)
+	}
+
+	locs, err := v1.Projects.Locations.List("projects/demo").PageSize(2).Context(ctx).Do()
+	if err != nil || len(locs.Locations) != 2 || locs.NextPageToken == "" {
+		t.Fatalf("locations page 1 = %d items token=%q err=%v, want 2 items + token", len(locs.Locations), locs.NextPageToken, err)
+	}
+
+	locs2, err := v1.Projects.Locations.List("projects/demo").PageSize(2).PageToken(locs.NextPageToken).Context(ctx).Do()
+	if err != nil || len(locs2.Locations) != 2 || locs2.Locations[0].LocationId == locs.Locations[0].LocationId {
+		t.Fatalf("locations page 2 = %+v err=%v, want next 2 distinct locations", locs2, err)
+	}
+}
+
 func TestSDKGen2ListFilterAndRuntimes(t *testing.T) {
 	fns, _, ts := newFunctionsAndRun(t)
 	ctx := context.Background()

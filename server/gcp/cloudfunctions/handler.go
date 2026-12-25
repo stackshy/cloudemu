@@ -687,7 +687,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 	matched := h.gen1Functions(p, infos)
 	matched = slices.DeleteFunc(matched, func(cf cloudFunction) bool { return !filter.Match(cf) })
 
-	page, next := paginate(len(matched), r.URL.Query())
+	page, next, err := paginate(len(matched), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listFunctionsResponse{Functions: matched[page.start:page.end], NextPageToken: next})
 }

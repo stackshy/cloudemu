@@ -425,7 +425,11 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	sort.Slice(fns, func(i, j int) bool { return fns[i].Name < fns[j].Name })
 
-	page, next := paginate(len(fns), r.URL.Query())
+	page, next, err := paginate(len(fns), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listGen2Response{
 		Functions:     fns[page.start:page.end],
