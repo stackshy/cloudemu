@@ -258,6 +258,7 @@ shrink, so a rename removes its line and no line is added.
 | Kind | Where |
 |---|---|
 | Serve harness: start the binary or the image, ports, TLS, admin client, CLI environment, gaps, issue parser, listeners, legs and skip markers, round-trip runner | `internal/servetest/` (standard library only, so `contrib/terraform` can import it) |
+| CI row check: fails a real-user `go test -json` step on a failure, an unexpected skip or too few rows, with the minimum rows per step and leg | `internal/servetest/runcheck/` (`runcheck.go`, `rows.txt`) |
 | SDK client builders, `EnsureGCPProject`, `EnsureAzureSubscription` | `internal/sdkconfig/` |
 | Real-user tests against serve and the image | `cmd/cloudemu/<feature>_test.go`, one file per feature, named like the feature's source file where it has one (`snapshot.go` and `snapshot_test.go`) |
 | Thin client wrappers for rows | `cmd/cloudemu/clients_test.go` (calls `internal/sdkconfig` only) |
