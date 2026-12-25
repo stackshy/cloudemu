@@ -155,21 +155,22 @@ func (m *Mock) backendGroupExists(project, ref, collection, scope, name string) 
 // backends include the group, or "" when none does. The scope must match too: a
 // group of the same name in another zone is another group.
 func (m *Mock) backendServiceUsing(project, collection, scope, name string) string {
-	for arn, tg := range m.tgs.All() {
+	tgs := m.tgs.All()
+	for arn := range tgs {
 		if projectctx.FromPath(arn) != project {
 			continue
 		}
 
-		for _, ref := range backendGroups(tg.Tags) {
+		for _, ref := range backendGroups(tgs[arn].Tags) {
 			if c, s, n := driver.ParseGCPBackendGroup(ref); c != collection || s != scope || n != name {
 				continue
 			}
 
-			if user := tg.Tags[driver.GCPBackendServiceNameTag]; user != "" {
+			if user := tgs[arn].Tags[driver.GCPBackendServiceNameTag]; user != "" {
 				return user
 			}
 
-			return tg.Name
+			return tgs[arn].Name
 		}
 	}
 
