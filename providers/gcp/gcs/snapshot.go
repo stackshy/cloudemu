@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -220,8 +219,7 @@ func assetBytes(data []byte, includeAssets bool) []byte {
 }
 
 // Restore rebuilds every bucket under its original name with its objects and
-// configuration intact. A bucket from a snapshot taken before project scoping
-// has no owner and is adopted into the default project.
+// configuration intact.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap gcsSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -231,19 +229,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.gen.Store(snap.Gen)
 	m.notifGen.Store(snap.NotifGen)
 
-	adopted := 0
-
 	for name, bs := range snap.Buckets {
-		bkt := restoreBucket(bs)
-		if bkt.Project == "" {
-			bkt.Project = m.opts.ProjectID
-			adopted++
-		}
-
-		m.buckets.Set(name, bkt)
+		m.buckets.Set(name, restoreBucket(bs))
 	}
-
-	projectctx.WarnAdopted("gcs", adopted, m.opts.ProjectID)
 
 	for id, rec := range snap.HMACKeys {
 		cp := *rec
@@ -254,11 +242,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 }
 
 func restoreBucket(bs *bucketSnapshot) *bucketMeta {
-	metagen := bs.Metageneration
-	if metagen == 0 {
-		metagen = 1
-	}
-
 	bkt := &bucketMeta{
 		Name: bs.Name, Region: bs.Region, Project: bs.Project, CreatedAt: bs.CreatedAt,
 		objects:    memstore.New[*gcsObject](),
@@ -267,7 +250,7 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		lifecycle: bs.Lifecycle, gcsLifecycleRaw: bs.LifecycleRaw, policy: bs.Policy, corsConfig: bs.CORS,
 		encryption: bs.Encryption, tags: bs.Tags,
 		location: bs.Location, storageClass: bs.StorageClass,
-		metageneration: metagen, updated: bs.Updated, iamPolicy: bs.IAMPolicy,
+		metageneration: bs.Metageneration, updated: bs.Updated, iamPolicy: bs.IAMPolicy,
 		ublaEnabled: bs.UBLAEnabled, ublaLockedTime: bs.UBLALockedTime,
 		publicAccessPrevention: bs.PublicAccessPrevention,
 		retentionPeriod:        bs.RetentionPeriod,

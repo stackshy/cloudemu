@@ -1,10 +1,7 @@
 package vpc
 
 import (
-	"bytes"
 	"context"
-	"log"
-	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -52,42 +49,5 @@ func TestDescribeIsScopedToProject(t *testing.T) {
 				t.Fatalf("vpcs=%d subnets=%d firewalls=%d, want %d each", len(vpcs), len(subs), len(fws), tc.want)
 			}
 		})
-	}
-}
-
-func TestRestoreAdoptsLegacyRecords(t *testing.T) {
-	ctx := context.Background()
-	src := newTestMock()
-	src.vpcs.Set("n1", &vpcData{ID: "n1", Tags: map[string]string{}})
-	src.subnets.Set("s1", &subnetData{ID: "s1", VPCID: "n1"})
-
-	data, err := src.Snapshot(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var buf bytes.Buffer
-
-	prev, prevFlags := log.Writer(), log.Flags()
-	log.SetOutput(&buf)
-	log.SetFlags(0)
-
-	t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(prevFlags) })
-
-	dst := newTestMock()
-	if err := dst.Restore(ctx, data); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := strings.Count(buf.String(), "gcp/vpc: adopted 2 legacy"); got != 1 {
-		t.Fatalf("want one adoption warning for 2 records, log: %q", buf.String())
-	}
-
-	if subs, _ := dst.DescribeSubnets(ctx, nil); len(subs) != 1 || subs[0].Tags[ProjectTag] != "test-project" {
-		t.Errorf("default project subnets = %+v, want the adopted one", subs)
-	}
-
-	if vpcs, _ := dst.DescribeVPCs(projectctx.WithProject(ctx, "p-b"), nil); len(vpcs) != 0 {
-		t.Errorf("p-b sees %d legacy networks, want 0", len(vpcs))
 	}
 }

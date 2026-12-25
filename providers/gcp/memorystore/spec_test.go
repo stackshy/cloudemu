@@ -2,7 +2,6 @@ package memorystore
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -63,10 +62,10 @@ func TestRedisConfigOnlyChangedKeysChecked(t *testing.T) {
 	spec := &driver.RedisSpec{MemorySizeGB: 1, RedisConfigs: map[string]string{
 		"databases": "16", "lazyfree-lazy-eviction": "yes", "timeout": "300",
 	}}
-	require.NoError(t, checkRedisConfigs(spec, old, legacyRedisVersion))
+	require.NoError(t, checkRedisConfigs(spec, old, redis6x))
 
 	spec.RedisConfigs["databases"] = "8"
-	assert.True(t, errors.IsInvalidArgument(checkRedisConfigs(spec, old, legacyRedisVersion)))
+	assert.True(t, errors.IsInvalidArgument(checkRedisConfigs(spec, old, redis6x)))
 }
 
 func TestResolvePersistence(t *testing.T) {
@@ -133,61 +132,4 @@ func TestSecondaryIPRangeRules(t *testing.T) {
 
 	assert.NoError(t, checkSecondaryRange("10.0.0.0/28"))
 	assert.NoError(t, checkSecondaryRange("my-allocated-range"))
-}
-
-func TestRestoreLegacyInstances(t *testing.T) {
-	m, _ := newTestMock()
-	ctx := context.Background()
-
-	legacy := func(tier string, tags map[string]string) map[string]any {
-		return map[string]any{"info": driver.CacheInfo{Name: "x", NodeType: tier, Engine: engineRedis, Status: stateReady, Tags: tags}}
-	}
-
-	snap, err := json.Marshal(map[string]any{"caches": map[string]any{
-		"v72":  legacy(tierStandardHA, map[string]string{legacyVersionTag: "REDIS_7_2", legacyMemoryTag: "5", "env": "dev"}),
-		"ha2":  legacy(tierStandardHA, map[string]string{legacyMemoryTag: "5", legacyReplicaCountTag: "2"}),
-		"rr9":  legacy(tierStandardHA, map[string]string{legacyMemoryTag: "999", legacyReplicaCountTag: "9", legacyReadReplicasTag: readReplicasEnabled}),
-		"m1":   legacy("M1", map[string]string{legacyAuthTag: "true", legacyConfigsTag: `{"timeout":"30"}`}),
-		"bsc2": legacy(tierBasic, map[string]string{legacyReplicaCountTag: "2", legacyReadReplicasTag: readReplicasEnabled}),
-	}})
-	require.NoError(t, err)
-	require.NoError(t, m.Restore(ctx, snap))
-
-	want := map[string]struct {
-		version, mode string
-		memory, count int
-	}{
-		"v72":  {"REDIS_7_2", readReplicasDisabled, 5, 1},
-		"ha2":  {legacyRedisVersion, readReplicasDisabled, 5, 2},
-		"rr9":  {legacyRedisVersion, readReplicasEnabled, 999, 9},
-		"m1":   {legacyRedisVersion, readReplicasDisabled, 1, 0},
-		"bsc2": {legacyRedisVersion, readReplicasEnabled, 1, 2},
-	}
-
-	for name, w := range want {
-		info, err := m.GetCache(ctx, name)
-		require.NoError(t, err)
-		assert.Equal(t, w.version, info.EngineVersion, name)
-		assert.Equal(t, w.mode, info.Redis.ReadReplicasMode, name)
-		assert.Equal(t, w.memory, info.Redis.MemorySizeGB, name)
-		assert.Equal(t, w.count, info.Redis.ReplicaCount, name)
-	}
-
-	m1, err := m.GetCache(ctx, "m1")
-	require.NoError(t, err)
-	assert.Equal(t, tierBasic, m1.NodeType)
-	assert.True(t, m1.AuthTokenEnabled)
-	assert.NotEmpty(t, m1.PrimaryKey)
-	assert.Equal(t, map[string]string{"timeout": "30"}, m1.Redis.RedisConfigs)
-	assert.Empty(t, m1.Tags)
-
-	v72, err := m.GetCache(ctx, "v72")
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"env": "dev"}, v72.Tags)
-
-	_, err = m.UpgradeRedisVersion(ctx, "v72", "REDIS_7_0")
-	assert.True(t, errors.IsInvalidArgument(err), "downgrade: %v", err)
-
-	_, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "ha2", Tags: map[string]string{"env": "dev"}})
-	require.NoError(t, err)
 }

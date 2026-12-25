@@ -111,9 +111,9 @@ func Counter() uint64 {
 }
 
 // AdvanceTo moves the shared id counter up to n when it is lower, so the next
-// GenerateID or OCID is above n. It never moves the counter back: loading an
-// older snapshot into a process that has already minted more ids keeps the
-// higher value. Safe for concurrent use with GenerateID.
+// GenerateID or OCID is above n. It never moves the counter back: restoring a
+// snapshot taken earlier into a process that has already minted more ids keeps
+// the higher value. Safe for concurrent use with GenerateID.
 func AdvanceTo(n uint64) {
 	for {
 		cur := atomic.LoadUint64(&counter)

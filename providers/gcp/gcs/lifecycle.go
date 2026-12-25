@@ -322,7 +322,7 @@ func matchesNoncurrent(obj *gcsObject, c *gcsLifecycleCondition, newer int, now 
 // commonConditionsMatch checks the conditions shared by live and noncurrent
 // objects: age, createdBefore, matchesStorageClass, matchesPrefix, matchesSuffix.
 func commonConditionsMatch(obj *gcsObject, c *gcsLifecycleCondition, now time.Time) bool {
-	created, err := time.Parse(gcsTimeFormat, objectCreated(obj))
+	created, err := time.Parse(gcsTimeFormat, obj.Created)
 	if err != nil {
 		return false
 	}
@@ -464,16 +464,6 @@ func noncurrentVersionMatches(obj *gcsObject, rules []gcsLifecycleRule, newer in
 	}
 
 	return false
-}
-
-// objectCreated returns the object's creation timestamp, falling back to its
-// last-modified stamp when Created is unset (older snapshots / copy paths).
-func objectCreated(obj *gcsObject) string {
-	if obj.Created != "" {
-		return obj.Created
-	}
-
-	return obj.LastModified
 }
 
 func daysDuration(days int) time.Duration {

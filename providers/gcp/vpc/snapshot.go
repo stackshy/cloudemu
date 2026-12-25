@@ -95,8 +95,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	m.adoptLegacyRecords()
-
 	return nil
 }
 

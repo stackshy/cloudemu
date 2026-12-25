@@ -216,22 +216,12 @@ func ublaACLError(verb, scope string) error {
 		"Cannot %s legacy ACL for %s when uniform bucket-level access is enabled. Read more at %s", verb, noun, ublaDocsLink)
 }
 
-// aclView returns the effective ACL for a scope; the caller holds bkt.mu. A
-// bucket restored from a snapshot that predates ACL storage reads back the
-// projectPrivate default instead of an empty list.
+// aclView returns the effective ACL for a scope; the caller holds bkt.mu.
 func aclView(bkt *bucketMeta, scope string, obj *gcsObject) []aclEntry {
 	switch scope {
 	case aclScopeBucket:
-		if bkt.acl == nil {
-			return projectPrivateACL()
-		}
-
 		return bkt.acl
 	case aclScopeDefaultObject:
-		if bkt.defaultObjectACL == nil {
-			return projectPrivateACL()
-		}
-
 		return bkt.defaultObjectACL
 	}
 

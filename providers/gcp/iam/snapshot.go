@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -142,60 +140,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.groupUsers = snap.GroupUsers
 	}
 
-	m.adoptLegacyUserIDs()
-	projectctx.WarnAdopted("iam", m.adoptLegacyRoles(), m.opts.ProjectID)
-
 	return nil
-}
-
-// adoptLegacyUserIDs gives accounts restored from an older snapshot ("sa-..."
-// IDs) the uniqueId the API has always shown for them, so they can be looked up
-// and undeleted by it. Caller holds m.mu.
-func (m *Mock) adoptLegacyUserIDs() {
-	for name, u := range m.users.All() {
-		if len(u.ID) == uniqueIDDigits {
-			continue
-		}
-
-		next := *u
-		next.ID = uniqueID(name, 0)
-		m.users.Set(name, &next)
-	}
-}
-
-// adoptLegacyRoles rekeys custom roles restored from a snapshot taken before
-// project scoping. A role created over the wire kept its project in Path, so it
-// lands back in that project; any other legacy role belongs to the default
-// project. It returns how many roles were adopted into the default project.
-// Caller holds m.mu.
-func (m *Mock) adoptLegacyRoles() int {
-	n := 0
-
-	for name, r := range m.roles.All() {
-		if _, _, ok := projectctx.Split(name); ok {
-			continue
-		}
-
-		project := m.opts.ProjectID
-		if r.Path != "" && !strings.Contains(r.Path, "/") {
-			project = r.Path
-		}
-
-		key := projectctx.Key(project, name)
-		m.roles.Delete(name)
-		m.roles.Set(key, r)
-
-		if pol, ok := m.rolePolicies[name]; ok {
-			delete(m.rolePolicies, name)
-			m.rolePolicies[key] = pol
-		}
-
-		if project == m.opts.ProjectID {
-			n++
-		}
-	}
-
-	return n
 }
 
 func (m *Mock) restorePolicies(policies map[string]*policySnapshot) {

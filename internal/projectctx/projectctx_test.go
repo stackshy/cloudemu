@@ -59,7 +59,7 @@ func TestKeySplit(t *testing.T) {
 		t.Fatalf("Split(Key) = %q %q %v", p, l, ok)
 	}
 
-	if _, l, ok := Split("legacy"); ok || l != "legacy" {
-		t.Fatalf("Split(legacy) = %q %v", l, ok)
+	if _, l, ok := Split("bare"); ok || l != "bare" {
+		t.Fatalf("Split(bare) = %q %v", l, ok)
 	}
 }

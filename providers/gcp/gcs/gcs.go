@@ -167,8 +167,7 @@ type bucketMeta struct {
 	// their minted numeric id, lazily created on first insert.
 	notifications map[string]driver.GCSNotificationConfig
 	// acl / defaultObjectACL are the bucket's legacy ACL and the default ACL
-	// stamped on new objects. nil means never materialized (a bucket restored
-	// from an older snapshot), which reads back as projectPrivate.
+	// stamped on new objects. A new bucket starts with projectPrivate.
 	acl              []aclEntry
 	defaultObjectACL []aclEntry
 	// softDeleteSeconds is the soft delete retention (0 disables it);

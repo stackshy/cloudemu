@@ -203,31 +203,6 @@ func TestTXTCharacterStringLimit(t *testing.T) {
 	}
 }
 
-func TestRestoreBackfillsDNSName(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", Tags: map[string]string{driver.GCPDNSNameTag: "ex.com."}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	raw, err := m.Snapshot(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	restored := newTestMock()
-	if err = restored.Restore(ctx, raw); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := restored.GetZone(ctx, zone.ID)
-	if err != nil || got.DNSName != "ex.com." {
-		t.Fatalf("restored DNSName: %v %+v", err, got)
-	}
-}
-
 func TestApplyChangeIsAtomic(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()

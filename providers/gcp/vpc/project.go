@@ -59,38 +59,3 @@ func describeScoped[T any, R any](
 
 	return out
 }
-
-// adoptLegacy tags every record of store with no project with the default
-// project and returns how many it adopted.
-func adoptLegacy[T any](store *memstore.Store[*T], project string, tags func(*T) *map[string]string) int {
-	n := 0
-
-	for key, v := range store.All() {
-		if (*tags(v))[ProjectTag] != "" {
-			continue
-		}
-
-		store.Update(key, func(cur *T) *T {
-			cp := *cur
-			t := tags(&cp)
-			*t = stampProject(*t, project)
-
-			return &cp
-		})
-
-		n++
-	}
-
-	return n
-}
-
-// adoptLegacyRecords places networks, subnetworks and firewalls restored from
-// a snapshot taken before project scoping in the default project.
-func (m *Mock) adoptLegacyRecords() {
-	p := m.opts.ProjectID
-	n := adoptLegacy(m.vpcs, p, func(v *vpcData) *map[string]string { return &v.Tags })
-	n += adoptLegacy(m.subnets, p, func(s *subnetData) *map[string]string { return &s.Tags })
-	n += adoptLegacy(m.securityGroups, p, func(s *sgData) *map[string]string { return &s.Tags })
-
-	projectctx.WarnAdopted("vpc", n, p)
-}

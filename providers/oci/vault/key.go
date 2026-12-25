@@ -108,8 +108,7 @@ type keyVersionData struct {
 	Etag           string
 	Scope          scope.Scope
 	// Material is the key itself: raw bytes for AES, PKCS#8 DER for RSA and
-	// ECDSA. It is persisted but never reported, never changes once set, and is
-	// nil only for a version from an older snapshot that no crypto used yet.
+	// ECDSA. It is persisted but never reported and never changes once set.
 	Material []byte
 }
 

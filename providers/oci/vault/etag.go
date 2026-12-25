@@ -83,33 +83,3 @@ func moveCompartment(sc *scope.Scope, etag *string, compartmentID, ifMatch strin
 
 	return *etag, nil
 }
-
-// fillEtagsLocked gives an etag to every resource restored from a snapshot
-// taken before etags were stored.
-func (m *Mock) fillEtagsLocked() {
-	for _, v := range m.vaults.SortedValues() {
-		fillEtag(&v.Etag)
-	}
-
-	for _, k := range m.keys.SortedValues() {
-		fillEtag(&k.Etag)
-	}
-
-	for _, kv := range m.keyVersions.SortedValues() {
-		fillEtag(&kv.Etag)
-	}
-
-	for _, s := range m.secrets.SortedValues() {
-		fillEtag(&s.Etag)
-
-		for _, v := range s.Versions {
-			fillEtag(&v.Etag)
-		}
-	}
-}
-
-func fillEtag(etag *string) {
-	if *etag == "" {
-		*etag = newEtag()
-	}
-}

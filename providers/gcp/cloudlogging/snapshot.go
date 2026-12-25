@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -121,27 +120,14 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("cloudlogging: parse snapshot: %w", err)
 	}
 
-	adopted := 0
-
 	for key, gs := range snap.Groups {
 		g, err := restoreGroup(gs)
 		if err != nil {
 			return err
 		}
 
-		// A log from a snapshot taken before project scoping has no project in
-		// its Scope and was keyed by bare name: adopt it into the default
-		// project.
-		if g.info.Scope.Project == "" {
-			g.info.Scope.Project = m.opts.ProjectID
-			key = projectctx.Key(m.opts.ProjectID, key)
-			adopted++
-		}
-
 		m.groups.Set(key, g)
 	}
-
-	projectctx.WarnAdopted("logging", adopted, m.opts.ProjectID)
 
 	if err := loadInto(snap.Sinks, m.sinks.LoadSnapshot); err != nil {
 		return err
@@ -149,10 +135,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	if err := loadInto(snap.Metrics, m.metrics.LoadSnapshot); err != nil {
 		return err
-	}
-
-	for _, key := range m.metrics.Keys() {
-		m.metrics.Update(key, withDescriptorDefaults)
 	}
 
 	if err := loadInto(snap.Buckets, m.buckets.LoadSnapshot); err != nil {

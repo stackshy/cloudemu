@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -98,21 +97,5 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	m.backfillDNSNames()
-
 	return nil
-}
-
-// backfillDNSNames sets DNSName on zones restored from a snapshot that only
-// kept it as a tag.
-func (m *Mock) backfillDNSNames() {
-	for id := range m.zones.All() {
-		m.zones.Update(id, func(z driver.ZoneInfo) driver.ZoneInfo {
-			if z.DNSName == "" {
-				z.DNSName = z.Tags[driver.GCPDNSNameTag]
-			}
-
-			return z
-		})
-	}
 }

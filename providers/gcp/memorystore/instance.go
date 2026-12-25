@@ -25,12 +25,11 @@ const (
 
 	redis40 = "REDIS_4_0"
 	redis50 = "REDIS_5_0"
+	redis6x = "REDIS_6_X"
 	redis70 = "REDIS_7_0"
 
 	// defaultRedisVersion is used when a create names none.
 	defaultRedisVersion = redis70
-	// legacyRedisVersion is what instances saved without a version ran.
-	legacyRedisVersion = "REDIS_6_X"
 
 	maxPolicyDescription = 512
 
@@ -52,7 +51,7 @@ var _ driver.RedisInstanceOps = (*Mock)(nil)
 // redisVersions lists the supported versions from oldest to newest.
 //
 //nolint:gochecknoglobals // immutable lookup table
-var redisVersions = []string{"REDIS_3_2", redis40, redis50, legacyRedisVersion, defaultRedisVersion, "REDIS_7_2"}
+var redisVersions = []string{"REDIS_3_2", redis40, redis50, redis6x, defaultRedisVersion, "REDIS_7_2"}
 
 // objectStore is the slice of Cloud Storage that export and import use.
 type objectStore interface {
@@ -165,11 +164,11 @@ func setAuth(info *driver.CacheInfo, enabled *bool) {
 	}
 }
 
-// effectiveVersion is the instance's Redis version. Instances saved without
-// one ran the legacy default.
+// effectiveVersion is the instance's Redis version. An instance with none, which
+// only an engine other than Redis has, compares as REDIS_6_X.
 func effectiveVersion(info *driver.CacheInfo) string {
 	if info.EngineVersion == "" {
-		return legacyRedisVersion
+		return redis6x
 	}
 
 	return info.EngineVersion

@@ -438,7 +438,8 @@ func mergeUpdateBase(existing, body map[string]any, id string, op *writeOp) map[
 }
 
 // existingUpdateTime reads the stored commit timestamp of a document, returning
-// the zero time when the item is absent or predates timestamp tracking.
+// the zero time when the item is absent or has none (written through the Go
+// API).
 func existingUpdateTime(item map[string]any) time.Time {
 	if t, ok := item[fieldUpdateTime].(time.Time); ok {
 		return t
@@ -1678,8 +1679,8 @@ func mapToDocument(item map[string]any, p firestorePath, id string) document {
 	}
 }
 
-// storedTime formats a reserved timestamp key as an RFC3339 string. Legacy
-// items written before timestamps were tracked fall back to the current time.
+// storedTime formats a reserved timestamp key as an RFC3339 string. An item
+// written through the Go API has none and falls back to the current time.
 func storedTime(item map[string]any, key string) string {
 	if t, ok := item[key].(time.Time); ok {
 		return t.UTC().Format(time.RFC3339Nano)

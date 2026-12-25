@@ -77,7 +77,7 @@ type clusterExtra struct {
 	// AlloyDB echoes only what the caller sent, never the id.
 	DisplayName string
 	// Location is the region the cluster was created in; empty (a cluster from
-	// the portable API or an older snapshot) means the default region.
+	// the portable API) means the default region.
 	Location         string
 	AllocatedIPRange string
 	// UpdatedAt is the last-modification time; zero until the first modify, in

@@ -183,9 +183,8 @@ func bumpGeneration(tags map[string]string, key string) {
 
 // generationFingerprint changes on every mutation. driverName is the
 // scope-qualified store key, so a global and a regional resource of the same
-// name never share a fingerprint. Global keys are the plain name, and
-// generation 0 hashes the key alone, so global records written before the
-// counter existed read the same.
+// name never share a fingerprint. Generation 0, a record never mutated, hashes
+// the key alone.
 func generationFingerprint(driverName string, tags map[string]string, key string) string {
 	gen := generationOf(tags, key)
 	if gen == 0 {

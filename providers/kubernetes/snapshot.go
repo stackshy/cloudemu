@@ -63,12 +63,10 @@ type clusterSnapshot struct {
 	// already holds.
 	NextClusterIP uint32 `json:"nextClusterIP"`
 	NextPodIP     uint32 `json:"nextPodIP"`
-	// ServerVersion is what the cluster reports on /version. Older snapshots
-	// lack it and restore with the default.
+	// ServerVersion is what the cluster reports on /version.
 	ServerVersion *version.Info `json:"serverVersion,omitempty"`
 	// Flavor is the served API surface. An OpenShift cluster must restore as
-	// OpenShift, or its *.openshift.io stores are skipped as unknown. Older
-	// snapshots lack it and restore as Kubernetes, which is what they were.
+	// OpenShift, or its *.openshift.io stores are skipped as unknown.
 	Flavor Flavor `json:"flavor,omitempty"`
 	// OAuthTokens maps each minted OAuth access token to its user, so a client
 	// that ran `oc login` still resolves to that user after a restore.
@@ -274,8 +272,8 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	rebuildEventIndex(st)
 
 	// Restore the resourceVersion high-water mark and the IP allocators. Guard
-	// against a degenerate zero (a well-formed v4 snapshot always carries real
-	// values) so a malformed field can't wedge allocation at the reserved base.
+	// against a degenerate zero (a snapshot always carries real values) so a
+	// malformed field can't wedge allocation at the reserved base.
 	st.rv = cs.RV
 	st.watchFloor = cs.RV
 	st.managedNodes = cs.ManagedNodes
@@ -291,22 +289,11 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 
 	maps.Copy(st.oauthTokens, cs.OAuthTokens)
 
-	// A snapshot without a token keeps the one newClusterState minted.
-	if cs.Token != "" {
-		st.token = cs.Token
-	}
-
-	if cs.Distribution != "" {
-		st.distribution = cs.Distribution
-	}
-
+	st.token = cs.Token
+	st.distribution = cs.Distribution
 	st.name = cs.Name
 
-	// A snapshot saved before Projects were kept in step with namespaces has the
-	// namespaces but no Project objects; give each namespace its project.
-	st.backfillProjectsLocked()
-
-	if cs.ServerVersion != nil && cs.ServerVersion.GitVersion != "" {
+	if cs.ServerVersion != nil {
 		st.serverVersion = *cs.ServerVersion
 	}
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -13,12 +12,9 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// snapshotVersion marks snapshots whose documents carry value kinds and that
-// record the named databases.
+// snapshotVersion is the Version every Firestore section records. Restore does
+// not read it: persist.FormatVersion decides which layout a file holds.
 const snapshotVersion = 2
-
-// tableNameParts is the project, database and collection path of a table name.
-const tableNameParts = 3
 
 // AdminState is the admin API's resource records (databases, indexes, fields),
 // saved and restored together with the documents.
@@ -54,15 +50,13 @@ type firestoreSnapshot struct {
 }
 
 type collectionSnapshot struct {
-	Config    driver.TableConfig               `json:"config"`
-	Documents map[string]map[string]typedValue `json:"documents,omitempty"`
-	// Items is the untyped form older snapshots used; only read.
-	Items         map[string]json.RawMessage `json:"items,omitempty"`
-	TTLConfig     driver.TTLConfig           `json:"ttlConfig,omitempty"`
-	StreamConfig  driver.StreamConfig        `json:"streamConfig,omitempty"`
-	StreamRecords []driver.StreamRecord      `json:"streamRecords,omitempty"`
-	SeqCounter    int64                      `json:"seqCounter,omitempty"`
-	Labels        map[string]string          `json:"labels,omitempty"`
+	Config        driver.TableConfig               `json:"config"`
+	Documents     map[string]map[string]typedValue `json:"documents,omitempty"`
+	TTLConfig     driver.TTLConfig                 `json:"ttlConfig,omitempty"`
+	StreamConfig  driver.StreamConfig              `json:"streamConfig,omitempty"`
+	StreamRecords []driver.StreamRecord            `json:"streamRecords,omitempty"`
+	SeqCounter    int64                            `json:"seqCounter,omitempty"`
+	Labels        map[string]string                `json:"labels,omitempty"`
 }
 
 // adminExport returns the admin records, or the restored blob nothing has
@@ -165,13 +159,6 @@ func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*col
 
 	for name, cd := range collections {
 		m.collections[name] = cd
-
-		// An older snapshot did not record databases; serve every one it has
-		// documents for.
-		parts := strings.SplitN(name, tableSep, tableNameParts)
-		if snap.Version < snapshotVersion && len(parts) == tableNameParts && parts[1] != defaultDatabaseID {
-			m.databases[databaseKey(parts[0], parts[1])] = true
-		}
 	}
 
 	m.adminBlob = snap.Admin
@@ -189,15 +176,6 @@ func (cs *collectionSnapshot) restore() (*collectionData, error) {
 		labels:        cs.Labels,
 	}
 	cd.seqCounter.Store(cs.SeqCounter)
-
-	for key, raw := range cs.Items {
-		item, err := decodeLegacyItem(raw)
-		if err != nil {
-			return nil, err
-		}
-
-		cd.items.Set(key, item)
-	}
 
 	for key, doc := range cs.Documents {
 		item, err := decodeItem(doc)

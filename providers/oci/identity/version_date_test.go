@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -174,22 +173,12 @@ func TestSnapshotRestoreVersionDate(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	legacy, err := src.CreateStatementPolicy(ctx, &PolicySpec{
-		CompartmentID: tenancy, Name: "legacy", Statements: []string{manageAllInDev},
+	undated, err := src.CreateStatementPolicy(ctx, &PolicySpec{
+		CompartmentID: tenancy, Name: "undated", Statements: []string{manageAllInDev},
 	})
 	require.NoError(t, err)
 
 	data, err := src.Snapshot(ctx, false)
-	require.NoError(t, err)
-
-	// Snapshots written before this fix carry an RFC 3339 creation stamp in
-	// versionDate. Plant one to stand in for such a file.
-	var snap identitySnapshot
-	require.NoError(t, json.Unmarshal(data, &snap))
-	require.Contains(t, snap.Policies, legacy.ID)
-	snap.Policies[legacy.ID].VersionDate = "2026-08-08T12:00:00Z"
-
-	data, err = json.Marshal(snap)
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -199,7 +188,7 @@ func TestSnapshotRestoreVersionDate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "2016-08-25", got.VersionDate, "a real date survives the round trip")
 
-	got, err = dst.GetStatementPolicy(ctx, legacy.ID)
+	got, err = dst.GetStatementPolicy(ctx, undated.ID)
 	require.NoError(t, err)
-	assert.Empty(t, got.VersionDate, "a legacy timestamp stamp is dropped on restore")
+	assert.Empty(t, got.VersionDate)
 }

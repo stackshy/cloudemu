@@ -2,7 +2,6 @@ package vault
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -469,63 +468,6 @@ func TestSnapshotPreservesKeyStateAndEtags(t *testing.T) {
 	restored, err := again.CancelKeyDeletion(keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateDisabled, restored.LifecycleState)
-}
-
-// A snapshot taken before etags and the pre-deletion state existed still loads:
-// its resources get etags, and its pending keys cancel to ENABLED.
-func TestRestoreOfAnOlderSnapshot(t *testing.T) {
-	src := newTestMock()
-	s := newSecret(t, src, testCompartment, "s", "v")
-
-	_, err := src.ScheduleKeyDeletion(s.KeyID, "", "")
-	require.NoError(t, err)
-
-	data, err := src.Snapshot(t.Context(), false)
-	require.NoError(t, err)
-
-	var tree any
-	require.NoError(t, json.Unmarshal(data, &tree))
-	dropFields(tree, "Etag", "StateBeforeDeletion")
-
-	old, err := json.Marshal(tree)
-	require.NoError(t, err)
-	require.NotContains(t, string(old), "Etag")
-
-	dst := newTestMock()
-	require.NoError(t, dst.Restore(t.Context(), old))
-
-	k, err := dst.CancelKeyDeletion(s.KeyID, "")
-	require.NoError(t, err)
-	assert.Equal(t, StateEnabled, k.LifecycleState)
-
-	v, err := dst.GetVault(s.VaultID)
-	require.NoError(t, err)
-	assert.NotEmpty(t, v.Etag)
-
-	kv, err := dst.GetKeyVersion(s.KeyID, k.CurrentKeyVersion)
-	require.NoError(t, err)
-	assert.NotEmpty(t, kv.Etag)
-
-	sv, err := dst.GetOCISecretVersion(s.ID, 1)
-	require.NoError(t, err)
-	assert.NotEmpty(t, sv.Etag)
-}
-
-func dropFields(node any, names ...string) {
-	switch n := node.(type) {
-	case map[string]any:
-		for _, name := range names {
-			delete(n, name)
-		}
-
-		for _, child := range n {
-			dropFields(child, names...)
-		}
-	case []any:
-		for _, child := range n {
-			dropFields(child, names...)
-		}
-	}
 }
 
 // Of several callers holding the same etag, exactly one write goes through.

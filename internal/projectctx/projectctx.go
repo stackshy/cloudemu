@@ -13,7 +13,6 @@ package projectctx
 
 import (
 	"context"
-	"log"
 	"strings"
 )
 
@@ -68,8 +67,7 @@ func Key(project, local string) string {
 	return project + "/" + local
 }
 
-// Split is the inverse of Key. ok is false for a key with no project part,
-// which is the shape of records stored before project scoping.
+// Split is the inverse of Key. ok is false for a key with no project part.
 func Split(key string) (project, local string, ok bool) {
 	i := strings.IndexByte(key, '/')
 	if i < 0 {
@@ -90,16 +88,4 @@ func FromPath(p string) string {
 	}
 
 	return ""
-}
-
-// WarnAdopted logs, once per service restore, how many records from a snapshot
-// taken before project scoping were adopted into the default project. Nothing
-// is logged when n is zero.
-func WarnAdopted(service string, n int, project string) {
-	if n == 0 {
-		return
-	}
-
-	log.Printf("gcp/%s: adopted %d legacy project-less records into project %s "+
-		"(set --project-id to the project your clients use)", service, n, project)
 }

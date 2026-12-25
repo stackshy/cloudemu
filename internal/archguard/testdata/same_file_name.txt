@@ -658,7 +658,6 @@ providers/gcp/gke/cluster_verbs.go	drift	-	predates the rule; docs/STRUCTURE.md 
 providers/gcp/gke/node_config.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/gke/nodepool_fields.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/gke/nodepool_nodes.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/gke/snapshot_compat.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/gke/validation.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/iam/catalog/roles.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/kms/crypto.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -676,7 +675,6 @@ providers/gcp/loadbalancer/ssl_policies.go	drift	-	predates the rule; docs/STRUC
 providers/gcp/loadbalancer/target_proxies.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/managedkafka/topics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/memorystore/instance.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/memorystore/legacy.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/memorystore/redisconfig.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/monitoring/alarm_evaluation.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/monitoring/alert_policy.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

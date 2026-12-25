@@ -1,7 +1,6 @@
 package persist_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -59,30 +58,5 @@ func TestGCPFirestoreTypesAndAdminRecordsPersist(t *testing.T) {
 	code, body := doWire(t, after, wireCall{method: http.MethodGet, path: fsDB})
 	if code != http.StatusOK || !strings.Contains(body, `"locationId":"eur3"`) {
 		t.Errorf("GET database after restore = %d %s", code, body)
-	}
-}
-
-// A snapshot from before values carried their kind still restores: timestamps of
-// the commit, integers, and the named database it holds documents for.
-func TestGCPFirestoreLegacySnapshotRestores(t *testing.T) {
-	const legacy = `{"collections":{"p\u0000named\u0000c":{"config":{"Name":"p\u0000named\u0000c","PartitionKey":"\u0000id"},
-		"items":{"d":{"\u0000id":"d","\u0000createTime":"2020-01-02T03:04:05.000001Z",
-		"\u0000updateTime":"2020-01-02T03:04:05.000002Z","n":9007199254740993,"f":1.5,"s":"x"}}}}}`
-
-	p := cloudemu.NewGCP()
-	if err := p.Firestore.Restore(t.Context(), json.RawMessage(legacy)); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	srv := gcpserver.New(gcpserver.Drivers{Firestore: p.Firestore})
-	code, body := doWire(t, srv, wireCall{method: http.MethodGet, path: fsDoc})
-
-	for _, want := range []string{
-		`"createTime":"2020-01-02T03:04:05.000001Z"`, `"updateTime":"2020-01-02T03:04:05.000002Z"`,
-		`"n":{"integerValue":"9007199254740993"}`, `"f":{"doubleValue":1.5}`, `"s":{"stringValue":"x"}`,
-	} {
-		if code != http.StatusOK || !strings.Contains(body, want) {
-			t.Errorf("legacy read = %d %s, missing %s", code, body, want)
-		}
 	}
 }

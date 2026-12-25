@@ -161,7 +161,7 @@ func (m *Mock) restorePolicies(policies map[string]*policySnapshot) {
 			Description:    s.Description,
 			Statements:     copyStrings(s.Statements),
 			TimeCreated:    s.TimeCreated,
-			VersionDate:    restoredVersionDate(s.VersionDate),
+			VersionDate:    s.VersionDate,
 			Scope:          s.Scope,
 			FreeformTags:   copyTags(s.FreeformTags),
 			parsed:         parsed,

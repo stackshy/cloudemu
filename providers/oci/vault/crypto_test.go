@@ -499,27 +499,6 @@ func TestCreateKeyChecksTheCurveAgainstTheLength(t *testing.T) {
 	}
 }
 
-// A snapshot from before the curve was checked can name one its length does not
-// give. The restored key reports the curve it signs with.
-func TestRestoreCorrectsAMismatchedCurve(t *testing.T) {
-	src := newTestMock()
-	k := newKeyOf(t, src, p256Shape)
-
-	stored, _ := src.keys.Get(k.ID)
-	stored.Shape.CurveID = CurveP384
-
-	data, err := src.Snapshot(t.Context(), false)
-	require.NoError(t, err)
-
-	dst := newTestMock()
-	require.NoError(t, dst.Restore(t.Context(), data))
-
-	got, err := dst.GetKey(k.ID)
-	require.NoError(t, err)
-	assert.Equal(t, p256Shape, got.Shape)
-	assert.Equal(t, k.Etag, got.Etag)
-}
-
 func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	src := newTestMock()
 	aesKey, ecKey, rsaKey := newKeyOf(t, src, aesShape), newKeyOf(t, src, p256Shape), newKeyOf(t, src, rsaShape)
@@ -547,71 +526,6 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	ok, err := dst.Verify(in, signed.Signature)
 	require.NoError(t, err)
 	assert.True(t, ok)
-}
-
-// withoutMaterial rewrites a snapshot as one taken before key versions held
-// material.
-func withoutMaterial(t *testing.T, data json.RawMessage) json.RawMessage {
-	t.Helper()
-
-	var doc any
-	require.NoError(t, json.Unmarshal(data, &doc))
-	dropFields(doc, "Material")
-
-	out, err := json.Marshal(doc)
-	require.NoError(t, err)
-	require.NotContains(t, string(out), `"Material"`)
-
-	return out
-}
-
-// TestOlderSnapshotGainsStableMaterial restores keys with no material and uses
-// them from several goroutines at once: all must see one key, which a further
-// snapshot keeps.
-func TestOlderSnapshotGainsStableMaterial(t *testing.T) {
-	src := newTestMock()
-	keys := []*KeyInfo{newKeyOf(t, src, aesShape), newKeyOf(t, src, rsaShape)}
-
-	data, err := src.Snapshot(t.Context(), false)
-	require.NoError(t, err)
-
-	mid := newTestMock()
-	require.NoError(t, mid.Restore(t.Context(), withoutMaterial(t, data)))
-
-	const callers = 4
-
-	for _, k := range keys {
-		sealed := make([][]byte, callers)
-		algorithm := map[string]string{
-			AlgorithmAES: EncryptAES256GCM, AlgorithmRSA: EncryptRSAOAEPSHA256,
-		}[k.Shape.Algorithm]
-
-		var wg sync.WaitGroup
-
-		for i := range callers {
-			wg.Go(func() {
-				enc, err := mid.Encrypt(&EncryptInput{KeyID: k.ID, Algorithm: algorithm, Plaintext: []byte("x")})
-				if assert.NoError(t, err) {
-					sealed[i] = enc.Ciphertext
-				}
-			})
-		}
-
-		wg.Wait()
-
-		data, err = mid.Snapshot(t.Context(), false)
-		require.NoError(t, err)
-
-		dst := newTestMock()
-		require.NoError(t, dst.Restore(t.Context(), data))
-
-		for _, m := range []*Mock{mid, dst} {
-			for _, ct := range sealed {
-				_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Algorithm: algorithm, Ciphertext: ct})
-				require.NoError(t, err)
-			}
-		}
-	}
 }
 
 // TestConcurrentCryptoAndRotation encrypts and decrypts while the key rotates,

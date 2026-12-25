@@ -2,7 +2,6 @@ package loadbalancer
 
 import (
 	"context"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -45,25 +44,4 @@ func describeScoped[T any](ctx context.Context, m *Mock, store *memstore.Store[T
 	return filterToSlice(store, func(arn string, _ T) bool {
 		return m.inProject(ctx, projectctx.FromPath(arn))
 	})
-}
-
-// adoptLegacyResources moves opaque resources restored from a snapshot taken
-// before project scoping (keys with no project part) into the default project.
-// Forwarding rule, backend service and URL map ARNs already carry the default
-// project, so they need no change.
-func (m *Mock) adoptLegacyResources() {
-	n := 0
-
-	for key, res := range m.gcpResources.All() {
-		if strings.Count(key, keySep) != 2 { //nolint:mnd // collection, scope, name
-			continue
-		}
-
-		m.gcpResources.Delete(key)
-		m.gcpResources.Set(gcpResourceKey(m.opts.ProjectID, res.Collection, res.Scope, res.Name), res)
-
-		n++
-	}
-
-	projectctx.WarnAdopted("loadbalancer", n, m.opts.ProjectID)
 }

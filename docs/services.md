@@ -1944,7 +1944,7 @@ models no tag namespaces — use `freeformTags`. `autoKeyRotationDetails`,
 
 Every key version holds real key material, generated at create and rotate. It is
 saved in snapshots, so treat a snapshot of a vault as secret, and it never
-appears in a response. Keys from an older snapshot get theirs on first use.
+appears in a response.
 
 - `encrypt` and `decrypt` use AES-GCM (`AES_256_GCM`) with an AES key and
   RSA-OAEP (`RSA_OAEP_SHA_256` by default, or `RSA_OAEP_SHA_1`) with an RSA key.

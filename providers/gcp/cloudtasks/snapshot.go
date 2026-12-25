@@ -15,8 +15,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // queues and tasks stores hold fully-exported value types keyed by resource
 // name (including any stored IAM policy), so they round-trip through the
 // generic memstore helper unchanged; the deleted-name tombstones are plain
-// maps. The mutex and wired options are intentionally not serialized. Tasks and
-// tombstones are omitempty so older snapshots restore unchanged.
+// maps. The mutex and wired options are intentionally not serialized.
 type cloudtasksSnapshot struct {
 	Queues     json.RawMessage      `json:"queues,omitempty"`
 	Tasks      json.RawMessage      `json:"tasks,omitempty"`

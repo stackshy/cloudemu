@@ -101,9 +101,9 @@ provider "google" {
 GCP resources are scoped to the project in the request path, so two provider
 aliases with different `project` values keep same-named resources apart.
 Pub/Sub, Secret Manager and IAM custom roles are scoped this way today.
-Resources created through the Go API, `--init-dir` seeds, and project-less
-state restored from an older snapshot belong to `--project-id` (default
-`cloudemu-local`). Set `--project-id` to the project your provider or SDK uses.
+Resources created through the Go API and `--init-dir` seeds belong to
+`--project-id` (default `cloudemu-local`). Set `--project-id` to the project
+your provider or SDK uses.
 
 ### Shared REST paths and the API alias
 

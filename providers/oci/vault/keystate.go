@@ -1,8 +1,6 @@
 package vault
 
 import (
-	"cmp"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 )
@@ -95,10 +93,9 @@ func (m *Mock) markKeyPendingLocked(k *keyData, when string, withVault bool) {
 	k.Etag = newEtag()
 }
 
-// restoreKey returns a key from PENDING_DELETION to its earlier state. A
-// snapshot taken before that state was recorded only ever held ENABLED keys.
+// restoreKey returns a key from PENDING_DELETION to its earlier state.
 func restoreKey(k *keyData) {
-	k.LifecycleState = cmp.Or(k.StateBeforeDeletion, StateEnabled)
+	k.LifecycleState = k.StateBeforeDeletion
 	k.StateBeforeDeletion = ""
 	k.TimeOfDeletion = ""
 	k.PendingWithVault = false

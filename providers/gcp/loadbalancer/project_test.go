@@ -2,7 +2,6 @@ package loadbalancer
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -85,37 +84,5 @@ func TestOpaqueResourcesPerProject(t *testing.T) {
 
 	if items, _ := m.ListGCPResources(ctxB, "healthChecks", "global"); len(items) != 0 {
 		t.Errorf("p-b list = %d items, want 0", len(items))
-	}
-}
-
-// TestRestoreAdoptsLegacyResources loads a snapshot whose opaque resources were
-// keyed before project scoping and checks they land in the default project.
-func TestRestoreAdoptsLegacyResources(t *testing.T) {
-	legacy := map[string]driver.GCPResource{
-		"healthChecks\x00global\x00hc": {Collection: "healthChecks", Scope: "global", Name: "hc", ID: "1"},
-	}
-
-	raw, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	snap, err := json.Marshal(lbSnapshot{GCPResources: raw})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	m := newTestMock()
-	if err := m.Restore(context.Background(), snap); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	got, err := m.GetGCPResource(context.Background(), "healthChecks", "global", "hc")
-	if err != nil || got.ID != "1" {
-		t.Fatalf("legacy hc in default project = %+v, %v", got, err)
-	}
-
-	if _, err := m.GetGCPResource(projectctx.WithProject(context.Background(), "other"), "healthChecks", "global", "hc"); err == nil {
-		t.Error("legacy hc visible in another project")
 	}
 }

@@ -60,8 +60,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	defer m.mu.Unlock()
 
 	for name, cs := range snap.Caches {
-		migrateLegacy(&cs.Info)
-
 		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem]()}
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {

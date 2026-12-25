@@ -804,13 +804,7 @@ func buildSAEmail(accountID, project string) string {
 // saFromUser reconstructs the wire-shape ServiceAccount from a driver User.
 // DisplayName + Description come back via the tags we stashed at create.
 func saFromUser(u *iamdriver.UserInfo) serviceAccount {
-	out := serviceAccount{Etag: saEtag(u.Name, saRev(u))}
-
-	// An account restored from an older snapshot has a non-numeric ID; its
-	// uniqueId is then derived from the email.
-	if len(u.ID) == saUniqueIDDigits {
-		out.UniqueID = u.ID
-	}
+	out := serviceAccount{Etag: saEtag(u.Name, saRev(u)), UniqueID: u.ID}
 
 	if u.Tags != nil {
 		out.DisplayName = u.Tags[tagDisplayName]

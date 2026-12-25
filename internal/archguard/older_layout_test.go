@@ -10,13 +10,9 @@ import (
 
 // TestGuardNoReadersOfOlderLayouts keeps one snapshot reader, for the layout
 // this build writes: no production comment or string says it reads state from
-// an older build. Each phrase hit is keyed by file and declaration; the lines
-// of testdata/older_layout.txt are the readers left to delete (debt) and the
-// sites that only name the phrase for another reason (allow, with it).
+// an older build. A comment that uses a phrase for another reason is reworded.
 func TestGuardNoReadersOfOlderLayouts(t *testing.T) {
 	s := repo(t)
-
-	var sites []site
 
 	for _, rel := range prodFiles(s.files, []string{""}, testSupport()...) {
 		b, err := s.read(rel)
@@ -33,10 +29,11 @@ func TestGuardNoReadersOfOlderLayouts(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		sites = append(sites, olderLayoutSites(s.fset, rel, f)...)
+		for _, st := range olderLayoutSites(s.fset, rel, f) {
+			t.Errorf("%s: %s speaks of an older layout: a build reads only the format it writes, so delete the reader "+
+				"(and bump persist.FormatVersion when the layout changes)", st.pos, st.key)
+		}
 	}
-
-	checkRatchet(t, "older_layout", sites)
 }
 
 func TestNoReadersOfOlderLayoutsFixtures(t *testing.T) {

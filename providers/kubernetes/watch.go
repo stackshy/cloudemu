@@ -69,7 +69,7 @@ func watchContext(r *http.Request) (context.Context, context.CancelFunc) {
 }
 
 // watchExpiredLocked returns the 410 Expired Status for a resuming watch whose
-// resourceVersion predates the watch history (watchFloor), as kube-apiserver
+// resourceVersion is below the watch history (watchFloor), as kube-apiserver
 // does for an RV older than its watch cache. Nil when the watch can proceed,
 // including for a non-numeric RV. Callers hold s.mu.
 func (s *ClusterState) watchExpiredLocked(r *http.Request, resume bool) *metav1.Status {

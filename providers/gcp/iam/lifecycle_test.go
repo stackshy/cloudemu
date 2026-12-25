@@ -193,26 +193,3 @@ func TestSnapshotKeepsTombstonesAndDisabled(t *testing.T) {
 		t.Fatal("generation counter lost across restore")
 	}
 }
-
-func TestRestoreNormalisesLegacyUserIDs(t *testing.T) {
-	ctx := context.Background()
-	m, _ := newLifecycleMock()
-	legacy := `{"users":{"` + lifeEmail + `":{"Name":"` + lifeEmail + `","ID":"sa-0000001","Path":"p"}}}`
-
-	if err := m.Restore(ctx, []byte(legacy)); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
-
-	id := uniqueID(lifeEmail, 0)
-	if email, ok := m.UserByUniqueID(id); !ok || email != lifeEmail {
-		t.Fatalf("lookup by uniqueId: %q, %v", email, ok)
-	}
-
-	if err := m.DeleteUser(ctx, lifeEmail); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-
-	if u, err := m.UndeleteUser(ctx, id); err != nil || u.ID != id {
-		t.Fatalf("undelete by uniqueId: %+v, %v", u, err)
-	}
-}

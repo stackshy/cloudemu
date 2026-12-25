@@ -22,8 +22,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // the next portable CreateSecret and orphan every secret it had restored.
 //
 // A key version's material travels with it, so ciphertexts and signatures made
-// before a restart still decrypt and verify. A version from a snapshot older
-// than that field gets its material on first use.
+// before a restart still decrypt and verify.
 //
 // Every Vault value type has fully exported fields, so all four stores
 // round-trip through the generic memstore helper; the mutex and *config.Options
@@ -84,8 +83,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	m.fillEtagsLocked()
-	m.fixCurvesLocked()
 	m.keySettle = settle.NewSet()
 
 	m.defaultVaultID = snap.DefaultVaultID

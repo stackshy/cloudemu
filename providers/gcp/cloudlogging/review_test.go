@@ -91,18 +91,3 @@ func TestSinkUpdateLeavesStoredDestination(t *testing.T) {
 	_, err = m.UpdateSink(ctx, "projects/p", "old", &driver.SinkUpdate{SetDestination: true, Destination: "still-bad"})
 	assert.Equal(t, errors.InvalidArgument, errors.GetCode(err))
 }
-
-func TestRestoreDefaultsOldMetricDescriptor(t *testing.T) {
-	m, ctx := newTestMock(), context.Background()
-	m.metrics.Set("k", &driver.LogBasedMetric{Name: "old"})
-
-	data, err := m.Snapshot(ctx, true)
-	require.NoError(t, err)
-
-	restored := newTestMock()
-	require.NoError(t, restored.Restore(ctx, data))
-
-	got, ok := restored.metrics.Get("k")
-	require.True(t, ok)
-	assert.Equal(t, []string{"DELTA", "INT64", "1"}, []string{got.MetricKind, got.ValueType, got.Unit})
-}

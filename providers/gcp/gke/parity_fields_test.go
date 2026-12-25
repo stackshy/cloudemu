@@ -358,46 +358,6 @@ func assertDeep(t *testing.T, want, got any) {
 	}
 }
 
-func TestRestoreOldFormatSnapshotMigrates(t *testing.T) {
-	ctx := context.Background()
-	old := `{"clusters":{"us-central1/old":{"Name":"old","ID":"11111111-2222-3333-4444-555555555555",` +
-		`"Location":"us-central1","NetworkPolicy":true,"MaintenanceWindow":"03:00","MasterVersion":"1.30.0-gke.0",` +
-		`"Status":"RUNNING"},"us-central1/plain":{"Name":"plain","Location":"us-central1","Status":"RUNNING"}},` +
-		`"nodePools":{"us-central1/old/default-pool":{"Name":"default-pool","ClusterName":"old","Location":"us-central1",` +
-		`"NodeCount":1,"Version":"1.30.0-gke.0","Status":"RUNNING"}}}`
-
-	m := newTestMock()
-	requireNoError(t, m.Restore(ctx, json.RawMessage(old)))
-
-	c, err := m.GetCluster(ctx, "us-central1", "old")
-	requireNoError(t, err)
-
-	if c.Etag == "" || c.Revision == 0 {
-		t.Fatalf("etag/revision not backfilled: %q/%d", c.Etag, c.Revision)
-	}
-
-	assertDeep(t, `{"enabled":true}`, normalizeJSON(t, c.Extra["networkPolicy"]))
-	assertDeep(t, `{"resourceVersion":"e3b0c442","window":{"dailyMaintenanceWindow":{"startTime":"03:00"}}}`,
-		normalizeJSON(t, c.Extra["maintenancePolicy"]))
-
-	plain, err := m.GetCluster(ctx, "us-central1", "plain")
-	requireNoError(t, err)
-
-	if plain.Etag == "" || plain.Extra["networkPolicy"] != nil || plain.Extra["maintenancePolicy"] != nil {
-		t.Fatalf("plain cluster = %+v", plain)
-	}
-
-	// The restored cluster keeps working: a mutation moves the etag.
-	before := c.Etag
-	_, err = m.SetClusterLogging(ctx, "us-central1", "old", "none")
-	requireNoError(t, err)
-
-	after, _ := m.GetCluster(ctx, "us-central1", "old")
-	if after.Etag == before {
-		t.Fatal("etag did not change after update of a restored cluster")
-	}
-}
-
 func TestMasterDowngradeRejectedAndDashNeverLowers(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()

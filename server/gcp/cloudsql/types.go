@@ -366,8 +366,8 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 	}
 }
 
-// currentSettingsVersion reports settings.settingsVersion, treating state that
-// predates the field (zero) as the initial version.
+// currentSettingsVersion reports settings.settingsVersion, treating zero (an
+// instance restored from a backup run starts there) as the initial version.
 func currentSettingsVersion(inst *rdsdriver.Instance) int64 {
 	return max(inst.GCPSettingsVersion, 1)
 }

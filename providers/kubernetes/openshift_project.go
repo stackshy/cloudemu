@@ -212,8 +212,7 @@ func (s *ClusterState) removeProjectLocked(name string) {
 }
 
 // backfillProjectsLocked creates the missing Project of every namespace. It runs
-// at bootstrap (for the system namespaces) and after a restore, so a snapshot
-// saved before projects were kept in step with namespaces still lists them.
+// at bootstrap, for the system namespaces.
 func (s *ClusterState) backfillProjectsLocked() {
 	for name := range s.namespaces {
 		s.syncProjectLocked(name)

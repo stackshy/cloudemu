@@ -101,8 +101,8 @@ func operationResourceName(project, location, operationID string) string {
 }
 
 // resolveLocation returns the instance's stored region (the create-time location
-// tag), falling back to the request-path location for instances created before
-// the tag existed (or restored snapshots that predate it).
+// tag), falling back to the request-path location for an instance created
+// through the Go API, which has no tag.
 func resolveLocation(fallback string, tags map[string]string) string {
 	if v := tags[locationTag]; v != "" {
 		return v
@@ -115,8 +115,8 @@ func resolveLocation(fallback string, tags map[string]string) string {
 // location-qualified name actually lives in that project and location. Real
 // Memorystore names are unique per (project, location); the shared cache store is
 // keyed on the bare instance id, so a Get/Patch/Delete for the right id but the
-// wrong location or project must not resolve. A missing tag/scope (legacy or
-// snapshot-restored) is treated as in-scope so old state stays reachable.
+// wrong location or project must not resolve. An instance created through the
+// Go API has no tag or scope and is treated as in-scope.
 func instanceInScope(info *cachedriver.CacheInfo, project, location string) bool {
 	if loc := info.Tags[locationTag]; loc != "" && loc != location {
 		return false
@@ -176,7 +176,7 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 
 	// The instance's true location is authoritative for the resource name and zone
 	// (the request path may be a wildcard, or a scoping check that has already
-	// passed). Legacy instances without the tag fall back to the request location.
+	// passed). An instance without the tag falls back to the request location.
 	location = resolveLocation(location, info.Tags)
 	zone := zoneForLocation(location, info.Tags[locationIDTag])
 	standby := alternativeZone(location, zone, tier, info.Tags)

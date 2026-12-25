@@ -3,7 +3,6 @@ package loadbalancer
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -375,17 +374,6 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 		}
 
 		out[k] = v
-	}
-
-	// Records restored from an older snapshot may still hold a certificate key.
-	if res.Collection == resourceSslCertificates {
-		delete(out, "privateKey")
-
-		if self, ok := out["selfManaged"].(map[string]any); ok {
-			self = maps.Clone(self)
-			delete(self, "privateKey")
-			out["selfManaged"] = self
-		}
 	}
 
 	out["kind"] = resourceKind[res.Collection]
