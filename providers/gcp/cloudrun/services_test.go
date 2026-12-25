@@ -165,3 +165,51 @@ func TestListExecutionsFiltersByJob(t *testing.T) {
 		t.Fatalf("ListExecutions missing job err = %v, want NotFound", err)
 	}
 }
+
+func TestDefaultMaxInstanceCount(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cfg := svcCfg()
+	cfg.Scaling = nil
+
+	svc, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if svc.Scaling == nil || svc.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("service scaling = %+v, want maxInstanceCount=100", svc.Scaling)
+	}
+
+	got, err := m.GetService(ctx, "web")
+	requireNoError(t, err)
+
+	if got.Scaling == nil || got.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("get service scaling = %+v, want maxInstanceCount=100", got.Scaling)
+	}
+
+	rev, err := m.GetRevision(ctx, got.LatestReadyRevision)
+	requireNoError(t, err)
+
+	if rev.Scaling == nil || rev.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("revision scaling = %+v, want maxInstanceCount=100", rev.Scaling)
+	}
+
+	// Explicit maxInstanceCount is preserved; minInstanceCount alone gets default 100.
+	minOnly := svcCfg()
+	minOnly.Name = "min-only"
+	minOnly.Scaling = &driver.ServiceScaling{MinInstanceCount: 2}
+
+	s2, err := m.CreateService(ctx, minOnly)
+	requireNoError(t, err)
+
+	if s2.Scaling == nil || s2.Scaling.MinInstanceCount != 2 || s2.Scaling.MaxInstanceCount != 100 {
+		t.Fatalf("min-only scaling = %+v, want min=2 max=100", s2.Scaling)
+	}
+
+	// minInstanceCount above the default maxInstanceCount is rejected.
+	tooHigh := svcCfg()
+	tooHigh.Name = "too-high"
+	tooHigh.Scaling = &driver.ServiceScaling{MinInstanceCount: 150}
+	_, err = m.CreateService(ctx, tooHigh)
+	wantCode(t, err, cerrors.InvalidArgument, "maxInstanceCount")
+}

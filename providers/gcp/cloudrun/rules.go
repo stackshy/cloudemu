@@ -199,7 +199,12 @@ func validateScaling(svc *driver.Service) error {
 		return cerrors.New(cerrors.InvalidArgument, "template.scaling: instance counts must not be negative.")
 	}
 
-	if s.MaxInstanceCount > 0 && s.MinInstanceCount > s.MaxInstanceCount {
+	maxCount := s.MaxInstanceCount
+	if maxCount == 0 {
+		maxCount = defaultMaxInstanceCount
+	}
+
+	if s.MinInstanceCount > maxCount {
 		return cerrors.New(cerrors.InvalidArgument,
 			"template.scaling.minInstanceCount: must not be greater than maxInstanceCount.")
 	}

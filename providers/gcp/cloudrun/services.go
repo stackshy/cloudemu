@@ -247,13 +247,15 @@ const (
 	defaultConcurrency       = 80
 	lowCPUConcurrency        = 1
 	maxConcurrency           = 1000
+	defaultMaxInstanceCount  = 100
 	millisPerCPU             = 1000
 	defaultContainerCPUMilli = millisPerCPU
 )
 
 // finalizeTemplate validates the revision template and fills in the defaults
-// Cloud Run applies: a 300s request timeout and, when maxInstanceRequestConcurrency
-// is unset, 80 for a container with at least 1 vCPU and 1 otherwise.
+// Cloud Run applies: a 300s request timeout, a 100-instance scaling cap, and,
+// when maxInstanceRequestConcurrency is unset, 80 for a container with at least
+// 1 vCPU and 1 otherwise.
 func finalizeTemplate(svc *driver.Service) error {
 	if svc.MaxInstanceRequestConcurrency < 0 || svc.MaxInstanceRequestConcurrency > maxConcurrency {
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -271,6 +273,12 @@ func finalizeTemplate(svc *driver.Service) error {
 
 	if svc.Timeout == "" {
 		svc.Timeout = defaultTimeout
+	}
+
+	if svc.Scaling == nil {
+		svc.Scaling = &driver.ServiceScaling{MaxInstanceCount: defaultMaxInstanceCount}
+	} else if svc.Scaling.MaxInstanceCount == 0 {
+		svc.Scaling.MaxInstanceCount = defaultMaxInstanceCount
 	}
 
 	if svc.MaxInstanceRequestConcurrency == 0 {
