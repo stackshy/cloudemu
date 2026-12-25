@@ -1310,7 +1310,7 @@ func (m *Mock) CompleteMultipartUpload(
 	stored := data
 
 	if m.opts.StorageEngine != nil {
-		err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
+		err = storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
 			Bucket: bucket, Key: key, Data: data, ContentType: mp.contentType,
 		})
 		if err != nil {
