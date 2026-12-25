@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // TestListPartsConcurrentWithUploadPart exercises ListParts against concurrent
@@ -47,5 +49,56 @@ func TestListPartsConcurrentWithUploadPart(t *testing.T) {
 	}
 	if len(parts) != n {
 		t.Fatalf("final parts = %d, want %d", len(parts), n)
+	}
+}
+
+// TestBucketConfigConcurrentWithSnapshot rewrites every bucket configuration
+// value (tags, lifecycle, policy, CORS, encryption, notifications) while other
+// goroutines read them and export the state, as serve does under load. Under
+// -race it proves the configuration is written and read under configMu.
+func TestBucketConfigConcurrentWithSnapshot(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	const bucket = "race-config"
+	if err := m.CreateBucket(ctx, bucket); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	const n = 50
+
+	var wg sync.WaitGroup
+
+	for i := range n {
+		v := strconv.Itoa(i)
+
+		wg.Go(func() {
+			_ = m.PutBucketTagging(ctx, bucket, map[string]string{"n": v})
+			_ = m.PutLifecycleConfig(ctx, bucket, driver.LifecycleConfig{Rules: []driver.LifecycleRule{{ID: v}}})
+			_ = m.PutBucketPolicy(ctx, bucket, driver.BucketPolicy{Version: v})
+			_ = m.PutCORSConfig(ctx, bucket, driver.CORSConfig{})
+			_ = m.PutEncryptionConfig(ctx, bucket, driver.EncryptionConfig{Algorithm: v})
+			_ = m.PutBucketNotification(ctx, bucket, []BucketNotification{{ID: v}})
+		})
+		wg.Go(func() {
+			_, _ = m.GetBucketTagging(ctx, bucket)
+			_, _ = m.GetLifecycleConfig(ctx, bucket)
+			_, _ = m.EvaluateLifecycle(ctx, bucket)
+			_, _ = m.GetBucketPolicy(ctx, bucket)
+			_, _ = m.GetCORSConfig(ctx, bucket)
+			_, _ = m.GetEncryptionConfig(ctx, bucket)
+			_, _ = m.GetBucketNotification(ctx, bucket)
+
+			if _, err := m.Snapshot(ctx, false); err != nil {
+				t.Errorf("Snapshot: %v", err)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	tags, err := m.GetBucketTagging(ctx, bucket)
+	if err != nil || len(tags) != 1 {
+		t.Fatalf("GetBucketTagging = %v, %v; want one tag", tags, err)
 	}
 }
