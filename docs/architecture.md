@@ -207,6 +207,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 
 | Guard | Rule | File | Added by |
 |---|---|---|---|
+| `TestGuardBucketSubresourcesNeverHitBucketCRUD` | no S3 bucket-level operation other than CreateBucket, DeleteBucket, ListObjects and ListObjectsV2 deletes an empty bucket, creates a missing one or answers a `ListBucketResult`. It reflects over every `*s3.Client` method named `DeleteBucket*`, `PutBucket*` or `GetBucket*`, or whose input names a bucket and no key, and sends each with a zero input and the bucket name, so a new SDK operation is covered without editing the test | `server/aws/s3/subresource_sdk_test.go` | WS4-27 |
 | `TestGuardCLIEnvHasNoRealCloudSettings` | `servetest.CLIEnv` builds a real CLI's environment from scratch: no `AWS_*`, `AZURE_*`, `ARM_*`, `GOOGLE_*`, `OCI_*` or `CLOUDSDK_*` value from the parent, and always a private `CLOUDSDK_CONFIG` | `internal/servetest/servetest_test.go` | W0-03 |
 | `TestGuardClock` | no `time.Now` (also as a function value), `time.Since`, `time.Until` or `config.RealClock{}` in `server/**` (except `serverkit`, `serveflags`, `admin`), `providers/**`, `services/**`, `features/**` and `internal/**` (except test support); in `config` only the default `RealClock{}` of `NewOptions`; in `server/**` no `config.NewOptions` outside a func named `assemble`. Ratchet `testdata/clock.txt`, keyed `path:Func` | `internal/archguard/clock_test.go` | W0-06 |
 | `TestGuardDockerfileDataDir` | the runtime stage of the root `Dockerfile` creates `/data` owned by the user the image runs as (the last `USER`, or 65532 for a `distroless/*:nonroot` base with no `USER`) through `COPY --chown` or `install -d -o`, and the file has no `VOLUME` instruction | `internal/archguard/dockerfile_test.go` | W0-05 |
@@ -251,7 +252,7 @@ Guards that later commits add. This list is not parsed. Each guard moves to the 
 - WS1: `TestGuardSnapshotImports`, `TestGuardNoDetachedScope`, `TestGuardRestoreHasNoSideEffects`, `TestGuardNoEngineTypeAssertion`, `TestGuardNoIPAllocInHandlers`, `TestGuardFormatBump`, `TestGuardNoReadersOfOlderLayouts`, `TestGuardGlobalTagsMatchGlobalServices`, `TestGuardRestoreAllOrNothing`, `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.
 - WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
 - WS3: `TestGuardNoImportOfServer`, `TestGuardCodecCoversEveryCode`, `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardDriversFromSetsClock`, `TestGuardRoutesDeclared`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.
-- WS4: `TestGuardEveryDriverCallIsIntercepted`, `TestGuardWiringUsesRawMocks`, `TestGuardServerWiringPassesAPI`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInjectReachesEveryListener`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardStoredTypesClone`, `TestGuardStoredTypesHoldNoLock`, `TestGuardContainerFieldsUnderLock`, `TestGuardBucketSubresourcesNeverHitBucketCRUD`, `TestGuardMetricsThroughStore`, `TestGuardKeyedPages`.
+- WS4: `TestGuardEveryDriverCallIsIntercepted`, `TestGuardWiringUsesRawMocks`, `TestGuardServerWiringPassesAPI`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInjectReachesEveryListener`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardStoredTypesClone`, `TestGuardStoredTypesHoldNoLock`, `TestGuardContainerFieldsUnderLock`, `TestGuardMetricsThroughStore`, `TestGuardKeyedPages`.
 
 Planned baseline: WS3-00e, the per-package error goldens (`TestErrorsGolden` in `server/<cloud>/<svc>/errors_test.go`), lands first in PR 2, before any commit that changes an error writer or a codec (owner decision 19).
 
@@ -267,6 +268,13 @@ One line per rule, with the guards that enforce it.
 - Providers speak no HTTP: no `net/http`, no HTTP status in errors, outbound calls only through `internal/outbound`: `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`.
 - Clean break: no aliases for old snapshot keys, no deprecated adapters, no shims. Driver interfaces only grow unless an owner decision allows a break: `TestGuardDriverMethodsOnlyGrow`, `TestGuardSnapshotKeys`.
 - Folders follow [STRUCTURE.md](STRUCTURE.md), including the fixed list of top-level folders: `TestGuardStructure`.
+- A request a handler does not serve gets that cloud's not-implemented answer; it never falls through to another operation. S3 runs bucket CRUD only for the query keys CreateBucket, DeleteBucket and ListObjects take, and any other bucket sub-resource answers 501 `NotImplemented`: `TestGuardBucketSubresourcesNeverHitBucketCRUD`.
+
+## Breaking changes
+
+Behaviour this PR changes on purpose, for the release notes. The commit that makes a change adds its line.
+
+- Wire: an S3 bucket request with a sub-resource serve does not implement (for example `?metrics`, `?analytics`, `?inventory`, `?intelligent-tiering`, `?metadataTable`, `?abac`) answers 501 `NotImplemented` instead of running DeleteBucket, CreateBucket or ListObjects (WS4-27).
 
 ## Testing like a real user
 

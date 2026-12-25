@@ -59,19 +59,10 @@ func TestServeRouter(t *testing.T) {
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
 			Run:  k8sOpenAPIV3Group,
 		},
-		{Name: "aws/s3/unknown-subresource", Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: `bucket gone`}, Run: awsS3UnknownSubresource},
-		{
-			Name: "aws/s3/unknown-subresource-delete", Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: `bucket gone`},
-			Run: awsS3UnknownSubresourceDelete,
-		},
-		{
-			Name: "aws/s3/unknown-subresource-create", Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: `bucket created`},
-			Run: awsS3UnknownSubresourceCreate,
-		},
-		{
-			Name: "aws/s3/unknown-subresource-get", Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: `ListBucketResult`},
-			Run: awsS3UnknownSubresourceGet,
-		},
+		{Name: "aws/s3/unknown-subresource", Run: awsS3UnknownSubresource},
+		{Name: "aws/s3/unknown-subresource-delete", Run: awsS3UnknownSubresourceDelete},
+		{Name: "aws/s3/unknown-subresource-create", Run: awsS3UnknownSubresourceCreate},
+		{Name: "aws/s3/unknown-subresource-get", Run: awsS3UnknownSubresourceGet},
 		{Name: "aws/s3/list-parameters", Run: awsS3ListParameters},
 	})
 }

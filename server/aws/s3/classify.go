@@ -14,9 +14,11 @@ import (
 type opID string
 
 // The S3 operations this handler serves. opNotAllowed is every request it
-// answers with 405 MethodNotAllowed.
+// answers with 405 MethodNotAllowed, opNotImplemented every bucket
+// sub-resource it does not serve.
 const (
-	opNotAllowed opID = "MethodNotAllowed"
+	opNotAllowed     opID = "MethodNotAllowed"
+	opNotImplemented opID = "NotImplemented"
 
 	opListBuckets          opID = "ListBuckets"
 	opCreateBucket         opID = "CreateBucket"
@@ -79,6 +81,8 @@ type opArgs struct {
 const (
 	msgNotAllowed        = "method not allowed"
 	msgUploadsNotAllowed = "method not allowed on ?uploads"
+	// msgNotImplemented is the message S3 sends with 501 NotImplemented.
+	msgNotImplemented = "A header you provided implies functionality that is not implemented"
 )
 
 // byMethod maps a request method to an operation.
@@ -116,6 +120,18 @@ var (
 	multipartMethods = byMethod{
 		http.MethodPut: opUploadPart, http.MethodPost: opCompleteMultipart,
 		http.MethodDelete: opAbortMultipartUpload, http.MethodGet: opListParts,
+	}
+
+	// bucketCRUDQueryKeys are the query keys CreateBucket, DeleteBucket and
+	// ListObjects (V1 and V2) take: the list request parameters of the S3 API
+	// reference, the x-id the SDKs add, and the query authentication keys of a
+	// presigned URL (SigV4 and SigV2).
+	bucketCRUDQueryKeys = map[string]bool{
+		"list-type": true, "prefix": true, "delimiter": true, "max-keys": true, "continuation-token": true,
+		"start-after": true, "encoding-type": true, "fetch-owner": true, "marker": true, "x-id": true,
+		"X-Amz-Algorithm": true, "X-Amz-Credential": true, "X-Amz-Date": true, "X-Amz-Expires": true,
+		"X-Amz-SignedHeaders": true, "X-Amz-Signature": true, "X-Amz-Security-Token": true,
+		"AWSAccessKeyId": true, "Signature": true, "Expires": true,
 	}
 )
 
@@ -211,7 +227,24 @@ func classifyBucket(r *http.Request, a *opArgs) opID {
 		}
 	}
 
-	return bucketMethods.pick(r.Method)
+	return bucketCRUD(r.Method, q)
+}
+
+// bucketCRUD names CreateBucket, DeleteBucket, ListObjects or HeadBucket. A
+// GET, PUT or DELETE with a query key bucket CRUD does not take names a
+// sub-resource this handler does not serve: it answers 501, as S3 does for a
+// feature it does not support, and never creates, deletes or lists the bucket.
+func bucketCRUD(method string, q url.Values) opID {
+	switch method {
+	case http.MethodGet, http.MethodPut, http.MethodDelete:
+		for k := range q {
+			if !bucketCRUDQueryKeys[k] {
+				return opNotImplemented
+			}
+		}
+	}
+
+	return bucketMethods.pick(method)
 }
 
 // bucketSubresourceOp names the operations of the bucket sub-resources that
@@ -321,6 +354,9 @@ type opHandler func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArg
 var dispatchTable = map[opID]opHandler{
 	opNotAllowed: func(_ *Handler, w http.ResponseWriter, _ *http.Request, a *opArgs) {
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", a.notAllowed)
+	},
+	opNotImplemented: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) {
+		writeError(w, http.StatusNotImplemented, "NotImplemented", msgNotImplemented)
 	},
 	opListBuckets: func(h *Handler, w http.ResponseWriter, r *http.Request, _ *opArgs) { h.listBuckets(w, r) },
 
