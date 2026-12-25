@@ -9,6 +9,8 @@ cloudemu start
 
 `start` runs the emulator in the background and returns when it is ready. `cloudemu stop` ends it.
 
+On Windows, run `cloudemu serve` in a second terminal instead and stop it with Ctrl-C. The commands that manage the background process (`start`, `stop`, `status`, `logs`, `snapshot`) need Linux or macOS.
+
 ## With boto3
 
 ```python
@@ -25,13 +27,15 @@ s3.create_bucket(Bucket="photos")
 print([b["Name"] for b in s3.list_buckets()["Buckets"]])
 ```
 
-To leave your code as it is, set the endpoint in the shell instead. This also works for the AWS CLI:
+To leave your code as it is, set the endpoint in the shell instead. This also works for the AWS CLI, in bash and zsh:
 
 ```sh
 eval "$(cloudemu env)"
 ```
 
 ## With pytest
+
+This fixture is for Linux and macOS:
 
 ```python
 # conftest.py

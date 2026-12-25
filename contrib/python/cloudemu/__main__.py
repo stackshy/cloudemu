@@ -1,4 +1,5 @@
 import os
+import signal
 import subprocess
 import sys
 
@@ -10,10 +11,10 @@ def main():
     if os.name != "nt":
         # Replaces this process, so signals and the exit code are cloudemu's own.
         os.execv(args[0], args)
-    try:
-        sys.exit(subprocess.call(args))
-    except KeyboardInterrupt:
-        sys.exit(130)
+    # Ctrl-C reaches cloudemu as well. Leave it to stop by itself, because
+    # Python would kill it before it has saved its state.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    sys.exit(subprocess.call(args))
 
 
 if __name__ == "__main__":
