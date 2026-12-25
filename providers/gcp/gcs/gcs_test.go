@@ -458,7 +458,7 @@ func TestAbortMultipartUpload(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := m.AbortMultipartUpload(ctx, tt.bucket, "", tt.uploadID)
+			err := m.AbortMultipartUpload(ctx, tt.bucket, "abort-me.bin", tt.uploadID)
 			switch {
 			case tt.wantErr:
 				require.Error(t, err)
@@ -1056,4 +1056,41 @@ func TestInvalidObjectNames(t *testing.T) {
 	list, err := m.ListObjects(ctx, "names", driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, list.Objects, 1)
+}
+
+// TestMultipartUploadKeyBinding checks that an upload can be used only with the
+// object name it was started for.
+func TestMultipartUploadKeyBinding(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "bind"))
+
+	up, err := m.CreateMultipartUpload(ctx, "bind", "valid.txt", "")
+	require.NoError(t, err)
+
+	part, err := m.UploadPart(ctx, "bind", "valid.txt", up.UploadID, 1, []byte("data"))
+	require.NoError(t, err)
+
+	parts := []driver.UploadPart{*part}
+
+	for _, name := range []string{"", ".", "..", "a\nb", "other.txt"} {
+		requireCode(t, m.CompleteMultipartUpload(ctx, "bind", name, up.UploadID, parts), cerrors.NotFound)
+		requireCode(t, m.AbortMultipartUpload(ctx, "bind", name, up.UploadID), cerrors.NotFound)
+
+		_, err = m.UploadPart(ctx, "bind", name, up.UploadID, 1, []byte("changed"))
+		requireCode(t, err, cerrors.NotFound)
+
+		_, err = m.ListParts(ctx, "bind", name, up.UploadID)
+		requireCode(t, err, cerrors.NotFound)
+	}
+
+	list, err := m.ListObjects(ctx, "bind", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Empty(t, list.Objects)
+
+	require.NoError(t, m.CompleteMultipartUpload(ctx, "bind", "valid.txt", up.UploadID, parts))
+
+	obj, err := m.GetObject(ctx, "bind", "valid.txt")
+	require.NoError(t, err)
+	require.Equal(t, []byte("data"), obj.Data)
 }

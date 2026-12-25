@@ -1198,17 +1198,29 @@ func (m *Mock) CreateMultipartUpload(
 	}, nil
 }
 
+// uploadFor returns the in-progress upload uploadID of key. An upload ID is
+// bound to the object name it was created for, so it cannot be used to write an
+// object under another name, or one whose name was never checked.
+func uploadFor(bkt *bucketMeta, key, uploadID string) (*gcsMultipartUpload, error) {
+	mp, ok := bkt.multiparts.Get(uploadID)
+	if !ok || mp.key != key {
+		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	}
+
+	return mp, nil
+}
+
 func (m *Mock) UploadPart(
-	_ context.Context, bucket, _, uploadID string, partNumber int, data []byte,
+	_ context.Context, bucket, key, uploadID string, partNumber int, data []byte,
 ) (*driver.UploadPart, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return nil, err
 	}
 
 	dataCopy := make([]byte, len(data))
@@ -1227,15 +1239,15 @@ func (m *Mock) UploadPart(
 
 // ListParts returns the parts buffered so far for an in-progress upload,
 // ordered by part number.
-func (m *Mock) ListParts(_ context.Context, bucket, _, uploadID string) ([]driver.UploadPart, error) {
+func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]driver.UploadPart, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return nil, err
 	}
 
 	mp.mu.Lock()
@@ -1268,9 +1280,9 @@ func (m *Mock) CompleteMultipartUpload(
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return err
 	}
 
 	mp.mu.Lock()
@@ -1353,14 +1365,14 @@ func assembleGCSPartsInOrder(allParts map[int][]byte, parts []driver.UploadPart)
 	return data
 }
 
-func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, _, uploadID string) error {
+func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, key, uploadID string) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if !bkt.multiparts.Has(uploadID) {
-		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	if _, err := uploadFor(bkt, key, uploadID); err != nil {
+		return err
 	}
 
 	bkt.multiparts.Delete(uploadID)
