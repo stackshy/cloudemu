@@ -122,6 +122,24 @@ func checkNetworkFields(w http.ResponseWriter, req *networkRequest) bool {
 	return true
 }
 
+// checkFirewallNetworkUnchanged rejects a patch or update that tries to point
+// a firewall rule at a different network; network is immutable after insert.
+func checkFirewallNetworkUnchanged(w http.ResponseWriter, project, current, requested string) bool {
+	if requested == "" {
+		return true
+	}
+
+	if lastSegment(requested) == lastSegment(current) &&
+		refProject(requested, project) == refProject(current, project) {
+		return true
+	}
+
+	writeInvalidField(w, "resource.network", requested,
+		"The network of a firewall rule cannot be changed.")
+
+	return false
+}
+
 // checkFirewallRules requires exactly one of allowed and denied.
 func checkFirewallRules(w http.ResponseWriter, allowed, denied []firewallRule) bool {
 	if (len(allowed) == 0) == (len(denied) == 0) {

@@ -1315,9 +1315,7 @@ func replaceFirewallSpec(spec *firewallSpec, req *firewallRequest) {
 	applyFirewallDefaults(req)
 
 	*spec = specFromFirewallRequest(req)
-	if spec.Network == "" {
-		spec.Network = network
-	}
+	spec.Network = network
 
 	desc := derefStr(req.Description)
 	spec.Description = &desc
@@ -1347,6 +1345,10 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 		// the security group; seed the spec so a merge patch preserves it.
 		desc := f.Description
 		spec.Description = &desc
+	}
+
+	if !checkFirewallNetworkUnchanged(w, rp.Project, spec.Network, req.Network) {
+		return
 	}
 
 	apply(&spec, &req)
@@ -1386,10 +1388,6 @@ func mergeFirewallScalars(spec *firewallSpec, req *firewallRequest) {
 	if req.Description != nil {
 		desc := *req.Description
 		spec.Description = &desc
-	}
-
-	if req.Network != "" {
-		spec.Network = req.Network
 	}
 
 	if req.Direction != "" {

@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -134,4 +135,55 @@ func TestSDKFirewallPatchKeepsInsertDescription(t *testing.T) {
 	if got := getFw(t, ctx, client, "fw-keep"); got.GetDescription() != "kept" || got.GetPriority() != 10 {
 		t.Fatalf("got %+v", got)
 	}
+}
+
+func TestSDKFirewallNetworkImmutable(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := t.Context()
+	nets := newNetClient(t, ts.URL, ts.Client())
+	fws := newFwClient(t, ts.URL, ts.Client())
+	insertNet(t, ctx, nets, "one")
+	insertNet(t, ctx, nets, "two")
+
+	rule := &computepb.Firewall{
+		Name:    ptrStr("rule"),
+		Network: ptrStr("global/networks/one"),
+		Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp")}},
+	}
+	op, err := fws.Insert(ctx, &computepb.InsertFirewallRequest{Project: testProject, FirewallResource: rule})
+	waitFwOp(t, ctx, op, err)
+
+	original := getFw(t, ctx, fws, "rule").GetNetwork()
+	patch := &computepb.PatchFirewallRequest{Project: testProject, Firewall: "rule", FirewallResource: rule}
+	rule.Description = ptrStr("changed")
+
+	for _, ref := range []string{"projects/" + testProject + "/global/networks/two", "projects/other/global/networks/one"} {
+		rule.Network = ptrStr(ref)
+		_, err = fws.Patch(ctx, patch)
+		if err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), ref) {
+			t.Fatalf("patch network %q: %v, want 400 naming network", ref, err)
+		}
+	}
+
+	_, err = fws.Update(ctx, &computepb.UpdateFirewallRequest{Project: testProject, Firewall: "rule", FirewallResource: rule})
+	if err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("replace network: %v, want 400", err)
+	}
+
+	if got := getFw(t, ctx, fws, "rule"); got.GetNetwork() != original || got.GetDescription() != "" {
+		t.Fatalf("rejected write changed rule: %v", got)
+	}
+
+	rule.Network = ptrStr(original)
+	op, err = fws.Patch(ctx, patch)
+	waitFwOp(t, ctx, op, err)
+
+	if got := getFw(t, ctx, fws, "rule"); got.GetDescription() != "changed" || got.GetNetwork() != original {
+		t.Fatalf("patch with same network: %v", got)
+	}
+
+	st, body := rawCall(t, ts, "DELETE", "global/networks/one", "")
+	wantCode(t, "delete attached network", st, 400, body)
+	st, body = rawCall(t, ts, "DELETE", "global/networks/two", "")
+	wantCode(t, "delete unused network", st, 200, body)
 }
