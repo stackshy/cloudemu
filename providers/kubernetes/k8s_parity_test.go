@@ -7,6 +7,7 @@
 package kubernetes_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -282,7 +283,7 @@ func TestK8sParity_EndToEnd(t *testing.T) {
 	doAccept(t, http.MethodPost, f.base+"/apis/batch/v1/namespaces/default/jobs", "", jobBody).Body.Close()
 
 	f.clock.Advance(2 * time.Second)
-	f.state.Tick()
+	f.state.Tick(context.Background())
 
 	jobTable := getTable(t, f.base+"/apis/batch/v1/namespaces/default/jobs")
 	jobCells := tableRowByName(t, jobTable, "batch")
@@ -326,14 +327,14 @@ func TestK8sParity_EndToEnd(t *testing.T) {
 	}
 
 	f.clock.Advance(2 * time.Second)
-	f.state.Tick()
+	f.state.Tick(context.Background())
 
 	if got := podStatusColumn(t, f, "bare"); got != "ContainerCreating" {
 		t.Fatalf("staged Pod after first Tick: got STATUS %q, want ContainerCreating", got)
 	}
 
 	f.clock.Advance(2 * time.Second)
-	f.state.Tick()
+	f.state.Tick(context.Background())
 
 	if got := podStatusColumn(t, f, "bare"); got != "Running" {
 		t.Fatalf("staged Pod after second Tick: got STATUS %q, want Running", got)
@@ -401,9 +402,9 @@ func TestK8sParity_DeleteGoesTerminatingBeforeDrain(t *testing.T) {
 
 	// Drive the staged Pod to Running (Pending -> ContainerCreating -> Running).
 	f.clock.Advance(2 * time.Second)
-	f.state.Tick()
+	f.state.Tick(context.Background())
 	f.clock.Advance(2 * time.Second)
-	f.state.Tick()
+	f.state.Tick(context.Background())
 
 	if got := podStatusColumn(t, f, "doomed"); got != "Running" {
 		t.Fatalf("pod before delete: STATUS %q, want Running", got)
@@ -430,7 +431,7 @@ func TestK8sParity_DeleteGoesTerminatingBeforeDrain(t *testing.T) {
 
 	// A Tick past the grace period reaps it.
 	f.clock.Advance(2 * time.Second)
-	f.state.Tick()
+	f.state.Tick(context.Background())
 
 	get := doAccept(t, http.MethodGet, podsURL+"/doomed", "", nil)
 	if get.StatusCode != http.StatusNotFound {

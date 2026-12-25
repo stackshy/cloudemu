@@ -289,7 +289,7 @@ func TestClusterMetricsPublishedByTick(t *testing.T) {
 		t.Fatalf("metrics published on create: %+v/%v", ids, err)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published metrics for a CREATING cluster")
 	}
 
@@ -300,20 +300,20 @@ func TestClusterMetricsPublishedByTick(t *testing.T) {
 		t.Fatalf("CreateTopic: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published nothing for an ACTIVE cluster")
 	}
 
 	// A second tick inside the same minute is not due.
 	fc.Advance(30 * time.Second)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick republished within the 1-minute interval")
 	}
 
 	fc.Advance(30 * time.Second)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick did not publish once the minute elapsed")
 	}
 
@@ -365,7 +365,7 @@ func TestTickSkipsDeletingAndServerless(t *testing.T) {
 		t.Fatalf("DeleteCluster: %v", err)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published for a DELETING cluster")
 	}
 
@@ -380,13 +380,13 @@ func TestTickSkipsDeletingAndServerless(t *testing.T) {
 
 	// This tick removes the cluster whose DELETING window has ended (a change);
 	// the next one, with only the serverless cluster left, does nothing.
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick did not report removing the deleted cluster")
 	}
 
 	fc.Advance(time.Minute)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published for a serverless cluster")
 	}
 }

@@ -12,6 +12,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // serveWatch is the shared body of every typed watch handler: subscribe and
@@ -496,6 +498,10 @@ func streamWatch[T any](
 	opts watchOpts,
 ) {
 	defer close(sub.done)
+
+	// A watch only reads and stays open as long as the client wants, so the
+	// request's write scope stays parked to the end.
+	_ = snapshot.Park(ctx)
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {

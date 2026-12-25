@@ -14,12 +14,12 @@ func TestTickReportsTransitions(t *testing.T) {
 	putValue(t, m, fc, lazyNS, 10)
 	requireNoError(t, m.CreateAlarm(context.Background(), lazyAlarm("tick", 60, "")))
 
-	assertEqual(t, false, m.Tick(fc.Now()))
+	assertEqual(t, false, m.Tick(context.Background(), fc.Now()))
 
 	// Past the evaluation range of N+2 periods, so every point is missing.
 	fc.Advance(4 * time.Minute)
-	assertEqual(t, true, m.Tick(fc.Now()))
-	assertEqual(t, false, m.Tick(fc.Now()))
+	assertEqual(t, true, m.Tick(context.Background(), fc.Now()))
+	assertEqual(t, false, m.Tick(context.Background(), fc.Now()))
 }
 
 // StateTransitionedTimestamp moves only when the state changes. With no

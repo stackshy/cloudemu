@@ -5,6 +5,7 @@ package kubernetes_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,7 +112,7 @@ func (f *evictFixture) podStatus(t *testing.T, name string) int {
 
 func (f *evictFixture) advance(d time.Duration) {
 	f.clock.Advance(d)
-	f.api.TickAll()
+	f.api.TickAll(context.Background())
 }
 
 func noExec(key, value string) map[string]any {
@@ -429,7 +430,7 @@ func TestTaintEviction_ConcurrentWritesAndTicks(t *testing.T) {
 		defer wg.Done()
 
 		for i := 0; i < 50; i++ {
-			f.api.TickAll()
+			f.api.TickAll(context.Background())
 			f.state.TickTaintEviction()
 		}
 	}()

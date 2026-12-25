@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	snap "github.com/stackshy/cloudemu/v2/internal/snapshot"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -17,6 +18,7 @@ type Mock struct {
 	queues     map[string]*queue
 	monitoring mondriver.Monitoring
 	options    mondriver.MetricDatum
+	gate       *snap.Gate
 }
 
 func (m *Mock) emit(ctx context.Context) {
@@ -66,4 +68,47 @@ func (m *Mock) Background(ctx context.Context) {
 	for range m.queues {
 		m.record(ctx) // want
 	}
+}
+
+func (m *Mock) wait(ctx context.Context) { defer snap.Park(ctx)() }
+
+func (m *Mock) Poll(ctx context.Context) {
+	m.mu.Lock()
+	resume := snap.Park(ctx) // want
+	m.mu.Unlock()
+
+	defer resume()
+
+	m.wait(ctx)
+
+	m.mu.RLock()
+	m.wait(ctx) // want
+	m.mu.RUnlock()
+}
+
+func (m *Mock) Job(ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	_, exit := m.gate.EnterContext(ctx, "job") // want
+	exit()
+}
+
+// gateless has no service field; a Park under its lock is still flagged.
+type gateless struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (g *gateless) Wait(ctx context.Context) {
+	g.mu.Lock()
+	g.n++
+	g.mu.Unlock()
+
+	snap.Park(ctx)()
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	snap.Park(ctx)() // want
 }

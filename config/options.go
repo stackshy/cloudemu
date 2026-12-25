@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // Defaults applied when a caller sets no corresponding option.
@@ -83,6 +84,11 @@ type Options struct {
 	// data plane the token issued for the cluster. See WithEnforceAuth for the exact scope and limitations. Default false,
 	// which accepts any credentials as before (the historical behavior).
 	EnforceAuth bool
+
+	// StateGate is the serve process's writer gate. Background work that
+	// changes state outside a request enters it, so a snapshot sees one
+	// instant. Nil (the default, and the library) makes entering a no-op.
+	StateGate *snapshot.Gate
 }
 
 // SettleDuration returns d when asynchronous state settling is enabled and 0
@@ -185,6 +191,14 @@ func WithStorageEngine(e StorageEngine) Option {
 func WithClock(c Clock) Option {
 	return func(o *Options) {
 		o.Clock = c
+	}
+}
+
+// WithStateGate sets the writer gate background work enters. Serve sets the
+// App's Gate; the library leaves it nil.
+func WithStateGate(g *snapshot.Gate) Option {
+	return func(o *Options) {
+		o.StateGate = g
 	}
 }
 

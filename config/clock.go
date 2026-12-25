@@ -2,6 +2,7 @@
 package config
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -80,9 +81,10 @@ func (c *FakeClock) Set(t time.Time) {
 }
 
 // Tickable is a service that does time-driven work, such as evaluating alarms
-// that are due. The serve binary calls Tick on a background interval. Library
-// mode never calls it, so tests stay deterministic and call Tick directly with
-// a FakeClock time. Tick reports whether any state changed.
+// that are due. The serve binary calls Tick on a background interval, with a
+// ctx that carries the tick's write scope and ends on shutdown. Library mode
+// never calls it, so tests stay deterministic and call Tick directly with a
+// FakeClock time. Tick reports whether any state changed.
 type Tickable interface {
-	Tick(now time.Time) bool
+	Tick(ctx context.Context, now time.Time) bool
 }

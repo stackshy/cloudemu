@@ -16,8 +16,6 @@ providers/aws/eventbridge/api_destination_delivery.go:Mock.callOnce	debt	G2	WS3-
 providers/aws/eventbridge/api_destination_delivery.go:Mock.dispatchAPIDestination	debt	G2	WS3-16	2
 providers/aws/eventbridge/oauth_token.go:Mock.fetchOAuthToken	debt	G2	WS3-16
 providers/aws/eventbridge/oauth_token.go:Mock.oauthToken	debt	G2	WS3-16
-providers/aws/sqs/sqs.go:Mock.ReceiveMessages	debt	G2	WS1-P09
-providers/aws/sqs/sqs.go:Mock.pollForMessages	debt	G2	WS1-P09
 providers/aws/wafv2/apikey.go:Mock.CreateAPIKey	debt	G2	WS3-16
 providers/azure/apimanagement/apimanagement.go:New	debt	G2	WS3-16
 providers/azure/appconfiguration/appconfiguration.go:mintComputed	debt	G2	WS3-16

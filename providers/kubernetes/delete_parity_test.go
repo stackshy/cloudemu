@@ -416,7 +416,7 @@ func TestPodGracePeriod(t *testing.T) {
 	f.clock.Advance(4 * time.Second)
 	get("p")
 	f.clock.Advance(time.Second)
-	assert.True(t, f.api.TickAll())
+	assert.True(t, f.api.TickAll(context.Background()))
 
 	_, err := pods.Get(ctx, "p", metav1.GetOptions{})
 	assert.True(t, apierrors.IsNotFound(err))

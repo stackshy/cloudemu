@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -23,14 +24,26 @@ import (
 func applyChaos(ctx context.Context, e *Engine, service, op string) error {
 	eff := e.Check(service, op)
 	if eff.Latency > 0 {
-		select {
-		case <-time.After(eff.Latency):
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := delay(ctx, eff.Latency); err != nil {
+			return err
 		}
 	}
 
 	return eff.Error
+}
+
+// delay waits d with the caller's write scope parked: the delay writes
+// nothing, so it must not hold up a snapshot.
+func delay(ctx context.Context, d time.Duration) error {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // chaosBucket embeds the inner driver so methods we don't override fall

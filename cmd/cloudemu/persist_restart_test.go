@@ -498,7 +498,6 @@ var errTableMissing = errors.New("table missing after crash")
 func TestPersistGRPCWritesAreSaved(t *testing.T) {
 	runPersistRows(t, []persistRow{{
 		label: "P17", leg: servetest.LegGCP, run: persistGRPCWritesSaved,
-		gap: &servetest.Gap{Issues: []string{"B4"}, Symptom: errTableMissing.Error()},
 	}})
 }
 

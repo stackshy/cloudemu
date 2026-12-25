@@ -31,7 +31,7 @@ type policyNotice struct {
 // It reports whether anything changed. It has the Tickable signature of the
 // shared scheduler. Reads also evaluate policies, so nothing has to call it.
 // It also writes the S3 output of Run Command invocations that finished.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	changed := m.evaluateAllPolicies(context.Background(), now)
 
 	return m.flushOutputs(context.Background(), now) || changed

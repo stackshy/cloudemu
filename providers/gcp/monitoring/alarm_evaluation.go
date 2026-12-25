@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"context"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
@@ -17,7 +18,7 @@ type incidentFire struct {
 // Tick evaluates every alert policy that is due at now and reports whether
 // any policy changed state. It has the Tickable signature of the shared
 // scheduler seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.evaluateDue(now)
 }
 

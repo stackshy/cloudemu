@@ -34,6 +34,12 @@ internal/memstore.Store.items	building-block	-	storage building block; the provi
 internal/memstore.Store.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/settle.Set.m	building-block	-	storage building block; the provider that holds it saves it
 internal/settle.Set.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/snapshot.Gate.active	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
+internal/snapshot.Gate.next	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
+internal/snapshot.gateShard.mu	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
+internal/snapshot.scope.exited	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
+internal/snapshot.scope.mu	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
+internal/snapshot.scope.parked	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
 internal/statemachine.Machine.callbacks	building-block	-	storage building block; the provider that holds it saves it
 internal/statemachine.Machine.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/statemachine.Machine.states	building-block	-	storage building block; the provider that holds it saves it
@@ -224,9 +230,12 @@ server/serverkit.flusher.saveErr	process	-	serve process: listeners, persistence
 server/serverkit.flusher.signalCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.scheduler.cancel	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.scheduler.ctx	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/wire.ShutdownNotifier.ch	process	-	shutdown signal of the serve process
 server/wire.ShutdownNotifier.once	process	-	shutdown signal of the serve process

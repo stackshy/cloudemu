@@ -227,7 +227,7 @@ func TestTriggerRedeliversUntilAccepted(t *testing.T) {
 	waitFor(t, "first attempt", func() bool { return rec.count() == 1 })
 
 	// Inside the backoff nothing is retried.
-	e.cloud.PubSub.Tick(time.Now())
+	e.cloud.PubSub.Tick(context.Background(), time.Now())
 	time.Sleep(50 * time.Millisecond)
 
 	if n := rec.count(); n != 1 {
@@ -235,11 +235,11 @@ func TestTriggerRedeliversUntilAccepted(t *testing.T) {
 	}
 
 	for want := 2; want <= 3; want++ {
-		e.cloud.PubSub.Tick(time.Now().Add(time.Duration(want) * time.Minute))
+		e.cloud.PubSub.Tick(context.Background(), time.Now().Add(time.Duration(want)*time.Minute))
 		waitFor(t, "retry", func() bool { return rec.count() == want })
 	}
 
-	e.cloud.PubSub.Tick(time.Now().Add(time.Hour))
+	e.cloud.PubSub.Tick(context.Background(), time.Now().Add(time.Hour))
 	time.Sleep(50 * time.Millisecond)
 
 	if n := rec.count(); n != 3 {

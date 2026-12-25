@@ -11,6 +11,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/httpstream/wsstream"
 	"k8s.io/apimachinery/pkg/util/remotecommand"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // execStreamIdleTimeout bounds an idle synthetic exec/attach session so a stuck
@@ -61,6 +63,10 @@ func execChannelProtocols() map[string]wsstream.ChannelProtocolConfig {
 // runSyntheticExecSession completes the WebSocket handshake and runs the
 // deterministic fake session. The bytes written are identical on every run.
 func runSyntheticExecSession(w http.ResponseWriter, r *http.Request, route *Route) {
+	// The session writes no state and lasts as long as the client keeps it
+	// open, so the request's write scope stays parked to the end.
+	_ = snapshot.Park(r.Context())
+
 	conn := wsstream.NewConn(execChannelProtocols())
 	conn.SetIdleTimeout(execStreamIdleTimeout)
 

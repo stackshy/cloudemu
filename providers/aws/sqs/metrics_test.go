@@ -132,7 +132,7 @@ func TestTickPublishesOneSamplePerMinute(t *testing.T) {
 	// Six sends in the same minute: one sample of 6, not one per send.
 	sendN(t, m, q.URL, 6)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("first Tick published nothing")
 	}
 
@@ -141,14 +141,14 @@ func TestTickPublishesOneSamplePerMinute(t *testing.T) {
 	for _, step := range []time.Duration{time.Second, 30 * time.Second, 28 * time.Second} {
 		fc.Advance(step)
 
-		if m.Tick(fc.Now()) {
+		if m.Tick(context.Background(), fc.Now()) {
 			t.Fatalf("Tick %v after the sample published again inside the minute", fc.Now())
 		}
 	}
 
 	fc.Advance(time.Second) // a full minute since the first sample
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick a minute after the last sample published nothing")
 	}
 
@@ -179,7 +179,7 @@ func TestTickTracksVisibleInFlightDelayedAndAge(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "a", msgs[0].Body)
 
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	// a is in flight, one message is delayed, c is visible, and the oldest
 	// message was sent 10s ago.
@@ -210,13 +210,13 @@ func TestTickStuckQueueKeepsReportingAndAges(t *testing.T) {
 	})
 	requireNoError(t, err)
 
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "stuck", 0, unitCount)
 	requireGauge(t, rec, metricDelayed, "stuck", 1, unitCount)
 	requireGauge(t, rec, metricOldestAge, "stuck", 0, unitSeconds)
 
 	fc.Advance(time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "stuck", 1, unitCount)
 	requireGauge(t, rec, metricDelayed, "stuck", 0, unitCount)
 	requireGauge(t, rec, metricOldestAge, "stuck", 60, unitSeconds)
@@ -224,7 +224,7 @@ func TestTickStuckQueueKeepsReportingAndAges(t *testing.T) {
 	// A queue holding messages stays active long past the six-hour window.
 	for i := 0; i < 8*60; i++ {
 		fc.Advance(time.Minute)
-		m.Tick(fc.Now())
+		m.Tick(context.Background(), fc.Now())
 	}
 
 	requireGauge(t, rec, metricOldestAge, "stuck", (8*60+1)*60, unitSeconds)
@@ -239,20 +239,20 @@ func TestTickStopsForEmptyQueueIdleSixHours(t *testing.T) {
 	ctx := context.Background()
 	q := createStdQueue(m, "idle")
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("a just-created queue is active and should publish")
 	}
 
 	fc.Advance(activeWindow - time.Minute)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("an empty queue accessed under six hours ago should still publish")
 	}
 
 	fc.Advance(time.Minute)
 	rec.reset()
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("an empty queue idle for six hours should stop publishing")
 	}
 
@@ -262,7 +262,7 @@ func TestTickStopsForEmptyQueueIdleSixHours(t *testing.T) {
 
 	fc.Advance(time.Minute)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("an accessed queue should publish again")
 	}
 
@@ -292,7 +292,7 @@ func TestTickAgeSkipsStandardPoisonPills(t *testing.T) {
 
 	receive()
 	receive()
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricOldestAge, "poison", 100, unitSeconds)
 
 	// The third receive makes it a poison pill: nothing else is queued, so
@@ -300,7 +300,7 @@ func TestTickAgeSkipsStandardPoisonPills(t *testing.T) {
 	receive()
 	rec.reset()
 	fc.Advance(time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "poison", 1, unitCount)
 	requireNoGauge(t, rec, metricOldestAge, "poison")
 }
@@ -323,7 +323,7 @@ func TestTickFIFOCountsInflightGroups(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, 4, len(msgs))
 
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricGroupsInflight, "orders.fifo", 3, unitCount)
 	requireGauge(t, rec, metricNotVisible, "orders.fifo", 4, unitCount)
 	requireGauge(t, rec, metricOldestAge, "orders.fifo", 30, unitSeconds)
@@ -333,7 +333,7 @@ func TestTickFIFOCountsInflightGroups(t *testing.T) {
 	}
 
 	fc.Advance(time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricGroupsInflight, "orders.fifo", 2, unitCount)
 	requireGauge(t, rec, metricNotVisible, "orders.fifo", 2, unitCount)
 }
@@ -360,7 +360,7 @@ func TestTickFollowsDeadLetterRedriveAndMoveTask(t *testing.T) {
 	fc.Advance(2 * time.Second)
 	receive() // exceeds maxReceiveCount=1: the message moves to the DLQ
 
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "src", 0, unitCount)
 	requireGauge(t, rec, metricVisible, "dlq", 1, unitCount)
 	// The age resets when a message is moved to a DLQ.
@@ -376,7 +376,7 @@ func requireGaugeAfterMove(t *testing.T, m *Mock, rec *gaugeRecorder, fc *config
 	_, err := m.StartMessageMoveTask(context.Background(), dlqARN, "", 0)
 	requireNoError(t, err)
 
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "dlq", 0, unitCount)
 	requireGauge(t, rec, metricVisible, "src", 1, unitCount)
 }
@@ -406,7 +406,7 @@ func TestTickPublishesOutsideQueueLocks(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		m.Tick(fc.Now())
+		m.Tick(context.Background(), fc.Now())
 
 		msgs, err := m.ReceiveMessages(ctx, driver.ReceiveMessageInput{QueueURL: q.URL})
 		if err == nil && len(msgs) == 1 {
@@ -428,7 +428,7 @@ func TestTickWithoutMonitoringIsNoOp(t *testing.T) {
 	q := createStdQueue(m, "no-backend")
 	sendN(t, m, q.URL, 1)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick without a monitoring backend reported a change")
 	}
 }
@@ -438,7 +438,7 @@ func TestSnapshotKeepsGaugeSchedule(t *testing.T) {
 	src, rec, fc := newGaugeMock()
 	createStdQueue(src, "sched")
 
-	src.Tick(fc.Now())
+	src.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "sched", 0, unitCount)
 
 	data, err := src.Snapshot(ctx, false)
@@ -448,19 +448,19 @@ func TestSnapshotKeepsGaugeSchedule(t *testing.T) {
 	requireNoError(t, dst.Restore(ctx, data))
 
 	// The restored queue sampled at fc.Now(), so it is not due again yet.
-	if dst.Tick(fc.Now().Add(30 * time.Second)) {
+	if dst.Tick(context.Background(), fc.Now().Add(30*time.Second)) {
 		t.Fatal("restored queue lost its last sample time")
 	}
 
 	// It was accessed at fc.Now(), so it is still active a minute later.
-	if !dst.Tick(fc.Now().Add(time.Minute)) {
+	if !dst.Tick(context.Background(), fc.Now().Add(time.Minute)) {
 		t.Fatal("restored queue lost its last access time")
 	}
 
 	requireGauge(t, dstRec, metricVisible, "sched", 0, unitCount)
 
 	// Six hours after that access the empty queue is idle.
-	if dst.Tick(fc.Now().Add(activeWindow + time.Minute)) {
+	if dst.Tick(context.Background(), fc.Now().Add(activeWindow+time.Minute)) {
 		t.Fatal("restored empty queue should be idle after six hours")
 	}
 }
@@ -485,7 +485,7 @@ func TestTickFollowsLambdaESMDeadLetterRedrive(t *testing.T) {
 	m.SetEventSourceInvoker(failingInvoker{})
 
 	sendN(t, m, src.URL, 1)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	requireGauge(t, rec, metricVisible, "esm-dlq", 1, unitCount)
 	requireGauge(t, rec, metricVisible, "esm-src", 0, unitCount)

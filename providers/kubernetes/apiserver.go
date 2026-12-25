@@ -13,6 +13,7 @@
 package kubernetes
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"io"
@@ -148,7 +149,8 @@ func (s *APIServer) SetNodeCount(n int) {
 // ticker calls this on an interval; without progression only the taint-eviction
 // part does work. It returns true when any cluster actually changed this tick, so
 // the serve ticker can mark persistence state dirty only on a real change.
-func (s *APIServer) TickAll() bool {
+// ctx carries the tick's write scope.
+func (s *APIServer) TickAll(ctx context.Context) bool {
 	s.mu.RLock()
 
 	states := make([]*ClusterState, 0, len(s.clusters))
@@ -166,7 +168,7 @@ func (s *APIServer) TickAll() bool {
 		// self-gate), so the real-time serve ticker drives them together.
 		st.TickCronJobs()
 
-		if st.Tick() {
+		if st.Tick(ctx) {
 			changed = true
 		}
 

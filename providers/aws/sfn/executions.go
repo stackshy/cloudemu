@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
@@ -627,7 +628,7 @@ func (m *Mock) redrive(ctx context.Context, ed *execData) (out driver.Execution,
 
 	if parks {
 		spec.input.SettleBase = 0
-		<-m.launch(ctx, ed, h, spec, redrivenPrefix)
+		awaitParked(ctx, m.launch(ctx, ed, h, spec, redrivenPrefix))
 
 		return out, true, nil
 	}
@@ -709,6 +710,9 @@ func awaitRunExit(ctx context.Context, ed *execData) error {
 
 	t := time.NewTimer(redriveExitWait)
 	defer t.Stop()
+
+	resume := snapshot.Park(ctx)
+	defer resume()
 
 	select {
 	case <-h.done:

@@ -35,7 +35,7 @@ func TestStrandedInProgressStackIsNotStuck(t *testing.T) {
 	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a")})
 	requireNoError(t, err)
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	sd := m.mustData(t, "s")
 	sd.mu.Lock()
@@ -107,7 +107,7 @@ func TestPanicWhileSettlingFailsTheStack(t *testing.T) {
 	p.armed.Store(true)
 	fc.Advance(settled)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick should run the cleanup phase")
 	}
 
@@ -125,12 +125,12 @@ func TestPanicWhileSettlingFailsTheStack(t *testing.T) {
 	_, err = m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: slowTemplate("a3")})
 	requireNoError(t, err)
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, stackStatus(t, m, "s").Status, cfn.StatusUpdateComplete, "next update")
 
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	if live, _ := p.state(); len(live) != 0 {
 		t.Fatalf("resources orphaned after the delete: %v", live)

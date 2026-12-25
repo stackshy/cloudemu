@@ -337,13 +337,13 @@ func TestSDKPubSubDeadLetterTick(t *testing.T) {
 
 	wantData(t, svc, retSub, "poison")
 
-	if cloud.PubSub.Tick(clock.Now()) {
+	if cloud.PubSub.Tick(context.Background(), clock.Now()) {
 		t.Fatal("tick reported a change before the deadline")
 	}
 
 	clock.Advance(11 * time.Second)
 
-	if !cloud.PubSub.Tick(clock.Now()) || len(pushed) != 1 {
+	if !cloud.PubSub.Tick(context.Background(), clock.Now()) || len(pushed) != 1 {
 		t.Fatal("tick did not forward the lapsed message")
 	}
 }

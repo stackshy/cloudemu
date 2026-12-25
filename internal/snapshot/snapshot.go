@@ -2,8 +2,8 @@
 // implements so persist can capture and restore its state identity-preservingly.
 //
 // It is a leaf package: it imports only the standard library, so any mock can
-// implement Snapshottable without risking an import cycle back into persist,
-// exactly like internal/memstore. Discover finds a provider's services by their
+// implement Snapshottable, and config can carry the writer Gate, without an
+// import cycle back into persist. Discover finds a provider's services by their
 // snapshot struct tags.
 package snapshot
 

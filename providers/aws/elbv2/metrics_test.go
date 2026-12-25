@@ -256,7 +256,7 @@ func TestHealthyHostCountAlarmEvaluates(t *testing.T) {
 	}
 
 	e.fc.Advance(time.Minute)
-	e.m.Tick(e.fc.Now())
+	e.m.Tick(context.Background(), e.fc.Now())
 
 	if got := state(); got != "OK" {
 		t.Fatalf("with healthy targets alarm = %s, want OK", got)
@@ -280,13 +280,13 @@ func TestTickPublishesOncePerMinute(t *testing.T) {
 
 	before := len(e.points(t, "AWS/ApplicationELB", "RequestCount", lbDims))
 
-	if e.m.Tick(e.fc.Now().Add(10 * time.Second)) {
+	if e.m.Tick(context.Background(), e.fc.Now().Add(10*time.Second)) {
 		t.Error("Tick published inside the sample interval")
 	}
 
 	e.fc.Advance(time.Minute)
 
-	if !e.m.Tick(e.fc.Now()) {
+	if !e.m.Tick(context.Background(), e.fc.Now()) {
 		t.Fatal("Tick published nothing a minute later")
 	}
 
@@ -312,7 +312,7 @@ func TestDeleteLoadBalancerPublishesZeros(t *testing.T) {
 		t.Errorf("HealthyHostCount after delete = %v, want last 0", healthy)
 	}
 
-	if e.m.Tick(e.fc.Now().Add(time.Hour)) {
+	if e.m.Tick(context.Background(), e.fc.Now().Add(time.Hour)) {
 		t.Error("a deleted load balancer must not be sampled again")
 	}
 }
@@ -321,7 +321,7 @@ func TestNoMonitoringIsSilent(t *testing.T) {
 	m := newTestMock()
 	createTestLB(m)
 
-	if m.Tick(time.Now()) {
+	if m.Tick(context.Background(), time.Now()) {
 		t.Error("Tick published without a monitoring backend")
 	}
 }

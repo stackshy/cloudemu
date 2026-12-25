@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
@@ -104,6 +105,10 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 // shard ends, the write fails, or the shard/consumer disappears (pushed as an
 // in-stream exception).
 func (h *Handler) pushSubscription(ctx context.Context, es *awseventstream.Writer, consumerARN, shardID, cont string) {
+	// The stream stays open for minutes, so the request's write scope stays
+	// parked to the end. Each poll is one self-contained driver call.
+	_ = snapshot.Park(ctx)
+
 	lifetime := time.NewTimer(h.subscriptionLifetime)
 	defer lifetime.Stop()
 

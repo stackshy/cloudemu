@@ -38,7 +38,7 @@ func TestTickerStopsBeforeFinalSave(t *testing.T) {
 	var ticks atomic.Int64
 
 	app.ticker.add(time.Millisecond, func() []config.Tickable {
-		return []config.Tickable{tickFunc(func(time.Time) bool {
+		return []config.Tickable{tickFunc(func(context.Context, time.Time) bool {
 			n := ticks.Add(1)
 
 			return storage.CreateBucket(context.Background(), fmt.Sprintf("tick-%d", n)) == nil

@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"context"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -17,7 +18,7 @@ type countingTickable struct {
 	sawZero atomic.Bool
 }
 
-func (c *countingTickable) Tick(now time.Time) bool {
+func (c *countingTickable) Tick(_ context.Context, now time.Time) bool {
 	if now.IsZero() {
 		c.sawZero.Store(true)
 	}
@@ -57,7 +58,7 @@ func TestSchedulerTicksRegisteredTickables(t *testing.T) {
 
 	var dirty atomic.Int64
 
-	s := newScheduler(config.RealClock{}, func() { dirty.Add(1) })
+	s := newScheduler(config.RealClock{}, nil, func() { dirty.Add(1) })
 	s.add(time.Millisecond, func() []config.Tickable { return []config.Tickable{a, b} })
 	s.start()
 	defer s.stop()
@@ -84,7 +85,7 @@ func TestSchedulerResolvesSourceEachTick(t *testing.T) {
 		cur config.Tickable = first
 	)
 
-	s := newScheduler(config.RealClock{}, nil)
+	s := newScheduler(config.RealClock{}, nil, nil)
 	s.add(time.Millisecond, func() []config.Tickable {
 		mu.Lock()
 		defer mu.Unlock()
@@ -107,7 +108,7 @@ func TestSchedulerStopHaltsTicksWithoutLeak(t *testing.T) {
 	base := runtime.NumGoroutine()
 	c := &countingTickable{}
 
-	s := newScheduler(config.RealClock{}, nil)
+	s := newScheduler(config.RealClock{}, nil, nil)
 	for range 3 {
 		s.add(time.Millisecond, func() []config.Tickable { return []config.Tickable{c} })
 	}
@@ -133,7 +134,7 @@ func TestSchedulerSkipsDisabledInterval(t *testing.T) {
 	base := runtime.NumGoroutine()
 	c := &countingTickable{}
 
-	s := newScheduler(config.RealClock{}, nil)
+	s := newScheduler(config.RealClock{}, nil, nil)
 	s.add(0, func() []config.Tickable { return []config.Tickable{c} })
 	s.add(-time.Second, func() []config.Tickable { return []config.Tickable{c} })
 
@@ -154,7 +155,7 @@ func TestSchedulerSkipsDisabledInterval(t *testing.T) {
 
 // TestStopWithoutStart covers shutdown when Serve never started the ticks.
 func TestStopWithoutStart(t *testing.T) {
-	newScheduler(config.RealClock{}, nil).stop()
+	newScheduler(config.RealClock{}, nil, nil).stop()
 }
 
 // TestNewTickerEntries checks which entries the App registers: the services
@@ -232,7 +233,7 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 // panicTickable panics on every Tick.
 type panicTickable struct{}
 
-func (panicTickable) Tick(time.Time) bool { panic("boom") }
+func (panicTickable) Tick(context.Context, time.Time) bool { panic("boom") }
 
 // A Tickable that panics is recovered, and the others in the same pass still
 // run and report their change.
@@ -242,7 +243,7 @@ func TestRunOnceRecoversPanickingTick(t *testing.T) {
 
 	s := &scheduler{clock: config.RealClock{}}
 
-	changed := s.runOnce(func() []config.Tickable { return []config.Tickable{panicTickable{}, good} })
+	changed := s.runOnce(t.Context(), func() []config.Tickable { return []config.Tickable{panicTickable{}, good} })
 	if !changed {
 		t.Fatal("runOnce = false, want true from the healthy Tickable")
 	}

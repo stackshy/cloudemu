@@ -149,11 +149,11 @@ func TestTickUsesItsNow(t *testing.T) {
 
 	createThreeAZCluster(t, m, "ahead")
 
-	if !m.Tick(fc.Now().Add(settleWindow)) {
+	if !m.Tick(context.Background(), fc.Now().Add(settleWindow)) {
 		t.Fatal("Tick at a time past the CREATING window published nothing")
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick before the CREATING window ends published metrics")
 	}
 }
@@ -168,7 +168,7 @@ func TestTickReapsFinishedDelete(t *testing.T) {
 	c := createThreeAZCluster(t, m, "reaped")
 	fc.Advance(settleWindow)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick reported a change with nothing to do")
 	}
 
@@ -176,13 +176,13 @@ func TestTickReapsFinishedDelete(t *testing.T) {
 		t.Fatalf("DeleteCluster: %v", err)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick reaped a cluster inside its DELETING window")
 	}
 
 	fc.Advance(settleWindow)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick did not report reaping a finished delete")
 	}
 
@@ -203,7 +203,7 @@ func TestTickReapsFinishedDelete(t *testing.T) {
 		t.Fatalf("snapshot after reap still holds the cluster: %s", raw)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick reported a change after the cluster was gone")
 	}
 }

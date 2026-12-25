@@ -69,7 +69,7 @@ func TestDeleteAndSnapshotWaitForAnApplyingUpdate(t *testing.T) {
 		_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a")})
 		requireNoError(t, err)
 		fc.Advance(settled)
-		m.Tick(fc.Now())
+		m.Tick(context.Background(), fc.Now())
 
 		updated := make(chan struct{})
 
@@ -106,7 +106,7 @@ func TestDeleteAndSnapshotWaitForAnApplyingUpdate(t *testing.T) {
 			fc.Advance(settled)
 			requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 			fc.Advance(settled)
-			m.Tick(fc.Now())
+			m.Tick(context.Background(), fc.Now())
 		} else {
 			requireNoError(t, derr)
 		}
@@ -150,10 +150,10 @@ func TestSnapshotRacesWithCancelAndDelete(t *testing.T) {
 
 			_ = m.CancelUpdateStack(ctx, &cfn.CancelUpdateStackInput{StackName: "s"})
 			fc.Advance(settled)
-			m.Tick(fc.Now())
+			m.Tick(context.Background(), fc.Now())
 			_ = m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"})
 			fc.Advance(settled)
-			m.Tick(fc.Now())
+			m.Tick(context.Background(), fc.Now())
 		}()
 
 		wg.Wait()

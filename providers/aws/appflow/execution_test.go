@@ -200,13 +200,13 @@ func TestAsyncRunSettlesAndReportsOnce(t *testing.T) {
 
 	requireException(t, m.DeleteFlow(ctx, "f1", false), driver.ExConflict)
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick reported an unfinished run")
 	}
 
 	clk.Advance(5 * time.Second)
 
-	if !m.Tick(clk.Now()) || m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) || m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("the end of the run must be reported exactly once")
 	}
 
@@ -356,7 +356,7 @@ func TestSnapshotKeepsUnfinishedRunAndConnectors(t *testing.T) {
 	}
 
 	clk.Advance(time.Minute)
-	dst.Tick(clk.Now())
+	dst.Tick(context.Background(), clk.Now())
 
 	if got := rec.types(); !slices.Equal(got, []string{endReport}) {
 		t.Fatalf("events after restore = %v", got)
@@ -408,7 +408,7 @@ func TestConcurrentUse(t *testing.T) {
 				_ = m.TagResource(ctx, f.FlowArn, map[string]string{fmt.Sprint(i): "x"})
 				_, _ = m.DescribeFlow(ctx, "f1")
 				_, _ = m.CancelFlowExecutions(ctx, "f1", nil)
-				m.Tick(clk.Now())
+				m.Tick(context.Background(), clk.Now())
 			}
 
 			if _, err := m.CreateFlow(ctx, &driver.CreateFlowInput{FlowName: "same", Extra: sourceExtra()}); err == nil {

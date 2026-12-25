@@ -247,7 +247,7 @@ func TestPermittedThroughputModel(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			m.Tick(clk.Now())
+			m.Tick(context.Background(), clk.Now())
 
 			res, err := cw.GetMetricData(ctx, mondriver.GetMetricInput{
 				Namespace: "AWS/EFS", MetricName: "PermittedThroughput",

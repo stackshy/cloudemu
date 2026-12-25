@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 )
 
@@ -348,13 +349,26 @@ func (m *Mock) GetActivityTask(ctx context.Context, activityArn, _ string) (task
 			return t.token, t.input, nil
 		}
 
-		select {
-		case <-wake:
-		case <-ctx.Done():
-			return "", "", nil
-		case <-deadline.C:
+		if !awaitActivity(ctx, wake, deadline.C) {
 			return "", "", nil
 		}
+	}
+}
+
+// awaitActivity waits for a task to be scheduled with the caller's write
+// scope parked, so a long poll never holds up a snapshot. It reports false
+// when ctx ends or the poll times out.
+func awaitActivity(ctx context.Context, wake <-chan struct{}, deadline <-chan time.Time) bool {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	select {
+	case <-wake:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-deadline:
+		return false
 	}
 }
 

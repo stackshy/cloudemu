@@ -54,7 +54,7 @@ func TestEMRMetricsViaProviderTickables(t *testing.T) {
 	clusterID := aws.ToString(runOut.JobFlowId)
 
 	for _, tk := range p.Tickables() {
-		tk.Tick(fc.Now())
+		tk.Tick(context.Background(), fc.Now())
 	}
 
 	stats, err := cwClient.GetMetricStatistics(ctx, &cloudwatch.GetMetricStatisticsInput{

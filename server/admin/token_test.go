@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ func tokenControl(token string) (c *admin.Control, resets *int) {
 	extra := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	c = admin.NewControl(b,
 		func() error { n++; return nil },
-		func([]byte) (int, error) { return 1, nil },
+		func(context.Context, []byte) (int, error) { return 1, nil },
 		func() ([]byte, error) { return []byte(`{"secret":"AKIA"}`), nil },
 		func([]byte) error { return nil },
 		extra,

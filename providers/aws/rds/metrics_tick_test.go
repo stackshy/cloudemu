@@ -47,7 +47,7 @@ func TestTickPublishesOncePerMinute(t *testing.T) {
 	requireNoError(t, err)
 
 	// The lifecycle emission counts as the sample: Tick at the same instant adds nothing.
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick right after create must not double-count")
 	}
 
@@ -55,19 +55,19 @@ func TestTickPublishesOncePerMinute(t *testing.T) {
 
 	fc.Advance(30 * time.Second)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick within a minute must not publish")
 	}
 
 	fc.Advance(30 * time.Second)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick a minute later must publish")
 	}
 
 	for i := 0; i < 3; i++ {
 		fc.Advance(time.Minute)
-		m.Tick(fc.Now())
+		m.Tick(context.Background(), fc.Now())
 	}
 
 	assertEqual(t, 5, cpuPoints(t, cw, "db1", fc.Now()))
@@ -83,21 +83,21 @@ func TestTickSkipsStoppedAndDeleted(t *testing.T) {
 
 	fc.Advance(5 * time.Minute)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("stopped instance must not publish")
 	}
 
 	requireNoError(t, m.StartInstance(ctx, "db1"))
 	fc.Advance(time.Minute)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("started instance must publish")
 	}
 
 	requireNoError(t, m.DeleteInstance(ctx, "db1"))
 	fc.Advance(time.Minute)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("deleted instance must not publish")
 	}
 
@@ -113,7 +113,7 @@ func TestTickSkipsStoppedAndDeleted(t *testing.T) {
 
 func TestTickNoMonitoring(t *testing.T) {
 	m := newTestMock()
-	if m.Tick(time.Now()) {
+	if m.Tick(context.Background(), time.Now()) {
 		t.Fatal("Tick without monitoring must be a no-op")
 	}
 }

@@ -94,6 +94,17 @@ Details:
   (unlike LocalStack's `ON_REQUEST`) never blocks a client call.
 - Only one save runs at a time. Triggers that arrive during a save are merged and
   checked again when it finishes, so saves slower than the interval don't pile up.
+- Every request runs in a write scope: HTTP requests on every listener (the
+  Kubernetes port included), gRPC calls (Bigtable admin), seeds and background
+  ticks. When a scope ends under `--persist`, the next save is due, so a write
+  that only reaches the gRPC listener is saved like an HTTP write. Reads count
+  too, because some APIs change state on a GET. A tick counts only when it
+  changed something.
+- A scope parks while it waits: while it reads the request body, after its
+  first 64 KiB of response or its first flush, and during long waits such as an
+  SQS long poll, a Kinesis or Logs live stream, a Step Functions sync wait, a
+  Kubernetes watch or exec, or a chaos delay. On shutdown, serve prints the
+  writers still running when the final save starts.
 - Every save (background, on-request and shutdown) includes object bodies by
   default, so an S3 object survives a crash with its contents instead of coming
   back as an empty key. LocalStack behaves the same way. Pass

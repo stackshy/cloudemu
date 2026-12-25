@@ -63,7 +63,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // check uses now, not the options clock. Library mode never calls it, so tests
 // drive it with a FakeClock. Each cluster is sampled under its own lock and
 // everything is published after all locks are released.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	arns := m.clusters.Keys()
 	sort.Strings(arns)
 

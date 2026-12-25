@@ -28,7 +28,7 @@ type alarmNotice struct {
 // Tick evaluates every alarm that is due at now and reports whether any
 // alarm changed state. It has the Tickable signature of the shared scheduler
 // seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.evaluateDue(context.Background(), now)
 }
 

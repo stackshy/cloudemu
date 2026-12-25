@@ -207,7 +207,7 @@ func TestConcurrentLifecycleAndTick(t *testing.T) {
 
 			_, _ = m.AddJobFlowSteps(c.ID, []driver.StepConfig{{Name: strp("step"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: strp("j.jar")}}})
 			_, _ = m.DescribeCluster(c.ID)
-			_ = m.Tick(fc.Now().Add(time.Duration(idx) * 5 * time.Minute))
+			_ = m.Tick(context.Background(), fc.Now().Add(time.Duration(idx)*5*time.Minute))
 			_, _ = m.Snapshot(context.Background(), false)
 		}(i)
 	}

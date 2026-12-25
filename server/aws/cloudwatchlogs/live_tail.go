@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -85,6 +86,10 @@ func (h *Handler) startLiveTail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defer sess.Close()
+
+	// The session only reads and can stay open for hours, so the request's
+	// write scope stays parked to the end.
+	_ = snapshot.Park(ctx)
 
 	stream := awseventstream.Start(w)
 

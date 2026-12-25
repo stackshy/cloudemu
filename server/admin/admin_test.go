@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -141,7 +142,7 @@ func TestControlHealthCheck(t *testing.T) {
 func TestControlSeed(t *testing.T) {
 	var gotFixture string
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() error { return nil }, func(fixture []byte) (int, error) {
+	c := admin.NewControl(b, func() error { return nil }, func(_ context.Context, fixture []byte) (int, error) {
 		gotFixture = string(fixture)
 		return 4, nil
 	}, nil, nil, nil)
@@ -159,7 +160,7 @@ func TestControlSeed(t *testing.T) {
 	}
 
 	// A seeder error surfaces as 400.
-	cErr := admin.NewControl(b, func() error { return nil }, func([]byte) (int, error) {
+	cErr := admin.NewControl(b, func() error { return nil }, func(context.Context, []byte) (int, error) {
 		return 0, errFixture
 	}, nil, nil, nil)
 	rec = httptest.NewRecorder()

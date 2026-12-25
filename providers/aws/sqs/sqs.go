@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -980,9 +981,9 @@ func (m *Mock) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageI
 		return nil, err
 	}
 
-	deadline := time.Now().Add(resolveWaitDuration(qd, input.WaitTimeSeconds, input.WaitTimeSecondsSet))
+	wait := resolveWaitDuration(qd, input.WaitTimeSeconds, input.WaitTimeSecondsSet)
 
-	results, err := m.pollForMessages(ctx, qd, input, deadline)
+	results, err := m.pollForMessages(ctx, qd, input, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -992,22 +993,54 @@ func (m *Mock) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageI
 	return results, nil
 }
 
-// pollForMessages performs the bounded long-poll loop. It never holds qd.mu across
-// the wait: each attempt acquires the lock via receiveOnce, releases it, then sleeps.
+// pollForMessages performs the bounded long-poll loop on the provider clock.
+// It never holds qd.mu across the wait: each attempt takes the lock in
+// receiveOnce, so messages are marked in flight only after the wait. With a
+// FakeClock the deadline is already due, so a long poll answers at once like
+// a short poll.
 func (m *Mock) pollForMessages(
-	ctx context.Context, qd *queueData, input driver.ReceiveMessageInput, deadline time.Time,
+	ctx context.Context, qd *queueData, input driver.ReceiveMessageInput, wait time.Duration,
 ) ([]driver.Message, error) {
+	results := m.receiveOnce(qd, input)
+	if len(results) > 0 || wait <= 0 {
+		return results, nil
+	}
+
+	deadline := m.opts.Clock.After(wait)
+
 	for {
-		results := m.receiveOnce(qd, input)
-		if len(results) > 0 || !time.Now().Before(deadline) {
-			return results, nil
+		more, err := m.awaitPoll(ctx, deadline)
+		if err != nil {
+			return nil, err
 		}
 
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(longPollInterval):
+		results = m.receiveOnce(qd, input)
+		if len(results) > 0 || !more {
+			return results, nil
 		}
+	}
+}
+
+// awaitPoll waits for the next poll tick with the caller's write scope
+// parked, so a long poll never holds up a snapshot. It reports false once the
+// deadline has passed (one last poll follows), and an error when ctx ends.
+func (m *Mock) awaitPoll(ctx context.Context, deadline <-chan time.Time) (bool, error) {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	select {
+	case <-deadline:
+		return false, nil
+	default:
+	}
+
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-deadline:
+		return false, nil
+	case <-m.opts.Clock.After(longPollInterval):
+		return true, nil
 	}
 }
 

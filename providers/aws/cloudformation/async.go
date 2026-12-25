@@ -172,10 +172,11 @@ func (m *Mock) settle(ctx context.Context) {
 
 // Tick finishes the stack operations due at now. The serve background
 // ticker calls it, so an operation's last phase, such as deleting the
-// resources of a deleted stack, runs even when no one reads the stack. It
-// reports whether any operation finished.
-func (m *Mock) Tick(now time.Time) bool {
-	return m.settleAt(context.Background(), now)
+// resources of a deleted stack, runs even when no one reads the stack. The
+// phase runs on the tick's ctx, so the calls it makes to other services stay
+// inside the tick's write scope. It reports whether any operation finished.
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	return m.settleAt(ctx, now)
 }
 
 func (m *Mock) settleAt(ctx context.Context, now time.Time) bool {

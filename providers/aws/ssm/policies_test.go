@@ -271,11 +271,11 @@ func TestPolicyTickFiresNotificationsAndExpiry(t *testing.T) {
 		expirationPolicy(policyEpoch.Add(48*time.Hour)),
 		`{"Type":"ExpirationNotification","Version":"1.0","Attributes":{"Before":"1","Unit":"Days"}}`))
 
-	if m.Tick(policyEpoch.Add(time.Hour)) {
+	if m.Tick(context.Background(), policyEpoch.Add(time.Hour)) {
 		t.Fatal("Tick before anything is due reported a change")
 	}
 
-	if m.Tick(policyEpoch.Add(24*time.Hour)) != true || len(rec.events) != 1 {
+	if m.Tick(context.Background(), policyEpoch.Add(24*time.Hour)) != true || len(rec.events) != 1 {
 		t.Fatalf("notification tick: events = %v", rec.events)
 	}
 
@@ -295,13 +295,13 @@ func TestPolicyTickFiresNotificationsAndExpiry(t *testing.T) {
 	}
 
 	// The notification fires once.
-	if m.Tick(policyEpoch.Add(25 * time.Hour)) {
+	if m.Tick(context.Background(), policyEpoch.Add(25*time.Hour)) {
 		t.Fatal("second tick before expiry reported a change")
 	}
 
 	fc.Set(policyEpoch.Add(47 * time.Hour))
 
-	if !m.Tick(policyEpoch.Add(48*time.Hour)) || len(rec.events) != 2 || rec.events[1]["policy-type"] != "Expiration" {
+	if !m.Tick(context.Background(), policyEpoch.Add(48*time.Hour)) || len(rec.events) != 2 || rec.events[1]["policy-type"] != "Expiration" {
 		t.Fatalf("expiry tick: events = %v", rec.events)
 	}
 
@@ -319,11 +319,11 @@ func TestPolicyNoChangeNotificationResetsOnOverwrite(t *testing.T) {
 	putAdvanced(t, m, "/nc", policies(
 		`{"Type":"NoChangeNotification","Version":"1.0","Attributes":{"After":"2","Unit":"Hours"}}`))
 
-	if !m.Tick(policyEpoch.Add(2*time.Hour)) || len(rec.events) != 1 || rec.events[0]["policy-type"] != "NoChangeNotification" {
+	if !m.Tick(context.Background(), policyEpoch.Add(2*time.Hour)) || len(rec.events) != 1 || rec.events[0]["policy-type"] != "NoChangeNotification" {
 		t.Fatalf("no-change tick: events = %v", rec.events)
 	}
 
-	if m.Tick(policyEpoch.Add(3 * time.Hour)) {
+	if m.Tick(context.Background(), policyEpoch.Add(3*time.Hour)) {
 		t.Fatal("NoChangeNotification fired twice")
 	}
 
@@ -346,11 +346,11 @@ func TestPolicyNoChangeNotificationResetsOnOverwrite(t *testing.T) {
 		}
 	}
 
-	if m.Tick(policyEpoch.Add(4 * time.Hour)) {
+	if m.Tick(context.Background(), policyEpoch.Add(4*time.Hour)) {
 		t.Fatal("NoChangeNotification fired before its period restarted")
 	}
 
-	if !m.Tick(policyEpoch.Add(5*time.Hour)) || len(rec.events) != 2 {
+	if !m.Tick(context.Background(), policyEpoch.Add(5*time.Hour)) || len(rec.events) != 2 {
 		t.Fatalf("second period: events = %v", rec.events)
 	}
 }
@@ -378,7 +378,7 @@ func TestPolicyEventsPublishedOutsideLocks(t *testing.T) {
 	for _, at := range []time.Duration{time.Hour, 2 * time.Hour} {
 		done := make(chan bool)
 
-		go func() { done <- m.Tick(policyEpoch.Add(at)) }()
+		go func() { done <- m.Tick(context.Background(), policyEpoch.Add(at)) }()
 
 		select {
 		case changed := <-done:
@@ -446,7 +446,7 @@ func TestSnapshotKeepsPoliciesAndSettings(t *testing.T) {
 	putAdvanced(t, src, "/snap", policies(
 		expirationPolicy(policyEpoch.Add(48*time.Hour)),
 		`{"Type":"ExpirationNotification","Version":"1.0","Attributes":{"Before":"1","Unit":"Days"}}`))
-	src.Tick(policyEpoch.Add(24 * time.Hour))
+	src.Tick(context.Background(), policyEpoch.Add(24*time.Hour))
 
 	if err := src.UpdateServiceSetting(ctx, "/ssm/parameter-store/default-parameter-tier", "Advanced"); err != nil {
 		t.Fatalf("UpdateServiceSetting: %v", err)
@@ -472,7 +472,7 @@ func TestSnapshotKeepsPoliciesAndSettings(t *testing.T) {
 		t.Fatalf("restored setting = %+v", s)
 	}
 
-	if !dst.Tick(policyEpoch.Add(48 * time.Hour)) {
+	if !dst.Tick(context.Background(), policyEpoch.Add(48*time.Hour)) {
 		t.Fatal("restored Expiration did not fire")
 	}
 }
@@ -517,7 +517,7 @@ func TestPolicyExpirationPublishedOnce(t *testing.T) {
 				defer wg.Done()
 
 				if i%2 == 0 {
-					m.Tick(policyEpoch.Add(time.Hour))
+					m.Tick(context.Background(), policyEpoch.Add(time.Hour))
 				} else {
 					_, _ = m.GetParameter(context.Background(), "/once", false)
 				}
@@ -550,7 +550,7 @@ func TestPolicyOverwriteRacingExpiryKeepsTheWrite(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			m.Tick(policyEpoch.Add(time.Hour))
+			m.Tick(context.Background(), policyEpoch.Add(time.Hour))
 		}()
 
 		go func() {

@@ -195,7 +195,7 @@ func TestAsyncDeleteSettles(t *testing.T) {
 	assertEqual(t, stackStatus(t, m, "s").Status, cfn.StatusDeleteInProgress, "deleting")
 
 	// The serve ticker completes the delete without any read.
-	if !m.Tick(fc.Now().Add(settled)) {
+	if !m.Tick(context.Background(), fc.Now().Add(settled)) {
 		t.Fatal("Tick should settle the delete")
 	}
 
@@ -209,7 +209,7 @@ func TestAsyncDeleteSettles(t *testing.T) {
 		t.Fatal("resource should be deleted")
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("nothing left to settle")
 	}
 }
@@ -256,7 +256,7 @@ func TestSyncStacksStaySynchronous(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, st.Status, cfn.StatusUpdateComplete, "update")
 
-	if m.Tick(time.Now()) {
+	if m.Tick(context.Background(), time.Now()) {
 		t.Fatal("a synchronous mock has nothing to settle")
 	}
 }

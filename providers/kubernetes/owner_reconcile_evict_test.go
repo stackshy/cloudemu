@@ -254,7 +254,7 @@ func TestOwnerReconcile_LifecycleReapPodIsReplaced(t *testing.T) {
 	}
 
 	f.clock.Advance(2 * time.Second)
-	f.api.TickAll()
+	f.api.TickAll(context.Background())
 
 	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
 		t.Fatalf("after reap: live pods = %d, want 1 replacement", len(live))

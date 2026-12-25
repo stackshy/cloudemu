@@ -80,7 +80,7 @@ func TestLazyEvalRuleSetStateReverts(t *testing.T) {
 
 	clk.Advance(time.Minute)
 	assert.Equal(t, "INSUFFICIENT_DATA", ruleState(t, m, "forced"))
-	assert.False(t, m.Tick(clk.Now()))
+	assert.False(t, m.Tick(context.Background(), clk.Now()))
 }
 
 // An Azure alert evaluates only its windowSize aggregation. The CloudWatch

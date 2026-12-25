@@ -63,7 +63,7 @@ func TestSnapshotConcurrentWithLifecycle(t *testing.T) {
 		defer wg.Done()
 
 		for range rounds {
-			m.Tick(clk.Now())
+			m.Tick(context.Background(), clk.Now())
 			_, _ = m.DescribeFileSystems(ctx, fs.FileSystemID, "")
 		}
 	}()
@@ -175,9 +175,9 @@ func TestTickReportsReap(t *testing.T) {
 	}
 
 	clk.Advance(time.Minute)
-	m.Tick(clk.Now())
+	m.Tick(context.Background(), clk.Now())
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("idle Tick reported a change")
 	}
 
@@ -187,7 +187,7 @@ func TestTickReportsReap(t *testing.T) {
 	}
 
 	clk.Advance(time.Minute)
-	m.Tick(clk.Now()) // drops the elapsed create window
+	m.Tick(context.Background(), clk.Now()) // drops the elapsed create window
 
 	if err = m.DeleteMountTarget(ctx, mt.MountTargetID); err != nil {
 		t.Fatalf("DeleteMountTarget: %v", err)
@@ -195,7 +195,7 @@ func TestTickReportsReap(t *testing.T) {
 
 	clk.Advance(time.Minute)
 
-	if !m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick that reaped a mount target reported no change")
 	}
 
@@ -205,11 +205,11 @@ func TestTickReportsReap(t *testing.T) {
 
 	clk.Advance(time.Minute)
 
-	if !m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick that reaped a file system reported no change")
 	}
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick after everything was reaped reported a change")
 	}
 }

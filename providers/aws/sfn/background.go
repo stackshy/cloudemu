@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
@@ -152,9 +153,19 @@ func (m *Mock) startBackground(
 
 	m.emitStartedMetric(ctx, in.StateMachineArn, now)
 
-	<-m.launch(ctx, ed, h, spec, "")
+	awaitParked(ctx, m.launch(ctx, ed, h, spec, ""))
 
 	return snapshotExec(ed), nil
+}
+
+// awaitParked waits for ch with the caller's write scope parked: the run that
+// closes ch changes state on its own goroutine, so the caller holds nothing
+// while it waits.
+func awaitParked(ctx context.Context, ch <-chan struct{}) {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	<-ch
 }
 
 func snapshotExec(ed *execData) *driver.Execution {

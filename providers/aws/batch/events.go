@@ -178,7 +178,7 @@ func (m *Mock) publishJobEvents(ctx context.Context, now time.Time) bool {
 // now. It has the config.Tickable signature of the shared serve scheduler, so a
 // job that nobody polls still reports each transition shortly after it
 // happens; Batch job API calls also publish, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.publishJobEvents(context.Background(), now)
 }
 

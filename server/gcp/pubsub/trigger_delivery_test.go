@@ -144,7 +144,7 @@ func TestTriggerDeliveryStopsOnClose(t *testing.T) {
 	waitIdle(t, base)
 
 	got := len(fake.attempts())
-	e.h.Tick(time.Now().Add(time.Hour))
+	e.h.Tick(context.Background(), time.Now().Add(time.Hour))
 	time.Sleep(50 * time.Millisecond)
 
 	if n := len(fake.attempts()); n != got {
@@ -288,7 +288,7 @@ func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 	}
 
 	for n := 2; n <= 5; n++ {
-		h.Tick(time.Now().Add(time.Duration(n) * time.Hour))
+		h.Tick(context.Background(), time.Now().Add(time.Duration(n)*time.Hour))
 		waitAttempts(t, fake, n)
 	}
 
@@ -310,7 +310,7 @@ func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 		t.Fatalf("delivery count = %q, want 5", got)
 	}
 
-	h.Tick(time.Now().Add(100 * time.Hour))
+	h.Tick(context.Background(), time.Now().Add(100*time.Hour))
 	time.Sleep(50 * time.Millisecond)
 
 	if n := len(fake.attempts()); n != 5 {

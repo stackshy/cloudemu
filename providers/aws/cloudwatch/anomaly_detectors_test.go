@@ -158,7 +158,7 @@ func TestBandAlarmCreatesDetector(t *testing.T) {
 				}
 
 				fc.Advance(time.Minute)
-				m.Tick(fc.Now())
+				m.Tick(context.Background(), fc.Now())
 			})
 
 			got := describeDetectors(t, m)

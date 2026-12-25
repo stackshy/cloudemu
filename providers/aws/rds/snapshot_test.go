@@ -167,7 +167,7 @@ func TestRestoreLegacySnapshotDropsZeroBackupRetention(t *testing.T) {
 	// Advance past maintenance window and tick: legacy-class updates InstanceClass
 	// and keeps BackupRetentionPeriod=7; legacy-empty keeps BackupRetentionPeriod=7.
 	fc.Advance(20 * time.Minute)
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("expected Tick to apply legacy-class pending InstanceClass")
 	}
 
@@ -202,7 +202,7 @@ func TestRestoreLegacySnapshotDropsZeroBackupRetention(t *testing.T) {
 	}
 
 	fcRestored.Advance(20 * time.Minute)
-	if !mRestored.Tick(fcRestored.Now()) {
+	if !mRestored.Tick(context.Background(), fcRestored.Now()) {
 		t.Fatal("expected Tick to apply genuine deferred BackupRetentionPeriod=0")
 	}
 	assertEqual(t, 0, describeOne(t, mRestored, "new-ret0").BackupRetentionPeriod)

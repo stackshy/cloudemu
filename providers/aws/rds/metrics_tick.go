@@ -18,7 +18,7 @@ const metricInterval = time.Minute
 // sample, so create followed by an immediate Tick publishes once. It reports
 // whether it published. It has the config.Tickable signature used by the serve
 // scheduler; library mode never calls it, so tests drive it with a FakeClock.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	applied := m.applyDueMaintenance(now)
 	if m.monitoring == nil {
 		return applied

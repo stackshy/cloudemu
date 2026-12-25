@@ -1,11 +1,14 @@
 package serverkit
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // tickSource returns the Tickables to call on one tick. It runs on every tick,
@@ -20,19 +23,23 @@ type tickEntry struct {
 
 // scheduler runs the serve background ticks. Each entry gets its own
 // goroutine and ticker. It is only started by Serve, so library mode never
-// ticks.
+// ticks. Every Tick runs in its own write scope of gate, on a ctx that ends
+// when the scheduler stops.
 type scheduler struct {
 	clock    config.Clock
+	gate     *snapshot.Gate
 	onChange func() // called when any Tickable reports a change
 
 	entries []tickEntry
 
 	stopCh chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
 
-func newScheduler(clock config.Clock, onChange func()) *scheduler {
-	return &scheduler{clock: clock, onChange: onChange}
+func newScheduler(clock config.Clock, gate *snapshot.Gate, onChange func()) *scheduler {
+	return &scheduler{clock: clock, gate: gate, onChange: onChange}
 }
 
 // add registers a source. An interval of zero or less turns the entry off.
@@ -52,6 +59,7 @@ func (s *scheduler) start() {
 	}
 
 	s.stopCh = make(chan struct{})
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 
 	for _, e := range s.entries {
 		s.wg.Add(1)
@@ -71,7 +79,7 @@ func (s *scheduler) loop(e tickEntry) {
 		case <-s.stopCh:
 			return
 		case <-t.C:
-			if s.runOnce(e.source) && s.onChange != nil {
+			if s.runOnce(s.ctx, e.source) && s.onChange != nil {
 				s.onChange()
 			}
 		}
@@ -80,12 +88,12 @@ func (s *scheduler) loop(e tickEntry) {
 
 // runOnce ticks every Tickable the source returns and reports whether any of
 // them changed state.
-func (s *scheduler) runOnce(source tickSource) bool {
+func (s *scheduler) runOnce(ctx context.Context, source tickSource) bool {
 	now := s.clock.Now()
 	changed := false
 
 	for _, t := range source() {
-		if t != nil && safeTick(t, now) {
+		if t != nil && s.tickOne(ctx, t, now) {
 			changed = true
 		}
 	}
@@ -93,9 +101,17 @@ func (s *scheduler) runOnce(source tickSource) bool {
 	return changed
 }
 
+// tickOne runs one Tick inside its own write scope.
+func (s *scheduler) tickOne(ctx context.Context, t config.Tickable, now time.Time) bool {
+	ctx, exit := s.gate.EnterContext(ctx, fmt.Sprintf("tick %T", t))
+	defer exit()
+
+	return safeTick(ctx, t, now)
+}
+
 // safeTick runs one Tick and recovers a panic, so a bug in one service's
 // background work cannot take the whole server down.
-func safeTick(t config.Tickable, now time.Time) (changed bool) {
+func safeTick(ctx context.Context, t config.Tickable, now time.Time) (changed bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("background tick panicked: %v", r)
@@ -104,7 +120,7 @@ func safeTick(t config.Tickable, now time.Time) (changed bool) {
 		}
 	}()
 
-	return t.Tick(now)
+	return t.Tick(ctx, now)
 }
 
 // stop halts every entry and waits for its goroutine to exit. It is safe to
@@ -114,12 +130,13 @@ func (s *scheduler) stop() {
 		return
 	}
 
+	s.cancel()
 	close(s.stopCh)
 	s.wg.Wait()
 	s.stopCh = nil
 }
 
 // tickFunc adapts a plain function to config.Tickable.
-type tickFunc func(now time.Time) bool
+type tickFunc func(ctx context.Context, now time.Time) bool
 
-func (f tickFunc) Tick(now time.Time) bool { return f(now) }
+func (f tickFunc) Tick(ctx context.Context, now time.Time) bool { return f(ctx, now) }

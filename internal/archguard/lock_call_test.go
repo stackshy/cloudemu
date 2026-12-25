@@ -13,10 +13,12 @@ import (
 // TestGuardNoServiceCallUnderLock keeps calls into other services outside a
 // provider's lock: after a top-level Lock or RLock (on the receiver's mutex
 // or on the mutex of a value the method holds) and before its Unlock (or to the end of the method after a deferred Unlock),
-// no call on a receiver field typed as a services/*/driver interface, and no
-// call of a method of the same receiver that makes one. A service called
-// under a lock can call back and deadlock, and its latency holds every other
-// caller. Lines are path:Type.Method.
+// no call on a receiver field typed as a services/*/driver interface, no
+// snapshot.Park or EnterContext of the writer Gate, and no call of a method
+// of the same receiver that makes one. A service called under a lock can call
+// back and deadlock, and its latency holds every other caller; a scope that
+// parks or enters under a lock lets a snapshot see half-done state.
+// Lines are path:Type.Method.
 func TestGuardNoServiceCallUnderLock(t *testing.T) {
 	s := repo(t)
 	ifaces := driverInterfaces(t, s)
@@ -81,10 +83,6 @@ func driverInterfaces(t *testing.T, s *source) map[string]map[string]bool {
 
 func lockCallSites(p *goPkg, ifaces map[string]map[string]bool) []site {
 	services := serviceFields(p, ifaces)
-	if len(services) == 0 {
-		return nil
-	}
-
 	calls := callingMethods(p, services)
 
 	var out []site
@@ -96,7 +94,7 @@ func lockCallSites(p *goPkg, ifaces map[string]map[string]bool) []site {
 				continue
 			}
 
-			for _, n := range lockedServiceCalls(fn, services[recv], calls[recv]) {
+			for _, n := range lockedServiceCalls(fn, services[recv], calls[recv], p.snapshotName(fn)) {
 				out = append(out, site{key: declKey(p.declFile[fn], fn), pos: p.pos(n)})
 			}
 		}
@@ -157,7 +155,7 @@ func callingMethods(p *goPkg, services map[string]map[string]bool) map[string]ma
 					continue
 				}
 
-				if len(serviceCalls(fn.Body, recvName(fn), services[recv], calls)) > 0 {
+				if len(serviceCalls(fn.Body, recvName(fn), services[recv], calls, p.snapshotName(fn))) > 0 {
 					calls[name], changed = true, true
 				}
 			}
@@ -169,14 +167,28 @@ func callingMethods(p *goPkg, services map[string]map[string]bool) map[string]ma
 	return out
 }
 
-// serviceCalls returns the calls in n of recv.<service field>.<method> and
-// recv.<method that makes one>. A go statement's body does not run under
-// the caller's lock and is skipped.
-func serviceCalls(n ast.Node, recv string, services, calls map[string]bool) []ast.Node {
-	if recv == "" || recv == "_" {
-		return nil
+// snapshotName returns the name fn's file uses for internal/snapshot, or "".
+func (p *goPkg) snapshotName(fn *ast.FuncDecl) string {
+	return importName(p.files[p.declFile[fn]], modulePath+"/internal/snapshot")
+}
+
+// gateCall reports a call of <snapshot>.Park or of any EnterContext method:
+// the writer Gate is reached through a field or option as often as through
+// the package.
+func gateCall(sel *ast.SelectorExpr, snapshot string) bool {
+	if sel.Sel.Name == "EnterContext" {
+		return true
 	}
 
+	name, ok := isPkgSel(sel, snapshot)
+
+	return ok && name == "Park"
+}
+
+// serviceCalls returns the calls in n of recv.<service field>.<method>,
+// recv.<method that makes one> and the writer Gate (gateCall). A go
+// statement's body does not run under the caller's lock and is skipped.
+func serviceCalls(n ast.Node, recv string, services, calls map[string]bool, snapshot string) []ast.Node {
 	var out []ast.Node
 
 	ast.Inspect(n, func(m ast.Node) bool {
@@ -191,6 +203,16 @@ func serviceCalls(n ast.Node, recv string, services, calls map[string]bool) []as
 
 		sel, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok {
+			return true
+		}
+
+		if gateCall(sel, snapshot) {
+			out = append(out, call)
+
+			return true
+		}
+
+		if recv == "" || recv == "_" {
 			return true
 		}
 
@@ -215,8 +237,8 @@ func serviceCalls(n ast.Node, recv string, services, calls map[string]bool) []as
 // took with a top-level <x>.Lock() or RLock(): the receiver's mutex or the
 // mutex of a value the method holds. An Unlock inside a nested block ends
 // the lock for the rest of that block only.
-func lockedServiceCalls(fn *ast.FuncDecl, services, calls map[string]bool) []ast.Node {
-	w := lockWalk{recv: recvName(fn), services: services, calls: calls}
+func lockedServiceCalls(fn *ast.FuncDecl, services, calls map[string]bool, snapshot string) []ast.Node {
+	w := lockWalk{recv: recvName(fn), services: services, calls: calls, snapshot: snapshot}
 
 	locked := ""
 
@@ -250,6 +272,7 @@ func nextLock(locked, mu, op string) string {
 type lockWalk struct {
 	recv            string
 	services, calls map[string]bool
+	snapshot        string
 	out             []ast.Node
 }
 
@@ -272,7 +295,7 @@ func (w *lockWalk) block(list []ast.Stmt, locked string) {
 func (w *lockWalk) stmt(st ast.Stmt, locked string) {
 	calls := func(n ast.Node) {
 		if n != nil {
-			w.out = append(w.out, serviceCalls(n, w.recv, w.services, w.calls)...)
+			w.out = append(w.out, serviceCalls(n, w.recv, w.services, w.calls, w.snapshot)...)
 		}
 	}
 

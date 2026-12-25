@@ -14,6 +14,7 @@
 package admin
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -74,12 +75,13 @@ func (b *Backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Control fronts a Backend with the /_cloudemu control plane. Requests outside
 // the control prefix pass through to the backend unchanged. reset is shared
 // across every provider's Control so a single call rebuilds the whole emulator.
-// seed applies a fixture body to this provider's drivers and returns how many
-// top-level resources it created; a nil seed disables the seed endpoint (501).
+// seed applies a fixture body to this provider's drivers, on the request's
+// context, and returns how many top-level resources it created; a nil seed
+// disables the seed endpoint (501).
 type Control struct {
 	backend  *Backend
 	reset    func() error
-	seed     func(fixture []byte) (int, error)
+	seed     func(ctx context.Context, fixture []byte) (int, error)
 	snapshot func() ([]byte, error)
 	restore  func(snapshot []byte) error
 	extra    http.Handler
@@ -102,7 +104,7 @@ type Control struct {
 func NewControl(
 	backend *Backend,
 	reset func() error,
-	seed func(fixture []byte) (int, error),
+	seed func(ctx context.Context, fixture []byte) (int, error),
 	snapshot func() ([]byte, error),
 	restore func(snapshot []byte) error,
 	extra http.Handler,
@@ -208,7 +210,8 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{errorKey: "fixture exceeds 32 MiB"})
 			return
 		}
-		applied, err := c.seed(fixture)
+
+		applied, err := c.seed(r.Context(), fixture)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{errorKey: err.Error()})
 			return

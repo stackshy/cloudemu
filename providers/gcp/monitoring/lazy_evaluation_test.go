@@ -81,7 +81,7 @@ func TestLazyEvalPolicySetStateReverts(t *testing.T) {
 	assert.Equal(t, "ALARM", policyState(t, m, "forced"))
 
 	clk.Advance(time.Minute)
-	assert.True(t, m.Tick(clk.Now()))
+	assert.True(t, m.Tick(context.Background(), clk.Now()))
 	assert.Equal(t, "INSUFFICIENT_DATA", policyState(t, m, "forced"))
 }
 

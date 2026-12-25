@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -187,6 +188,11 @@ type App struct {
 	// adminToken gates the control plane under EnforceAuth ("" leaves it open).
 	adminToken string
 
+	// gate holds the write scope of every request, gRPC call, seed and tick.
+	// It runs on the options clock and is in baseOpts, so background work in
+	// the providers enters the same Gate.
+	gate *snapshot.Gate
+
 	// k8s is the current Kubernetes data-plane server (rebuilt on reset, guarded
 	// by rebuildMu). The progression ticker reads it each tick.
 	k8s *kubernetes.APIServer
@@ -261,11 +267,15 @@ func New(cfg *Config) (*App, error) {
 		k8sPort = cfg.Ports["k8s"]
 	}
 
+	baseOpts := baseOptsFor(cfg)
+	gate := snapshot.NewGate(config.NewOptions(baseOpts...).Clock)
+
 	a := &App{
 		cfg:           *cfg,
 		out:           out,
 		sel:           cfg.Providers,
-		baseOpts:      baseOptsFor(cfg),
+		baseOpts:      append(baseOpts, config.WithStateGate(gate)),
+		gate:          gate,
 		advertiseHost: advertiseHostFor(cfg.AdvertiseHost, cfg.Host),
 		k8sPort:       k8sPort,
 		backends:      make(map[string]*admin.Backend, len(cfg.Providers)),
@@ -595,16 +605,15 @@ func (a *App) swapFresh() ([]closer, error) {
 	}
 
 	if a.k8sBackend != nil {
-		// Wrap the data-plane handler in the dirty seam HERE, at the same point
+		// Wrap the data-plane handler in the state scope HERE, at the same point
 		// the four cloud providers are wrapped, BEFORE the admin Control fronts it
-		// in buildServers. Since #868 makes the Kubernetes data plane part of the
-		// persisted surface, a pure-kubectl mutation (which never touches a
-		// provider port) must mark state dirty so scheduled/on-request saves catch
-		// it. Wrapping here (not in buildServers) keeps admin/health probes (which
+		// in buildServers. The Kubernetes data plane is part of the persisted
+		// surface, so a pure-kubectl mutation (which never touches a provider
+		// port) must mark state dirty so scheduled/on-request saves catch it.
+		// Wrapping here (not in buildServers) keeps admin/health probes (which
 		// Control answers before reaching this backend) from dirtying an idle
 		// emulator.
-		a.k8sBackend.Swap(a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sHandler(k8s, k8sVerifiers), "kubernetes",
-			a.cfg.LogRequests)), "kubernetes")))
+		a.k8sBackend.Swap(a.wrapListener(a.k8sHandler(k8s, k8sVerifiers), "kubernetes"))
 	}
 
 	for p, h := range fresh {
@@ -709,8 +718,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		}
 
 		return builtProvider{
-			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS,
-				a.cfg.LogRequests)), providerAWS)),
+			handler: a.wrapListener(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS),
 			target: seed.Target{
 				Storage: base.S3, Database: base.DynamoDB, Secrets: base.SecretsManager, Compute: base.EC2, IAM: base.IAM,
 			},
@@ -731,8 +739,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		}
 
 		return builtProvider{
-			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP,
-				a.cfg.LogRequests)), providerGCP)),
+			handler:   a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
 			target:    seed.Target{Storage: cloud.GCS, Database: cloud.Firestore, Secrets: cloud.SecretManager, Compute: cloud.GCE},
 			snap:      snap,
 			discovery: cloud.ResourceDiscovery,
@@ -761,8 +768,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		}
 
 		return builtProvider{
-			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure,
-				a.cfg.LogRequests)), providerAzure)),
+			handler:   a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
 			target:    seed.Target{Storage: cloud.BlobStorage, Database: cloud.CosmosDB, Secrets: cloud.KeyVault, Compute: cloud.VirtualMachines},
 			snap:      snap,
 			discovery: cloud.ResourceDiscovery,
@@ -783,8 +789,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		}
 
 		return builtProvider{
-			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI,
-				a.cfg.LogRequests)), providerOCI)),
+			handler: a.wrapListener(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI),
 			target: seed.Target{
 				Storage: cloud.ObjectStorage, Database: cloud.NoSQL,
 				Secrets: cloud.Vault, Compute: cloud.Compute,
@@ -1014,11 +1019,11 @@ func (a *App) closeProviders(providers []closer) {
 	}
 }
 
-// seedFor applies a fixture body to a provider's current drivers. It shares
-// rebuildMu with reset so a seed and a reset can't run against each other's
-// half-built state.
-func (a *App) seedFor(provider string) func([]byte) (int, error) {
-	return func(fixture []byte) (int, error) {
+// seedFor applies a fixture body to a provider's current drivers, inside a
+// write scope like a request. It shares rebuildMu with reset so a seed and a
+// reset can't run against each other's half-built state.
+func (a *App) seedFor(provider string) func(context.Context, []byte) (int, error) {
+	return func(ctx context.Context, fixture []byte) (int, error) {
 		f, err := seed.Load(fixture)
 		if err != nil {
 			return 0, err
@@ -1030,7 +1035,12 @@ func (a *App) seedFor(provider string) func([]byte) (int, error) {
 		t := a.targets[provider]
 		a.rebuildMu.Unlock()
 
-		if err := seed.Apply(context.Background(), f, t); err != nil {
+		// WithoutCancel keeps a seed running to the end when the client goes
+		// away, as it did before it had a scope.
+		ctx, exit := a.gate.EnterContext(context.WithoutCancel(ctx), "seed "+provider)
+		defer exit()
+
+		if err := seed.Apply(ctx, f, t); err != nil {
 			return 0, err
 		}
 
@@ -1147,13 +1157,13 @@ func (a *App) extraHandler() http.Handler {
 // handlerFor fronts a backend with the /_cloudemu control plane. With the admin
 // API off the backend serves directly. seedFn may be nil (e.g. the Kubernetes
 // port), which disables the seed endpoint.
-func (a *App) handlerFor(b *admin.Backend, seedFn func([]byte) (int, error)) http.Handler {
+func (a *App) handlerFor(b *admin.Backend, seedFn func(context.Context, []byte) (int, error)) http.Handler {
 	if !a.cfg.Admin {
 		return b
 	}
 
 	reset := a.Rebuild
-	// The admin plane bypasses the wrapDirty request seam (it dispatches inside
+	// The admin plane bypasses the state scope of requests (it dispatches inside
 	// Control before reaching the wrapped backend), so the three mutating admin
 	// ops must mark dirty themselves: reset and seed here, restore inside
 	// App.restore. Missing any of these means a mutate-then-crash silently loses
@@ -1171,8 +1181,8 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func([]byte) (int, error)) htt
 
 		if seedFn != nil {
 			inner := seedFn
-			seedFn = func(fixture []byte) (int, error) {
-				n, err := inner(fixture)
+			seedFn = func(ctx context.Context, fixture []byte) (int, error) {
+				n, err := inner(ctx, fixture)
 				if err == nil {
 					a.markDirty()
 				}
@@ -1345,7 +1355,7 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 	// services (BIGTABLE_EMULATOR_HOST etc.) are layered on next.
 	if a.cfg.GCPGRPCPort != "" {
 		addr := net.JoinHostPort(a.cfg.Host, a.cfg.GCPGRPCPort)
-		gs := cgrpc.New()
+		gs := cgrpc.New(grpc.ChainUnaryInterceptor(a.scopeUnary), grpc.ChainStreamInterceptor(a.scopeStream))
 		a.registerGRPCServices(gs)
 		servers = append(servers, &grpcServer{label: "gcp-grpc", bind: addr, srv: gs})
 		eps.GCPGRPC = addr
@@ -1417,6 +1427,7 @@ func (a *App) shutdown(servers []listenerServer) error {
 	// below), keeping the engines readable through the export.
 	// Stop the ticks first so none can change state after the final save.
 	a.ticker.stop()
+	a.warnBusyWriters()
 
 	if err := a.flusher.Stop(ctx); err != nil && shutErr == nil {
 		shutErr = err
@@ -1438,7 +1449,8 @@ func (a *App) shutdown(servers []listenerServer) error {
 // reset swaps it. Ticks use the providers' clock, which is real time unless
 // BaseOptions sets one.
 func (a *App) newTicker() *scheduler {
-	s := newScheduler(config.NewOptions(a.baseOpts...).Clock, a.markDirty)
+	o := config.NewOptions(a.baseOpts...)
+	s := newScheduler(o.Clock, o.StateGate, a.markDirty)
 
 	if a.k8sBackend != nil {
 		interval := a.cfg.K8sProgressionInterval
@@ -1464,7 +1476,7 @@ func (a *App) k8sTickables() []config.Tickable {
 		return nil
 	}
 
-	return []config.Tickable{tickFunc(func(time.Time) bool { return k8s.TickAll() })}
+	return []config.Tickable{tickFunc(func(ctx context.Context, _ time.Time) bool { return k8s.TickAll(ctx) })}
 }
 
 // serviceTickables returns the Tickables of the Azure and GCP providers and

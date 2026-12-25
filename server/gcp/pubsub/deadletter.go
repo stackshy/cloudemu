@@ -83,8 +83,8 @@ func (h *Handler) deadLetterSpent(sub *subState, idx int) bool {
 // Tick forwards the messages whose last delivery attempt lapsed by now, and
 // retries the trigger deliveries that are due. The
 // serve scheduler calls it through the provider.
-func (h *Handler) Tick(now time.Time) bool {
-	lapsed := h.expireDeadLetters(context.Background(), now)
+func (h *Handler) Tick(ctx context.Context, now time.Time) bool {
+	lapsed := h.expireDeadLetters(ctx, now)
 	queued := h.redeliverTriggers(now)
 
 	return lapsed || queued

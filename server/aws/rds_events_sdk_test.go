@@ -114,7 +114,7 @@ func TestSDKRDSMetricsStreamOnTick(t *testing.T) {
 		fc.Advance(time.Minute)
 
 		for _, tk := range provider.Tickables() {
-			tk.Tick(fc.Now())
+			tk.Tick(context.Background(), fc.Now())
 		}
 	}
 

@@ -245,11 +245,11 @@ func TestTerminalMetricsEmittedOnceWithoutReads(t *testing.T) {
 
 	clk.Advance(settleQuery)
 
-	if !m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick reported no change")
 	}
 
-	m.Tick(clk.Now())
+	m.Tick(context.Background(), clk.Now())
 
 	_ = stateOf(t, m, done)
 

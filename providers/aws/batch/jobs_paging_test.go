@@ -95,13 +95,13 @@ func TestTickPublishesUnpolledTransitions(t *testing.T) {
 
 	submit(t, m, driver.SubmitJobInput{})
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick right after submit reported a change")
 	}
 
 	fc.Advance(2 * time.Second)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick after 2s reported no change")
 	}
 
@@ -110,13 +110,13 @@ func TestTickPublishesUnpolledTransitions(t *testing.T) {
 	}
 
 	fc.Advance(10 * time.Second)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	if got := pub.statuses(); len(got) != 4 || got[3] != "SUCCEEDED" {
 		t.Fatalf("events = %v, want [... RUNNING SUCCEEDED]", got)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick on a finished job reported a change")
 	}
 }
@@ -220,7 +220,7 @@ func TestConcurrentJobOperations(t *testing.T) {
 				}
 
 				fc.Advance(100 * time.Millisecond)
-				m.Tick(fc.Now())
+				m.Tick(context.Background(), fc.Now())
 			}
 		}()
 	}

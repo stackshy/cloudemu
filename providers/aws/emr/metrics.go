@@ -65,7 +65,7 @@ func (s *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // Tick publishes AWS/ElasticMapReduce metrics for every live cluster whose last
 // sample is at least 5 minutes old (or has not yet been sampled). It satisfies
 // config.Tickable for the serve scheduler; library mode drives it directly.
-func (s *Mock) Tick(now time.Time) bool {
+func (s *Mock) Tick(_ context.Context, now time.Time) bool {
 	s.sampleMu.Lock()
 	mon := s.monitoring
 	s.sampleMu.Unlock()

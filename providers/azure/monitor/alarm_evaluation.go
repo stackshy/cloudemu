@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -18,7 +19,7 @@ type alertFire struct {
 // Tick evaluates every alert rule that is due at now and reports whether any
 // rule changed state. It has the Tickable signature of the shared scheduler
 // seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.evaluateDue(now)
 }
 

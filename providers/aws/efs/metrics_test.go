@@ -63,8 +63,8 @@ func TestMetricsPublishedOnTick(t *testing.T) {
 			t.Fatalf("DescribeFileSystems: %v", err)
 		}
 
-		m.Tick(clk.Now())
-		m.Tick(clk.Now()) // a second tick in the same minute publishes nothing
+		m.Tick(context.Background(), clk.Now())
+		m.Tick(context.Background(), clk.Now()) // a second tick in the same minute publishes nothing
 		clk.Advance(time.Minute)
 	}
 
@@ -123,13 +123,13 @@ func TestMetricsSkipCreatingAndDeleting(t *testing.T) {
 		t.Fatalf("CreateFileSystem: %v", err)
 	}
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick published for a creating file system")
 	}
 
 	clk.Advance(time.Minute)
 
-	if !m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick published nothing for an available file system")
 	}
 
@@ -142,14 +142,14 @@ func TestMetricsSkipCreatingAndDeleting(t *testing.T) {
 	clk.Advance(time.Hour)
 
 	// This Tick reaps the file system (a state change) but publishes nothing.
-	m.Tick(clk.Now())
+	m.Tick(context.Background(), clk.Now())
 
 	dims := map[string]string{"FileSystemId": fs.FileSystemID, "StorageClass": "Total"}
 	if got := sampleCount(t, cw, "StorageBytes", dims, deletedAt.Add(time.Second), clk.Now().Add(time.Minute)); len(got) != 0 {
 		t.Fatalf("Tick published for a deleted file system: %v", got)
 	}
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick reported a change once the file system was gone")
 	}
 }
