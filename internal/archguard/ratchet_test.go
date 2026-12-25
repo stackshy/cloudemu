@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -369,13 +370,13 @@ func TestRatchetFormat(t *testing.T) {
 // the ratchet files with: in CI, the base branch of the pull request.
 const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
 
-// debtLine is one known violation in a ratchet file. site identifies it;
+// debtLine is one line of a file that only shrinks. site identifies it;
 // group is the issue it belongs to (with the class for a ratchet line);
-// count is the number of sites the line covers. A moved or renamed site
-// keeps its group.
+// class is the ratchet class ("" in the site-issue formats); count is the
+// number of sites the line covers. A moved or renamed site keeps its group.
 type debtLine struct {
-	site, group, text string
-	line, count       int
+	site, group, class, text string
+	line, count              int
 }
 
 // shrinkFile is a file of known violations that may only shrink, and how to
@@ -420,24 +421,74 @@ func shrinkFiles(t *testing.T, root string) []shrinkFile {
 	)
 }
 
-// ratchetDebts reads the debt, lock and drift lines of a ratchet file; allow
-// lines are reviewed exceptions with a reason, not debt.
+// ratchetDebts reads every line of a ratchet file, whatever its class: a new
+// allow line lets a site stay as surely as a new debt line, so both only
+// shrink. Lines are grouped by class and issue.
 func ratchetDebts(name, text string) ([]debtLine, error) {
 	lines, err := parseRatchet(name, text)
 	if err != nil {
 		return nil, err
 	}
 
-	var out []debtLine
+	out := make([]debtLine, 0, len(lines))
 
 	for _, l := range lines {
-		if l.Class == classDebt || l.Class == classLock || l.Class == classDrift {
-			out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, line: l.Line, count: l.Count,
-				text: l.text()})
-		}
+		out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, class: l.Class, line: l.Line,
+			count: l.Count, text: l.text()})
 	}
 
 	return out, nil
+}
+
+// ownerAllowSection is the docs/architecture.md section whose table lists the
+// lines the owner added to an owner-edited allow-list.
+const ownerAllowSection = "Owner-edited allow lines"
+
+// ownerAllowLists maps each ratchet file whose rule keeps an owner-edited
+// allow-list to the classes of that list: the classes that file needs for
+// sites that are right as they are (a transient cache, the function that runs
+// a gate stage). Its guard row in docs/architecture.md says so. A new line of
+// such a class still fails TestGuardRatchetsOnlyShrink until the owner adds
+// its row to the "Owner-edited allow lines" table.
+func ownerAllowLists() map[string][]string {
+	return map[string][]string{
+		"internal/archguard/testdata/driver_import.txt":     {classAllow},
+		"internal/archguard/testdata/gate_stages.txt":       {classStage},
+		"internal/archguard/testdata/handler_calls.txt":     {classAllow},
+		"internal/archguard/testdata/provider_http.txt":     {classAllow},
+		"internal/archguard/testdata/server_state.txt":      {"building-block", "interceptor", "process", "static"},
+		"internal/archguard/testdata/snapshot_coverage.txt": {"callback", "covered", "derived", "static", "transient"},
+	}
+}
+
+// ownerAllowRows reads the "Owner-edited allow lines" table: file, key and
+// class of each line the owner approved.
+func ownerAllowRows(t *testing.T) map[[3]string]bool {
+	t.Helper()
+
+	rows, err := servetest.ArchitectureTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[[3]string]bool{}
+
+	for _, r := range rows {
+		out[[3]string{unquote(r[0]), unquote(r[1]), unquote(r[2])}] = true
+	}
+
+	return out
+}
+
+func unquote(cell string) string { return strings.Trim(cell, "`") }
+
+// unapproved returns the grown lines of file that no owner row approves: a
+// line passes only when its class is in the file's owner-edited allow-list
+// and the table has a row with its file, key and class.
+func unapproved(file string, grown []debtLine, rows map[[3]string]bool) []debtLine {
+	return slices.DeleteFunc(slices.Clone(grown), func(l debtLine) bool {
+		return slices.Contains(ownerAllowLists()[file], l.class) && rows[[3]string{file, l.site, l.class}]
+	})
 }
 
 // fieldDebts reads a file whose every line is debt: site<sep>issue<sep>...
@@ -511,11 +562,13 @@ func grownDebt(base, head []debtLine) []debtLine {
 
 // TestGuardRatchetsOnlyShrink compares every ratchet file with the base
 // revision in CLOUDEMU_RATCHET_BASE (the Ratchets CI job sets the pull
-// request's base branch): a debt, lock or drift line is never added and its
-// site count never raised, except for a moved or renamed site that keeps its
-// issue, so a new violation cannot pass by adding its own line or counting
-// itself into a listed declaration (owner decision 17: ratchets only shrink).
-// A file the base does not have starts a new ratchet. Unset, the test skips:
+// request's base branch): a line of any class is never added and its site
+// count never raised, except for a moved or renamed site that keeps its class
+// and issue, so a new violation cannot pass by adding its own line, allow
+// lines included, or counting itself into a listed declaration (owner
+// decision 17: ratchets only shrink). The one exception is a line of an
+// owner-edited allow-list that the owner approved in docs/architecture.md. A
+// file the base does not have starts a new ratchet. Unset, the test skips:
 // the Test job's checkout has no history.
 func TestGuardRatchetsOnlyShrink(t *testing.T) {
 	base := os.Getenv(envRatchetBase)
@@ -531,6 +584,8 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 	if out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", base+"^{commit}").CombinedOutput(); err != nil {
 		t.Fatalf("%s=%s is not a commit of this checkout (fetch it, or check out with full history): %v %s", envRatchetBase, base, err, out)
 	}
+
+	approved := ownerAllowRows(t)
 
 	for _, f := range shrinkFiles(t, root) {
 		baseText, ok := gitShow(t, root, base, f.path)
@@ -555,10 +610,11 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, l := range grownDebt(baseDebts, headDebts) {
-			t.Errorf("%s:%d: new debt line or higher site count %q: the %s sites grew compared with %s. Fix the site "+
-				"instead; a ratchet only shrinks, and a moved or renamed site keeps its issue", f.path, l.line, l.text,
-				l.group, base)
+		for _, l := range unapproved(f.path, grownDebt(baseDebts, headDebts), approved) {
+			t.Errorf("%s:%d: new line or higher site count %q: the %s lines grew compared with %s. Fix the site "+
+				"instead; a ratchet only shrinks, allow lines included, and a moved or renamed site keeps its class and "+
+				"issue. A line of an owner-edited allow-list passes once the owner adds its row to %q in %s",
+				f.path, l.line, l.text, l.group, base, ownerAllowSection, servetest.ArchitectureDoc)
 		}
 	}
 }
@@ -662,5 +718,117 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 
 	if _, err := fieldDebts("\t")("bad", "gcp_grpc\n"); !errors.Is(err, errBadRatchet) {
 		t.Errorf("a line without an issue: err = %v, want errBadRatchet", err)
+	}
+}
+
+// TestOwnerAllowListApproval proves a new line of an owner-edited allow-list
+// passes only with its row, and that a row approves no other file, key or
+// class.
+func TestOwnerAllowListApproval(t *testing.T) {
+	const file = "internal/archguard/testdata/snapshot_coverage.txt"
+
+	grown := []debtLine{
+		{site: "providers/aws/x.Mock.cache", class: "transient"},
+		{site: "providers/aws/x.Mock.other", class: "transient"},
+		{site: "providers/aws/x.Mock.ops", class: classDebt},
+		{site: "providers/aws/x.Mock.stage", class: classStage},
+	}
+	rows := map[[3]string]bool{
+		{file, "providers/aws/x.Mock.cache", "transient"}: true,
+		{file, "providers/aws/x.Mock.ops", classDebt}:     true,
+		{file, "providers/aws/x.Mock.stage", classStage}:  true,
+	}
+
+	var got []string
+	for _, l := range unapproved(file, grown, rows) {
+		got = append(got, l.site)
+	}
+
+	if want := []string{"providers/aws/x.Mock.other", "providers/aws/x.Mock.ops", "providers/aws/x.Mock.stage"}; !slices.Equal(got, want) {
+		t.Errorf("unapproved = %v, want %v", got, want)
+	}
+
+	if got := unapproved("internal/archguard/testdata/clock.txt", grown[:1], map[[3]string]bool{
+		{"internal/archguard/testdata/clock.txt", "providers/aws/x.Mock.cache", "transient"}: true,
+	}); len(got) != 1 {
+		t.Errorf("a row for a file with no owner-edited allow-list approved %v", got)
+	}
+}
+
+// ownerAllowMarker starts the sentence of a guard row that documents its
+// owner-edited allow-list: "Owner-edited allow-list: `a`, `b`."
+var ownerAllowMarker = regexp.MustCompile("Owner-edited allow-list: ([^.]*)\\.") //nolint:gochecknoglobals // a compiled pattern
+
+// TestOwnerAllowListsDocumented keeps ownerAllowLists and docs/architecture.md
+// in step: a guard row that names a listed file documents its classes in an
+// "Owner-edited allow-list:" sentence, no other row has one, and every row of
+// the "Owner-edited allow lines" table names a listed file and class, a line
+// of that class in the file and the owner's decision.
+func TestOwnerAllowListsDocumented(t *testing.T) {
+	root, err := servetest.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	guards, err := servetest.ArchitectureTable("Rules and guards", "Guard", "Rule", "File", "Added by")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lists := ownerAllowLists()
+	documented := map[string]bool{}
+
+	for _, g := range guards {
+		var named []string
+
+		for file := range lists {
+			if strings.Contains(g[1], "testdata/"+filepath.Base(file)) {
+				named = append(named, file)
+			}
+		}
+
+		var classes []string
+		if m := ownerAllowMarker.FindStringSubmatch(g[1]); m != nil {
+			classes = strings.FieldsFunc(strings.NewReplacer("`", "", " and ", ",").Replace(m[1]),
+				func(r rune) bool { return r == ',' || r == ' ' })
+		}
+
+		switch {
+		case len(named) == 0 && classes == nil:
+		case len(named) != 1 || !slices.Equal(classes, lists[named[0]]):
+			t.Errorf("guard row %s: names %v of ownerAllowLists and documents the classes %v: want one file and its classes",
+				g[0], named, classes)
+		default:
+			documented[named[0]] = true
+		}
+	}
+
+	for file := range lists {
+		if !documented[file] {
+			t.Errorf("%s: no guard row documents its owner-edited allow-list", file)
+		}
+	}
+
+	rows, err := servetest.ArchitectureTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range rows {
+		file, key, class := unquote(r[0]), unquote(r[1]), unquote(r[2])
+		if !slices.Contains(lists[file], class) || strings.TrimSpace(r[3]) == "" {
+			t.Errorf("%q row %v: want a file and class of ownerAllowLists and the owner decision", ownerAllowSection, r)
+
+			continue
+		}
+
+		lines, err := readRatchet(filepath.Join(root, filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.ContainsFunc(lines, func(l ratchetLine) bool { return l.Path == key && l.Class == class }) {
+			t.Errorf("%q row %v: %s has no %s line %s; remove the row", ownerAllowSection, r, file, class, key)
+		}
 	}
 }
