@@ -44,7 +44,8 @@ func TestNoWriteThroughGetFixtures(t *testing.T) {
 // listed in internal/clonegen/types.txt hands Update, UpdateOrDelete and
 // Mutate a clone, so a write on the value Get returned lands on a record the
 // next clone writer replaces: the write is lost (a started VM reads stopped).
-// Every write to such a store goes through Update or Mutate.
+// Every write to such a store goes through Update or Mutate. The guard also
+// flags a call that hands the value to a same-package helper that writes it.
 func TestGuardCloneStoresNoWriteThroughGet(t *testing.T) {
 	s := repo(t)
 	cloners := clonerTypes(t, s)
@@ -206,13 +207,14 @@ func clonerTypes(t *testing.T, s *source) map[string]map[string]bool {
 }
 
 // cloneStoreWriteSites returns the writes through Get on the pointer stores
-// of p whose element type is in cloners.
+// of p whose element type is in cloners, including the calls that hand the
+// value to a same-package helper that writes it.
 func cloneStoreWriteSites(p *goPkg, cloners map[string]bool) []site {
 	if len(cloners) == 0 {
 		return nil
 	}
 
-	return writeThroughGetSitesWhere(p, func(elem ast.Expr) bool {
+	return writeThroughGetSitesWhere(p, true, func(elem ast.Expr) bool {
 		id, ok := elem.(*ast.StarExpr).X.(*ast.Ident)
 
 		return ok && cloners[id.Name]
@@ -244,14 +246,19 @@ func pointerStoresWhere(p *goPkg, keep func(elem ast.Expr) bool) (map[string]map
 }
 
 func writeThroughGetSites(p *goPkg) []site {
-	return writeThroughGetSitesWhere(p, func(ast.Expr) bool { return true })
+	return writeThroughGetSitesWhere(p, false, func(ast.Expr) bool { return true })
 }
 
-func writeThroughGetSitesWhere(p *goPkg, keep func(elem ast.Expr) bool) []site {
+// writeThroughGetSitesWhere returns the writes through Get on the pointer
+// stores whose element keep accepts. With helpers it also returns the calls
+// that pass the value to a same-package helper that writes it.
+func writeThroughGetSitesWhere(p *goPkg, helpers bool, keep func(elem ast.Expr) bool) []site {
 	byType, anyType := pointerStoresWhere(p, keep)
 	if len(anyType) == 0 {
 		return nil
 	}
+
+	h := &helperScan{p: p, memo: map[paramRef]bool{}}
 
 	var out []site
 
@@ -267,7 +274,15 @@ func writeThroughGetSitesWhere(p *goPkg, keep func(elem ast.Expr) bool) []site {
 				m.recv, m.own = recvName(fn), byType[recvType(fn.Recv.List[0].Type)]
 			}
 
-			for _, w := range getWrites(fn.Body, m) {
+			bound := getBound(fn.Body, m)
+			ws := boundWrites(fn.Body, bound)
+
+			if helpers && len(bound) > 0 {
+				ws = append(ws, h.calls(fn, bound)...)
+				slices.SortFunc(ws, func(a, b ast.Node) int { return int(a.Pos() - b.Pos()) })
+			}
+
+			for _, w := range ws {
 				out = append(out, site{key: declKey(rel, fn), pos: p.pos(w)})
 			}
 		}
@@ -285,9 +300,8 @@ type storeMatch struct {
 	anyStore map[string]bool
 }
 
-// getWrites returns the writes in body rooted at a variable bound from a
-// pointer store's Get.
-func getWrites(body *ast.BlockStmt, m storeMatch) []ast.Node {
+// getBound returns the variables of body bound from a pointer store's Get.
+func getBound(body *ast.BlockStmt, m storeMatch) map[string]bool {
 	bound := map[string]bool{}
 
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -303,6 +317,12 @@ func getWrites(body *ast.BlockStmt, m storeMatch) []ast.Node {
 		return true
 	})
 
+	return bound
+}
+
+// boundWrites returns the writes in body rooted at a variable of bound,
+// other than rebinding it.
+func boundWrites(body *ast.BlockStmt, bound map[string]bool) []ast.Node {
 	if len(bound) == 0 {
 		return nil
 	}
@@ -325,6 +345,148 @@ func getWrites(body *ast.BlockStmt, m storeMatch) []ast.Node {
 	})
 
 	return out
+}
+
+// paramRef is a parameter of a function, or its receiver (idx -1).
+type paramRef struct {
+	fn  *ast.FuncDecl
+	idx int
+}
+
+// helperScan follows a value into the functions and methods of its package:
+// a call writes the value when it passes it (or a part of it) to a parameter
+// the callee writes through, directly or in turn through a helper, or calls a
+// pointer-receiver method on it that writes its receiver. Calls on another
+// object (m.engine.Stop(v)) or into another package are not followed.
+type helperScan struct {
+	p    *goPkg
+	memo map[paramRef]bool
+}
+
+// calls returns the calls in caller's body that write a variable of bound
+// through a helper.
+func (h *helperScan) calls(caller *ast.FuncDecl, bound map[string]bool) []ast.Node {
+	var out []ast.Node
+
+	ast.Inspect(caller.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		if slices.ContainsFunc(h.callees(caller, call, bound), h.writes) {
+			out = append(out, call)
+		}
+
+		return true
+	})
+
+	return out
+}
+
+// callees returns the parameters of same-package functions that call hands a
+// variable of bound to.
+func (h *helperScan) callees(caller *ast.FuncDecl, call *ast.CallExpr, bound map[string]bool) []paramRef {
+	var (
+		decls []*ast.FuncDecl
+		out   []paramRef
+	)
+
+	switch f := call.Fun.(type) {
+	case *ast.Ident:
+		decls = append(decls, h.p.funcs[f.Name])
+	case *ast.SelectorExpr:
+		x, ok := f.X.(*ast.Ident)
+
+		switch {
+		case !ok:
+		case bound[x.Name]:
+			for _, byName := range h.p.methods {
+				if d := byName[f.Sel.Name]; d != nil && isPointerRecv(d) {
+					out = append(out, paramRef{fn: d, idx: -1})
+				}
+			}
+		case x.Name == recvName(caller):
+			decls = append(decls, h.p.methods[recvType(caller.Recv.List[0].Type)][f.Sel.Name])
+		}
+	}
+
+	for _, d := range decls {
+		for i, a := range call.Args {
+			if base, _ := selectorChain(unaddr(a)); d != nil && bound[base] {
+				out = append(out, paramRef{fn: d, idx: i})
+			}
+		}
+	}
+
+	return out
+}
+
+// writes reports whether ref's function writes through ref.
+func (h *helperScan) writes(ref paramRef) bool {
+	if got, ok := h.memo[ref]; ok {
+		return got
+	}
+
+	h.memo[ref] = false // a recursive call adds nothing
+
+	name := paramName(ref)
+	if name == "" || name == "_" || ref.fn.Body == nil {
+		return false
+	}
+
+	bound := map[string]bool{name: true}
+	got := len(boundWrites(ref.fn.Body, bound)) > 0 || len(h.calls(ref.fn, bound)) > 0
+	h.memo[ref] = got
+
+	return got
+}
+
+// paramName is the name of ref's parameter or receiver; a variadic parameter
+// takes every argument from its position on.
+func paramName(ref paramRef) string {
+	if ref.idx < 0 {
+		return recvName(ref.fn)
+	}
+
+	var names []string
+
+	for _, f := range ref.fn.Type.Params.List {
+		for _, n := range f.Names {
+			names = append(names, n.Name)
+		}
+	}
+
+	switch {
+	case ref.idx < len(names):
+		return names[ref.idx]
+	case len(names) > 0 && isVariadic(ref.fn):
+		return names[len(names)-1]
+	}
+
+	return ""
+}
+
+func isVariadic(fn *ast.FuncDecl) bool {
+	params := fn.Type.Params.List
+	_, ok := params[len(params)-1].Type.(*ast.Ellipsis)
+
+	return ok
+}
+
+func isPointerRecv(fn *ast.FuncDecl) bool {
+	_, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+
+	return ok
+}
+
+// unaddr strips a leading & from e.
+func unaddr(e ast.Expr) ast.Expr {
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+		return u.X
+	}
+
+	return e
 }
 
 // isPointerGet reports whether e is <x>.<field>.Get(...) for a pointer store.
