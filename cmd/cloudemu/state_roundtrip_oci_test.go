@@ -15,12 +15,14 @@ import (
 )
 
 // ociRows are the OCI state round-trip rows (plan 6.1). An OCI-only server
-// has no listener the cloudemu verbs use, so they skip cross-process-restore
-// (modesWithoutCLI).
+// has no listener the cloudemu verbs use, so cross-process-restore fails
+// (noCLIEndpoint).
 func ociRows() []servetest.Case {
+	g := noCLIEndpoint()
+
 	return []servetest.Case{
-		{Name: "oci/vcn", Modes: modesWithoutCLI(), Create: ociVCNCreate, Read: ociVCNRead},
-		{Name: "oci/compartment", Modes: modesWithoutCLI(), Create: ociCompartmentCreate, Read: ociCompartmentRead},
+		{Name: "oci/vcn", Gap: g, Create: ociVCNCreate, Read: ociVCNRead},
+		{Name: "oci/compartment", Gap: g, Create: ociCompartmentCreate, Read: ociCompartmentRead},
 	}
 }
 

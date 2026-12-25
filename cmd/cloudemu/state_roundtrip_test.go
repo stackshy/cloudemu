@@ -117,15 +117,18 @@ func stateRows() []servetest.Case {
 	return slices.Concat(awsRows(), azureRows(), databricksRows(), gcpRows(), ociRows(), k8sRows())
 }
 
-// modesWithoutCLI is every mode but cross-process-restore. Rows whose
-// instance has no AWS or GCP listener use it: `cloudemu snapshot save` then
-// exits "no plain-HTTP endpoint available (start the aws or gcp provider)",
-// because the verbs pick their admin endpoint from endpointOrder
-// (cmd/cloudemu/lifecycle.go:45), which skips the HTTPS Azure listener and
-// has no oci. The issue test for that fix gives these rows the mode back.
-func modesWithoutCLI() []servetest.Mode {
-	return []servetest.Mode{
-		servetest.ModeAdminRestore, servetest.ModeRewind, servetest.ModeGraceful, servetest.ModeCrash, servetest.ModeVolume,
+// noCLIEndpoint is the gap of rows whose instance has no AWS or GCP
+// listener (Deferrals row H3-def-snapshot-verbs-plain-http): `cloudemu
+// snapshot save` exits "no plain-HTTP endpoint available (start the aws or gcp
+// provider)", because the verbs take their admin endpoint only from a
+// plain-HTTP AWS or GCP listener; the HTTPS Azure listener and OCI are
+// skipped. The fix removes this gap and the rows run cross-process-restore
+// strictly.
+func noCLIEndpoint() *servetest.Gap {
+	return &servetest.Gap{
+		Issues:  []string{"H3"},
+		Symptom: `no plain-HTTP endpoint available`,
+		Modes:   []servetest.Mode{servetest.ModeCrossProcessRestore},
 	}
 }
 

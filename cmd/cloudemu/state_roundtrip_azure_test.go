@@ -46,30 +46,30 @@ import (
 // the Kusto data plane keeps it outside the providers (A2); it belongs with
 // WS2-29t.
 func azureRows() []servetest.Case {
-	m := modesWithoutCLI()
+	g := noCLIEndpoint()
 
 	return []servetest.Case{
-		{Name: "azure/resources/group+identity", Modes: m, Create: azGroupIdentityCreate, Read: azGroupIdentityRead},
-		{Name: "azure/blob/container+blob", Modes: m, Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck},
+		{Name: "azure/resources/group+identity", Gap: g, Create: azGroupIdentityCreate, Read: azGroupIdentityRead},
+		{Name: "azure/blob/container+blob", Gap: g, Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck},
 		{
-			Name: "azure/blob/default-cert", Modes: m, DefaultTLS: true,
+			Name: "azure/blob/default-cert", Gap: g, DefaultTLS: true,
 			Create: azBlobCreate("rt-container-tls"), Read: azBlobRead, Check: azDefaultCertCheck,
 		},
-		{Name: "azure/servicebus/namespace+queue", Modes: m, Create: azServiceBusCreate, Read: azServiceBusRead},
-		{Name: "azure/cosmosdb/account+db+container+document", Modes: m, Create: azCosmosCreate, Read: azCosmosRead},
-		{Name: "azure/async-operation", Modes: m, Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck},
-		{Name: "azure/rg-delete-location", Modes: m, Create: azGroupDeleteCreate, Read: azGroupDeleteRead},
-		{Name: "azure/eventgrid/system-topic+domain+subscription+keys", Modes: m, Create: azEventGridCreate, Read: azEventGridRead},
-		{Name: "azure/kusto/cluster+database", Modes: m, Create: azKustoCreate, Read: azKustoRead},
-		{Name: "azure/monitor/diagnostic-setting", Modes: m, Create: azDiagnosticCreate, Read: azDiagnosticRead},
-		{Name: "azure/monitor/metric-alert+action-group+autoscale", Modes: m, Create: azAlertsCreate, Read: azAlertsRead},
-		{Name: "azure/monitor/notification-ids", Modes: m, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck},
+		{Name: "azure/servicebus/namespace+queue", Gap: g, Create: azServiceBusCreate, Read: azServiceBusRead},
+		{Name: "azure/cosmosdb/account+db+container+document", Gap: g, Create: azCosmosCreate, Read: azCosmosRead},
+		{Name: "azure/async-operation", Gap: g, Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck},
+		{Name: "azure/rg-delete-location", Gap: g, Create: azGroupDeleteCreate, Read: azGroupDeleteRead},
+		{Name: "azure/eventgrid/system-topic+domain+subscription+keys", Gap: g, Create: azEventGridCreate, Read: azEventGridRead},
+		{Name: "azure/kusto/cluster+database", Gap: g, Create: azKustoCreate, Read: azKustoRead},
+		{Name: "azure/monitor/diagnostic-setting", Gap: g, Create: azDiagnosticCreate, Read: azDiagnosticRead},
+		{Name: "azure/monitor/metric-alert+action-group+autoscale", Gap: g, Create: azAlertsCreate, Read: azAlertsRead},
+		{Name: "azure/monitor/notification-ids", Gap: g, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck},
 		{
-			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Modes: m,
+			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Gap: g,
 			Create: azEventHubCreate, Read: azEventHubRead,
 		},
 		{
-			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Modes: m,
+			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Gap: g,
 			Create: azSynapseCreate, Read: azSynapseRead,
 		},
 	}
