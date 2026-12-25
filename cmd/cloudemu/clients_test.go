@@ -139,6 +139,25 @@ func ociIdentity(inst *servetest.Instance) (identity.IdentityClient, error) {
 	return c, err
 }
 
+// k8sClient trusts the chain the Kubernetes listener presents. Build a new
+// one after every restart: the serving CA changes on each start until A12 is
+// fixed.
+func k8sClient(t *testing.T, inst *servetest.Instance) *http.Client {
+	t.Helper()
+
+	ca, err := inst.K8sPresentedCA(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hc, err := k8sHTTPClient(inst.URL[servetest.K8s], ca, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return hc
+}
+
 // errStatus means a plain REST call answered with an unexpected status.
 var errStatus = errors.New("unexpected status")
 
