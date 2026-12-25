@@ -69,20 +69,20 @@ func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	cert, err := h.kv.CreateCertificate(r.Context(), vaultFromRequest(r), name, &params)
-	if err != nil {
+	if _, err := h.kv.CreateCertificate(r.Context(), vaultFromRequest(r), name, &params); err != nil {
 		writeCertErr(w, err)
 		return
 	}
 
-	// The self-signed certificate is generated synchronously, so the operation
-	// is already completed and its target points at the finished certificate.
+	// The certificate already exists, but Azure always answers a create with an
+	// operation in progress, which has no target yet. Pollers read the
+	// certificate only once GET .../pending says completed, and skip that read
+	// when the create itself does.
 	writeJSONStatus(w, http.StatusAccepted, certOperationJSON{
 		ID:            certID(r, name, pendingSeg),
 		Issuer:        issuer,
-		Status:        "completed",
-		StatusDetails: "self-signed certificate issued",
-		Target:        certID(r, cert.Name, cert.Version),
+		Status:        certOpInProgress,
+		StatusDetails: "Pending certificate created. Certificate request is in progress.",
 	})
 }
 
@@ -173,7 +173,7 @@ func certOperation(r *http.Request, cert *secretsdriver.KVCertificate) certOpera
 		ID:                    certID(r, cert.Name, pendingSeg),
 		Issuer:                policyIssuer(cert.PolicyRaw),
 		CancellationRequested: cert.CancellationRequested,
-		Status:                "completed",
+		Status:                certOpCompleted,
 		StatusDetails:         "certificate issued",
 		Target:                certID(r, cert.Name, cert.Version),
 	}
