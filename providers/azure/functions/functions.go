@@ -253,7 +253,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 	}
 
 	if h == nil && fd.engineBacked {
-		return m.invokeEngine(ctx, input)
+		return m.invokeEngine(ctx, input, &fd.info)
 	}
 
 	if h == nil {
@@ -328,8 +328,10 @@ func (m *Mock) InvokeExternal(ctx context.Context, name string, payload []byte) 
 // FunctionEngine. A handler that raised is surfaced via out.Error, which the
 // wire handler renders as Azure's 500 + plain-text error body; a Go error means
 // the engine itself failed to run the code.
-func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
-	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, input.Payload)
+func (m *Mock) invokeEngine(
+	ctx context.Context, input driver.InvokeInput, info *driver.FunctionInfo,
+) (*driver.InvokeOutput, error) {
+	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, funcengine.Settings(info), input.Payload)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "invoke function %s: %v", input.FunctionName, err)
 	}

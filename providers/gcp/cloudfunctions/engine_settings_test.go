@@ -1,0 +1,65 @@
+package cloudfunctions
+
+import (
+	"context"
+	"reflect"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+)
+
+// settingsEngine is a fakeEngine that records the settings of the last
+// invocation.
+type settingsEngine struct {
+	*fakeEngine
+	got config.FunctionSettings
+}
+
+func (e *settingsEngine) InvokeWithSettings(
+	ctx context.Context, name string, s config.FunctionSettings, event []byte,
+) (config.FunctionResult, error) {
+	e.got = s
+
+	return e.Invoke(ctx, name, event)
+}
+
+func TestConfigurationUpdateReachesEngine(t *testing.T) {
+	ctx := context.Background()
+	eng := &settingsEngine{fakeEngine: newFakeEngine()}
+	m := newEngineMock(eng)
+
+	cfg := engineFuncConfig()
+	cfg.Environment = map[string]string{"STAGE": "one"}
+
+	if _, err := m.CreateFunction(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	assertInvokedWith := func(want config.FunctionSettings) {
+		t.Helper()
+
+		if _, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: "real-fn"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if !reflect.DeepEqual(eng.got, want) {
+			t.Errorf("invoked with %+v, want %+v", eng.got, want)
+		}
+	}
+
+	assertInvokedWith(config.FunctionSettings{
+		Runtime: "python312", Handler: "hello_http", Env: map[string]string{"STAGE": "one"},
+	})
+
+	_, err := m.UpdateFunction(ctx, "real-fn", driver.FunctionConfig{
+		Environment: map[string]string{"STAGE": "two"}, Handler: "main.two", Runtime: "python311", Timeout: 9,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertInvokedWith(config.FunctionSettings{
+		Runtime: "python311", Handler: "main.two", Env: map[string]string{"STAGE": "two"}, Timeout: 9,
+	})
+}

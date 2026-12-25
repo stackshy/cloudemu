@@ -325,7 +325,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 	}
 
 	if h == nil && fd.engineBacked {
-		return m.invokeEngine(ctx, input)
+		return m.invokeEngine(ctx, input, &fd.info)
 	}
 
 	if h == nil {
@@ -369,10 +369,12 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 // FunctionEngine and records the same metrics as a real handler invocation. A
 // handler that raised is reported via out.Error (HTTP stays 200), mirroring the
 // AWS Lambda provider.
-func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
+func (m *Mock) invokeEngine(
+	ctx context.Context, input driver.InvokeInput, info *driver.FunctionInfo,
+) (*driver.InvokeOutput, error) {
 	dims := map[string]string{"function_name": input.FunctionName}
 
-	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, input.Payload)
+	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, funcengine.Settings(info), input.Payload)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "invoke function %s: %v", input.FunctionName, err)
 	}

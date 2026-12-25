@@ -101,11 +101,6 @@ func (s *Subprocess) Deploy(_ context.Context, fn config.FunctionDeployment) err
 		return fmt.Errorf("write runner: %w", err)
 	}
 
-	timeout := defaultFuncTimeout
-	if fn.Timeout > 0 {
-		timeout = time.Duration(fn.Timeout) * time.Second
-	}
-
 	s.mu.Lock()
 	if old, ok := s.funcs[fn.Name]; ok {
 		_ = os.RemoveAll(old.dir)
@@ -113,7 +108,7 @@ func (s *Subprocess) Deploy(_ context.Context, fn config.FunctionDeployment) err
 
 	s.funcs[fn.Name] = &deployedFunc{
 		dir: dir, rt: rt, handler: fn.Handler, framework: fn.Framework,
-		runnerPath: runnerPath, env: fn.Env, timeout: timeout,
+		runnerPath: runnerPath, env: fn.Env, timeout: invokeTimeout(fn.Timeout),
 	}
 	s.mu.Unlock()
 
@@ -131,6 +126,93 @@ func (s *Subprocess) Invoke(ctx context.Context, name string, event []byte) (con
 	}
 
 	return fn.run(ctx, event)
+}
+
+// InvokeWithSettings is Invoke with the runtime, handler, environment and
+// timeout of settings, so a configuration update applies without a new Deploy.
+func (s *Subprocess) InvokeWithSettings(
+	ctx context.Context, name string, settings config.FunctionSettings, event []byte,
+) (config.FunctionResult, error) {
+	s.mu.Lock()
+	deployed, ok := s.funcs[name]
+	s.mu.Unlock()
+
+	if !ok {
+		return config.FunctionResult{}, fmt.Errorf("%q: %w", name, errNotDeployed)
+	}
+
+	fn, err := deployed.withSettings(settings)
+	if err != nil {
+		return config.FunctionResult{}, err
+	}
+
+	return fn.run(ctx, event)
+}
+
+// withSettings returns a copy of fn that runs the same code with settings.
+func (fn *deployedFunc) withSettings(settings config.FunctionSettings) (*deployedFunc, error) {
+	out := *fn
+	out.env = settings.Env
+	out.timeout = invokeTimeout(settings.Timeout)
+
+	if settings.Handler != "" {
+		out.handler = settings.Handler
+	}
+
+	if settings.Runtime == "" {
+		return &out, nil
+	}
+
+	rt, err := runtimeFor(settings.Runtime, fn.framework)
+	if err != nil {
+		return nil, err
+	}
+
+	if rt.runnerName == fn.rt.runnerName {
+		return &out, nil
+	}
+
+	out.rt = rt
+	out.runnerPath = filepath.Join(fn.dir, rt.runnerName)
+
+	return &out, out.ensureRunner()
+}
+
+// ensureRunner writes the bootstrap script of a runtime the function was not
+// deployed with. The rename keeps a concurrent invocation from running a half
+// written script.
+func (fn *deployedFunc) ensureRunner() error {
+	if _, err := os.Stat(fn.runnerPath); err == nil {
+		return nil
+	}
+
+	tmp, err := os.CreateTemp(fn.dir, "runner-*")
+	if err != nil {
+		return fmt.Errorf("write runner: %w", err)
+	}
+
+	defer func() { _ = os.Remove(tmp.Name()) }()
+
+	_, err = tmp.WriteString(fn.rt.runnerSrc)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return fmt.Errorf("write runner: %w", err)
+	}
+
+	if err := os.Rename(tmp.Name(), fn.runnerPath); err != nil {
+		return fmt.Errorf("write runner: %w", err)
+	}
+
+	return nil
+}
+
+// invokeTimeout is the limit for one invocation of a function configured with
+// seconds.
+func invokeTimeout(seconds int) time.Duration {
+	if seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+
+	return defaultFuncTimeout
 }
 
 // Remove deletes the deployment backing name. No-op if unknown.

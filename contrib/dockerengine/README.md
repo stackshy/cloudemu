@@ -42,7 +42,8 @@ check) lives in `internal/dockerx`:
   `mcr.microsoft.com/azure-functions/python` host image, so a deployed Azure
   Functions app actually executes. Wire it with `config.WithFunctionEngine(...)`;
   a `zipdeploy`ed function runs in the real Functions host and Invoke returns its
-  real result.
+  real result. The container gets the app settings when the code is deployed, so
+  deploy again after changing them.
 
 ## MySQL scope & caveats
 

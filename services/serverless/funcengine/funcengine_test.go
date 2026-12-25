@@ -67,7 +67,7 @@ func TestDeployPassesFields(t *testing.T) {
 func TestInvokeMapsPayload(t *testing.T) {
 	eng := &stubEngine{result: config.FunctionResult{Payload: []byte(`{"ok":1}`)}}
 
-	out, err := Invoke(context.Background(), eng, "f", []byte(`{}`))
+	out, err := Invoke(context.Background(), eng, "f", config.FunctionSettings{}, []byte(`{}`))
 	require.NoError(t, err)
 	assert.Equal(t, okStatusCode, out.StatusCode)
 	assert.Equal(t, `{"ok":1}`, string(out.Payload))
@@ -77,7 +77,7 @@ func TestInvokeMapsPayload(t *testing.T) {
 func TestInvokeMapsFunctionError(t *testing.T) {
 	eng := &stubEngine{result: config.FunctionResult{FunctionError: "boom"}}
 
-	out, err := Invoke(context.Background(), eng, "f", nil)
+	out, err := Invoke(context.Background(), eng, "f", config.FunctionSettings{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "boom", out.Error)
 }
@@ -85,7 +85,7 @@ func TestInvokeMapsFunctionError(t *testing.T) {
 func TestInvokeEngineError(t *testing.T) {
 	eng := &stubEngine{invErr: errors.New("runtime down")}
 
-	_, err := Invoke(context.Background(), eng, "f", nil)
+	_, err := Invoke(context.Background(), eng, "f", config.FunctionSettings{}, nil)
 	assert.Error(t, err)
 }
 
@@ -97,4 +97,32 @@ func TestRemoveDelegates(t *testing.T) {
 	eng := &stubEngine{}
 	require.NoError(t, Remove(context.Background(), eng, "f"))
 	assert.Equal(t, "f", eng.removed)
+}
+
+// settingsEngine is a stubEngine that supports per-invocation settings.
+type settingsEngine struct {
+	stubEngine
+	got config.FunctionSettings
+}
+
+func (s *settingsEngine) InvokeWithSettings(
+	_ context.Context, _ string, settings config.FunctionSettings, _ []byte,
+) (config.FunctionResult, error) {
+	s.got = settings
+
+	return s.result, s.invErr
+}
+
+func TestInvokePassesSettingsToEngine(t *testing.T) {
+	eng := &settingsEngine{stubEngine: stubEngine{result: config.FunctionResult{Payload: []byte(`1`)}}}
+	settings := Settings(&driver.FunctionInfo{
+		Runtime: "python3.12", Handler: "m.h", Environment: map[string]string{"K": "V"}, Timeout: 7,
+	})
+
+	out, err := Invoke(context.Background(), eng, "f", settings, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "1", string(out.Payload))
+	assert.Equal(t, config.FunctionSettings{
+		Runtime: "python3.12", Handler: "m.h", Env: map[string]string{"K": "V"}, Timeout: 7,
+	}, eng.got)
 }
