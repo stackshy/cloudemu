@@ -35,8 +35,8 @@ package cloudbilling
 import (
 	"net/http"
 	"strings"
-	"sync"
 
+	billingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -50,25 +50,13 @@ const (
 	billingInfoSeg      = "billingInfo"
 	servicesSeg         = "services"
 	skusSeg             = "skus"
-	billingAccountsName = billingAccountsSeg + "/"
+	billingAccountsName = billingprov.AccountsPrefix
 )
 
-// Handler serves the Cloud Billing and Budget REST APIs against an in-memory
-// store seeded with a representative billing account and service/SKU catalog.
+// Handler serves the Cloud Billing and Budget REST APIs against the
+// provider's billing backend (providers/gcp/cloudbilling).
 type Handler struct {
-	mu sync.RWMutex
-	// accounts is keyed by billing-account id (the {id} in billingAccounts/{id}).
-	accounts map[string]*billingAccount
-	// projectInfo is keyed by project id; a project absent from the map has no
-	// billing linkage yet (getBillingInfo returns a disabled default).
-	projectInfo map[string]*projectBillingInfo
-	// budgets is keyed by "{accountID}/{budgetID}".
-	budgets map[string]*budget
-	// services and skus are the static catalog; skus is keyed by service id.
-	services []*service
-	skus     map[string][]*sku
-	// accountSeq numbers generated billing-account ids from billingAccounts.create.
-	accountSeq uint64
+	billing *billingprov.Mock
 	// iam holds billing-account policies keyed "billingAccounts/{id}".
 	iam gcpiam.Store
 }
@@ -76,19 +64,9 @@ type Handler struct {
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
-// New returns a Cloud Billing handler seeded with one open billing account and
-// a small service/SKU catalog.
-func New() *Handler {
-	h := &Handler{
-		accounts:    map[string]*billingAccount{},
-		projectInfo: map[string]*projectBillingInfo{},
-		budgets:     map[string]*budget{},
-		skus:        map[string][]*sku{},
-		iam:         resourceiam.New(),
-	}
-	h.seed()
-
-	return h
+// New returns a Cloud Billing handler over billing.
+func New(billing *billingprov.Mock) *Handler {
+	return &Handler{billing: billing, iam: resourceiam.New()}
 }
 
 // route is a parsed Cloud Billing / Budget v1 path.

@@ -1,0 +1,9 @@
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "StorageAccountInAnotherResourceGroup",
+    "message": "The account x09bshared is already in another resource group in this subscription."
+  }
+}

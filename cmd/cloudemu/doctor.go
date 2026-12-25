@@ -147,15 +147,15 @@ func writeDoctorReport(
 func portFlagHint(label string) string {
 	switch label {
 	case "AWS":
-		return "aws"
+		return provAWS
 	case "Azure":
-		return "azure"
+		return provAzure
 	case "GCP":
-		return "gcp"
+		return provGCP
 	case "Kubernetes":
 		return "k8s"
 	default:
-		return "oci"
+		return provOCI
 	}
 }
 

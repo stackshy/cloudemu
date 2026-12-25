@@ -4725,7 +4725,7 @@
       }
     ],
     "providers": {
-      "gcp": "Cloudasset"
+      "gcp": "CloudAsset"
     }
   },
   {
@@ -4776,7 +4776,7 @@
       }
     ],
     "providers": {
-      "gcp": "Cloudbilling"
+      "gcp": "CloudBilling"
     }
   },
   {
@@ -11475,6 +11475,28 @@
         ]
       },
       {
+        "name": "OCIAPIKeys",
+        "doc": "OCIAPIKeys is an optional capability: the API signing keys of OCI users.",
+        "operations": [
+          {
+            "name": "DeleteAPIKey",
+            "doc": "DeleteAPIKey deletes the API key of user userID with this fingerprint."
+          },
+          {
+            "name": "ListAPIKeys",
+            "doc": "ListAPIKeys lists the API keys of user userID."
+          },
+          {
+            "name": "SigningKey",
+            "doc": "SigningKey returns the public key of the active API key keyID names."
+          },
+          {
+            "name": "UploadAPIKey",
+            "doc": "UploadAPIKey adds the PEM public key keyPEM to user userID."
+          }
+        ]
+      },
+      {
         "name": "PermissionEvaluator",
         "doc": "PermissionEvaluator is an optional capability: an IAM implementation that",
         "operations": [
@@ -17861,7 +17883,7 @@
       }
     ],
     "providers": {
-      "aws": "Resourceexplorer2"
+      "aws": "ResourceExplorer"
     }
   },
   {
@@ -20428,7 +20450,7 @@
       }
     ],
     "providers": {
-      "gcp": "Servicenetworking"
+      "gcp": "ServiceNetworking"
     }
   },
   {

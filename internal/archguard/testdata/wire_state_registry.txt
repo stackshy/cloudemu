@@ -1,0 +1,24 @@
+server/azure/azure.go:New:azure/asyncops	debt	C1	WS2-15	2
+server/azure/azure.go:New:azure/diagnosticsettings	debt	A1	WS1-P07b	2
+server/azure/azure.go:New:azure/eventgrid	debt	A1	WS2-45	2
+server/azure/azure.go:New:azure/eventhub	debt	A1	WS2-17	2
+server/azure/azure.go:New:azure/kusto	debt	A2	WS2-19	2
+server/azure/azure.go:New:azure/monitor	debt	A1	WS1-P07b	2
+server/azure/azure.go:New:azure/resourcegroup-operations	debt	C1	WS2-15	2
+server/azure/azure.go:New:azure/servicebus	debt	A1	WS2-44	2
+server/azure/azure.go:New:azure/synapse	debt	A1	WS2-18	2
+server/azure/azure.go:persistHandlerState	debt	A1	WS2-46	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/dbfs	debt	A5	WS2-32	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/gitcredentials	debt	A5	WS2-31	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/pipelines	debt	A5	WS2-36	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/repos	debt	A5	WS2-32	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/scim	debt	A5	WS2-35	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/secrets	debt	A5	WS2-31	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/serving	debt	A5	WS2-36	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/sqlwarehouses	debt	A5	WS2-33	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/token	debt	A5	WS2-31	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/ucstorage	debt	A5	WS2-34	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/unitycatalog	debt	A5	WS2-34	2
+server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/wsfs	debt	A5	WS2-32	2
+server/gcp/firestore/admin.go:NewAdmin:RegisterAdminState	debt	A1	WS2-47
+server/gcp/pubsub/model.go:New:AttachWireState	debt	A1	WS2-51

@@ -22,7 +22,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // defaultOCPVersion is the emulated OpenShift release (kube 1.29), matching the
@@ -272,7 +272,7 @@ func (m *Mock) Kubeconfig(id string) ([]byte, error) {
 	if m.k8sAPI != nil {
 		if uid, wired := m.k8sUIDs[id]; wired {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, cluster.Name), nil
+				return kubernetes.RenderKubeconfig(base, uid, cluster.Name, m.k8sAPI.ClusterToken(uid)), nil
 			}
 		}
 	}

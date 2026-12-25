@@ -48,6 +48,21 @@ OCI's `iam` service · portable interface `driver.IAM` · [OCI index](./README.m
 | `RemoveUserFromGroup` |  |
 | `SetDefaultPolicyVersion` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### OCIAPIKeys
+
+OCIAPIKeys is an optional capability: the API signing keys of OCI users.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteAPIKey` | DeleteAPIKey deletes the API key of user userID with this fingerprint. |
+| `ListAPIKeys` | ListAPIKeys lists the API keys of user userID. |
+| `SigningKey` | SigningKey returns the public key of the active API key keyID names. |
+| `UploadAPIKey` | UploadAPIKey adds the PEM public key keyPEM to user userID. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
