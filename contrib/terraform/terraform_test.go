@@ -46,7 +46,7 @@ func onTFLeg(t *testing.T, leg string) {
 	t.Helper()
 
 	if want := os.Getenv(envTFLeg); want != "" && want != leg {
-		t.Skipf("Terraform leg %s, this run is %s=%s", leg, envTFLeg, want)
+		servetest.SkipOtherLeg(t, "Terraform leg "+leg, envTFLeg+"="+want)
 	}
 }
 

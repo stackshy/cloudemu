@@ -297,6 +297,29 @@ func TestLegAndJobSkips(t *testing.T) {
 			t.Fatalf("skip = %q, want the %s marker", f.skipped, markerHeavy)
 		}
 	})
+
+	t.Run("skip-other-leg", func(t *testing.T) {
+		f := runFake(t, func(tb testing.TB) { SkipOtherLeg(tb, "backend serve", "CLOUDEMU_TF_LEG=aws-inprocess") })
+		if !strings.HasPrefix(f.skipped, markerOtherLeg+": backend serve") {
+			t.Fatalf("skip = %q, want the %s marker", f.skipped, markerOtherLeg)
+		}
+	})
+}
+
+func TestToolUnusable(t *testing.T) {
+	t.Setenv(envRequireTools, "")
+
+	f := runFake(t, func(tb testing.TB) { ToolUnusable(tb, "tofu", "no CA") })
+	if !strings.HasPrefix(f.skipped, markerToolMissing+": ") || f.fatal != "" {
+		t.Fatalf("skip %q fatal %q, want the %s marker", f.skipped, f.fatal, markerToolMissing)
+	}
+
+	t.Setenv(envRequireTools, "tofu")
+
+	f = runFake(t, func(tb testing.TB) { ToolUnusable(tb, "tofu", "no CA") })
+	if f.skipped != "" || !strings.Contains(f.fatal, "cannot run here: no CA") {
+		t.Fatalf("with %s: skip %q fatal %q, want a failure", envRequireTools, f.skipped, f.fatal)
+	}
 }
 
 func TestSize(t *testing.T) {

@@ -311,7 +311,9 @@ func nightlyRaceStep(j ciJob) bool {
 // checkTerraformCI wants the "Contrib (terraform)" gate over the
 // Terraform (<cloud>) matrix: each leg needs the Build job (for its binary),
 // fails when tofu is missing, selects its rows with CLOUDEMU_TF_LEG and runs
-// go test with -count=1, because the test cache cannot see the binary.
+// go test with -count=1, because the test cache cannot see the binary, and
+// with -json under the mode step skip rule, so a leg whose rows all skip
+// fails.
 func checkTerraformCI(wf ciWorkflow) []string {
 	var out []string
 
@@ -340,6 +342,12 @@ func checkTerraformCI(wf ciWorkflow) []string {
 
 	if !strings.Contains(runs(leg), "go test -count=1") {
 		out = append(out, fmt.Sprintf("%q must run go test -count=1", terraformLegName))
+	}
+
+	for _, st := range leg.Steps {
+		if strings.Contains(st.Run, "go test") {
+			out = append(out, checkSkipCheckedStep(terraformLegName, st)...)
+		}
 	}
 
 	if gateID := jobByName(wf, terraformGateName); gateID == "" {
@@ -548,6 +556,18 @@ func checkModeStep(st ciStep) []string {
 	if !strings.Contains(st.Run, "set -o pipefail") || !strings.Contains(st.Run, "-json") ||
 		!strings.Contains(st.Run, "./cmd/cloudemu") {
 		out = append(out, fmt.Sprintf("mode step %q must run go test -json ./cmd/cloudemu under set -o pipefail", st.Name))
+	}
+
+	return append(out, checkSkipLine(st)...)
+}
+
+// checkSkipCheckedStep wants go test -json under set -o pipefail and a last
+// line that fails on any skip marker but the allowed ones.
+func checkSkipCheckedStep(job string, st ciStep) []string {
+	var out []string
+
+	if !strings.Contains(st.Run, "set -o pipefail") || !strings.Contains(st.Run, "-json") {
+		out = append(out, fmt.Sprintf("%q step %q must run go test -json under set -o pipefail", job, st.Name))
 	}
 
 	return append(out, checkSkipLine(st)...)
@@ -842,6 +862,18 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "-count=1 ", "") })
 			})
 		}, "go test -count=1"},
+		"terraform-skips-unchecked": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, "! grep -h 'servetest-skip('", "grep -h 'servetest-skip('", 1)
+				})
+			})
+		}, "\"terraform lifecycle\" must fail on every skip marker"},
+		"terraform-no-json": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, " -json", "", 1) })
+			})
+		}, "must run go test -json under set -o pipefail"},
 		"terraform-continue": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) { j.ContinueOnError = true })
 		}, "continue-on-error"},

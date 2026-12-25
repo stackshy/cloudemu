@@ -14,6 +14,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"maps"
 	"net"
@@ -383,12 +386,13 @@ func tunnel(c net.Conn, upstream string) {
 
 // skipOnHost skips a leg the host cannot run. Go on macOS verifies TLS with
 // the system keychain and ignores SSL_CERT_FILE, so azurerm cannot trust the
-// Azure listener's certificate there; CI runs the leg on Linux.
+// Azure listener's certificate there; CI runs the leg on Linux, where a skip
+// would fail the job.
 func skipOnHost(t *testing.T, leg string) {
 	t.Helper()
 
 	if leg == legAzure && runtime.GOOS == "darwin" {
-		t.Skip("azurerm ignores SSL_CERT_FILE on macOS: run the azure leg on Linux")
+		servetest.ToolUnusable(t, "tofu", "azurerm ignores SSL_CERT_FILE on macOS: run the azure leg on Linux")
 	}
 }
 
@@ -1140,10 +1144,18 @@ func planSummary(out string) string {
 // under fixtures/ is a row of TestTerraformLifecycle with a known leg (or a
 // special fixture another test runs), every row's backends and steps are
 // valid, and every leg of the Terraform (<cloud>) matrix in ci.yml has a row.
+// The fixture each Real-user leg runs on the image is a serve row of that
+// leg. No test of the package skips except through servetest, whose markers
+// the CI steps check, so no leg passes with its rows skipped.
 func TestGuardEveryFixtureRuns(t *testing.T) {
-	matrix := terraformMatrixLegs(t)
+	ci := ciLines(t)
+	rows := lifecycleRows()
 
-	for _, p := range checkFixtureRows(t, lifecycleRows(), fixtureDirs(t), matrix) {
+	problems := checkFixtureRows(t, rows, fixtureDirs(t), terraformMatrixLegs(t, ci))
+	problems = append(problems, checkImageFixtures(rows, realUserImageFixtures(ci))...)
+	problems = append(problems, checkPackageSkips(t)...)
+
+	for _, p := range problems {
 		t.Error(p)
 	}
 }
@@ -1228,6 +1240,84 @@ func checkRow(r lifecycleRow, dirs, matrix []string) []string {
 	return out
 }
 
+// checkImageFixtures wants the fixture each Real-user leg runs on the image
+// (ci.yml's "<leg>) fixture=<row> ;;" lines) to be a row of that leg with the
+// serve backend: the step runs TestTerraformLifecycle/^<row>$/serve/, which
+// passes with nothing run when the row or its serve backend is missing.
+func checkImageFixtures(rows []lifecycleRow, fixtures map[string]string) []string {
+	if len(fixtures) == 0 {
+		return []string{"ci.yml: the Real-user Terraform step names no <leg>) fixture=<row> ;; line"}
+	}
+
+	var out []string
+
+	for _, leg := range slices.Sorted(maps.Keys(fixtures)) {
+		name := fixtures[leg]
+
+		i := slices.IndexFunc(rows, func(r lifecycleRow) bool { return r.Name == name })
+
+		switch {
+		case i < 0:
+			out = append(out, fmt.Sprintf("the Real-user %s leg runs fixture %s on the image, which is not a row", leg, name))
+		case !slices.Contains(rows[i].Backends, backendServe):
+			out = append(out, fmt.Sprintf("the Real-user %s leg runs row %s on the image, which has no serve backend", leg, name))
+		case string(serveLeg(rows[i].Leg)) != leg:
+			out = append(out, fmt.Sprintf("the Real-user %s leg runs row %s, which belongs to the %s leg", leg, name, serveLeg(rows[i].Leg)))
+		}
+	}
+
+	return out
+}
+
+// checkPackageSkips parses the package's test files for skips that bypass
+// servetest.
+func checkPackageSkips(t *testing.T) []string {
+	t.Helper()
+
+	files, err := filepath.Glob("*_test.go")
+	require.NoError(t, err)
+
+	fset := token.NewFileSet()
+
+	var out []string
+
+	for _, name := range files {
+		f, perr := parser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, perr)
+
+		out = append(out, bareSkips(fset, f)...)
+	}
+
+	return out
+}
+
+// bareSkips finds a Skip, Skipf or SkipNow call that is not a servetest
+// helper: only servetest's skips carry the marker the CI steps check.
+func bareSkips(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || !strings.HasPrefix(sel.Sel.Name, "Skip") {
+			return true
+		}
+
+		if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "servetest" {
+			out = append(out, fmt.Sprintf("%s: skip through servetest (SkipOtherLeg, ToolUnusable, RequireTool) so the skip "+
+				"carries a marker", fset.Position(call.Pos())))
+		}
+
+		return true
+	})
+
+	return out
+}
+
 func fixtureDirs(t *testing.T) []string {
 	t.Helper()
 
@@ -1271,11 +1361,15 @@ func testFuncs(t *testing.T) map[string]bool {
 // "Contrib (terraform)" gate.
 const terraformMatrixJob = "name: Terraform (${{ matrix.cloud }})"
 
-var matrixCloud = regexp.MustCompile(`^\s+cloud:\s*\[([^\]]*)\]\s*$`)
+var (
+	matrixCloud  = regexp.MustCompile(`^\s+cloud:\s*\[([^\]]*)\]\s*$`)
+	imageFixture = regexp.MustCompile(`^\s+([a-z0-9]+)\) fixture=([A-Za-z0-9_-]+) ;;\s*$`)
+	topLevelJob  = regexp.MustCompile(`^  [A-Za-z0-9_-]+:\s*$`)
+)
 
-// terraformMatrixLegs reads the cloud list of the Terraform matrix job in
-// ci.yml. The module has no YAML dependency, so it reads the one flow list.
-func terraformMatrixLegs(t *testing.T) []string {
+// ciLines reads ci.yml. The module has no YAML dependency, so the guard reads
+// the few lines it needs as text.
+func ciLines(t *testing.T) []string {
 	t.Helper()
 
 	root, err := servetest.RepoRoot()
@@ -1284,11 +1378,15 @@ func terraformMatrixLegs(t *testing.T) []string {
 	b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
 	require.NoError(t, err)
 
-	lines := strings.Split(string(b), "\n")
+	return strings.Split(string(b), "\n")
+}
+
+// terraformMatrixLegs reads the cloud list of the Terraform matrix job.
+func terraformMatrixLegs(t *testing.T, lines []string) []string {
+	t.Helper()
+
 	start := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == terraformMatrixJob })
 	require.GreaterOrEqual(t, start, 0, "ci.yml has no job %q", terraformMatrixJob)
-
-	topLevelJob := regexp.MustCompile(`^  [A-Za-z0-9_-]+:\s*$`)
 
 	for _, l := range lines[start+1:] {
 		if topLevelJob.MatchString(l) {
@@ -1310,10 +1408,25 @@ func terraformMatrixLegs(t *testing.T) []string {
 	return nil
 }
 
+// realUserImageFixtures maps each Real-user leg to the fixture its Terraform
+// step runs on the image.
+func realUserImageFixtures(lines []string) map[string]string {
+	out := map[string]string{}
+
+	for _, l := range lines {
+		if m := imageFixture.FindStringSubmatch(l); m != nil {
+			out[m[1]] = m[2]
+		}
+	}
+
+	return out
+}
+
 // TestEveryFixtureRunsCatches proves the fixture guard reports an
 // unlisted directory, an unknown leg, an oci row when oci is not in the
-// matrix, a matrix leg without a fixture, an in-process row outside AWS and a
-// gap on a step the row skips.
+// matrix, a matrix leg without a fixture, an in-process row outside AWS, a
+// gap on a step the row skips, a Real-user image fixture that is not a serve
+// row of its leg, and a skip that bypasses servetest.
 func TestEveryFixtureRunsCatches(t *testing.T) {
 	dirs := []string{"a", "wrapper"}
 	matrix := []string{legAWS, "gcp"}
@@ -1343,4 +1456,38 @@ func TestEveryFixtureRunsCatches(t *testing.T) {
 			require.Contains(t, strings.Join(p, "\n"), tc.want)
 		})
 	}
+
+	t.Run("image-fixtures", func(t *testing.T) {
+		inproc := lifecycleRow{Name: "i", Leg: legAWS, Backends: []backend{backendInProcess}}
+		k8s := lifecycleRow{Name: "k", Leg: legK8s, Backends: []backend{backendServe}}
+		rows := []lifecycleRow{ok, inproc, k8s}
+
+		require.Empty(t, checkImageFixtures(rows, map[string]string{"aws": "a", "other": "k"}))
+
+		for want, fixtures := range map[string]map[string]string{
+			"names no":             {},
+			"which is not a row":   {"aws": "gone"},
+			"has no serve":         {"aws": "i"},
+			"belongs to the aws":   {"other": "a"},
+			"belongs to the other": {"aws": "k"},
+		} {
+			require.Contains(t, strings.Join(checkImageFixtures(rows, fixtures), "\n"), want)
+		}
+	})
+
+	t.Run("bare-skips", func(t *testing.T) {
+		const src = `package p
+func a(t *testing.T) { servetest.SkipOtherLeg(t, "x", "y"); servetest.ToolUnusable(t, "tofu", "z") }
+func b(t *testing.T) { t.Skip("no marker") }
+func c(t *testing.T) { t.Skipf("%s", "no marker") }
+`
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "p_test.go", src, 0)
+		require.NoError(t, err)
+
+		got := bareSkips(fset, f)
+		require.Len(t, got, 2, "%v", got)
+		require.Contains(t, got[0], "p_test.go:3")
+		require.Contains(t, got[1], "p_test.go:4")
+	})
 }

@@ -50,6 +50,28 @@ func skipf(tb testing.TB, marker, format string, args ...any) {
 	tb.Skipf(marker+": "+format, args...)
 }
 
+// SkipOtherLeg skips a test another CI job runs, with
+// servetest-skip(other-leg), for a selection the harness does not know (a
+// Terraform leg or backend). what names the test's part, job this run's
+// selection.
+func SkipOtherLeg(tb testing.TB, what, job string) {
+	tb.Helper()
+	skipf(tb, markerOtherLeg, "%s, this job runs %s", what, job)
+}
+
+// ToolUnusable is RequireTool for a tool that is installed but cannot do the
+// test's work on this host: it skips with servetest-skip(tool-missing), or
+// fails when CLOUDEMU_REQUIRE_TOOLS lists the tool.
+func ToolUnusable(tb testing.TB, name, why string) {
+	tb.Helper()
+
+	if requiredTools()[name] {
+		tb.Fatalf("servetest: %s lists %s, but it cannot run here: %s", envRequireTools, name, why)
+	}
+
+	skipf(tb, markerToolMissing, "%s cannot run here: %s", name, why)
+}
+
 // Heavy skips the test unless CLOUDEMU_HEAVY=1. The real-user legs, the
 // nightly run and local runs on demand set it.
 func Heavy(tb testing.TB) {
