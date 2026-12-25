@@ -298,7 +298,18 @@ jobs:
           go build ./...
           go vet ./...
       - name: install golangci-lint v2.16.0
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if
+              curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+            then
+              exit 0
+            fi
+            echo "golangci-lint install attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: golangci-lint run (new code)
         working-directory: contrib/testcontainers
         env:
@@ -368,7 +379,18 @@ jobs:
           go build ./...
           go vet ./...
       - name: install golangci-lint v2.16.0
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if
+              curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+            then
+              exit 0
+            fi
+            echo "golangci-lint install attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: golangci-lint run (new code)
         working-directory: contrib/realengine
         env:
@@ -456,7 +478,18 @@ jobs:
           go build ./...
           go vet ./...
       - name: install golangci-lint v2.16.0
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if
+              curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+            then
+              exit 0
+            fi
+            echo "golangci-lint install attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: golangci-lint run (new code)
         working-directory: contrib/dockerengine
         env:
@@ -557,7 +590,18 @@ jobs:
         working-directory: contrib/server
         run: go test -count=1 ./...
       - name: install golangci-lint v2.16.0
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if
+              curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+            then
+              exit 0
+            fi
+            echo "golangci-lint install attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: golangci-lint run (new code)
         working-directory: contrib/server
         env:
@@ -708,7 +752,18 @@ jobs:
       # The module is linted once, in the shortest leg.
       - name: install golangci-lint v2.16.0
         if: matrix.leg == 'gcp'
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if
+              curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+            then
+              exit 0
+            fi
+            echo "golangci-lint install attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: golangci-lint run (new code)
         if: matrix.leg == 'gcp'
         working-directory: contrib/terraform
@@ -1427,7 +1482,18 @@ jobs:
           go-version: "1.25"
           cache: true
       - name: install golangci-lint v2.16.0
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if
+              curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+            then
+              exit 0
+            fi
+            echo "golangci-lint install attempt $attempt failed" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: golangci-lint run (new code)
         env:
           BASE_REF: ${{ github.base_ref }}
