@@ -36,6 +36,8 @@ type pushSub struct {
 	endpoint string
 	// trigger is set for an Eventarc trigger's subscription.
 	trigger string
+	// filter is the subscription's filter, nil when it has none.
+	filter filterExpr
 }
 
 // publishedMessage pairs a just-stored message's topic-log index (so a
@@ -154,7 +156,9 @@ func (h *Handler) pushSubscribersLocked(topicKey string) []pushSub {
 			continue
 		}
 
-		subs = append(subs, pushSub{name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger})
+		subs = append(subs, pushSub{
+			name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger, filter: sub.filter,
+		})
 	}
 
 	return subs
@@ -190,7 +194,8 @@ func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string
 //   - every push subscription's endpoint is POSTed each message's push envelope;
 //     a message a push endpoint accepts (2xx) is auto-acked for that
 //     subscription so a fallback pull does not redeliver it, while an
-//     unaccepted message is left for redelivery / pull;
+//     unaccepted message is left for redelivery / pull. A message the
+//     subscription's filter rejects is auto-acked without being POSTed;
 //   - Eventarc trigger subscriptions are queued for asynchronous delivery.
 func (h *Handler) dispatchPublished(
 	ctx context.Context, project, topicShort string, msgs []publishedMessage, pushSubs []pushSub,
@@ -238,8 +243,11 @@ func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []pu
 
 	for i := range pushSubs {
 		for j := range msgs {
-			if h.deliverOne(ctx, &pushSubs[i], &msgs[j].msg) {
-				acks = append(acks, ack{sub: pushSubs[i].name, idx: msgs[j].idx})
+			ps, msg := &pushSubs[i], &msgs[j].msg
+			filteredOut := ps.filter != nil && !ps.filter.eval(msg.Attributes)
+
+			if filteredOut || h.deliverOne(ctx, ps, msg) {
+				acks = append(acks, ack{sub: ps.name, idx: msgs[j].idx})
 			}
 		}
 	}
