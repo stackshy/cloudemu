@@ -13,15 +13,16 @@ type Cloner[V any] interface{ Clone() V }
 
 // Store is a generic thread-safe in-memory key-value store.
 //
-// Values handed out by Get, All, Filter, Any and SortedValues are shared with
-// the store and with every other reader: they are read-only. A write goes
-// through Set, Update, UpdateOrDelete or Mutate. When V implements Cloner[V],
-// Update, UpdateOrDelete and Mutate give fn a clone, so a reader never sees a
-// value change under it.
+// Values handed out by Get, All, Filter, Any, SortedValues, Page and
+// RangeFrom are shared with the store and with every other reader: they are
+// read-only. A write goes through Set, Update, UpdateOrDelete or Mutate. When
+// V implements Cloner[V], Update, UpdateOrDelete and Mutate give fn a clone,
+// so a reader never sees a value change under it.
 type Store[V any] struct {
 	mu    sync.RWMutex
 	items map[string]V
 	clone func(V) V // nil when V is not a Cloner
+	idx   *btree    // ordered key index; nil until the first Page or RangeFrom
 }
 
 // New creates a new empty Store. It checks once whether V implements
@@ -66,6 +67,10 @@ func (s *Store[V]) Set(key string, value V) {
 	defer s.mu.Unlock()
 
 	s.items[key] = value
+
+	if s.idx != nil {
+		s.idx.insert(key)
+	}
 }
 
 // Delete removes a value by key. Returns true if the key was present.
@@ -76,6 +81,10 @@ func (s *Store[V]) Delete(key string) bool {
 	_, ok := s.items[key]
 	if ok {
 		delete(s.items, key)
+
+		if s.idx != nil {
+			s.idx.delete(key)
+		}
 	}
 
 	return ok
@@ -188,6 +197,10 @@ func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
 		s.items[key] = nv
 	} else {
 		delete(s.items, key)
+
+		if s.idx != nil {
+			s.idx.delete(key)
+		}
 	}
 
 	return true
@@ -220,15 +233,20 @@ func (s *Store[V]) SetIfAbsent(key string, value V) bool {
 
 	s.items[key] = value
 
+	if s.idx != nil {
+		s.idx.insert(key)
+	}
+
 	return true
 }
 
-// Clear removes all items from the store.
+// Clear removes all items from the store and drops the key index.
 func (s *Store[V]) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.items = make(map[string]V)
+	s.idx = nil
 }
 
 // Filter returns all values matching the predicate. The values are shared
@@ -257,19 +275,25 @@ func (s *Store[V]) Snapshot() ([]byte, error) {
 	return json.Marshal(s.All())
 }
 
-// LoadSnapshot restores a store from Snapshot's output, Set-ing each value under
-// the same key it was dumped with, so ids and any id-string cross-references
-// survive. It merges onto whatever the store already holds (a fresh store is
-// empty), leaving existing unrelated keys untouched.
+// LoadSnapshot restores a store from Snapshot's output, setting each value
+// under the same key it was dumped with, so ids and any id-string
+// cross-references survive. It merges onto whatever the store already holds
+// (a fresh store is empty), leaving existing unrelated keys untouched, and
+// drops the key index, which the next ordered read rebuilds.
 func (s *Store[V]) LoadSnapshot(data []byte) error {
 	var items map[string]V
 	if err := json.Unmarshal(data, &items); err != nil {
 		return err
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	for k, v := range items {
-		s.Set(k, v)
+		s.items[k] = v
 	}
+
+	s.idx = nil
 
 	return nil
 }
