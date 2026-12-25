@@ -449,6 +449,7 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 
 	// Only a type change depends on the documents, so scan them only then.
 	empty := false
+
 	if maskWants(mask, "type", body) {
 		if empty, err = h.databaseEmpty(r.Context(), p); err != nil {
 			gcprest.WriteCErr(w, err)

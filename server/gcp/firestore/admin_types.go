@@ -60,7 +60,7 @@ var (
 	dataAccessByInt = map[int32]string{1: dataAccessEnabled, 2: dataAccessDisabled}
 )
 
-//nolint:gochecknoglobals // compiled database ID validation patterns from firestore_admin.proto.
+// Database ID validation patterns from firestore_admin.proto.
 var (
 	databaseIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{2,61}[a-z0-9]$`)
 	uuidLikeDBID      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

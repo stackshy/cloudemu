@@ -117,8 +117,6 @@ func (h *AdminHandler) getField(w http.ResponseWriter, p *adminPath) {
 // listFields implements FirestoreAdmin.ListFields for a collection group. Only
 // fields with an explicit (non-default) configuration are stored, which matches
 // the real API's default of listing fields that have been configured.
-//
-//nolint:dupl // structurally parallel to listIndexes (prefix scan of a distinct store); merging would couple unrelated resources.
 func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 	prefix := "projects/" + p.project + "/databases/" + p.database +
 		"/collectionGroups/" + p.collGroup + "/fields/"
