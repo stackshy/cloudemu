@@ -9,22 +9,27 @@ import (
 	"testing"
 )
 
-// TestGuardProviderErrorsCarryNoHTTPStatus keeps HTTP statuses out of
-// provider errors: the Server codec picks the status from the error code. It
-// flags an http.Status* value inside an error composite literal (a type whose
-// name contains "Err") or passed to an error constructor (a call whose name
-// contains "err"), and in services/*/driver a type with a Status int field
-// that implements error. Product response fields (StatusCode of an invoke
-// result) are not errors and are not matched.
+// TestGuardProviderErrorsCarryNoHTTPStatus keeps HTTP statuses and wire error
+// names out of provider errors: a provider returns a cerrors code and the
+// Server codec picks the status and the wire name from it. It flags an
+// http.Status* value or an int literal from 400 to 599 inside an error
+// composite literal (a type whose name contains "Err") or passed to an error
+// constructor (a call whose name contains "err"), and in providers/** and
+// services/*/driver an error type (a struct whose package gives it an
+// Error() string method) with an int field named like Status, StatusCode or
+// HTTPStatus, or a string field named like Code, ErrorCode, ARMCode or
+// Exception that carries the wire name. Product response fields (StatusCode
+// of an invoke result) are not errors and are not matched.
 func TestGuardProviderErrorsCarryNoHTTPStatus(t *testing.T) {
 	s := repo(t)
 
-	sites := s.ruleSites(t, prodFiles(s.files, []string{"providers/"}), "http.Status", errorStatusSites)
+	providerFiles := prodFiles(s.files, []string{"providers/"})
+	sites := s.ruleSites(t, providerFiles, "", errorStatusSites)
 
-	driverFiles := map[string]*ast.File{}
+	typeFiles := map[string]*ast.File{}
 
-	for _, rel := range prodFiles(s.files, []string{"services/"}) {
-		if path.Base(path.Dir(rel)) != "driver" {
+	for _, rel := range prodFiles(s.files, []string{"providers/", "services/"}) {
+		if strings.HasPrefix(rel, "services/") && path.Base(path.Dir(rel)) != "driver" {
 			continue
 		}
 
@@ -33,15 +38,15 @@ func TestGuardProviderErrorsCarryNoHTTPStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		driverFiles[rel] = f
+		typeFiles[rel] = f
 	}
 
-	checkRatchet(t, "provider_errors", append(sites, statusErrorTypes(s.fset, driverFiles)...))
+	checkRatchet(t, "provider_errors", append(sites, wireErrorTypes(s.fset, typeFiles)...))
 }
 
 func TestProviderErrorsFixtures(t *testing.T) {
 	checkFixtures(t, "provider_errors", func(fset *token.FileSet, rel string, f *ast.File) []site {
-		return append(errorStatusSites(fset, rel, f), statusErrorTypes(fset, map[string]*ast.File{rel: f})...)
+		return append(errorStatusSites(fset, rel, f), wireErrorTypes(fset, map[string]*ast.File{rel: f})...)
 	})
 }
 
@@ -70,7 +75,7 @@ func errorStatusSites(fset *token.FileSet, rel string, f *ast.File) []site {
 					a = kv.Value
 				}
 
-				if name, ok := isPkgSel(a, httpName); ok && strings.HasPrefix(name, "Status") {
+				if name, ok := isPkgSel(a, httpName); (ok && strings.HasPrefix(name, "Status")) || errorStatusLit(a) {
 					p := fset.Position(a.Pos())
 					out = append(out, site{key: declKey(rel, d), pos: p.Filename + ":" + strconv.Itoa(p.Line)})
 				}
@@ -99,9 +104,24 @@ func typeName(e ast.Expr) string {
 	}
 }
 
-// statusErrorTypes returns the struct types with a Status int field whose
-// package (the directory) gives them an Error() string method.
-func statusErrorTypes(fset *token.FileSet, files map[string]*ast.File) []site {
+// errorStatusLit reports whether e is an int literal from 400 to 599, an HTTP
+// error status written as a number.
+func errorStatusLit(e ast.Expr) bool {
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return false
+	}
+
+	n, err := strconv.Atoi(lit.Value)
+
+	return err == nil && n >= 400 && n <= 599
+}
+
+// wireErrorTypes returns, for each struct type whose package (the directory)
+// gives it an Error() string method, its fields that carry an HTTP status
+// (an int named like status) or a wire error name (a string named like code
+// or exception). Each field is a site keyed path:Type.
+func wireErrorTypes(fset *token.FileSet, files map[string]*ast.File) []site {
 	errorTypes := map[string]bool{} // dir + "." + type
 
 	for rel, f := range files {
@@ -121,9 +141,16 @@ func statusErrorTypes(fset *token.FileSet, files map[string]*ast.File) []site {
 				return true
 			}
 
-			if field := statusIntField(ts); field != nil {
-				p := fset.Position(field.Pos())
-				out = append(out, site{key: rel + ":" + ts.Name.Name, pos: p.Filename + ":" + strconv.Itoa(p.Line)})
+			st, ok := ts.Type.(*ast.StructType)
+			if !ok {
+				return true
+			}
+
+			for _, fd := range fields(st) {
+				if wireErrorField(fd) {
+					p := fset.Position(fd.node.Pos())
+					out = append(out, site{key: rel + ":" + ts.Name.Name, pos: p.Filename + ":" + strconv.Itoa(p.Line)})
+				}
 			}
 
 			return true
@@ -133,24 +160,23 @@ func statusErrorTypes(fset *token.FileSet, files map[string]*ast.File) []site {
 	return out
 }
 
-func statusIntField(ts *ast.TypeSpec) *ast.Field {
-	st, ok := ts.Type.(*ast.StructType)
+// wireErrorField reports whether a field of an error type carries an HTTP
+// status (an int whose name contains "status") or a wire error name (a string
+// whose name contains "code" or "exception").
+func wireErrorField(fd field) bool {
+	id, ok := fd.typ.(*ast.Ident)
 	if !ok {
-		return nil
+		return false
 	}
 
-	for _, field := range st.Fields.List {
-		id, ok := field.Type.(*ast.Ident)
-		if !ok || id.Name != "int" {
-			continue
-		}
+	name := strings.ToLower(fd.name)
 
-		for _, name := range field.Names {
-			if name.Name == "Status" {
-				return field
-			}
-		}
+	switch id.Name {
+	case "int":
+		return strings.Contains(name, "status")
+	case "string":
+		return strings.Contains(name, "code") || strings.Contains(name, "exception")
 	}
 
-	return nil
+	return false
 }
