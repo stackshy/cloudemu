@@ -903,7 +903,7 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Ve
 	// cluster takes them before any AWS call.
 	if a.cfg.EnforceAuth {
 		k8sVerifiers.Register(kubernetes.DistributionEKS,
-			awsserver.EKSTokenVerifier(b.base.IAM, b.sts, b.base.AccountID, awsAuthClock(b.base.Clock)))
+			awsserver.EKSTokenVerifier(b.base.IAM, b.sts, b.base.AccountID, b.base.Clock))
 	}
 
 	newRegional := func(region string) awsserver.RegionEntry {
@@ -938,7 +938,7 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 
 	// One STS session store across every region: an ASIA credential minted in one
 	// region verifies in another (real STS tokens are global).
-	sharedSTS := stssrv.NewSessionStore(awsAuthClock(base.Clock))
+	sharedSTS := stssrv.NewSessionStore(base.Clock)
 
 	// One identity resolver too, so a session minted in one region resolves
 	// to the same caller in every region.
@@ -978,16 +978,6 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 			return awsserver.New(d)
 		},
 	}
-}
-
-// awsAuthClock returns the clock the STS session store uses, defaulting to the
-// real clock when the provider carries none (mirrors server/aws.New).
-func awsAuthClock(c config.Clock) config.Clock {
-	if c == nil {
-		return config.RealClock{}
-	}
-
-	return c
 }
 
 // snapTargetsLocked returns the persist targets for every provider, expanding

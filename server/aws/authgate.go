@@ -59,10 +59,6 @@ type gateConfig struct {
 func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	resolver, _ := g.iam.(iamdriver.AccessKeyResolver)
 
-	if g.clock == nil {
-		g.clock = config.RealClock{}
-	}
-
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		body := drainBody(r)
 		restore := func() { r.Body = io.NopCloser(bytes.NewReader(body)) }

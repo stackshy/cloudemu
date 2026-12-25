@@ -181,11 +181,12 @@ func QueryChecks(r *http.Request, service string) ([]Check, bool) {
 }
 
 // ConditionContext gathers the AWS global condition keys known from the
-// request and the verified caller. Keys that cannot be known are left out,
-// so a policy that references one follows IAM's missing-key rules.
-func ConditionContext(r *http.Request, p *authctx.Principal, s Scope) map[string]string {
+// request and the verified caller; now is the gate clock's time, the value of
+// aws:CurrentTime. Keys that cannot be known are left out, so a policy that
+// references one follows IAM's missing-key rules.
+func ConditionContext(r *http.Request, p *authctx.Principal, s Scope, now time.Time) map[string]string {
 	ctx := map[string]string{
-		"aws:CurrentTime":     time.Now().UTC().Format(time.RFC3339),
+		"aws:CurrentTime":     now.UTC().Format(time.RFC3339),
 		"aws:SecureTransport": strconv.FormatBool(r.TLS != nil),
 	}
 

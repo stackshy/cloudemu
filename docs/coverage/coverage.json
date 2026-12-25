@@ -11425,6 +11425,20 @@
         ]
       },
       {
+        "name": "AzureTokens",
+        "doc": "AzureTokens is an optional capability: Entra ID access tokens on the clock.",
+        "operations": [
+          {
+            "name": "IssueToken",
+            "doc": "IssueToken mints an access token for g."
+          },
+          {
+            "name": "VerifyToken",
+            "doc": "VerifyToken checks a bearer token sent to ownHost, the request's host."
+          }
+        ]
+      },
+      {
         "name": "ContextualAuthorizer",
         "doc": "ContextualAuthorizer is an optional capability: an IAM implementation that can",
         "operations": [

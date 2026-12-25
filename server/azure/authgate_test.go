@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,8 +18,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
+	aadprov "github.com/stackshy/cloudemu/v2/providers/azure/aad"
 	azuredatabricks "github.com/stackshy/cloudemu/v2/providers/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 )
@@ -45,12 +44,28 @@ func jwtWith(t *testing.T, claims map[string]any) string {
 	return enc(header) + "." + enc(payload) + "." + enc([]byte("sig"))
 }
 
+// realTokens is the token issuer a hand-built EnforceAuth server gets: the
+// provider's issuer on the default clock.
+func realTokens() *aadprov.Issuer { return aadprov.NewIssuer(config.NewOptions().Clock) }
+
+// TestEnforceAuthNeedsTokens: under EnforceAuth a server without Tokens cannot
+// verify a bearer token, so New refuses to build it.
+func TestEnforceAuthNeedsTokens(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New(Drivers{EnforceAuth: true}) without Tokens did not panic")
+		}
+	}()
+
+	New(Drivers{EnforceAuth: true})
+}
+
 // runGate feeds a request carrying authHeader through the gate under fixedNow and
 // returns whether dispatch proceeded plus the recorded response.
 func runGate(t *testing.T, authHeader string, fixedNow time.Time) (bool, *authctx.AzurePrincipal, *httptest.ResponseRecorder) {
 	t.Helper()
 
-	gate := newAuthGate(config.NewFakeClock(fixedNow))
+	gate := newAuthGate(aadprov.NewIssuer(config.NewFakeClock(fixedNow)))
 
 	req := httptest.NewRequest(http.MethodGet, "/subscriptions/sub/resource", nil)
 	if authHeader != "" {
@@ -212,7 +227,7 @@ func TestAuthGateDefaultOff(t *testing.T) {
 // EnforceAuth installs the gate: an unauthenticated request is rejected with a
 // 401 before any handler runs.
 func TestAuthGateEnabledRejectsUnauthenticated(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
 
 	req := httptest.NewRequest(http.MethodGet, "/subscriptions/sub/resource?api-version=2022-12-01", nil)
 	rec := httptest.NewRecorder()
@@ -286,7 +301,7 @@ func armStatus(srv http.Handler, host, token string) int {
 // accepted on that address. Before this, the gate accepted only real Azure
 // audiences, so az login and azurerm got a token and then a 401 on every call.
 func TestAuthGateAcceptsEmulatorIssuedToken(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
 	host := "127.0.0.1:16000"
 
 	token := emulatorToken(t, srv, host)
@@ -305,7 +320,7 @@ func TestAuthGateAcceptsEmulatorIssuedToken(t *testing.T) {
 // TestAuthGateOpenIDDiscoveryUnauthenticated: OIDC discovery precedes login, so
 // it must stay reachable without a token under EnforceAuth.
 func TestAuthGateOpenIDDiscoveryUnauthenticated(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
 
 	for _, p := range []string{
 		"/11111111-1111-1111-1111-111111111111/v2.0/.well-known/openid-configuration",
@@ -321,40 +336,11 @@ func TestAuthGateOpenIDDiscoveryUnauthenticated(t *testing.T) {
 	}
 }
 
-func TestAcceptedAudienceOwnHost(t *testing.T) {
-	cases := []struct {
-		name string
-		aud  string
-		host string
-		want bool
-	}{
-		{"own host with port", "https://127.0.0.1:4568/", "127.0.0.1:4568", true},
-		{"own host case-insensitive", "https://LocalHost:4568", "localhost:4568", true},
-		{"other port", "https://127.0.0.1:4569/", "127.0.0.1:4568", false},
-		{"foreign host", "https://evil.example.com/", "127.0.0.1:4568", false},
-		{"no request host", "https://127.0.0.1:4568/", "", false},
-		{"real ARM audience still accepted", "https://management.azure.com", "127.0.0.1:4568", true},
-		{"databricks resource GUID accepted", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d", "127.0.0.1:4568", true},
-		{"databricks resource GUID case-insensitive", "2FF814A6-3304-4AB8-85CB-CD0E6F879C1D", "127.0.0.1:4568", true},
-		{"random GUID rejected", "11111111-2222-3333-4444-555555555555", "127.0.0.1:4568", false},
-		{"api scheme databricks GUID rejected", "api://2ff814a6-3304-4ab8-85cb-cd0e6f879c1d", "127.0.0.1:4568", false},
-		{"unstripped databricks .default scope rejected", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default", "127.0.0.1:4568", false},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := acceptedAudience([]string{c.aud}, c.host); got != c.want {
-				t.Fatalf("acceptedAudience(%q, host %q) = %v, want %v", c.aud, c.host, got, c.want)
-			}
-		})
-	}
-}
-
 // TestAuthGateBootstrapExemptionIsMethodScoped: under EnforceAuth, a request on a
 // bootstrap path with a method no AAD handler serves must go through the gate.
 // Otherwise it reaches the blob fallback (/{container}/{blob}) with no token.
 func TestAuthGateBootstrapExemptionIsMethodScoped(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
 
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPut, "/mycontainer/.well-known/openid-configuration"},
@@ -379,7 +365,7 @@ func TestAuthGateBootstrapExemptionIsMethodScoped(t *testing.T) {
 // requested scope, as Entra does, so a storage-scoped token works on a storage
 // account host and an ARM-scoped token (the emulator's own address) on ARM.
 func TestAuthGateAcceptsScopedEmulatorTokens(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
 	host := "127.0.0.1:16000"
 
 	storageToken := emulatorToken(t, srv, host, "https://storage.azure.com/.default")
@@ -405,7 +391,7 @@ func TestAuthGateAcceptsScopedEmulatorTokens(t *testing.T) {
 // endpoint answers its JSON error, not a 401, so `az login --use-device-code`
 // says why it failed.
 func TestAuthGateUnsupportedFlowUnauthenticated(t *testing.T) {
-	srv := New(Drivers{EnforceAuth: true})
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens()})
 
 	req := httptest.NewRequest(http.MethodPost, "/organizations/oauth2/v2.0/devicecode", strings.NewReader("client_id=x"))
 	rec := httptest.NewRecorder()
@@ -457,6 +443,7 @@ func TestAuthGateAcceptsDatabricksResourceToken(t *testing.T) {
 	srv := New(Drivers{
 		DatabricksDataPlane: azuredatabricks.New(config.NewOptions()),
 		EnforceAuth:         true,
+		Tokens:              realTokens(),
 	})
 	host := "127.0.0.1:16000"
 
@@ -559,7 +546,7 @@ func listResourceGroups(ctx context.Context, ts *httptest.Server, sub, token str
 
 // TestAuthGateFollowsProviderClock: a token issued by the emulator expires on
 // the provider's clock, so once a FakeClock passes the token's hour the gate
-// answers 401. The token endpoint and the gate both ignored the provider clock.
+// answers 401.
 func TestAuthGateFollowsProviderClock(t *testing.T) {
 	ctx := context.Background()
 	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -576,17 +563,7 @@ func TestAuthGateFollowsProviderClock(t *testing.T) {
 
 	fc.Advance(2 * time.Hour)
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "status 200, want 401"},
-		"token expired on the provider clock", func() error {
-			code, err := listResourceGroups(ctx, ts, p.SubscriptionID, token)
-			if err != nil {
-				return err
-			}
-
-			if code != http.StatusUnauthorized {
-				return fmt.Errorf("status %d, want 401", code)
-			}
-
-			return nil
-		})
+	if code, err := listResourceGroups(ctx, ts, p.SubscriptionID, token); err != nil || code != http.StatusUnauthorized {
+		t.Fatalf("token expired on the provider clock: status %d, err %v, want 401", code, err)
+	}
 }

@@ -90,8 +90,9 @@ type Drivers struct {
 	// AdminToken is the bearer token that bootstraps the first user and API
 	// key under EnforceAuth. Empty leaves signatures as the only way in.
 	AdminToken string
-	// Clock checks the date a signature covers. DriversFrom sets the provider
-	// clock; under EnforceAuth without one no signature verifies.
+	// Clock is the provider's clock: work request times and the date a
+	// signature covers follow it. Nil uses the default clock of
+	// config.NewOptions.
 	Clock config.Clock
 }
 
@@ -100,8 +101,20 @@ type Drivers struct {
 //
 //nolint:gocritic // Drivers is all interface fields; the bundle is passed by value like the other providers'.
 func New(d Drivers) *server.Server {
+	return assemble(d)
+}
+
+// assemble builds the server from d. A nil d.Clock (hand-built Drivers)
+// becomes the default clock here, the only default, and a nil d.WorkRequests
+// a store on d's identity and clock.
+//
+//nolint:gocritic // by-value Drivers like New.
+func assemble(d Drivers) *server.Server {
+	opts := config.NewOptions(d.options()...)
+	d.Clock = opts.Clock
+
 	if d.WorkRequests == nil {
-		d.WorkRequests = workrequest.New(config.NewOptions(d.identityOptions()...))
+		d.WorkRequests = workrequest.New(opts)
 	}
 
 	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
@@ -214,12 +227,16 @@ func compartmentChecker(id iamdriver.IAM) func(string) bool {
 	}
 }
 
-// identityOptions turns the bundle's identity fields into config options,
+// options turns the bundle's clock and identity fields into config options,
 // skipping empty ones so they keep their defaults.
 //
 //nolint:gocritic // matches New's by-value Drivers.
-func (d Drivers) identityOptions() []config.Option {
+func (d Drivers) options() []config.Option {
 	var opts []config.Option
+
+	if d.Clock != nil {
+		opts = append(opts, config.WithClock(d.Clock))
+	}
 
 	if d.Region != "" {
 		opts = append(opts, config.WithRegion(d.Region))

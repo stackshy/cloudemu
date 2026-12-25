@@ -20,7 +20,7 @@ import (
 func newClockedVMServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	clock := config.NewFakeClock(time.Date(2020, 3, 1, 12, 0, 0, 0, time.UTC))
+	clock := config.NewFakeClock(time.Date(2022, 3, 1, 12, 0, 0, 0, time.UTC))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 
@@ -64,7 +64,7 @@ func TestMetricsDefaultWindowUsesProviderClock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(deref(res.Timespan), "2020-03-01T11:00:00Z/") {
+	if !strings.HasPrefix(deref(res.Timespan), "2022-03-01T11:00:00Z/") {
 		t.Fatalf("timespan = %q, want the hour before the fake clock", deref(res.Timespan))
 	}
 
@@ -83,7 +83,7 @@ func TestMetricsFullIntervalKeepsStart(t *testing.T) {
 
 	res, err := c.List(context.Background(), vmURI, &armmonitor.MetricsClientListOptions{
 		Metricnames: to.Ptr("Percentage CPU"),
-		Timespan:    to.Ptr("2020-03-01T11:07:00Z/2020-03-01T12:05:00Z"),
+		Timespan:    to.Ptr("2022-03-01T11:07:00Z/2022-03-01T12:05:00Z"),
 		Interval:    to.Ptr("FULL"),
 	})
 	if err != nil {
@@ -91,7 +91,7 @@ func TestMetricsFullIntervalKeepsStart(t *testing.T) {
 	}
 
 	data := res.Value[0].Timeseries[0].Data
-	if deref(res.Interval) != "FULL" || len(data) != 1 || !data[0].TimeStamp.Equal(time.Date(2020, 3, 1, 11, 7, 0, 0, time.UTC)) {
+	if deref(res.Interval) != "FULL" || len(data) != 1 || !data[0].TimeStamp.Equal(time.Date(2022, 3, 1, 11, 7, 0, 0, time.UTC)) {
 		t.Fatalf("FULL = %q %+v", deref(res.Interval), data)
 	}
 }
@@ -164,14 +164,14 @@ func TestMetricsTimespanForms(t *testing.T) {
 		timespan, want string
 		status         int
 	}{
-		{"2020-03-01T11:00:00Z/PT30M", "2020-03-01T11:00:00Z/2020-03-01T11:30:00Z", http.StatusOK},
-		{"PT30M/2020-03-01T12:00:00Z", "2020-03-01T11:30:00Z/2020-03-01T12:00:00Z", http.StatusOK},
-		{"PT2H", "2020-03-01T10:00:00Z/2020-03-01T12:00:00Z", http.StatusOK},
-		{"2020-03-01T11%253A00%253A00.5/2020-03-01T12%253A00%253A00", "2020-03-01T11:00:00Z/2020-03-01T12:00:00Z", http.StatusOK},
-		{"2020-03-01/2020-03-02", "2020-03-01T00:00:00Z/2020-03-02T00:00:00Z", http.StatusOK},
-		{"2020-03-01T12:00:00Z/2020-03-01T11:00:00Z", "", http.StatusBadRequest},
-		{"2020-03-01T11:00:00Z/soon", "", http.StatusBadRequest},
-		{"later/2020-03-01T11:00:00Z", "", http.StatusBadRequest},
+		{"2022-03-01T11:00:00Z/PT30M", "2022-03-01T11:00:00Z/2022-03-01T11:30:00Z", http.StatusOK},
+		{"PT30M/2022-03-01T12:00:00Z", "2022-03-01T11:30:00Z/2022-03-01T12:00:00Z", http.StatusOK},
+		{"PT2H", "2022-03-01T10:00:00Z/2022-03-01T12:00:00Z", http.StatusOK},
+		{"2022-03-01T11%253A00%253A00.5/2022-03-01T12%253A00%253A00", "2022-03-01T11:00:00Z/2022-03-01T12:00:00Z", http.StatusOK},
+		{"2022-03-01/2022-03-02", "2022-03-01T00:00:00Z/2022-03-02T00:00:00Z", http.StatusOK},
+		{"2022-03-01T12:00:00Z/2022-03-01T11:00:00Z", "", http.StatusBadRequest},
+		{"2022-03-01T11:00:00Z/soon", "", http.StatusBadRequest},
+		{"later/2022-03-01T11:00:00Z", "", http.StatusBadRequest},
 		{"yesterday/today", "", http.StatusBadRequest},
 	}
 

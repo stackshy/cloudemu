@@ -33,8 +33,6 @@ providers/gcp/resourcemanager/resourcemanager.go:New	debt	G2	WS2-13
 providers/kubernetes/apiserver.go:NewAPIServer	debt	G2	WS3-16
 providers/kubernetes/state.go:newClusterState	debt	G2	WS3-16
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
-server/aws/authgate.go:newAuthGate	debt	G1	WS3-15a
-server/aws/aws.go:New	debt	G1	WS3-15a
 server/aws/cloudwatch/core_metrics.go:toMetricDatum	debt	G1	WS3-15b
 server/aws/cloudwatch/widget.go:Handler.widgetImageCore	debt	G1	WS3-15b
 server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS3-15b
@@ -49,12 +47,8 @@ server/aws/route53/change.go:nowRFC3339	debt	G1	WS3-15b
 server/aws/route53/operations.go:newChangeInfo	debt	G1	WS3-15b
 server/aws/sts/operations.go:Handler.synthCredentials	debt	G1	WS3-15b
 server/aws/sts/sessions.go:NewSessionStore	debt	G1	WS3-15b
-server/azure/aad/token.go:NewToken	debt	G1	WS3-15a
-server/azure/aad/token.go:NewTokenWithClock	debt	G1	WS3-15a
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-15c
 server/azure/appinsights/keys.go:nowISO8601	debt	G1	WS3-15c
-server/azure/authgate.go:newAuthGate	debt	G1	WS3-15a
-server/azure/azure.go:New	debt	G1	WS3-15a	3
 server/azure/blobstorage/handler.go:httpDate	debt	G1	WS3-15c
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-15c
 server/azure/cosmosdb/handler.go:Handler.accountProperties	debt	G1	WS3-15c
@@ -127,7 +121,6 @@ server/gcp/firestore/admin_types.go:versionRetention	debt	G1	WS3-15d
 server/gcp/firestore/handler.go:New	debt	G1	WS3-15d
 server/gcp/firestore/handler.go:storedTime	debt	G1	WS3-15d
 server/gcp/firestore/transaction.go:newTransactionID	debt	G1	WS3-15d
-server/gcp/gcp.go:installAuditObserver	debt	G1	WS3-15d
 server/gcp/gcs/handler.go:Handler.createBucket	debt	G1	WS3-15d
 server/gcp/gcs/notifications.go:Handler.emitToConfig	debt	G1	WS3-15d
 server/gcp/iam/handler.go:New	debt	G1	WS3-15d
@@ -144,9 +137,7 @@ server/gcp/oauth/store.go:NewStore	debt	G1	WS3-15d
 server/gcp/pubsub/model.go:New	debt	G1	WS3-15d
 server/gcp/servicenetworking/handler.go:Handler.writeDoneOperation	debt	G1	WS3-15d
 server/gcp/vpc/handler.go:nowRFC3339	debt	G1	WS3-15d
-server/oci/oci.go:New	debt	G1	WS3-15a
 server/openshift/ocm/operations.go:Handler.serveToken	debt	G1	WS3-15e
-server/wire/awsauthz/awsauthz.go:ConditionContext	debt	G1	WS3-15a
 server/wire/gcprest/gcprest.go:NewDoneOperation	debt	G1	WS2-12	2
 server/wire/gcprest/gcprest.go:newOpName	debt	G1	WS2-12	2
 services/azureai/azureai.go:AzureAI.do	debt	G2	WS4-06d	4

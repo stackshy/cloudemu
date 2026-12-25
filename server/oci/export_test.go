@@ -12,7 +12,7 @@ import (
 //nolint:gocritic // Drivers is all interface fields, passed by value like New's.
 func Handlers(d Drivers) []server.Handler {
 	if d.WorkRequests == nil {
-		d.WorkRequests = workrequest.New(config.NewOptions(d.identityOptions()...))
+		d.WorkRequests = workrequest.New(config.NewOptions(d.options()...))
 	}
 
 	return handlers(d)

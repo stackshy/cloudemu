@@ -365,6 +365,14 @@ type Drivers struct {
 	// emulator verify signatures. This gate is authentication only; RBAC
 	// authorization is a follow-up.
 	EnforceAuth bool
+	// Clock is the provider's clock: the api-version date check and async
+	// operation times follow it. Nil uses the default clock of
+	// config.NewOptions.
+	Clock config.Clock
+	// Tokens mints the token endpoint's access tokens and checks bearer tokens
+	// under EnforceAuth, on the provider's clock. Leave nil to omit the token
+	// endpoint; EnforceAuth then panics.
+	Tokens iamdriver.AzureTokens
 }
 
 // defaultTenantID is reported when Drivers.TenantID is unset, so a caller
@@ -386,6 +394,19 @@ const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 //
 //nolint:gocritic // Drivers is all interface fields, passed by value.
 func New(d Drivers) http.Handler {
+	return assemble(d)
+}
+
+// assemble builds the handler New returns. A nil d.Clock (hand-built Drivers)
+// becomes the default clock here, the only default; every gate and handler
+// takes d.Clock.
+//
+//nolint:gocritic // Drivers is all interface fields, passed by value.
+func assemble(d Drivers) http.Handler {
+	if d.Clock == nil {
+		d.Clock = config.NewOptions().Clock
+	}
+
 	hs, wired := handlers(d)
 	providersHandler, rgHandler, locksHandler := wired.providers, wired.rg, wired.locks
 	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
@@ -404,14 +425,18 @@ func New(d Drivers) http.Handler {
 
 	var authGate preDispatch
 	if d.EnforceAuth {
-		authGate = newAuthGate(config.RealClock{})
+		if d.Tokens == nil {
+			panic("azure: EnforceAuth needs Drivers.Tokens to verify bearer tokens")
+		}
+
+		authGate = newAuthGate(d.Tokens)
 	}
 
 	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(config.RealClock{}),
+	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
 		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
 		newLockGate(locksHandler)))
 
@@ -430,7 +455,7 @@ func New(d Drivers) http.Handler {
 	rgHandler.SetMovers(resourcegroups.CollectMovers(hs))
 	rgHandler.SetLockChecker(locksHandler)
 
-	ops := newAsyncOps(srv, config.RealClock{})
+	ops := newAsyncOps(srv, d.Clock)
 	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
 	overlay := newPropertyOverlay(d.PropertyOverlay)
@@ -533,7 +558,9 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// data-plane path. So they are registered here, ahead of the permissive blob
 	// fallback, and shadow nothing.
 	hs = append(hs, aad.NewMetadata())
-	hs = append(hs, aad.NewToken(tenantID))
+	if d.Tokens != nil {
+		hs = append(hs, aad.NewToken(tenantID, d.Tokens))
+	}
 	// OpenID Connect discovery (/{tenant}/[v2.0/].well-known/openid-configuration)
 	// and its keys: MSAL, and so `az login`, fetches the document to find the
 	// token endpoint above. Its paths are disjoint from ARM and from path-style

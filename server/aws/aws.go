@@ -475,9 +475,10 @@ type Drivers struct {
 	// Signed AssumeRoleWithWebIdentity and AssumeRoleWithSAML are refused,
 	// since their token or assertion is not validated.
 	EnforceAuth bool
-	// Clock drives SigV4 timestamp-expiry evaluation and STS temporary-credential
-	// expiry when EnforceAuth is on. Nil uses the real clock; tests inject a
-	// FakeClock for determinism. Ignored when EnforceAuth is off.
+	// Clock is the provider's clock. Under EnforceAuth it drives the SigV4
+	// timestamp check, STS temporary-credential expiry and the authorizer's
+	// aws:CurrentTime; Cost Explorer's Savings Plans read it too. Nil
+	// uses the default clock of config.NewOptions.
 	Clock config.Clock
 	// STSSessions is a shared STS temporary-credential session store. In a
 	// multi-region deployment the region mux constructs ONE store and injects it
@@ -623,33 +624,42 @@ func NewFromProvider(p *awsprovider.Provider) *server.Server {
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
 func New(d Drivers) *server.Server {
-	// When EnforceAuth is on, STS records the temporary credentials it mints in
-	// a session store so the auth gate can verify signatures made with them (and
-	// reject expired sessions). Off, the store stays nil and STS returns its
-	// fixed synthetic credentials unchanged.
-	authClock := d.Clock
-	if authClock == nil {
-		authClock = config.RealClock{}
+	return assemble(d)
+}
+
+// assemble builds the AWS server for d. A nil d.Clock (hand-built Drivers)
+// becomes the default clock here, the only default; the gate and every
+// handler take d.Clock.
+//
+// When EnforceAuth is on, STS records the temporary credentials it mints in a
+// session store so the auth gate can verify signatures made with them (and
+// reject expired sessions). Off, the store stays nil and STS returns its fixed
+// synthetic credentials unchanged.
+//
+//nolint:gocritic // by-value Drivers for ergonomics.
+func assemble(d Drivers) *server.Server {
+	if d.Clock == nil {
+		d.Clock = config.NewOptions().Clock
 	}
 
 	// Prefer the injected shared session store (multi-region: one store across all
 	// regions so ASIA credentials are global). Fall back to a per-server store
 	// when auth is on and none was injected: the single-server library path.
 	if d.STSSessions == nil && d.EnforceAuth {
-		d.STSSessions = stssrv.NewSessionStore(authClock)
+		d.STSSessions = stssrv.NewSessionStore(d.Clock)
 	}
 
 	hs, sets := handlers(d)
 
-	return assemble(d, authClock, hs, sets)
+	return newServer(d, hs, sets)
 }
 
-// assemble builds the AWS server over hs, in that order, and installs its
+// newServer builds the AWS server over hs, in that order, and installs its
 // request hooks: the CloudTrail observer, the query router, the region stamp
-// and, under EnforceAuth, the auth gate reading time from clock.
+// and, under EnforceAuth, the auth gate reading time from d.Clock.
 //
 //nolint:gocritic // by-value Drivers for ergonomics.
-func assemble(d Drivers, clock config.Clock, hs []server.Handler, sets authzSets) *server.Server {
+func newServer(d Drivers, hs []server.Handler, sets authzSets) *server.Server {
 	srv := server.MustNew(server.Gates{Cloud: cloudName}, hs...)
 
 	// When the CloudTrail backend can record events, observe every served
@@ -671,7 +681,7 @@ func assemble(d Drivers, clock config.Clock, hs []server.Handler, sets authzSets
 			iam:       d.IAM,
 			scope:     serverScope(&d),
 			sessions:  d.STSSessions,
-			clock:     clock,
+			clock:     d.Clock,
 			match:     srv.Match,
 			jsonRPC:   sets.jsonRPC,
 			authnOnly: sets.authnOnly,

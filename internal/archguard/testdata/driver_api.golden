@@ -2060,6 +2060,8 @@ services/healthlake/driver.HealthLake.TagResource(context.Context, string, []Tag
 services/healthlake/driver.HealthLake.UntagResource(context.Context, string, []string) error
 services/iam/driver.AccessKeyImporter.ImportAccessKey(context.Context, string, string, string) error
 services/iam/driver.AccessKeyResolver.AccessKeyByID(context.Context, string) (AccessKeyAuth, bool)
+services/iam/driver.AzureTokens.IssueToken(AzureTokenGrant) AzureAccessToken
+services/iam/driver.AzureTokens.VerifyToken(string, string) (AzureTokenPrincipal, error)
 services/iam/driver.ContextualAuthorizer.CheckPermissionWithContext(context.Context, string, string, string, map[string]string) (bool, error)
 services/iam/driver.GCPExtras.AccessKeyDisabled(string) bool
 services/iam/driver.GCPExtras.DeleteRoleAt(context.Context, string, int) error

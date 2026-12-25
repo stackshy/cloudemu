@@ -249,6 +249,9 @@ type Provider struct {
 	// signature is not verified (cloudemu has no Azure AD signing key). Off by
 	// default.
 	EnforceAuth bool
+	// Clock is the time source this provider was created with, so the wire
+	// server's gates follow the same clock.
+	Clock config.Clock
 }
 
 // New creates a new Azure provider with all mock services.
@@ -327,6 +330,7 @@ func New(opts ...config.Option) *Provider {
 		SubscriptionID:     o.AccountID,
 		Region:             o.Region,
 		EnforceAuth:        o.EnforceAuth,
+		Clock:              o.Clock,
 	}
 	wireCrossService(p)
 

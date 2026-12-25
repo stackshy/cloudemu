@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +17,6 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
@@ -54,13 +52,17 @@ func (principalProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //
 //nolint:gocritic // by-value Drivers like New's.
 func newProbeServer(d Drivers) *server.Server {
+	if d.Clock == nil {
+		d.Clock = config.RealClock{}
+	}
+
 	if d.STSSessions == nil && d.EnforceAuth {
-		d.STSSessions = stssrv.NewSessionStore(config.RealClock{})
+		d.STSSessions = stssrv.NewSessionStore(d.Clock)
 	}
 
 	hs, sets := handlers(d)
 
-	return assemble(d, config.RealClock{}, append(hs, principalProbe{}), sets)
+	return newServer(d, append(hs, principalProbe{}), sets)
 }
 
 // TestAuthGatePropagatesPrincipal signs a request with the real aws-sdk-go-v2
@@ -195,14 +197,9 @@ func TestSigV4SkewFollowsProviderClock(t *testing.T) {
 	})
 
 	t.Run("current-time", func(t *testing.T) {
-		servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "AccessDenied"},
-			"aws:CurrentTime from the provider clock", func() error {
-				code, body := signedQueryAt(ctx, t, ts.URL, cfg, "iam", "Action=ListUsers&Version=2010-05-08", fc.Now())
-				if code != http.StatusOK {
-					return fmt.Errorf("ListUsers: status %d, want 200: %s", code, body)
-				}
-
-				return nil
-			})
+		code, body := signedQueryAt(ctx, t, ts.URL, cfg, "iam", "Action=ListUsers&Version=2010-05-08", fc.Now())
+		if code != http.StatusOK {
+			t.Fatalf("ListUsers with aws:CurrentTime from the provider clock: status %d, want 200: %s", code, body)
+		}
 	})
 }

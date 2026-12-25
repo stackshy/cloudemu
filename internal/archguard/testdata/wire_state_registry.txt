@@ -1,4 +1,4 @@
-server/azure/azure.go:New:azure/asyncops	debt	C1	WS2-15	2
+server/azure/azure.go:assemble:azure/asyncops	debt	C1	WS2-15	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/dbfs	debt	A5	WS2-32	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/gitcredentials	debt	A5	WS2-31	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/pipelines	debt	A5	WS2-36	2

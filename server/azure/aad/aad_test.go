@@ -12,9 +12,23 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	aadprov "github.com/stackshy/cloudemu/v2/providers/azure/aad"
 )
 
 const testTenant = "11111111-1111-1111-1111-111111111111"
+
+// newTestToken returns a token handler whose issuer runs on clock.
+func newTestToken(tenantID string, clock config.Clock) *TokenHandler {
+	return NewToken(tenantID, aadprov.NewIssuer(clock))
+}
+
+// accessClaims are the claims the token tests read from an issued token.
+type accessClaims struct {
+	ObjectID string `json:"oid"`
+	TenantID string `json:"tid"`
+	AppID    string `json:"appid"`
+	Expires  int64  `json:"exp"`
+}
 
 // tlsState is a non-nil ConnectionState so a test request reports an https
 // scheme to baseURL (its presence, not its contents, is what matters).
@@ -121,7 +135,7 @@ func TestMetadataBaseURLSchemeFromTLS(t *testing.T) {
 }
 
 func TestTokenMatches(t *testing.T) {
-	h := NewToken(testTenant)
+	h := newTestToken(testTenant, config.NewFakeClock(time.Now()))
 
 	cases := []struct {
 		method, path string
@@ -144,7 +158,7 @@ func TestTokenMatches(t *testing.T) {
 
 func TestTokenResponseShapeAndClaims(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	h := NewTokenWithClock(testTenant, config.NewFakeClock(now))
+	h := newTestToken(testTenant, config.NewFakeClock(now))
 
 	form := url.Values{
 		"grant_type":    {"client_credentials"},
@@ -189,13 +203,13 @@ func TestTokenResponseShapeAndClaims(t *testing.T) {
 		t.Fatalf("decode payload: %v", err)
 	}
 
-	var c claims
+	var c accessClaims
 	if err := json.Unmarshal(payload, &c); err != nil {
 		t.Fatalf("decode claims: %v", err)
 	}
 
-	if c.ObjectID != bootstrapObjectID {
-		t.Errorf("oid = %q, want %q", c.ObjectID, bootstrapObjectID)
+	if c.ObjectID != "22222222-2222-2222-2222-222222222222" {
+		t.Errorf("oid = %q, want the bootstrap service principal", c.ObjectID)
 	}
 
 	if c.TenantID != testTenant {
@@ -212,7 +226,7 @@ func TestTokenResponseShapeAndClaims(t *testing.T) {
 }
 
 func TestTokenDefaultAppIDWhenNoClientID(t *testing.T) {
-	h := NewToken(testTenant)
+	h := newTestToken(testTenant, config.NewFakeClock(time.Now()))
 
 	req := httptest.NewRequest(http.MethodPost, "/"+testTenant+"/oauth2/v2.0/token", nil)
 	rec := httptest.NewRecorder()
@@ -226,18 +240,18 @@ func TestTokenDefaultAppIDWhenNoClientID(t *testing.T) {
 	parts := strings.Split(resp.AccessToken, ".")
 	payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
 
-	var c claims
+	var c accessClaims
 	if err := json.Unmarshal(payload, &c); err != nil {
 		t.Fatalf("decode claims: %v", err)
 	}
 
-	if c.AppID != defaultAppID {
-		t.Errorf("appid = %q, want default %q", c.AppID, defaultAppID)
+	if c.AppID != "00000000-0000-0000-0000-000000000001" {
+		t.Errorf("appid = %q, want the default app", c.AppID)
 	}
 }
 
 func TestTenantForRequest(t *testing.T) {
-	h := NewToken("fallback-tenant")
+	h := newTestToken("fallback-tenant", config.NewFakeClock(time.Now()))
 
 	cases := map[string]string{
 		"/" + testTenant + "/oauth2/v2.0/token": testTenant,
@@ -466,7 +480,7 @@ func TestOpenIDConfigurationV2(t *testing.T) {
 
 	tok, _ := doc["token_endpoint"].(string)
 	u, _ := url.Parse(tok)
-	if !NewToken(testTenant).Matches(httptest.NewRequest(http.MethodPost, u.Path, nil)) {
+	if !newTestToken(testTenant, config.NewFakeClock(time.Now())).Matches(httptest.NewRequest(http.MethodPost, u.Path, nil)) {
 		t.Fatalf("token_endpoint %s is not served by the TokenHandler", tok)
 	}
 

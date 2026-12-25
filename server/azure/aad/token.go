@@ -1,13 +1,10 @@
 package aad
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // Token endpoint path suffixes. azurerm/go-azure-sdk uses the v2 (MSAL) form;
@@ -17,46 +14,24 @@ const (
 	tokenSuffixV1 = "/oauth2/token"      //nolint:gosec // G101 false positive: an OAuth2 URL path suffix, not a credential
 )
 
-// tokenLifetime is how long the issued bearer is valid. One hour matches a real
-// AAD access token and is comfortably longer than any single terraform run.
-const tokenLifetime = time.Hour
-
-// defaultAppID is the appid claim used when the request carries no client_id.
-const defaultAppID = "00000000-0000-0000-0000-000000000001"
-
 // maxFormBytes bounds the token-request body read, so a client cannot exhaust
 // memory through the form parser. A client-credentials form is a few hundred
 // bytes; 64 KiB is generous headroom.
 const maxFormBytes = 64 << 10
 
-// bootstrapObjectID is the service-principal object id (oid claim) reported to
-// the client. A stable, well-formed GUID lets azurerm resolve the authenticated
-// object id straight from the token, so it never falls back to a Microsoft Graph
-// lookup.
-const bootstrapObjectID = "22222222-2222-2222-2222-222222222222"
-
-// TokenHandler serves the OAuth2 client-credentials token endpoint. It returns
-// a well-formed, fake-signed JWT for any request. CloudEmu accepts any
-// credentials, so it neither reads the client secret nor verifies anything; it
-// only has to hand back a token the client can decode and present.
+// TokenHandler serves the OAuth2 client-credentials token endpoint. CloudEmu
+// accepts any credentials, so it neither reads the client secret nor verifies
+// anything; the provider mints the token on its clock.
 type TokenHandler struct {
 	tenantID string
-	clock    config.Clock
+	tokens   iamdriver.AzureTokens
 }
 
-// NewToken returns a token handler. tenantID is the fallback tenant used in the
-// issued claims when the request path carries none.
-func NewToken(tenantID string) *TokenHandler {
-	return &TokenHandler{tenantID: tenantID, clock: config.RealClock{}}
-}
-
-// NewTokenWithClock is NewToken with an injectable clock for deterministic tests.
-func NewTokenWithClock(tenantID string, clock config.Clock) *TokenHandler {
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
-	return &TokenHandler{tenantID: tenantID, clock: clock}
+// NewToken returns a token handler that issues through tokens. tenantID is the
+// fallback tenant used in the issued claims when the request path carries
+// none.
+func NewToken(tenantID string, tokens iamdriver.AzureTokens) *TokenHandler {
+	return &TokenHandler{tenantID: tenantID, tokens: tokens}
 }
 
 // Matches claims POST requests to an OAuth2 token path.
@@ -66,46 +41,28 @@ func (*TokenHandler) Matches(r *http.Request) bool {
 
 // ServeHTTP issues the bearer-token response.
 func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	tenant := h.tenantForRequest(r)
-
-	appID := defaultAppID
-	audience := baseURL(r) + "/"
+	grant := iamdriver.AzureTokenGrant{Tenant: h.tenantForRequest(r), Audience: baseURL(r) + "/"}
 
 	if r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	}
 
 	if err := r.ParseForm(); err == nil {
-		if v := r.PostFormValue("client_id"); v != "" {
-			appID = v
-		}
+		grant.AppID = r.PostFormValue("client_id")
 
 		if aud := requestedAudience(r.PostFormValue("scope"), r.PostFormValue("resource")); aud != "" {
-			audience = aud
+			grant.Audience = aud
 		}
 	}
 
-	now := h.clock.Now()
-	access := signedJWT(&claims{
-		Audience:  audience,
-		Issuer:    "https://sts.windows.net/" + tenant + "/",
-		IssuedAt:  now.Unix(),
-		NotBefore: now.Unix(),
-		Expires:   now.Add(tokenLifetime).Unix(),
-		ObjectID:  bootstrapObjectID,
-		Subject:   bootstrapObjectID,
-		TenantID:  tenant,
-		AppID:     appID,
-		AZP:       appID,
-		IDType:    "app",
-		Version:   "1.0",
-	})
+	issued := h.tokens.IssueToken(grant)
+	lifetime := int(issued.Lifetime.Seconds())
 
 	writeJSON(w, http.StatusOK, tokenResponse{
 		TokenType:    "Bearer",
-		ExpiresIn:    int(tokenLifetime.Seconds()),
-		ExtExpiresIn: int(tokenLifetime.Seconds()),
-		AccessToken:  access,
+		ExpiresIn:    lifetime,
+		ExtExpiresIn: lifetime,
+		AccessToken:  issued.Token,
 	})
 }
 
@@ -167,41 +124,4 @@ type tokenResponse struct {
 	ExpiresIn    int    `json:"expires_in"`
 	ExtExpiresIn int    `json:"ext_expires_in"`
 	AccessToken  string `json:"access_token"`
-}
-
-// claims is the subset of Azure AD JWT claims CloudEmu populates so a client can
-// resolve the authenticated principal (oid/tid/appid) without a Graph lookup.
-type claims struct {
-	Audience  string `json:"aud"`
-	Issuer    string `json:"iss"`
-	IssuedAt  int64  `json:"iat"`
-	NotBefore int64  `json:"nbf"`
-	Expires   int64  `json:"exp"`
-	ObjectID  string `json:"oid"`
-	Subject   string `json:"sub"`
-	TenantID  string `json:"tid"`
-	AppID     string `json:"appid"`
-	AZP       string `json:"azp"`
-	IDType    string `json:"idtyp"`
-	Version   string `json:"ver"`
-}
-
-// signedJWT builds a three-segment JWT (header.payload.signature). The signature
-// is a fixed placeholder: the token is never cryptographically verified.
-// Clients only base64-decode the payload to read the claims, and CloudEmu's ARM
-// layer accepts any bearer.
-func signedJWT(c *claims) string {
-	header := segment(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "cloudemu"})
-	payload := segment(c)
-	signature := base64.RawURLEncoding.EncodeToString([]byte("cloudemu"))
-
-	return header + "." + payload + "." + signature
-}
-
-// segment JSON-marshals v and base64url-encodes it without padding, the JWT
-// segment encoding.
-func segment(v any) string {
-	b, _ := json.Marshal(v)
-
-	return base64.RawURLEncoding.EncodeToString(b)
 }

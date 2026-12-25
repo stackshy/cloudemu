@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,7 +79,8 @@ func TestConditionContext(t *testing.T) {
 		UserName: "ann", ARN: "arn:aws:iam::123456789012:user/ann", AccountID: "123456789012", UserID: "AIDAANN",
 	}
 
-	ctx := ConditionContext(r, &p, Scope{AccountID: "123456789012", Region: "eu-west-1", Partition: "aws"})
+	now := time.Date(2020, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600))
+	ctx := ConditionContext(r, &p, Scope{AccountID: "123456789012", Region: "eu-west-1", Partition: "aws"}, now)
 
 	assert.Equal(t, "10.1.2.3", ctx["aws:SourceIp"], "X-Forwarded-For is never trusted")
 	assert.Equal(t, "false", ctx["aws:SecureTransport"])
@@ -88,12 +90,12 @@ func TestConditionContext(t *testing.T) {
 	assert.Equal(t, "123456789012", ctx["aws:PrincipalAccount"])
 	assert.Equal(t, "User", ctx["aws:PrincipalType"])
 	assert.Equal(t, "eu-west-1", ctx["aws:RequestedRegion"], "the region comes from the server, not the signature")
-	assert.NotEmpty(t, ctx["aws:CurrentTime"])
+	assert.Equal(t, "2020-01-02T02:04:05Z", ctx["aws:CurrentTime"], "aws:CurrentTime is the gate clock's time in UTC")
 
 	r.TLS = &tls.ConnectionState{}
 	r.RemoteAddr = "no-port"
 
-	ctx = ConditionContext(r, &authctx.Principal{}, Scope{})
+	ctx = ConditionContext(r, &authctx.Principal{}, Scope{}, now)
 	assert.Equal(t, "true", ctx["aws:SecureTransport"])
 	assert.Equal(t, "no-port", ctx["aws:SourceIp"])
 

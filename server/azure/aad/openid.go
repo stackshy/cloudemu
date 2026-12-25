@@ -204,7 +204,8 @@ type oidcDocument struct {
 }
 
 // keySet is a JWKS document. CloudEmu tokens carry a placeholder signature
-// (see signedJWT), so there is no real key to publish and the set is empty.
+// (see the issuer in providers/azure/aad), so there is no real key to publish
+// and the set is empty.
 type keySet struct {
 	Keys []struct{} `json:"keys"`
 }

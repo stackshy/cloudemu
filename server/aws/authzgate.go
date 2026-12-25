@@ -260,7 +260,7 @@ func (g *gateConfig) authorize(
 		return r, false
 	}
 
-	ev := awsauthz.Evaluation{Principal: *p, CondCtx: awsauthz.ConditionContext(r, p, g.scope)}
+	ev := awsauthz.Evaluation{Principal: *p, CondCtx: awsauthz.ConditionContext(r, p, g.scope, g.clock.Now())}
 	awsauthz.MergeContext(ev.CondCtx, plan.cond, iamService(h))
 	strict := kind == stssrv.KindRole
 	shortcut := !strict && (isAdminPrincipal(*p) || !principalHasPolicies(r, *p, g.iam))

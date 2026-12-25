@@ -12,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aad"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -35,7 +36,8 @@ type Mock struct {
 	groupUsers      map[string]map[string]bool     // groupName -> set of userNames
 	roleAssignments map[string]*RoleAssignmentInfo // assignment id -> Azure RBAC role assignment
 
-	opts *config.Options
+	opts   *config.Options
+	tokens *aad.Issuer // Entra ID access tokens on the provider's clock
 }
 
 type userData struct {
@@ -103,6 +105,7 @@ func New(opts *config.Options) *Mock {
 		groupUsers:       make(map[string]map[string]bool),
 		roleAssignments:  make(map[string]*RoleAssignmentInfo),
 		opts:             opts,
+		tokens:           aad.NewIssuer(opts.Clock),
 	}
 }
 

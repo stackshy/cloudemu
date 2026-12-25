@@ -405,9 +405,9 @@ type Drivers struct {
 	CloudBilling      *cloudbillingprov.Mock
 	ServiceNetworking *servicenetworkingprov.Mock
 	ProjectID         string
-	// Clock drives time-stamped request observers (the Cloud Audit Log
-	// recorder). Leave nil to use the real clock; set it to the provider's clock
-	// so a FakeClock makes audit timestamps deterministic in tests.
+	// Clock is the provider's clock: the auth gate, the token store and the
+	// time-stamped request observers (the Cloud Audit Log recorder) follow it.
+	// Nil uses the default clock of config.NewOptions.
 	Clock config.Clock
 	// EnforceAuth turns on GCP request authentication: every request except the
 	// token endpoint, API discovery, signed URLs and /_cloudemu needs a valid
@@ -431,8 +431,21 @@ type Drivers struct {
 // monitoring) are listed ahead of GCS so first-match-wins keeps each on the
 // correct package.
 //
-//nolint:gocritic // Drivers is all interface fields, passed by value.
+//nolint:gocritic // Drivers is all interface fields, passed by value like the other clouds'.
 func New(d Drivers) *server.Server {
+	return assemble(d)
+}
+
+// assemble builds the server from d. A nil d.Clock (hand-built Drivers)
+// becomes the default clock here, the only default; every gate and handler
+// takes d.Clock.
+//
+//nolint:gocritic // Drivers is all interface fields, passed by value.
+func assemble(d Drivers) *server.Server {
+	if d.Clock == nil {
+		d.Clock = config.NewOptions().Clock
+	}
+
 	hs, tokens, iamH := handlers(d)
 	srv := server.MustNew(server.Gates{Cloud: "gcp"}, hs...)
 
@@ -1248,7 +1261,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// unconstrained. It has no portable driver. The control-plane state is a
 	// self-contained store (like Cloud Billing and project IAM above) so the
 	// handler is always registered; it must precede Firestore's permissive
-	// /v1/projects/ prefix. d.Clock (may be nil) makes create/destroy timestamps
+	// /v1/projects/ prefix. d.Clock makes create/destroy timestamps
 	// deterministic under a FakeClock.
 	kmsMock := d.KMS
 	if kmsMock == nil {
@@ -1314,8 +1327,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 }
 
 // installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging
-// is present. A nil sink leaves the server's request path unchanged; a nil
-// clock falls back to the real clock.
+// is present. A nil sink leaves the server's request path unchanged.
 func installAuditObserver(srv *server.Server, d *Drivers) {
 	logs, ok := d.CloudLogging.(logdriver.GCPLogging)
 	if !ok {
@@ -1323,9 +1335,6 @@ func installAuditObserver(srv *server.Server, d *Drivers) {
 	}
 
 	a := &auditor{logs: logs, defaultProject: d.ProjectID, clock: d.Clock}
-	if a.clock == nil {
-		a.clock = config.RealClock{}
-	}
 
 	a.buckets, _ = d.Storage.(bucketProjects)
 
