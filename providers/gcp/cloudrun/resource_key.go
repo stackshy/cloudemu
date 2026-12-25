@@ -22,7 +22,7 @@ func parseRef(name, project, location string) resourceRef {
 	const projectAt, locationAt, minParts = 1, 3, 5
 
 	parts := strings.Split(name, "/")
-	if len(parts) > minParts && parts[0] == "projects" && parts[2] == "locations" {
+	if len(parts) > minParts && parts[0] == projectsSegment && parts[2] == locationsSegment {
 		project, location = parts[projectAt], parts[locationAt]
 	}
 
@@ -145,6 +145,8 @@ const (
 	wildcardID         = "-"
 	parentKindJobs     = "jobs"
 	parentKindServices = "services"
+	projectsSegment    = "projects"
+	locationsSegment   = "locations"
 )
 
 // parentMatchesName reports whether a full child resource name carries a
@@ -167,7 +169,7 @@ func parseParentSegment(name, parentKind string) string {
 	)
 
 	parts := strings.Split(name, "/")
-	if len(parts) >= minParts && parts[0] == "projects" && parts[2] == "locations" && parts[parentKindAt] == parentKind {
+	if len(parts) >= minParts && parts[0] == projectsSegment && parts[2] == locationsSegment && parts[parentKindAt] == parentKind {
 		return parts[parentIDAt]
 	}
 
@@ -184,14 +186,33 @@ func parentMatches(child, want resourceRef) bool {
 		segMatches(child.id, want.id)
 }
 
-func collectMatching[T any](values []*T, want resourceRef, parentOf func(*T) string, clone func(*T) *T) []T {
-	out := make([]T, 0, len(values))
+// listChildren lists copies of the children of the parent want addresses. A "-"
+// for the parent id or location lists across that scope; a named parent that
+// does not exist is NotFound.
+func listChildren[P, C any](
+	ctx context.Context, m *Mock, kind string, parents *memstore.Store[*P], want resourceRef,
+	children *memstore.Store[*C], parentOf func(*C) string, clone func(*C) *C,
+) ([]C, error) {
+	if want.id != wildcardID && want.location != wildcardID {
+		key := m.resolve(ctx, parents.Keys(), want)
+		if !parents.Has(key) {
+			return nil, notFound(kind, want.id)
+		}
 
-	for _, v := range values {
-		if parentMatches(splitKey(parentOf(v)), want) {
-			out = append(out, *clone(v))
+		want = splitKey(key)
+	}
+
+	if want.project == "" {
+		want.project, _ = projectctx.Lookup(ctx)
+	}
+
+	out := make([]C, 0)
+
+	for _, c := range children.SortedValues() {
+		if parentMatches(splitKey(parentOf(c)), want) {
+			out = append(out, *clone(c))
 		}
 	}
 
-	return out
+	return out, nil
 }

@@ -23,7 +23,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -233,34 +232,11 @@ func (m *Mock) ListExecutions(ctx context.Context, jobName string) ([]driver.Exe
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	ref := parseRef(jobName, "", "")
-	if ref.id == wildcardID || ref.location == wildcardID {
-		if ref.project == "" {
-			ref.project, _ = projectctx.Lookup(ctx)
-		}
-
-		return collectMatching(m.executions.SortedValues(), ref, executionJobKey, cloneExecution), nil
-	}
-
-	_, key, ok := find(ctx, m, m.jobs, jobName)
-	if !ok {
-		return nil, notFound("job", lastSegment(jobName))
-	}
-
-	return collectByParent(m.executions.SortedValues(), key, executionJobKey, cloneExecution), nil
+	return m.listExecutionsLocked(ctx, parseRef(jobName, "", ""))
 }
 
-// collectByParent returns clones of every value whose parent key matches.
-func collectByParent[T any](values []*T, parent string, parentOf func(*T) string, clone func(*T) *T) []T {
-	out := make([]T, 0, len(values))
-
-	for _, v := range values {
-		if parentOf(v) == parent {
-			out = append(out, *clone(v))
-		}
-	}
-
-	return out
+func (m *Mock) listExecutionsLocked(ctx context.Context, job resourceRef) ([]driver.Execution, error) {
+	return listChildren(ctx, m, "job", m.jobs, job, m.executions, executionJobKey, cloneExecution)
 }
 
 // GetJob returns a job by id or fully qualified name.

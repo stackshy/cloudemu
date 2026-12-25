@@ -10,7 +10,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -388,21 +387,8 @@ func (m *Mock) ListRevisions(ctx context.Context, serviceName string) ([]driver.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	ref := parseRef(serviceName, "", "")
-	if ref.id == wildcardID || ref.location == wildcardID {
-		if ref.project == "" {
-			ref.project, _ = projectctx.Lookup(ctx)
-		}
-
-		return collectMatching(m.revisions.SortedValues(), ref, revisionServiceKey, cloneRevision), nil
-	}
-
-	_, key, ok := find(ctx, m, m.services, serviceName)
-	if !ok {
-		return nil, notFound("service", lastSegment(serviceName))
-	}
-
-	return collectByParent(m.revisions.SortedValues(), key, revisionServiceKey, cloneRevision), nil
+	return listChildren(ctx, m, "service", m.services, parseRef(serviceName, "", ""),
+		m.revisions, revisionServiceKey, cloneRevision)
 }
 
 // GetRevision returns a revision by id or fully qualified name.

@@ -2,12 +2,12 @@ package cloudrun
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -211,34 +211,25 @@ func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Ta
 	return cloneExecution(exec).Tasks, nil
 }
 
-func (m *Mock) listTasksWildcardLocked(ctx context.Context, ref resourceRef, jobSeg string) ([]driver.Task, error) {
-	if ref.project == "" {
-		ref.project, _ = projectctx.Lookup(ctx)
+// listTasksWildcardLocked lists the tasks of every execution matching ref, under
+// the job named job ("" for any).
+func (m *Mock) listTasksWildcardLocked(ctx context.Context, ref resourceRef, job string) ([]driver.Task, error) {
+	execs, err := m.listExecutionsLocked(ctx, resourceRef{ref.project, ref.location, orDefault(job, wildcardID)})
+	if err != nil {
+		return nil, err
 	}
 
-	if jobSeg != "" && jobSeg != wildcardID && ref.location != wildcardID {
-		jobRef := resourceRef{project: ref.project, location: ref.location, id: jobSeg}
-		if !m.jobs.Has(m.resolve(ctx, m.jobs.Keys(), jobRef)) {
-			return nil, notFound("job", jobSeg)
+	if ref.id != wildcardID {
+		execs = slices.DeleteFunc(execs, func(e driver.Execution) bool { return e.Name != ref.id })
+		if len(execs) == 0 {
+			return nil, notFound("execution", ref.id)
 		}
 	}
 
 	var out []driver.Task
 
-	matchedExec := false
-
-	for _, exec := range m.executions.SortedValues() {
-		if !segMatches(exec.Project, ref.project) || !segMatches(exec.Location, ref.location) ||
-			!segMatches(exec.JobName, jobSeg) || !segMatches(exec.Name, ref.id) {
-			continue
-		}
-
-		matchedExec = true
-		out = append(out, cloneExecution(exec).Tasks...)
-	}
-
-	if ref.id != "" && ref.id != wildcardID && !matchedExec {
-		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", ref.id)
+	for i := range execs {
+		out = append(out, execs[i].Tasks...)
 	}
 
 	return out, nil

@@ -136,11 +136,11 @@ func isValidAnnotationKey(key string) bool {
 		return len(key) <= maxAnnotationNameLen && annotationNamePattern.MatchString(key)
 	}
 
-	if len(prefix) == 0 || len(prefix) > maxAnnotationPrefixLen || !annotationPrefixPattern.MatchString(prefix) {
+	if prefix == "" || len(prefix) > maxAnnotationPrefixLen || !annotationPrefixPattern.MatchString(prefix) {
 		return false
 	}
 
-	return len(name) > 0 && len(name) <= maxAnnotationNameLen && annotationNamePattern.MatchString(name)
+	return name != "" && len(name) <= maxAnnotationNameLen && annotationNamePattern.MatchString(name)
 }
 
 func validateServiceDescription(desc string) error {
