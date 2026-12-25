@@ -20,14 +20,21 @@ var _ driver.AzureNotificationHubs = (*Mock)(nil)
 
 const sasCompositeSep = "\x00"
 
+// Rights of an authorization rule.
+const (
+	rightListen = "Listen"
+	rightManage = "Manage"
+	rightSend   = "Send"
+)
+
 // sasRuleKey builds the composite store key for a SAS rule.
 func sasRuleKey(resourceKey, ruleName string) string {
-	return resourceKey + sasCompositeSep + ruleName
+	return topicKey(resourceKey) + sasCompositeSep + ruleName
 }
 
 // regKey builds the composite store key for a device registration.
 func regKey(hubKey, registrationID string) string {
-	return hubKey + sasCompositeSep + registrationID
+	return topicKey(hubKey) + sasCompositeSep + registrationID
 }
 
 // deterministicKey derives a stable base64 256-bit key from its inputs so
@@ -46,14 +53,14 @@ func (m *Mock) SetNamespaceMeta(_ context.Context, namespace string, meta driver
 		return errors.New(errors.InvalidArgument, "namespace is required")
 	}
 
-	m.nsMeta.Set(namespace, meta)
+	m.nsMeta.Set(topicKey(namespace), meta)
 
 	return nil
 }
 
 // GetNamespaceMeta returns the namespace SKU, or a zero value when unset.
 func (m *Mock) GetNamespaceMeta(_ context.Context, namespace string) (driver.AzureNamespaceMeta, error) {
-	meta, ok := m.nsMeta.Get(namespace)
+	meta, ok := m.nsMeta.Get(topicKey(namespace))
 	if !ok {
 		return driver.AzureNamespaceMeta{}, nil
 	}
@@ -62,6 +69,33 @@ func (m *Mock) GetNamespaceMeta(_ context.Context, namespace string) (driver.Azu
 }
 
 // --- SAS authorization rules ---
+
+// defaultSASRules returns the rules Azure creates with a namespace or a hub.
+func defaultSASRules(topicName string) map[string][]string {
+	if strings.Contains(topicName, hubSep) {
+		return map[string][]string{
+			"DefaultFullSharedAccessSignature":   {rightListen, rightManage, rightSend},
+			"DefaultListenSharedAccessSignature": {rightListen},
+		}
+	}
+
+	return map[string][]string{"RootManageSharedAccessKey": {rightListen, rightManage, rightSend}}
+}
+
+// seedDefaultRules adds the default rules a topic does not have yet.
+func (m *Mock) seedDefaultRules(topicName string) {
+	for name, rights := range defaultSASRules(topicName) {
+		m.sasRules.SetIfAbsent(sasRuleKey(topicName, name), newSASRule(topicName, name, rights))
+	}
+}
+
+func newSASRule(resourceKey, ruleName string, rights []string) driver.AzureSASRule {
+	return driver.AzureSASRule{
+		Rights:       rights,
+		PrimaryKey:   deterministicKey(resourceKey, ruleName, "primary"),
+		SecondaryKey: deterministicKey(resourceKey, ruleName, "secondary"),
+	}
+}
 
 // PutSASRule creates or updates a Shared Access authorization rule. Keys are
 // generated deterministically on first create and preserved on update.
@@ -72,6 +106,9 @@ func (m *Mock) PutSASRule(
 		return driver.AzureSASRule{}, errors.New(errors.InvalidArgument, "authorization rule name is required")
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	key := sasRuleKey(resourceKey, ruleName)
 
 	if existing, ok := m.sasRules.Get(key); ok {
@@ -81,8 +118,7 @@ func (m *Mock) PutSASRule(
 		return existing, nil
 	}
 
-	rule.PrimaryKey = deterministicKey(resourceKey, ruleName, "primary")
-	rule.SecondaryKey = deterministicKey(resourceKey, ruleName, "secondary")
+	rule = newSASRule(resourceKey, ruleName, rule.Rights)
 	m.sasRules.Set(key, rule)
 
 	return rule, nil
@@ -101,7 +137,7 @@ func (m *Mock) GetSASRule(_ context.Context, resourceKey, ruleName string) (driv
 // ListSASRules returns every authorization rule on the resource, keyed by rule
 // name.
 func (m *Mock) ListSASRules(_ context.Context, resourceKey string) (map[string]driver.AzureSASRule, error) {
-	prefix := resourceKey + sasCompositeSep
+	prefix := sasRuleKey(resourceKey, "")
 
 	out := make(map[string]driver.AzureSASRule)
 	for _, k := range m.sasRules.Keys() {
@@ -134,6 +170,9 @@ func (m *Mock) DeleteSASRule(_ context.Context, resourceKey, ruleName string) er
 func (m *Mock) RegenerateSASKey(
 	_ context.Context, resourceKey, ruleName, policyKey string,
 ) (driver.AzureSASRule, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	key := sasRuleKey(resourceKey, ruleName)
 
 	rule, ok := m.sasRules.Get(key)
@@ -175,7 +214,7 @@ func randomKey() (string, error) {
 
 // SetPnsCredentials stores a hub's raw PNS credential properties JSON.
 func (m *Mock) SetPnsCredentials(_ context.Context, hubKey, credentialsJSON string) error {
-	m.pnsCreds.Set(hubKey, credentialsJSON)
+	m.pnsCreds.Set(topicKey(hubKey), credentialsJSON)
 
 	return nil
 }
@@ -183,7 +222,7 @@ func (m *Mock) SetPnsCredentials(_ context.Context, hubKey, credentialsJSON stri
 // GetPnsCredentials returns a hub's stored PNS credential properties JSON, or
 // the empty string when none were set.
 func (m *Mock) GetPnsCredentials(_ context.Context, hubKey string) (string, error) {
-	creds, ok := m.pnsCreds.Get(hubKey)
+	creds, ok := m.pnsCreds.Get(topicKey(hubKey))
 	if !ok {
 		return "", nil
 	}
@@ -222,7 +261,7 @@ func (m *Mock) GetRegistration(
 
 // ListRegistrations returns every registration under the hub.
 func (m *Mock) ListRegistrations(_ context.Context, hubKey string) ([]driver.AzureRegistration, error) {
-	prefix := hubKey + sasCompositeSep
+	prefix := regKey(hubKey, "")
 
 	var out []driver.AzureRegistration
 

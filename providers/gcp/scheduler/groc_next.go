@@ -1,6 +1,10 @@
 package scheduler
 
-import "time"
+import (
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/cron"
+)
 
 // maxIntervalSteps bounds how many candidate runs an interval longer than a
 // day tries before giving up (one that never lands on a listed weekday).
@@ -42,7 +46,7 @@ func (g *grocInterval) nextFromMidnight(after time.Time, loc *time.Location) (ti
 		start := startOfDay(local.Year(), local.Month(), local.Day()+d, loc)
 		end := startOfDay(local.Year(), local.Month(), local.Day()+d+1, loc)
 
-		if !has(g.weekdays, int(start.Weekday())) {
+		if !cron.Has(g.weekdays, int(start.Weekday())) {
 			continue
 		}
 
@@ -75,7 +79,7 @@ func (g *grocInterval) nextWholeDays(after time.Time, loc *time.Location) (time.
 
 	for i := 0; i < maxIntervalSteps; i++ {
 		t := startOfDay(date.Year(), date.Month(), date.Day(), loc)
-		if t.After(after) && has(g.weekdays, int(date.Weekday())) {
+		if t.After(after) && cron.Has(g.weekdays, int(date.Weekday())) {
 			return t, true
 		}
 
@@ -98,7 +102,7 @@ func (g *grocInterval) nextLong(after time.Time, loc *time.Location) (time.Time,
 
 	for i := 0; i < maxIntervalSteps; i++ {
 		t := anchor.Add((floorDiv(after.Sub(anchor), step) + 1) * step)
-		if has(g.weekdays, int(t.In(loc).Weekday())) {
+		if cron.Has(g.weekdays, int(t.In(loc).Weekday())) {
 			return t, true
 		}
 
@@ -127,7 +131,7 @@ func (g *grocInterval) nextWallClockSlot(after time.Time, loc *time.Location) (t
 
 	for d := -1; d <= daysPerWeek; d++ {
 		day := time.Date(local.Year(), local.Month(), local.Day()+d, noonHour, 0, 0, 0, loc)
-		if !has(g.weekdays, int(day.Weekday())) {
+		if !cron.Has(g.weekdays, int(day.Weekday())) {
 			continue
 		}
 
@@ -164,21 +168,21 @@ func (c *grocCustom) nextFire(after time.Time, loc *time.Location) (time.Time, b
 
 // matches reports whether day d is selected by the schedule.
 func (c *grocCustom) matches(d time.Time) bool {
-	if !has(c.months, int(d.Month())) {
+	if !cron.Has(c.months, int(d.Month())) {
 		return false
 	}
 
 	if c.days != 0 {
-		return has(c.days, d.Day())
+		return cron.Has(c.days, d.Day())
 	}
 
-	if !has(c.weekdays, int(d.Weekday())) {
+	if !cron.Has(c.weekdays, int(d.Weekday())) {
 		return false
 	}
 
 	occurrence := (d.Day()-1)/daysPerWeek + 1
 
-	return c.ordinals == 0 || has(c.ordinals, occurrence)
+	return c.ordinals == 0 || cron.Has(c.ordinals, occurrence)
 }
 
 // wallClock returns the time `minutes` after the start of day's date, as a
@@ -248,7 +252,7 @@ const (
 // weekdays (the anchor itself is a Sunday).
 func anchorDate(weekdays uint64) time.Time {
 	d := civilDate(anchorYear, anchorMonth, anchorDay)
-	for i := 0; i < daysPerWeek && !has(weekdays, int(d.Weekday())); i++ {
+	for i := 0; i < daysPerWeek && !cron.Has(weekdays, int(d.Weekday())); i++ {
 		d = d.AddDate(0, 0, 1)
 	}
 

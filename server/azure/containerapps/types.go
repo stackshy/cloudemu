@@ -1,6 +1,9 @@
 package containerapps
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -19,7 +22,25 @@ type envRequest struct {
 }
 
 type envReqProps struct {
-	AppLogsConfiguration *appLogsConfig `json:"appLogsConfiguration,omitempty"`
+	AppLogsConfiguration     *appLogsConfig     `json:"appLogsConfiguration,omitempty"`
+	PeerAuthentication       peerAuthentication `json:"peerAuthentication"`
+	PeerTrafficConfiguration peerTraffic        `json:"peerTrafficConfiguration"`
+}
+
+type enabledSetting struct {
+	Enabled bool `json:"enabled"`
+}
+
+type peerAuthentication struct {
+	MTLS enabledSetting `json:"mtls"`
+}
+
+type peerTraffic struct {
+	Encryption enabledSetting `json:"encryption"`
+}
+
+type envCustomDomain struct {
+	CustomDomainVerificationID string `json:"customDomainVerificationId"`
 }
 
 type appLogsConfig struct {
@@ -40,6 +61,10 @@ type envRespProps struct {
 	DefaultDomain        string         `json:"defaultDomain,omitempty"`
 	StaticIP             string         `json:"staticIp,omitempty"`
 	AppLogsConfiguration *appLogsConfig `json:"appLogsConfiguration,omitempty"`
+	// azurerm reads the next two without checking that they are there.
+	CustomDomainConfiguration envCustomDomain    `json:"customDomainConfiguration"`
+	PeerAuthentication        peerAuthentication `json:"peerAuthentication"`
+	PeerTrafficConfiguration  peerTraffic        `json:"peerTrafficConfiguration"`
 }
 
 // listEnvelope is the ARM {value:[...]} collection response, generic over the
@@ -50,11 +75,29 @@ type listEnvelope[R any] struct {
 	NextLink string `json:"nextLink,omitempty"`
 }
 
+func toEnvInput(req *envRequest) containerapps.EnvironmentInput {
+	in := containerapps.EnvironmentInput{
+		Location:       req.Location,
+		Tags:           req.Tags,
+		PeerMTLS:       req.Properties.PeerAuthentication.MTLS.Enabled,
+		PeerEncryption: req.Properties.PeerTrafficConfiguration.Encryption.Enabled,
+	}
+	if req.Properties.AppLogsConfiguration != nil {
+		in.AppLogs = &containerapps.AppLogsConfiguration{Destination: req.Properties.AppLogsConfiguration.Destination}
+	}
+
+	return in
+}
+
 func toEnvResponse(e *containerapps.Environment) envResponse {
 	props := envRespProps{
 		ProvisioningState: provisioningSucceeded,
 		DefaultDomain:     e.DefaultDomain,
 		StaticIP:          e.StaticIP,
+
+		CustomDomainConfiguration: envCustomDomain{CustomDomainVerificationID: e.DomainVerificationID()},
+		PeerAuthentication:        peerAuthentication{MTLS: enabledSetting{Enabled: e.PeerMTLS}},
+		PeerTrafficConfiguration:  peerTraffic{Encryption: enabledSetting{Enabled: e.PeerEncryption}},
 	}
 	if e.AppLogs != nil {
 		props.AppLogsConfiguration = &appLogsConfig{Destination: e.AppLogs.Destination}
@@ -230,14 +273,17 @@ func toAppInput(req *appRequest) containerapps.AppInput {
 		in.Template = toTemplateModel(t)
 	}
 
-	if id := req.Identity; id != nil {
-		in.IdentityType = id.Type
-		for k := range id.UserAssignedIdentities {
-			in.UserAssignedIDs = append(in.UserAssignedIDs, k)
-		}
-	}
+	in.IdentityType, in.UserAssignedIDs = identityInput(req.Identity)
 
 	return in
+}
+
+func identityInput(id *armManagedIdentity) (identityType string, userAssigned []string) {
+	if id == nil {
+		return "", nil
+	}
+
+	return id.Type, slices.Sorted(maps.Keys(id.UserAssignedIdentities))
 }
 
 func toIngressModel(in *appIngress) *containerapps.Ingress {
@@ -295,13 +341,15 @@ func toTemplateModel(t *appTemplate) containerapps.Template {
 }
 
 func toAppResponse(a *containerapps.ContainerApp) appResponse {
+	identity := a.Identity()
+
 	return appResponse{
 		ID:       a.ARMID(),
 		Name:     a.Name,
 		Type:     armTypeContainerApp,
 		Location: a.Location,
 		Tags:     a.Tags,
-		Identity: toIdentityResponse(a),
+		Identity: toIdentityResponse(&identity),
 		Properties: appRespProps{
 			ProvisioningState:    provisioningSucceeded,
 			EnvironmentID:        a.EnvironmentID,
@@ -313,10 +361,9 @@ func toAppResponse(a *containerapps.ContainerApp) appResponse {
 	}
 }
 
-// toIdentityResponse projects the stored managed-identity block onto its ARM
-// wire shape, returning nil when the app has no identity so the field is omitted
-// (matching real Azure, which returns no identity object for an app without one).
-func toIdentityResponse(a *containerapps.ContainerApp) *armManagedIdentity {
+// toIdentityResponse projects a stored managed-identity block onto its ARM wire
+// shape. It is nil without an identity, so the field is omitted as in Azure.
+func toIdentityResponse(a *containerapps.ManagedIdentity) *armManagedIdentity {
 	if a.IdentityType == "" {
 		return nil
 	}
