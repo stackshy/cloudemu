@@ -229,12 +229,12 @@ func (m *Mock) SetSubnetIPs(s netdriver.SubnetIPs) {
 // ruleLease returns the subnetwork and holder of a regional INTERNAL or
 // INTERNAL_MANAGED rule, or "" when the rule takes no subnet IP.
 func ruleLease(tags map[string]string) (subnet, holder string) {
-	scheme, scope := tags[RuleSchemeTag], tags[RuleScopeTag]
-	if scheme != "INTERNAL" && scheme != "INTERNAL_MANAGED" || scope == "" || scope == "global" {
+	scheme, region := tags[RuleSchemeTag], tags[RuleScopeTag]
+	if scheme != "INTERNAL" && scheme != "INTERNAL_MANAGED" || region == "" || region == "global" {
 		return "", ""
 	}
 
-	return tags[RuleSubnetworkTag], "projects/" + tags[RuleProjectTag] + "/regions/" + scope + "/forwardingRules/" + tags[RuleNameTag]
+	return tags[RuleSubnetworkTag], "projects/" + tags[RuleProjectTag] + "/regions/" + region + "/forwardingRules/" + tags[RuleNameTag]
 }
 
 // leaseRuleIP leases the IP of an internal rule in its subnetwork and writes it
