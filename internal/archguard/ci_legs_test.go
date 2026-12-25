@@ -686,10 +686,17 @@ func checkRatchetCI(wf ciWorkflow) []string {
 // release it installs.
 var lintInstall = regexp.MustCompile(`(?m)golangci/golangci-lint/(v\d+\.\d+\.\d+)/install\.sh \| sh -s -- .* (v\d+\.\d+\.\d+)\s*$`)
 
+// lintInstallRetry is what every golangci-lint install step runs so a network
+// blip neither turns the PR red nor installs a half-downloaded script: the
+// pipe fails when curl fails, curl retries, and the step retries the install.
+func lintInstallRetry() []string {
+	return []string{"set -o pipefail", "curl -sSfL --retry 5 --retry-all-errors ", "for attempt in "}
+}
+
 // checkLintPinned wants every golangci-lint install to fetch the script of one
-// exact release and install that release, the same in every job. Lint fails
-// the PR, so an unpinned install lets a new linter release turn every PR red
-// with no code change.
+// exact release and install that release, the same in every job, with
+// lintInstallRetry. Lint fails the PR, so an unpinned install lets a new
+// linter release turn every PR red with no code change.
 func checkLintPinned(wf ciWorkflow) []string {
 	var out []string
 
@@ -710,6 +717,13 @@ func checkLintPinned(wf ciWorkflow) []string {
 			}
 
 			versions[m[1]] = true
+
+			for _, want := range lintInstallRetry() {
+				if !strings.Contains(st.Run, want) {
+					out = append(out, fmt.Sprintf("%s: step %q must run %q: the install retries and fails on a failed "+
+						"download", id, st.Name, strings.TrimSpace(want)))
+				}
+			}
 		}
 	}
 
@@ -1287,6 +1301,21 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, "/v2.16.0/install.sh", "/HEAD/install.sh", 1) })
 			})
 		}, "must install golangci-lint from"},
+		"lint-no-pipefail": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, "set -o pipefail", "", 1) })
+			})
+		}, `must run "set -o pipefail"`},
+		"lint-no-curl-retry": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, " --retry-all-errors", "", 1) })
+			})
+		}, "--retry-all-errors"},
+		"lint-no-step-retry": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, "for attempt in", "for try in", 1) })
+			})
+		}, `must run "for attempt in"`},
 		"lint-two-versions": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
 				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "v2.16.0", "v2.15.0") })
