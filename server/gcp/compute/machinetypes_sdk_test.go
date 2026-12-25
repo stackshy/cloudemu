@@ -154,6 +154,12 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 		{"n2-custom-4-8192", 4, 8192},
 		{"c3-standard-4-lssd", 4, 16384},
 		{"e2-custom-micro-1024", 2, 1024},
+		{"n2-highcpu-4", 4, 4096},
+		{"c3-highcpu-4", 4, 8192},
+		{"a2-highgpu-1g", 12, 87040},
+		{"a2-megagpu-16g", 96, 1392640},
+		{"a3-highgpu-8g", 208, 1916928},
+		{"g2-standard-4", 4, 16384},
 	}
 
 	for _, tc := range cases {

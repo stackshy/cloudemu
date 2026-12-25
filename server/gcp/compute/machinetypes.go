@@ -16,7 +16,8 @@ const (
 	sharedCoreVCPUs        int64 = 2
 	memMbPerStandardVCPU   int64 = 4096
 	memMbPerHighMemVCPU    int64 = 8192
-	memMbPerHighCPUVCPU    int64 = 1024
+	memMbPerHighCPUVCPU    int64 = 2048
+	memMbPerN2HighCPUVCPU  int64 = 1024
 	memMbPerMegaMemVCPU    int64 = 14976
 	memMbPerUltraMemVCPU   int64 = 24576
 	memMbPerHyperMemVCPU   int64 = 14976
@@ -59,6 +60,25 @@ var machineTypeCatalog = []machineTypeSpec{ //nolint:gochecknoglobals // static 
 	{"n2-standard-4", 4, 16384, "4 vCPUs, 16 GB RAM"},
 	{"f1-micro", 1, 614, "1 vCPU (shared), 0.6 GB RAM"},
 	{"g1-small", 1, 1740, "1 vCPU (shared), 1.7 GB RAM"},
+}
+
+// gpuMachineShape is what one GPU of an accelerator-optimized family brings. The
+// size of such a type ("8g") counts GPUs, not vCPUs.
+type gpuMachineShape struct {
+	family       string
+	cpusPerGPU   int64
+	memoryMbEach int64
+}
+
+var gpuMachineShapes = []gpuMachineShape{ //nolint:gochecknoglobals // static lookup table
+	{"a2-highgpu", 12, 87040},
+	{"a2-megagpu", 6, 87040},
+	{"a2-ultragpu", 12, 174080},
+	{"a3-highgpu", 26, 239616},
+	{"a3-megagpu", 26, 239616},
+	{"a3-ultragpu", 28, 377856},
+	{"a4-highgpu", 28, 507904},
+	{"a4x-highgpu", 35, 226304},
 }
 
 type machineTypeResponse struct {
@@ -119,7 +139,8 @@ func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourceP
 
 // synthesizeMachineType builds a machineType response for any shape accepted by
 // KnownMachineType (matching instances.insert/setMachineType) that is not in
-// the curated list catalog.
+// the curated list catalog. Memory is the family's usual ratio per vCPU, so it is
+// approximate for families whose ratio varies with size.
 func synthesizeMachineType(name string) (machineTypeSpec, bool) {
 	if !gcecompute.KnownMachineType(name) {
 		return machineTypeSpec{}, false
@@ -183,8 +204,21 @@ func parsePredefinedMachineType(name string) machineTypeSpec {
 	memPerVCPU := memMbPerStandardVCPU
 
 	if len(parts) >= predefinedMinParts {
-		if parsed := parseLeadingInt(parts[2]); parsed > 0 {
-			cpus = parsed
+		size := parseLeadingInt(parts[2])
+
+		for _, shape := range gpuMachineShapes {
+			if shape.family == parts[0]+"-"+parts[1] {
+				return machineTypeSpec{
+					name:        name,
+					guestCPUs:   size * shape.cpusPerGPU,
+					memoryMb:    size * shape.memoryMbEach,
+					description: name + " machine type",
+				}
+			}
+		}
+
+		if size > 0 {
+			cpus = size
 		}
 
 		memPerVCPU = memMbPerVCPUFor(parts[0], parts[1])
@@ -225,6 +259,10 @@ func memMbPerVCPUFor(series, class string) int64 {
 	case classHighMem:
 		return memMbPerHighMemVCPU
 	case classHighCPU:
+		if series == "e2" || series == "n2" || series == "n2d" {
+			return memMbPerN2HighCPUVCPU
+		}
+
 		return memMbPerHighCPUVCPU
 	case "megamem":
 		return memMbPerMegaMemVCPU
