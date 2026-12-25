@@ -2,13 +2,21 @@ package tags_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 const concurrentPatches = 40
@@ -113,5 +121,140 @@ func TestUpdateAtScopeRejectsUnknownOperation(t *testing.T) {
 		}
 
 		assertTags(t, scope+" after a rejected patch", got.Properties, map[string]string{"keep": "me"})
+	}
+}
+
+// inProcess is an SDK transport that calls the server without a listener, so a
+// handler that never returns fails its own call at the context deadline and
+// leaves no server that cannot close.
+type inProcess struct{ http.Handler }
+
+func (p inProcess) Do(r *http.Request) (*http.Response, error) {
+	done := make(chan *http.Response, 1)
+
+	go func() {
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, r)
+		done <- rec.Result()
+	}()
+
+	select {
+	case resp := <-done:
+		resp.Request = r
+		return resp, nil
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+}
+
+// TestTagsAtTagsScopeRejected: a tag set is not a taggable resource, so a scope
+// that is itself a tags/default path is a 400 for every operation. It must not
+// block: it used to wait on the handler's own lock, and every later request at
+// a resource-group or resource scope with it.
+func TestTagsAtTagsScopeRejected(t *testing.T) {
+	srv := azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure()))
+
+	opts := armClientOptions(&httptest.Server{URL: "https://arm.test"})
+	opts.Transport = inProcess{srv}
+
+	client, err := armresources.NewTagsClient(testSub, fakeCred{}, opts)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+
+	const rgScope = testScope + "/resourceGroups/rg-n"
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/"+rgScope+"?api-version=2021-04-01",
+		strings.NewReader(`{"location":"eastus"}`)))
+
+	if rec.Code >= http.StatusMultipleChoices {
+		t.Fatalf("create resource group: %d", rec.Code)
+	}
+
+	ops := map[string]func(ctx context.Context, scope string) error{
+		"GET": func(ctx context.Context, scope string) error {
+			_, err := client.GetAtScope(ctx, scope, nil)
+			return err
+		},
+		"PUT": func(ctx context.Context, scope string) error {
+			_, err := client.CreateOrUpdateAtScope(ctx, scope, armresources.TagsResource{Properties: &armresources.Tags{}}, nil)
+			return err
+		},
+		"PATCH": func(ctx context.Context, scope string) error {
+			_, err := client.UpdateAtScope(ctx, scope, armresources.TagsPatchResource{Properties: &armresources.Tags{}}, nil)
+			return err
+		},
+		"DELETE": func(ctx context.Context, scope string) error {
+			_, err := client.DeleteAtScope(ctx, scope, nil)
+			return err
+		},
+	}
+
+	for _, scope := range []string{rgScope, testScope} {
+		for name, op := range ops {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err := op(ctx, scope+pathSuffixForTest)
+
+			cancel()
+
+			var respErr *azcore.ResponseError
+			if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s tags of the tags at %s: %v, want 400", name, scope, err)
+			}
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := client.GetAtScope(ctx, rgScope, nil); err != nil {
+		t.Errorf("GetAtScope of the resource group afterwards: %v", err)
+	}
+}
+
+// TestUpdateAtScopeFoldsTagNames: ARM tag names are case-insensitive, so a Merge
+// or Delete that spells a name differently changes the existing tag. A merge
+// keeps the casing it was given.
+func TestUpdateAtScopeFoldsTagNames(t *testing.T) {
+	client, ts := newClientServer(t)
+	ctx := context.Background()
+
+	const (
+		rgScope   = testScope + "/resourceGroups/rg-1"
+		acctScope = rgScope + "/providers/Microsoft.Storage/storageAccounts/acctfold"
+	)
+
+	if code, _ := armDo(t, ts, http.MethodPut, "/"+acctScope+"?api-version=2023-01-01",
+		`{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`); code >= http.StatusMultipleChoices {
+		t.Fatalf("create storage account: %d", code)
+	}
+
+	patch := func(t *testing.T, scope string, op armresources.TagsPatchOperation, in, want map[string]string) {
+		t.Helper()
+
+		if _, err := client.UpdateAtScope(ctx, scope, armresources.TagsPatchResource{
+			Operation: to.Ptr(op), Properties: &armresources.Tags{Tags: ptrs(in)},
+		}, nil); err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+
+		got, err := client.GetAtScope(ctx, scope, nil)
+		if err != nil {
+			t.Fatalf("GetAtScope: %v", err)
+		}
+
+		assertTags(t, string(op), got.Properties, want)
+	}
+
+	for _, scope := range []string{testScope, rgScope, acctScope} {
+		t.Run(scope, func(t *testing.T) {
+			patch(t, scope, armresources.TagsPatchOperationReplace,
+				map[string]string{"env": "dev", "team": "x"}, map[string]string{"env": "dev", "team": "x"})
+			patch(t, scope, armresources.TagsPatchOperationMerge,
+				map[string]string{"Env": "Prod"}, map[string]string{"Env": "Prod", "team": "x"})
+			patch(t, scope, armresources.TagsPatchOperationDelete,
+				map[string]string{"TEAM": "x"}, map[string]string{"Env": "Prod"})
+		})
 	}
 }

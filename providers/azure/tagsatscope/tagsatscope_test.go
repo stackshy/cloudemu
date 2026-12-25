@@ -2,10 +2,12 @@ package tagsatscope
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -122,5 +124,166 @@ func TestApplyConcurrent(t *testing.T) {
 
 	if got := m.Get("subscriptions/s"); len(got) != 0 {
 		t.Fatalf("after concurrent deletes the set is %v, want empty", got)
+	}
+}
+
+// TestPatchFoldsTagNames: a tag name matches in any casing, one tag remains per
+// name with the casing of the merge, and the value keeps its own casing.
+func TestPatchFoldsTagNames(t *testing.T) {
+	current := map[string]string{"env": "dev", "team": "x"}
+
+	for _, tc := range []struct {
+		op   Op
+		in   map[string]string
+		want map[string]string
+	}{
+		{OpMerge, map[string]string{"Env": "Prod"}, map[string]string{"Env": "Prod", "team": "x"}},
+		{OpMerge, map[string]string{"ENV": "a", "env": "b"}, map[string]string{"env": "b", "team": "x"}},
+		{OpDelete, map[string]string{"TEAM": "other"}, map[string]string{"env": "dev"}},
+	} {
+		if got := Patch(current, tc.op, tc.in); !maps.Equal(got, tc.want) {
+			t.Errorf("Patch(%v, %s, %v) = %v, want %v", current, tc.op, tc.in, got, tc.want)
+		}
+	}
+
+	if len(current) != 2 || current["env"] != "dev" {
+		t.Errorf("Patch changed its input: %v", current)
+	}
+}
+
+// TestCheckScope: a tag set cannot carry tags; every other scope can.
+func TestCheckScope(t *testing.T) {
+	for _, s := range []string{
+		"subscriptions/s/providers/Microsoft.Resources/tags/default",
+		"/subscriptions/s/resourceGroups/rg/providers/microsoft.resources/TAGS/default/",
+	} {
+		if err := CheckScope(s); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CheckScope(%q) = %v, want InvalidArgument", s, err)
+		}
+	}
+
+	for _, s := range []string{
+		"subscriptions/s",
+		"subscriptions/s/resourceGroups/tags",
+		"subscriptions/s/resourceGroups/rg/providers/Microsoft.Resources/deployments/tags",
+	} {
+		if err := CheckScope(s); err != nil {
+			t.Errorf("CheckScope(%q) = %v, want nil", s, err)
+		}
+	}
+}
+
+// fakeResource is a resource whose tags live outside the store. Its read and
+// write are two steps, as they are through a real resource's own provider.
+type fakeResource struct {
+	mu     sync.Mutex
+	tags   map[string]string
+	setErr error
+	onRead func()
+}
+
+func (r *fakeResource) Tags(context.Context) (map[string]string, error) {
+	if r.onRead != nil {
+		r.onRead()
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return maps.Clone(r.tags), nil
+}
+
+func (r *fakeResource) SetTags(_ context.Context, tags map[string]string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.setErr != nil {
+		return r.setErr
+	}
+
+	r.tags = tags
+
+	return nil
+}
+
+// TestApplyToResourceConcurrent: concurrent merges of distinct keys into one
+// resource all land, whatever casing the callers spell its id in. Run with
+// -race.
+func TestApplyToResourceConcurrent(t *testing.T) {
+	m := New()
+	res := &fakeResource{}
+	ids := []string{"subscriptions/s/resourceGroups/rg", "/Subscriptions/S/resourcegroups/RG/"}
+
+	const writers = 64
+
+	var wg sync.WaitGroup
+
+	for i := range writers {
+		wg.Go(func() {
+			if _, err := m.ApplyToResource(context.Background(), ids[i%len(ids)], OpMerge,
+				map[string]string{"k" + strconv.Itoa(i): "v"}, res); err != nil {
+				t.Errorf("merge %d: %v", i, err)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	if len(res.tags) != writers {
+		t.Fatalf("after %d concurrent merges the resource has %d tags", writers, len(res.tags))
+	}
+
+	if len(m.turns) != 0 {
+		t.Fatalf("scopes still taken after every change: %v", m.turns)
+	}
+}
+
+// TestApplyToResourceWaits: a change waits only for its own resource, a caller
+// whose ctx ends while it waits changes nothing, and a failed write is
+// returned and frees the resource.
+func TestApplyToResourceWaits(t *testing.T) {
+	m := New()
+	reading, proceed := make(chan struct{}), make(chan struct{})
+	slow := &fakeResource{onRead: func() { close(reading); <-proceed }}
+	slowDone := make(chan error, 1)
+
+	go func() {
+		_, err := m.ApplyToResource(context.Background(), "a", OpMerge, map[string]string{"k": "slow"}, slow)
+		slowDone <- err
+	}()
+
+	<-reading
+
+	other := &fakeResource{}
+	if _, err := m.ApplyToResource(context.Background(), "b", OpMerge, map[string]string{"k": "v"}, other); err != nil {
+		t.Fatalf("change to another resource: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	blocked := &fakeResource{}
+	if _, err := m.ApplyToResource(ctx, "a", OpMerge, map[string]string{"k": "v"}, blocked); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("change to a taken resource = %v, want the ctx error", err)
+	}
+
+	if len(blocked.tags) != 0 {
+		t.Fatalf("a change that never got its turn wrote %v", blocked.tags)
+	}
+
+	close(proceed)
+
+	if err := <-slowDone; err != nil {
+		t.Fatalf("slow change: %v", err)
+	}
+
+	failing := &fakeResource{setErr: cerrors.New(cerrors.FailedPrecondition, "locked")}
+	if _, err := m.ApplyToResource(context.Background(), "a", OpReplace, nil, failing); !errors.Is(err, failing.setErr) {
+		t.Fatalf("refused write = %v, want the resource's error", err)
+	}
+
+	failing.setErr = nil
+	if _, err := m.ApplyToResource(context.Background(), "a", OpMerge, map[string]string{"k": "v"}, failing); err != nil {
+		t.Fatalf("change after a refused write: %v", err)
 	}
 }

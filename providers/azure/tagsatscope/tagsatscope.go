@@ -1,27 +1,39 @@
 // Package tagsatscope holds the Azure Tags resource-provider tag sets
 // (Microsoft.Resources/tags/default), one per scope, in a persisted store so
 // serve --persist keeps them across a restart, and the Merge/Replace/Delete
-// rules of a Tags API patch.
+// rules of a Tags API patch, for these sets and for tags that live on a
+// resource.
 package tagsatscope
 
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
+	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// tagsType is the resource type of a tag set.
+const tagsType = "/providers/Microsoft.Resources/tags/"
+
 // Mock is the tag-set store keyed by the normalized scope.
 type Mock struct {
 	store *memstore.Store[map[string]string]
+
+	// turns holds each resource whose tags are being changed; its channel
+	// closes when the change is done. turnsMu guards the map alone and is
+	// never held while a change runs.
+	turnsMu sync.Mutex
+	turns   map[string]chan struct{}
 }
 
 // New returns an empty tag-set store.
 func New() *Mock {
-	return &Mock{store: memstore.New[map[string]string]()}
+	return &Mock{store: memstore.New[map[string]string](), turns: map[string]chan struct{}{}}
 }
 
 // Get returns a copy of the tag set at scope. An unknown scope has an empty set.
@@ -140,9 +152,96 @@ func (m *Mock) Apply(_ context.Context, scopeID string, op Op, tags map[string]s
 	}
 }
 
+// ResourceTags reads and writes the tags of one resource, in whichever
+// provider holds it.
+type ResourceTags interface {
+	Tags(ctx context.Context) (map[string]string, error)
+	SetTags(ctx context.Context, tags map[string]string) error
+}
+
+// ApplyToResource changes the tags of the resource at scopeID by op and
+// returns a copy of the new set. The read and the write are two calls to the
+// resource, so changes to one resource take turns and never lose each other's
+// keys. A caller whose ctx ends while it waits gets the ctx error and changes
+// nothing. An error of res is returned as it is.
+func (m *Mock) ApplyToResource(
+	ctx context.Context, scopeID string, op Op, tags map[string]string, res ResourceTags,
+) (map[string]string, error) {
+	done, err := m.takeTurn(ctx, strings.ToLower(strings.Trim(scopeID, "/")))
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	current, err := res.Tags(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	next := Patch(current, op, tags)
+	if err := res.SetTags(ctx, maps.Clone(next)); err != nil {
+		return nil, err
+	}
+
+	return next, nil
+}
+
+// CheckScope rejects a scope that is itself a tag set: tags are not a taggable
+// resource.
+func CheckScope(scopeID string) error {
+	if strings.Contains(strings.ToLower("/"+strings.Trim(scopeID, "/")+"/"), strings.ToLower(tagsType)) {
+		return cerrors.Newf(cerrors.InvalidArgument, "the scope %q is a tags resource, which does not support tags", scopeID)
+	}
+
+	return nil
+}
+
+// takeTurn waits until no other change to the resource id runs, or ctx ends.
+// The caller calls done to let the next change in.
+func (m *Mock) takeTurn(ctx context.Context, id string) (done func(), err error) {
+	mine := make(chan struct{})
+
+	for {
+		held := m.holdTurn(id, mine)
+		if held == nil {
+			return func() { m.endTurn(id, mine) }, nil
+		}
+
+		select {
+		case <-held:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// holdTurn records mine as the change running on id, or returns the channel of
+// the one that already is.
+func (m *Mock) holdTurn(id string, mine chan struct{}) <-chan struct{} {
+	m.turnsMu.Lock()
+	defer m.turnsMu.Unlock()
+
+	if held, ok := m.turns[id]; ok {
+		return held
+	}
+
+	m.turns[id] = mine
+
+	return nil
+}
+
+func (m *Mock) endTurn(id string, mine chan struct{}) {
+	m.turnsMu.Lock()
+	defer m.turnsMu.Unlock()
+
+	delete(m.turns, id)
+	close(mine)
+}
+
 // Patch returns current changed by op as a new set that aliases neither
-// current nor in. Resource scopes, whose tags live on the resource itself,
-// use it to compute the set they write back.
+// current nor in. Tag names are case-insensitive: a merge replaces the tag a
+// name already has and keeps the casing it was given, a delete removes the tag
+// in any casing. Values are case-sensitive.
 func Patch(current map[string]string, op Op, in map[string]string) map[string]string {
 	out := clone(current)
 
@@ -150,15 +249,24 @@ func Patch(current map[string]string, op Op, in map[string]string) map[string]st
 	case OpReplace:
 		out = clone(in)
 	case OpMerge:
-		maps.Copy(out, in)
+		// Sorted, so names of in that differ only in case always end the same.
+		for _, name := range slices.Sorted(maps.Keys(in)) {
+			deleteFold(out, name)
+			out[name] = in[name]
+		}
 	case OpDelete:
 		// ARM removes each named tag whatever value the request gives it.
-		for k := range in {
-			delete(out, k)
+		for name := range in {
+			deleteFold(out, name)
 		}
 	}
 
 	return out
+}
+
+// deleteFold removes the tag called name in any casing.
+func deleteFold(tags map[string]string, name string) {
+	maps.DeleteFunc(tags, func(k, _ string) bool { return strings.EqualFold(k, name) })
 }
 
 // clone copies in; a nil in gives an empty, non-nil set.

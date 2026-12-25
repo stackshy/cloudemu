@@ -22,11 +22,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -43,11 +43,9 @@ const (
 )
 
 // Handler serves Microsoft.Resources/tags/default requests. Resource-group and
-// resource scopes go to the resource itself through router; subscription scopes
-// use store. mu keeps the read and the write of a resource-scope request one
-// step: the tags live in the resource's own provider, which has no merge call.
+// resource scopes go to the resource itself through router, in the order store
+// gives them; subscription scopes use store.
 type Handler struct {
-	mu     sync.Mutex
 	store  *tagsatscope.Mock
 	router http.Handler
 }
@@ -98,6 +96,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scope, ok := scopeOf(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "not a tags-at-scope path")
+		return
+	}
+
+	if err := tagsatscope.CheckScope(scope); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -224,46 +227,85 @@ func isResourceScope(scope string) bool {
 }
 
 // serveResource applies a tags request to the resource at scope: GET reads its
-// tags, PUT/PATCH/DELETE compute the new set and write it with a tags PATCH on
-// the resource. A failure on the resource (404 for a missing one, 409 for a
-// locked one) is returned as the resource answered it.
+// tags, PUT/PATCH/DELETE change them through the store's ApplyToResource. A
+// failure on the resource (404 for a missing one, 409 for a locked one) is
+// returned as the resource answered it.
 func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, scope string, change *tagChange) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	var (
+		res  = routedResource{router: h.router, req: r, scope: scope}
+		tags map[string]string
+		err  error
+	)
 
-	rec := h.call(r, http.MethodGet, scope, nil)
-	if rec.Code != http.StatusOK {
-		passThrough(w, rec)
-		return
+	if change == nil {
+		tags, err = res.Tags(r.Context())
+	} else {
+		tags, err = h.store.ApplyToResource(r.Context(), scope, change.op, change.tags, res)
 	}
 
-	tags := tagsIn(rec.Body.Bytes())
+	var failed *resourceError
 
-	if change != nil {
-		tags = tagsatscope.Patch(tags, change.op, change.tags)
-
-		body, _ := json.Marshal(map[string]any{"tags": tags})
-
-		if rec = h.call(r, http.MethodPatch, scope, body); rec.Code >= http.StatusMultipleChoices {
-			passThrough(w, rec)
-			return
-		}
-	}
-
-	if r.Method == http.MethodDelete {
+	switch {
+	case errors.As(err, &failed):
+		passThrough(w, failed.rec)
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	case r.Method == http.MethodDelete:
 		w.WriteHeader(http.StatusOK)
-		return
+	default:
+		azurearm.WriteJSON(w, http.StatusOK, response(scope, tags))
 	}
-
-	azurearm.WriteJSON(w, http.StatusOK, response(scope, tags))
 }
 
-// call sends method to the resource at scope through the ARM router, keeping
-// the caller's query (api-version), host and credentials.
-func (h *Handler) call(r *http.Request, method, scope string, body []byte) *httptest.ResponseRecorder {
-	req := r.Clone(r.Context())
+// resourceError is a request the resource at a scope refused.
+type resourceError struct {
+	rec *httptest.ResponseRecorder
+}
+
+func (e *resourceError) Error() string {
+	return "resource answered " + http.StatusText(e.rec.Code)
+}
+
+// routedResource is the resource at scope, reached through the ARM router on
+// behalf of req.
+type routedResource struct {
+	router http.Handler
+	req    *http.Request
+	scope  string
+}
+
+var _ tagsatscope.ResourceTags = routedResource{}
+
+// Tags reads the resource and returns its tags.
+func (t routedResource) Tags(ctx context.Context) (map[string]string, error) {
+	rec := t.call(ctx, http.MethodGet, nil)
+	if rec.Code != http.StatusOK {
+		return nil, &resourceError{rec: rec}
+	}
+
+	return tagsIn(rec.Body.Bytes()), nil
+}
+
+// SetTags replaces the resource's tags with a tags PATCH.
+func (t routedResource) SetTags(ctx context.Context, tags map[string]string) error {
+	body, err := json.Marshal(map[string]any{"tags": tags})
+	if err != nil {
+		return err
+	}
+
+	if rec := t.call(ctx, http.MethodPatch, body); rec.Code >= http.StatusMultipleChoices {
+		return &resourceError{rec: rec}
+	}
+
+	return nil
+}
+
+// call sends method to the resource, keeping the caller's query (api-version),
+// host and credentials.
+func (t routedResource) call(ctx context.Context, method string, body []byte) *httptest.ResponseRecorder {
+	req := t.req.Clone(ctx)
 	req.Method = method
-	req.URL.Path = "/" + scope
+	req.URL.Path = "/" + t.scope
 	req.URL.RawPath = ""
 	req.RequestURI = ""
 	req.Body = http.NoBody
@@ -275,7 +317,7 @@ func (h *Handler) call(r *http.Request, method, scope string, body []byte) *http
 	}
 
 	rec := httptest.NewRecorder()
-	h.router.ServeHTTP(rec, req)
+	t.router.ServeHTTP(rec, req)
 
 	return rec
 }

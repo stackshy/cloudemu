@@ -34,6 +34,18 @@ func (a *API) Apply(ctx context.Context, scopeID string, op Op, tags map[string]
 		func(ctx context.Context) map[string]string { return a.Mock.Apply(ctx, scopeID, op, tags) })
 }
 
+func (a *API) ApplyToResource(ctx context.Context, scopeID string, op Op, tags map[string]string, res ResourceTags) (map[string]string, error) {
+	if a.chain == nil {
+		return a.Mock.ApplyToResource(ctx, scopeID, op, tags, res)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "tagsatscope", Native: a.native, Operation: "ApplyToResource", CanFail: true},
+		func() map[string]any { return map[string]any{"scopeID": scopeID, "op": op, "tags": tags, "res": res} },
+		func(ctx context.Context) (map[string]string, error) {
+			return a.Mock.ApplyToResource(ctx, scopeID, op, tags, res)
+		})
+}
+
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
