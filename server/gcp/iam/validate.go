@@ -69,7 +69,7 @@ func validateParent(scope string) string {
 }
 
 func invalidProjectMessage(project string) string {
-	return "Invalid project ID '" + project + "' in parent '" + roleParent(project) + "': it must be at most " +
+	return "Invalid project ID '" + project + "' in parent 'projects/" + project + "': it must be at most " +
 		strconv.Itoa(maxProjectIDLen) + " lowercase letters, digits and hyphens, start with a letter and not end with a hyphen."
 }
 

@@ -136,6 +136,8 @@ func TestCreateRejectsInvalidParent(t *testing.T) {
 		{"projects/" + strings.Repeat("a", 31), false},
 		{"projects/nodomain:my-project", false},
 		{"projects/example.com:Bad", false},
+		{"projects/organizations:778", false},
+		{"projects/organizations:bad", false},
 		{"organizations/*", false},
 		{"organizations/-", false},
 		{"organizations/company-name", false},
@@ -166,6 +168,33 @@ func TestCreateRejectsInvalidParent(t *testing.T) {
 	email := "worker-1@my-project.example.com.iam.gserviceaccount.com"
 	if code, out := call(h, http.MethodGet, "/v1/projects/example.com:my-project/serviceAccounts/"+email, ""); code != http.StatusOK {
 		t.Errorf("get account of a domain-scoped project = %d %s", code, out)
+	}
+
+	// A /v1/projects/ path whose project starts with orgScopePrefix must be
+	// refused for every method and never reach the organization's role.
+	const orgRole = "/v1/organizations/845301245771/roles/Reader"
+	const forgedParent = "projects/organizations:845301245771"
+	const forgedRole = "/v1/" + forgedParent + "/roles/Reader"
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/v1/" + forgedParent + "/roles", ""},
+		{http.MethodGet, forgedRole, ""},
+		{http.MethodDelete, forgedRole, ""},
+		{http.MethodPatch, forgedRole, `{"title":"hijacked"}`},
+		{http.MethodPost, forgedRole + ":undelete", "{}"},
+	} {
+		code, out := call(h, tc.method, tc.path, tc.body)
+		if code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") || !strings.Contains(out, forgedParent) {
+			t.Errorf("%s %s = %d %s, want 400 INVALID_ARGUMENT naming %s", tc.method, tc.path, code, out, forgedParent)
+		}
+	}
+
+	if code, out := call(h, http.MethodGet, orgRole, ""); code != http.StatusOK || strings.Contains(out, `"deleted":true`) {
+		t.Errorf("organization role after forged calls = %d %s, want live 200", code, out)
 	}
 }
 
