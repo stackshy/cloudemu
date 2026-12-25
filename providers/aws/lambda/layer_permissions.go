@@ -69,74 +69,82 @@ func (m *Mock) AddLayerVersionPermission(
 		return "", "", err
 	}
 
-	ld, _ := m.layers.Get(name)
+	found, err := m.layers.Mutate(name, func(p **layerData) error {
+		ld := *p
 
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
+		pol := ld.permissions[version]
+		if pol == nil {
+			pol = &layerVersionPolicy{statements: make(map[string]driver.LayerPermissionStatement)}
+		}
 
-	pol := ld.permissions[version]
-	if pol == nil {
-		pol = &layerVersionPolicy{statements: make(map[string]driver.LayerPermissionStatement)}
+		if ifMatchRevisionID != "" && pol.revisionID != ifMatchRevisionID {
+			return cerrors.New(cerrors.FailedPrecondition,
+				"the RevisionId provided does not match the latest RevisionId for the layer version. "+
+					"Call the GetLayerVersionPolicy API to retrieve the latest RevisionId for your resource")
+		}
+
+		if _, exists := pol.statements[stmt.StatementID]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "statement %s already exists", stmt.StatementID)
+		}
+
+		pol.statements[stmt.StatementID] = stmt
+		pol.revisionID = newRevisionID()
+		revisionID = pol.revisionID
+
+		if ld.permissions == nil {
+			ld.permissions = make(map[int]*layerVersionPolicy)
+		}
+
+		ld.permissions[version] = pol
+
+		return nil
+	})
+	if !found {
+		return "", "", cerrors.Newf(cerrors.NotFound, "layer %s not found", name)
 	}
 
-	if ifMatchRevisionID != "" && pol.revisionID != ifMatchRevisionID {
-		return "", "", cerrors.New(cerrors.FailedPrecondition,
-			"the RevisionId provided does not match the latest RevisionId for the layer version. "+
-				"Call the GetLayerVersionPolicy API to retrieve the latest RevisionId for your resource")
+	if err != nil {
+		return "", "", err
 	}
-
-	if _, exists := pol.statements[stmt.StatementID]; exists {
-		return "", "", cerrors.Newf(cerrors.AlreadyExists, "statement %s already exists", stmt.StatementID)
-	}
-
-	pol.statements[stmt.StatementID] = stmt
-	pol.revisionID = newRevisionID()
-
-	if ld.permissions == nil {
-		ld.permissions = make(map[int]*layerVersionPolicy)
-	}
-
-	ld.permissions[version] = pol
 
 	doc, err := json.Marshal(layerStatementJSON(stmt, resource))
 	if err != nil {
 		return "", "", err
 	}
 
-	return string(doc), pol.revisionID, nil
+	return string(doc), revisionID, nil
 }
 
 // RemoveLayerVersionPermission drops a statement from a layer version's
 // resource-based policy. ifMatchRevisionID, when non-empty, must match the
 // policy's current RevisionId or the call fails.
 func (m *Mock) RemoveLayerVersionPermission(_ context.Context, name string, version int, statementID, ifMatchRevisionID string) error {
-	ld, ok := m.layers.Get(name)
-	if !ok {
+	found, err := m.layers.Mutate(name, func(p **layerData) error {
+		pol := (*p).permissions[version]
+		if pol == nil {
+			return cerrors.Newf(cerrors.NotFound, "no policy for layer %s version %d", name, version)
+		}
+
+		if _, exists := pol.statements[statementID]; !exists {
+			return cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
+		}
+
+		if ifMatchRevisionID != "" && pol.revisionID != ifMatchRevisionID {
+			return cerrors.New(cerrors.FailedPrecondition,
+				"the RevisionId provided does not match the latest RevisionId for the layer version. "+
+					"Call the GetLayerVersionPolicy API to retrieve the latest RevisionId for your resource")
+		}
+
+		delete(pol.statements, statementID)
+		pol.revisionID = newRevisionID()
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "layer %s not found", name)
 	}
 
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
-
-	pol := ld.permissions[version]
-	if pol == nil {
-		return cerrors.Newf(cerrors.NotFound, "no policy for layer %s version %d", name, version)
-	}
-
-	if _, exists := pol.statements[statementID]; !exists {
-		return cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
-	}
-
-	if ifMatchRevisionID != "" && pol.revisionID != ifMatchRevisionID {
-		return cerrors.New(cerrors.FailedPrecondition,
-			"the RevisionId provided does not match the latest RevisionId for the layer version. "+
-				"Call the GetLayerVersionPolicy API to retrieve the latest RevisionId for your resource")
-	}
-
-	delete(pol.statements, statementID)
-	pol.revisionID = newRevisionID()
-
-	return nil
+	return err
 }
 
 // GetLayerVersionPolicy returns a layer version's resource-based policy as a
@@ -150,10 +158,10 @@ func (m *Mock) GetLayerVersionPolicy(_ context.Context, name string, version int
 		return "", "", err
 	}
 
-	ld, _ := m.layers.Get(name)
-
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
+	ld, ok := m.layers.Get(name)
+	if !ok {
+		return "", "", cerrors.Newf(cerrors.NotFound, "layer %s not found", name)
+	}
 
 	pol := ld.permissions[version]
 	if pol == nil || len(pol.statements) == 0 {

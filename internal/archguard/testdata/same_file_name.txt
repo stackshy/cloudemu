@@ -586,7 +586,6 @@ providers/azure/tagsatscope/snapshot.go	drift	-	predates the rule; docs/STRUCTUR
 providers/azure/virtualmachines/asg.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/availability_sets.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/capacity_reservations.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/virtualmachines/clone_gen.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/dedicated_hosts.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/disk_encryption_sets.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/disk_validate.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -635,7 +634,6 @@ providers/gcp/cloudrun/secrets.go	drift	-	predates the rule; docs/STRUCTURE.md s
 providers/gcp/cloudtasks/defaults.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudtasks/patch.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/asg.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/compute/clone_gen.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/gce.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/instancetemplate.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/project_settings.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

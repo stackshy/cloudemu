@@ -152,79 +152,12 @@ providers/aws/configservice/tags.go:Mock.packTarget	debt	A10	WS4-23
 providers/aws/configservice/tags.go:Mock.recorderTarget	debt	A10	WS4-23
 providers/aws/configservice/tags.go:Mock.ruleTarget	debt	A10	WS4-23
 providers/aws/configservice/tags.go:Mock.storedQueryTarget	debt	A10	WS4-23
-providers/aws/ec2/asg.go:Mock.ExecuteScalingPolicy	debt	A10	WS4-22
-providers/aws/ec2/asg.go:Mock.SetDesiredCapacity	debt	A10	WS4-22
-providers/aws/ec2/asg.go:Mock.UpdateAutoScalingGroup	debt	A10	WS4-22	3
-providers/aws/ec2/ec2.go:Mock.ModifyImageAttribute	debt	A10	WS4-22	2
-providers/aws/ec2/ec2.go:Mock.ModifyInstance	debt	A10	WS4-22	3
-providers/aws/ec2/ec2.go:Mock.ModifyInstanceMetadataOptions	debt	A10	WS4-22
-providers/aws/ec2/ec2.go:Mock.ModifySnapshotAttribute	debt	A10	WS4-22	2
-providers/aws/ec2/ec2.go:Mock.ModifyVolume	debt	A10	WS4-22	4
-providers/aws/ec2/ec2.go:Mock.SetInstanceAttribute	debt	A10	WS4-22	7
-providers/aws/ec2/ec2.go:Mock.SetInstanceSecurityGroups	debt	A10	WS4-22
-providers/aws/ec2/ec2.go:Mock.SetInstanceVPC	debt	A10	WS4-22
-providers/aws/ec2/ec2.go:Mock.TerminateInstances	debt	A10	WS4-22
-providers/aws/ec2/ec2.go:Mock.transitionInstancesDeferEvents	debt	A10	WS4-22
-providers/aws/ec2/instance_profile_association.go:Mock.AssociateIamInstanceProfile	debt	A10	WS4-22
-providers/aws/ec2/instance_profile_association.go:Mock.DisassociateIamInstanceProfile	debt	A10	WS4-22
-providers/aws/ec2/instance_profile_association.go:Mock.ReplaceIamInstanceProfileAssociation	debt	A10	WS4-22	2
-providers/aws/ec2/spot.go:Mock.CancelSpotRequests	debt	A10	WS4-22
-providers/aws/ec2/tags.go:Mock.mutateInstanceTags	debt	A10	WS4-22
-providers/aws/ec2/tags.go:Mock.tagsOf	debt	A10	WS4-22	3
-providers/aws/ec2/template.go:Mock.CreateLaunchTemplateVersion	debt	A10	WS4-22	2
-providers/aws/ec2/template.go:Mock.ModifyLaunchTemplate	debt	A10	WS4-22
-providers/aws/ecr/ecr.go:Mock.DeleteLifecyclePolicy	debt	A10	WS4-22
-providers/aws/ecr/ecr.go:Mock.PutImageScanningConfiguration	debt	A10	WS4-22	2
-providers/aws/ecr/ecr.go:Mock.PutImageTagMutability	debt	A10	WS4-22	2
-providers/aws/ecr/ecr.go:Mock.PutLifecyclePolicy	debt	A10	WS4-22
-providers/aws/ecr/ecr.go:Mock.TagImage	debt	A10	WS4-22
-providers/aws/ecr/ecr.go:Mock.deleteImage	debt	A10	WS4-22	2
-providers/aws/ecr/ecr.go:Mock.putImage	debt	A10	WS4-22
-providers/aws/ecr/ecr.go:updateTagIndex	debt	A10	WS4-22	2
-providers/aws/ecr/repo_policy.go:Mock.DeleteRepositoryPolicy	debt	A10	WS4-22
-providers/aws/ecr/repo_policy.go:Mock.SetRepositoryPolicy	debt	A10	WS4-22
-providers/aws/ecr/scan_findings.go:Mock.recordPull	debt	A10	WS4-22
-providers/aws/ecr/tags.go:Mock.TagRepository	debt	A10	WS4-22	2
-providers/aws/ecr/tags.go:Mock.UntagRepository	debt	A10	WS4-22
-providers/aws/efs/config.go:Mock.CreateReplicationConfiguration	debt	A10	WS4-22
-providers/aws/efs/config.go:Mock.DeleteReplicationConfiguration	debt	A10	WS4-22
-providers/aws/efs/config.go:Mock.PutBackupPolicy	debt	A10	WS4-22
-providers/aws/efs/config.go:Mock.PutLifecycleConfiguration	debt	A10	WS4-22
-providers/aws/efs/config.go:Mock.claimDestinationLocked	debt	A10	WS4-22
-providers/aws/efs/config.go:Mock.releaseDestinationsLocked	debt	A10	WS4-22
-providers/aws/efs/file_systems.go:Mock.DeleteFileSystem	debt	A10	WS4-22	2
-providers/aws/efs/file_systems.go:Mock.DeleteFileSystemPolicy	debt	A10	WS4-22
-providers/aws/efs/file_systems.go:Mock.PutFileSystemPolicy	debt	A10	WS4-22
-providers/aws/efs/file_systems.go:Mock.TagResource	debt	A10	WS4-22
-providers/aws/efs/file_systems.go:Mock.UntagResource	debt	A10	WS4-22
-providers/aws/efs/file_systems.go:Mock.UpdateFileSystem	debt	A10	WS4-22	3
-providers/aws/efs/file_systems.go:Mock.UpdateFileSystemProtection	debt	A10	WS4-22
-providers/aws/efs/lifecycle.go:Mock.settleFS	debt	A10	WS4-22
-providers/aws/efs/metrics.go:Mock.Tick	debt	A10	WS4-22
-providers/aws/efs/mount_targets.go:Mock.CreateAccessPoint	debt	A10	WS4-22	2
-providers/aws/efs/mount_targets.go:Mock.CreateMountTarget	debt	A10	WS4-22	4
-providers/aws/efs/mount_targets.go:Mock.DeleteAccessPoint	debt	A10	WS4-22
-providers/aws/efs/mount_targets.go:Mock.DeleteMountTarget	debt	A10	WS4-22	3
-providers/aws/efs/mount_targets.go:Mock.ModifyMountTargetSecurityGroups	debt	A10	WS4-22
-providers/aws/eks/access_entries.go:Mock.AssociateAccessPolicy	debt	A10	WS4-22
 providers/aws/elasticache/elasticache.go:Mock.ModifyCache	debt	A10	WS4-23	2
 providers/aws/elasticache/elasticache.go:Mock.UpdateCache	debt	A10	WS4-23	3
 providers/aws/elasticache/parameters.go:Mock.ResetCacheParameterGroup	debt	A10	WS4-23
 providers/aws/elasticache/shards.go:Mock.ModifyReplicationGroupShardConfiguration	debt	A10	WS4-23
 providers/aws/elasticache/shards.go:Mock.SetReplicaCount	debt	A10	WS4-23
 providers/aws/elasticache/shards.go:Mock.TestFailover	debt	A10	WS4-23
-providers/aws/eventbridge/archives.go:Mock.DescribeArchive	debt	A10	WS4-22
-providers/aws/eventbridge/archives.go:Mock.ListArchives	debt	A10	WS4-22
-providers/aws/eventbridge/archives.go:Mock.UpdateArchive	debt	A10	WS4-22	5
-providers/aws/eventbridge/archives.go:Mock.captureToArchives	debt	A10	WS4-22
-providers/aws/eventbridge/eventbridge.go:Mock.PutTargets	debt	A10	WS4-22
-providers/aws/eventbridge/eventbridge.go:Mock.RemoveTargets	debt	A10	WS4-22
-providers/aws/eventbridge/eventbridge.go:Mock.UpdateEventBus	debt	A10	WS4-22	2
-providers/aws/eventbridge/eventbridge.go:Mock.setRuleState	debt	A10	WS4-22
-providers/aws/eventbridge/permissions.go:Mock.PutPermission	debt	A10	WS4-22	3
-providers/aws/eventbridge/permissions.go:Mock.RemovePermission	debt	A10	WS4-22	2
-providers/aws/eventbridge/put_events.go:Mock.publishEvent	debt	A10	WS4-22
-providers/aws/eventbridge/replay.go:Mock.StartReplay	debt	A10	WS4-22
 providers/aws/glue/blueprints.go:Mock.UpdateBlueprint	debt	A10	WS4-23	5
 providers/aws/glue/catalogs.go:Mock.UpdateCatalog	debt	A10	WS4-23	4
 providers/aws/glue/classifiers.go:Mock.UpdateClassifier	debt	A10	WS4-23	4
@@ -310,44 +243,10 @@ providers/aws/kafka/topics.go:Mock.UpdateTopic	debt	A10	WS4-23
 providers/aws/kafka/vpc_connections.go:Mock.RejectClientVpcConnection	debt	A10	WS4-23
 providers/aws/kendra/principal_mapping.go:Mock.DeletePrincipalMapping	debt	A10	WS4-23
 providers/aws/kendra/principal_mapping.go:Mock.PutPrincipalMapping	debt	A10	WS4-23
-providers/aws/kinesis/consumers.go:Mock.DeregisterStreamConsumer	debt	A10	WS4-22	3
-providers/aws/kinesis/consumers.go:Mock.RegisterStreamConsumer	debt	A10	WS4-22	3
-providers/aws/kinesis/consumers.go:Mock.SubscribeToShard	debt	A10	WS4-22
-providers/aws/kinesis/policy.go:Mock.DeleteResourcePolicy	debt	A10	WS4-22
-providers/aws/kinesis/policy.go:Mock.PutResourcePolicy	debt	A10	WS4-22
-providers/aws/kinesis/resharding.go:Mock.MergeShards	debt	A10	WS4-22	2
-providers/aws/kinesis/resharding.go:Mock.SplitShard	debt	A10	WS4-22	2
-providers/aws/kinesis/streams.go:Mock.DeleteStream	debt	A10	WS4-22	2
-providers/aws/kinesis/streams.go:Mock.UpdateMaxRecordSize	debt	A10	WS4-22
-providers/aws/kinesis/streams.go:Mock.UpdateShardCount	debt	A10	WS4-22	3
-providers/aws/kinesis/streams.go:Mock.UpdateStreamMode	debt	A10	WS4-22
-providers/aws/kinesis/streams.go:Mock.UpdateStreamWarmThroughput	debt	A10	WS4-22	2
-providers/aws/kinesis/streams.go:Mock.setEncryption	debt	A10	WS4-22	5
-providers/aws/kinesis/streams.go:Mock.setRetention	debt	A10	WS4-22
-providers/aws/kinesis/tagging.go:Mock.AddTagsToStream	debt	A10	WS4-22
-providers/aws/kinesis/tagging.go:Mock.RemoveTagsFromStream	debt	A10	WS4-22
-providers/aws/kinesis/tagging.go:Mock.TagResource	debt	A10	WS4-22	3
-providers/aws/kinesis/tagging.go:Mock.setEnhancedMonitoring	debt	A10	WS4-22
 providers/aws/kms/aliases.go:Mock.UpdateAlias	debt	A10	WS4-23	2
 providers/aws/kms/keyimport.go:Mock.GetParametersForImport	debt	A10	WS4-23	2
 providers/aws/kms/keyimport.go:Mock.ImportKeyMaterial	debt	A10	WS4-23	7
 providers/aws/kms/keyimport.go:Mock.ReplicateKey	debt	A10	WS4-23	2
-providers/aws/lambda/aliases.go:Mock.UpdateAlias	debt	A10	WS4-22	4
-providers/aws/lambda/lambda.go:Mock.Invoke	debt	A10	WS4-22
-providers/aws/lambda/layer_permissions.go:Mock.AddLayerVersionPermission	debt	A10	WS4-22	4
-providers/aws/lambda/layer_permissions.go:Mock.RemoveLayerVersionPermission	debt	A10	WS4-22	2
-providers/aws/lambda/layers.go:Mock.DeleteLayerVersion	debt	A10	WS4-22	2
-providers/aws/lambda/layers.go:Mock.PublishLayerVersion	debt	A10	WS4-22	3
-providers/aws/lambda/policy.go:Mock.AddPermission	debt	A10	WS4-22	2
-providers/aws/lambda/policy.go:Mock.RemovePermission	debt	A10	WS4-22
-providers/aws/networkfirewall/firewall.go:Mock.mutateFirewall	debt	A10	WS4-22
-providers/aws/networkfirewall/policy.go:Mock.UpdateFirewallPolicy	debt	A10	WS4-22	10
-providers/aws/networkfirewall/rule_group.go:Mock.UpdateRuleGroup	debt	A10	WS4-22	5
-providers/aws/networkfirewall/tags.go:Mock.TagResource	debt	A10	WS4-22
-providers/aws/networkfirewall/tags.go:Mock.UntagResource	debt	A10	WS4-22
-providers/aws/networkfirewall/tags.go:Mock.taggableByARN	debt	A10	WS4-22	3
-providers/aws/networkfirewall/tags.go:Mock.taggableExtra	debt	A10	WS4-22	2
-providers/aws/networkfirewall/tls_inspection.go:Mock.UpdateTLSInspectionConfiguration	debt	A10	WS4-22	4
 providers/aws/opensearch/datasources.go:Mock.AddDataSource	debt	A10	WS4-23
 providers/aws/opensearch/datasources.go:Mock.DeleteDataSource	debt	A10	WS4-23
 providers/aws/opensearch/datasources.go:Mock.UpdateDataSource	debt	A10	WS4-23
@@ -361,40 +260,6 @@ providers/aws/rds/rds.go:Mock.ModifyInstance	debt	A10	WS4-23
 providers/aws/redshift/cluster_iam_roles.go:Mock.renameClusterLocked	debt	A10	WS4-23
 providers/aws/redshift/redshift.go:Mock.ModifyClusterParameterGroup	debt	A10	WS4-23
 providers/aws/redshift/redshift.go:Mock.ResetClusterParameterGroup	debt	A10	WS4-23
-providers/aws/route53resolver/configs.go:Mock.UpdateResolverConfig	debt	A10	WS4-22
-providers/aws/route53resolver/configs.go:Mock.UpdateResolverDnssecConfig	debt	A10	WS4-22
-providers/aws/route53resolver/firewall_domains.go:Mock.UpdateFirewallDomains	debt	A10	WS4-22	2
-providers/aws/route53resolver/firewall_groups.go:Mock.UpdateFirewallConfig	debt	A10	WS4-22
-providers/aws/route53resolver/firewall_groups.go:Mock.UpdateFirewallRuleGroupAssociation	debt	A10	WS4-22	4
-providers/aws/route53resolver/firewall_rules.go:Mock.refreshRuleCount	debt	A10	WS4-22
-providers/aws/route53resolver/import_domains.go:Mock.ImportFirewallDomains	debt	A10	WS4-22	6
-providers/aws/route53resolver/outpost.go:Mock.UpdateOutpostResolver	debt	A10	WS4-22	4
-providers/aws/s3/notification.go:Mock.PutBucketNotification	debt	A10	WS4-22
-providers/aws/s3/object_lock_config.go:Mock.PutObjectLockConfiguration	debt	A10	WS4-22	2
-providers/aws/s3/object_lock_config.go:Mock.PutObjectWithLock	debt	A10	WS4-22
-providers/aws/s3/restore.go:Mock.RestoreObject	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.CompleteMultipartUpload	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.CopyObject	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.CopyObjectV2	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.DeleteBucketConfig	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.DeleteBucketPolicy	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.DeleteBucketTagging	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.DeleteCORSConfig	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.DeleteObject	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.EnableObjectLock	debt	A10	WS4-22	2
-providers/aws/s3/s3.go:Mock.PutBucketConfig	debt	A10	WS4-22	2
-providers/aws/s3/s3.go:Mock.PutBucketPolicy	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutBucketTagging	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutCORSConfig	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutEncryptionConfig	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutLifecycleConfig	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutObjectConditional	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutObjectLegalHold	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.PutObjectRetention	debt	A10	WS4-22	2
-providers/aws/s3/s3.go:Mock.PutObjectWithSystemProps	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.SetVersioningStatus	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.UploadPart	debt	A10	WS4-22
-providers/aws/s3/s3.go:Mock.deleteObjectVersion	debt	A10	WS4-22	4
 providers/aws/secretsmanager/replication.go:Mock.RemoveRegionsFromReplication	debt	A10	WS4-23	2
 providers/aws/secretsmanager/replication.go:Mock.ReplicateSecretToRegions	debt	A10	WS4-23	3
 providers/aws/secretsmanager/resource_policy.go:Mock.DeleteResourcePolicy	debt	A10	WS4-23	2
@@ -410,54 +275,6 @@ providers/aws/secretsmanager/staging.go:Mock.UpdateSecretVersionStage	debt	A10	W
 providers/aws/secretsmanager/update.go:Mock.TagSecret	debt	A10	WS4-23	3
 providers/aws/secretsmanager/update.go:Mock.UntagSecret	debt	A10	WS4-23	2
 providers/aws/secretsmanager/update.go:Mock.UpdateSecret	debt	A10	WS4-23	4
-providers/aws/sesv2/contacts.go:Mock.UpdateContactList	debt	A10	WS4-22	3
-providers/aws/sesv2/identities.go:Mock.PutEmailIdentityDkimAttributes	debt	A10	WS4-22
-providers/aws/sesv2/identities.go:Mock.PutEmailIdentityMailFromAttributes	debt	A10	WS4-22	4
-providers/aws/sesv2/identity_extras.go:Mock.CreateEmailIdentityPolicy	debt	A10	WS4-22	2
-providers/aws/sesv2/identity_extras.go:Mock.DeleteEmailIdentityPolicy	debt	A10	WS4-22
-providers/aws/sesv2/identity_extras.go:Mock.PutEmailIdentityConfigurationSetAttributes	debt	A10	WS4-22
-providers/aws/sesv2/identity_extras.go:Mock.PutEmailIdentityDkimSigningAttributes	debt	A10	WS4-22	3
-providers/aws/sesv2/identity_extras.go:Mock.PutEmailIdentityFeedbackAttributes	debt	A10	WS4-22
-providers/aws/sesv2/identity_extras.go:Mock.UpdateEmailIdentityPolicy	debt	A10	WS4-22	2
-providers/aws/sesv2/tags.go:Mock.resolveTaggable	debt	A10	WS4-22	3
-providers/aws/sesv2/templates.go:Mock.UpdateEmailTemplate	debt	A10	WS4-22
-providers/aws/sfn/executions.go:Mock.DescribeExecution	debt	A10	WS4-22
-providers/aws/sfn/executions.go:Mock.GetExecutionHistory	debt	A10	WS4-22
-providers/aws/sfn/executions.go:Mock.ListExecutions	debt	A10	WS4-22
-providers/aws/sfn/executions.go:Mock.RedriveExecution	debt	A10	WS4-22	2
-providers/aws/sfn/executions.go:Mock.StopExecution	debt	A10	WS4-22	2
-providers/aws/sfn/maprun.go:Mock.UpdateMapRun	debt	A10	WS4-22	3
-providers/aws/sfn/statemachines.go:Mock.UpdateStateMachine	debt	A10	WS4-22	3
-providers/aws/sfn/tags.go:Mock.resolveTagTarget	debt	A10	WS4-22	2
-providers/aws/sfn/versions.go:Mock.DeleteStateMachineVersion	debt	A10	WS4-22	2
-providers/aws/sfn/versions.go:Mock.PublishStateMachineVersion	debt	A10	WS4-22
-providers/aws/sfn/versions.go:Mock.UpdateStateMachineAlias	debt	A10	WS4-22	3
-providers/aws/sns/data_protection.go:Mock.PutDataProtectionPolicy	debt	A10	WS4-22	2
-providers/aws/sns/sns.go:Mock.Publish	debt	A10	WS4-22
-providers/aws/sns/sns.go:Mock.Unsubscribe	debt	A10	WS4-22
-providers/aws/sns/sns.go:Mock.UpdateTopic	debt	A10	WS4-22	8
-providers/aws/sns/subscription_attributes.go:Mock.AddTopicPermission	debt	A10	WS4-22
-providers/aws/sns/subscription_attributes.go:Mock.RemoveTopicPermission	debt	A10	WS4-22
-providers/aws/sns/subscription_attributes.go:Mock.SetSubscriptionAttribute	debt	A10	WS4-22	2
-providers/aws/sns/tags.go:Mock.TagTopic	debt	A10	WS4-22	2
-providers/aws/sns/tags.go:Mock.UntagTopic	debt	A10	WS4-22
-providers/aws/sqs/metrics.go:Mock.Tick	debt	A10	WS4-22
-providers/aws/sqs/movetask.go:Mock.CancelMessageMoveTask	debt	A10	WS4-22
-providers/aws/sqs/movetask.go:Mock.appendMessageToQueue	debt	A10	WS4-22
-providers/aws/sqs/movetask.go:Mock.drainSourceQueue	debt	A10	WS4-22
-providers/aws/sqs/permissions.go:Mock.AddPermission	debt	A10	WS4-22	2
-providers/aws/sqs/permissions.go:Mock.RemovePermission	debt	A10	WS4-22	2
-providers/aws/sqs/sqs.go:Mock.ChangeVisibility	debt	A10	WS4-22
-providers/aws/sqs/sqs.go:Mock.DeleteMessage	debt	A10	WS4-22
-providers/aws/sqs/sqs.go:Mock.PurgeQueue	debt	A10	WS4-22	2
-providers/aws/sqs/sqs.go:Mock.ReceiveMessages	debt	A10	WS4-22
-providers/aws/sqs/sqs.go:Mock.ReceiveMessagesWithOptions	debt	A10	WS4-22	2
-providers/aws/sqs/sqs.go:Mock.SendMessage	debt	A10	WS4-22	3
-providers/aws/sqs/sqs.go:Mock.SetQueueAttributes	debt	A10	WS4-22	2
-providers/aws/sqs/sqs.go:Mock.SetQueueAttributesRaw	debt	A10	WS4-22	9
-providers/aws/sqs/sqs.go:Mock.moveToDLQ	debt	A10	WS4-22
-providers/aws/sqs/tags.go:Mock.TagQueue	debt	A10	WS4-22	2
-providers/aws/sqs/tags.go:Mock.UntagQueue	debt	A10	WS4-22
 providers/aws/ssm/command_list.go:Mock.CancelCommand	debt	A10	WS4-23
 providers/aws/ssm/command_output.go:Mock.flushOutputs	debt	A10	WS4-23
 providers/aws/ssm/document_list.go:Mock.ModifyDocumentPermission	debt	A10	WS4-23	2
@@ -472,96 +289,6 @@ providers/aws/ssm/ssm.go:Mock.LabelParameterVersion	debt	A10	WS4-23
 providers/aws/ssm/ssm.go:Mock.putParameter	debt	A10	WS4-23
 providers/aws/ssm/tags.go:Mock.TagParameter	debt	A10	WS4-23	2
 providers/aws/ssm/tags.go:Mock.UntagParameter	debt	A10	WS4-23
-providers/aws/vpc/acl.go:Mock.AddNetworkACLRule	debt	A10	WS4-22	2
-providers/aws/vpc/acl.go:Mock.RemoveNetworkACLRule	debt	A10	WS4-22
-providers/aws/vpc/client_vpn.go:Mock.AssociateClientVPNTargetNetwork	debt	A10	WS4-22	2
-providers/aws/vpc/elastic_ip.go:Mock.AssociateAddress	debt	A10	WS4-22	4
-providers/aws/vpc/elastic_ip.go:Mock.DisassociateAddress	debt	A10	WS4-22	4
-providers/aws/vpc/elastic_ip.go:Mock.DisassociateInstanceAddresses	debt	A10	WS4-22	4
-providers/aws/vpc/endpoint.go:Mock.ModifyVPCEndpoint	debt	A10	WS4-22	4
-providers/aws/vpc/endpoint_sets.go:Mock.ModifyVPCEndpointSets	debt	A10	WS4-22	4
-providers/aws/vpc/endpoint_sets.go:Mock.dropRouteTableFromEndpoints	debt	A10	WS4-22
-providers/aws/vpc/internet_gateway.go:Mock.AttachInternetGateway	debt	A10	WS4-22	2
-providers/aws/vpc/internet_gateway.go:Mock.DetachInternetGateway	debt	A10	WS4-22	2
-providers/aws/vpc/ipam.go:Mock.CreateIpamPool	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.CreateIpamScope	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.DeleteIpam	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.DeleteIpamPool	debt	A10	WS4-22	2
-providers/aws/vpc/ipam.go:Mock.DeleteIpamScope	debt	A10	WS4-22	2
-providers/aws/vpc/ipam.go:Mock.DeprovisionIpamPoolCidr	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.ModifyIpam	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.ModifyIpamPool	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.ModifyIpamPoolAllocation	debt	A10	WS4-22
-providers/aws/vpc/ipam.go:Mock.ModifyIpamScope	debt	A10	WS4-22
-providers/aws/vpc/ipam_byoip.go:Mock.AssociateIpamByoasn	debt	A10	WS4-22
-providers/aws/vpc/ipam_byoip.go:Mock.DeprovisionByoipCidr	debt	A10	WS4-22
-providers/aws/vpc/ipam_byoip.go:Mock.DeprovisionIpamByoasn	debt	A10	WS4-22
-providers/aws/vpc/ipam_byoip.go:Mock.DisassociateIpamByoasn	debt	A10	WS4-22
-providers/aws/vpc/ipam_byoip.go:Mock.setByoipAdvertisement	debt	A10	WS4-22
-providers/aws/vpc/ipam_discovery.go:Mock.AssociateIpamResourceDiscovery	debt	A10	WS4-22
-providers/aws/vpc/ipam_discovery.go:Mock.DeleteIpamResourceDiscovery	debt	A10	WS4-22
-providers/aws/vpc/ipam_discovery.go:Mock.DisassociateIpamResourceDiscovery	debt	A10	WS4-22	2
-providers/aws/vpc/ipam_discovery.go:Mock.ModifyIpamResourceDiscovery	debt	A10	WS4-22	2
-providers/aws/vpc/ipam_policy.go:Mock.DeleteIpamPolicy	debt	A10	WS4-22
-providers/aws/vpc/ipam_policy.go:Mock.DisableIpamPolicy	debt	A10	WS4-22
-providers/aws/vpc/ipam_policy.go:Mock.EnableIpamPolicy	debt	A10	WS4-22
-providers/aws/vpc/ipam_policy.go:Mock.ModifyIpamPolicyAllocationRules	debt	A10	WS4-22	3
-providers/aws/vpc/ipam_resolver.go:Mock.DeleteIpamExternalResourceVerificationToken	debt	A10	WS4-22
-providers/aws/vpc/ipam_resolver.go:Mock.DeleteIpamPrefixListResolver	debt	A10	WS4-22
-providers/aws/vpc/ipam_resolver.go:Mock.DeleteIpamPrefixListResolverTarget	debt	A10	WS4-22
-providers/aws/vpc/ipam_resolver.go:Mock.ModifyIpamPrefixListResolver	debt	A10	WS4-22
-providers/aws/vpc/ipam_resolver.go:Mock.ModifyIpamPrefixListResolverTarget	debt	A10	WS4-22	3
-providers/aws/vpc/nat_gateway.go:Mock.CreateNATGateway	debt	A10	WS4-22
-providers/aws/vpc/nat_gateway.go:Mock.DeleteNATGateway	debt	A10	WS4-22
-providers/aws/vpc/network_interface.go:Mock.AttachNetworkInterface	debt	A10	WS4-22	4
-providers/aws/vpc/network_interface.go:Mock.DetachNetworkInterface	debt	A10	WS4-22	4
-providers/aws/vpc/network_interface.go:Mock.ModifyNetworkInterfaceAttribute	debt	A10	WS4-22	3
-providers/aws/vpc/network_interface.go:Mock.ReleaseInstanceNetworkInterfaces	debt	A10	WS4-22	4
-providers/aws/vpc/network_interface.go:Mock.SetPrimaryNetworkInterfaceSourceDestCheck	debt	A10	WS4-22
-providers/aws/vpc/peering.go:Mock.AcceptPeeringConnection	debt	A10	WS4-22
-providers/aws/vpc/peering.go:Mock.DeletePeeringConnection	debt	A10	WS4-22
-providers/aws/vpc/peering.go:Mock.RejectPeeringConnection	debt	A10	WS4-22
-providers/aws/vpc/prefix_list.go:Mock.DeleteManagedPrefixList	debt	A10	WS4-22
-providers/aws/vpc/prefix_list.go:Mock.ModifyManagedPrefixList	debt	A10	WS4-22	2
-providers/aws/vpc/route_table.go:Mock.CreateRoute	debt	A10	WS4-22
-providers/aws/vpc/route_table.go:Mock.DeleteRoute	debt	A10	WS4-22
-providers/aws/vpc/service_prefix_list.go:Mock.syncEndpointRoutes	debt	A10	WS4-22
-providers/aws/vpc/traffic_mirror.go:Mock.CreateTrafficMirrorFilterRule	debt	A10	WS4-22	2
-providers/aws/vpc/traffic_mirror.go:Mock.DeleteTrafficMirrorFilterRule	debt	A10	WS4-22	2
-providers/aws/vpc/traffic_mirror.go:Mock.ModifyTrafficMirrorFilterNetworkServices	debt	A10	WS4-22
-providers/aws/vpc/traffic_mirror.go:Mock.ModifyTrafficMirrorFilterRule	debt	A10	WS4-22	2
-providers/aws/vpc/traffic_mirror.go:Mock.ModifyTrafficMirrorSession	debt	A10	WS4-22	2
-providers/aws/vpc/transit_gateway.go:Mock.DeleteTransitGateway	debt	A10	WS4-22
-providers/aws/vpc/transit_gateway.go:Mock.DeleteTransitGatewayRoute	debt	A10	WS4-22
-providers/aws/vpc/transit_gateway.go:Mock.DeleteTransitGatewayRouteTable	debt	A10	WS4-22
-providers/aws/vpc/transit_gateway.go:Mock.DeleteTransitGatewayVPCAttachment	debt	A10	WS4-22
-providers/aws/vpc/vpc.go:Mock.AddEgressRule	debt	A10	WS4-22
-providers/aws/vpc/vpc.go:Mock.AddIngressRule	debt	A10	WS4-22
-providers/aws/vpc/vpc.go:Mock.RemoveEgressRule	debt	A10	WS4-22
-providers/aws/vpc/vpc.go:Mock.RemoveIngressRule	debt	A10	WS4-22
-providers/aws/vpc/vpc.go:Mock.markVPCPeeringsDeleted	debt	A10	WS4-22
-providers/aws/vpc/vpc.go:Mock.seedDefaultVPC	debt	A10	WS4-22
-providers/aws/vpc/vpc_attribute.go:Mock.ModifyVPCAttribute	debt	A10	WS4-22	2
-providers/aws/vpc/vpc_block_public_access.go:Mock.DeleteVPCBlockPublicAccessExclusion	debt	A10	WS4-22	2
-providers/aws/vpc/vpc_block_public_access.go:Mock.ModifyVPCBlockPublicAccessExclusion	debt	A10	WS4-22	3
-providers/aws/vpc/vpn.go:Mock.AttachVPNGateway	debt	A10	WS4-22	2
-providers/aws/vpc/vpn.go:Mock.CreateVPNConnectionRoute	debt	A10	WS4-22
-providers/aws/vpc/vpn.go:Mock.DeleteVPNConnectionRoute	debt	A10	WS4-22
-providers/aws/vpc/vpn.go:Mock.DetachVPNGateway	debt	A10	WS4-22	2
-providers/aws/vpc/vpn.go:Mock.ModifyVPNConnection	debt	A10	WS4-22	4
-providers/aws/vpclattice/access_logs.go:Mock.UpdateAccessLogSubscription	debt	A10	WS4-22	2
-providers/aws/vpclattice/associations.go:Mock.UpdateSNVpcAssociation	debt	A10	WS4-22	2
-providers/aws/vpclattice/listeners.go:Mock.UpdateListener	debt	A10	WS4-22	2
-providers/aws/vpclattice/resource_configs.go:Mock.UpdateResourceConfiguration	debt	A10	WS4-22	4
-providers/aws/vpclattice/resource_gateways.go:Mock.UpdateResourceGateway	debt	A10	WS4-22	2
-providers/aws/vpclattice/rules.go:Mock.UpdateRule	debt	A10	WS4-22
-providers/aws/vpclattice/rules.go:Mock.batchUpdateOne	debt	A10	WS4-22
-providers/aws/vpclattice/service_networks.go:Mock.UpdateServiceNetwork	debt	A10	WS4-22	2
-providers/aws/vpclattice/services.go:Mock.UpdateService	debt	A10	WS4-22	4
-providers/aws/vpclattice/tagging.go:Mock.TagResource	debt	A10	WS4-22
-providers/aws/vpclattice/tagging.go:Mock.UntagResource	debt	A10	WS4-22
-providers/aws/vpclattice/target_groups.go:Mock.UpdateTargetGroup	debt	A10	WS4-22	2
-providers/aws/vpclattice/targets.go:Mock.RegisterTargets	debt	A10	WS4-22
 providers/aws/wafv2/ipset.go:Mock.UpdateIPSet	debt	A10	WS4-23	3
 providers/aws/wafv2/regexset.go:Mock.UpdateRegexPatternSet	debt	A10	WS4-23	3
 providers/aws/wafv2/rulegroup.go:Mock.UpdateRuleGroup	debt	A10	WS4-23	5

@@ -19,10 +19,6 @@ providers/aws/configservice/configservice.go:channelData	debt	A10	WS4-23
 providers/aws/configservice/configservice.go:packData	debt	A10	WS4-23
 providers/aws/configservice/configservice.go:recorderData	debt	A10	WS4-23
 providers/aws/configservice/configservice.go:ruleData	debt	A10	WS4-23
-providers/aws/ec2/ec2.go:instanceData	debt	A10	WS4-22
-providers/aws/efs/efs.go:fsData	debt	A10	WS4-22
-providers/aws/eventbridge/archives.go:archiveData	debt	A10	WS4-22
-providers/aws/eventbridge/eventbridge.go:busData	debt	A10	WS4-22
 providers/aws/glue/blueprints.go:blueprintData	debt	A10	WS4-23
 providers/aws/glue/blueprints.go:blueprintRunData	debt	A10	WS4-23
 providers/aws/glue/catalogs.go:catalogData	debt	A10	WS4-23
@@ -47,29 +43,9 @@ providers/aws/kafka/kafka.go:clusterData	debt	A10	WS4-23
 providers/aws/kafka/kafka.go:configData	debt	A10	WS4-23
 providers/aws/kafka/kafka.go:replicatorData	debt	A10	WS4-23
 providers/aws/kafka/kafka.go:vpcConnData	debt	A10	WS4-23
-providers/aws/kinesis/kinesis.go:streamData	debt	A10	WS4-22
 providers/aws/kms/kms.go:keyData	debt	A10	WS4-23
-providers/aws/lambda/lambda.go:aliasData	debt	A10	WS4-22
-providers/aws/lambda/lambda.go:funcData	debt	A10	WS4-22
-providers/aws/lambda/lambda.go:layerData	debt	A10	WS4-22
 providers/aws/opensearch/opensearch.go:domainData	debt	A10	WS4-23
-providers/aws/s3/s3.go:bucketMeta	debt	A10	WS4-22	3
-providers/aws/s3/s3.go:multipartUpload	debt	A10	WS4-22
 providers/aws/secretsmanager/secretsmanager.go:secretData	debt	A10	WS4-23
-providers/aws/sesv2/sesv2.go:configSetData	debt	A10	WS4-22
-providers/aws/sesv2/sesv2.go:contactListData	debt	A10	WS4-22
-providers/aws/sesv2/sesv2.go:identityData	debt	A10	WS4-22
-providers/aws/sesv2/sesv2.go:templateData	debt	A10	WS4-22
-providers/aws/sesv2/sesv2.go:tenantData	debt	A10	WS4-22
-providers/aws/sfn/background.go:runHandle	debt	A10	WS4-22	3
-providers/aws/sfn/background.go:runSet	debt	A10	WS4-22	2
-providers/aws/sfn/sfn.go:actData	debt	A10	WS4-22
-providers/aws/sfn/sfn.go:aliasData	debt	A10	WS4-22
-providers/aws/sfn/sfn.go:execData	debt	A10	WS4-22
-providers/aws/sfn/sfn.go:mapRunData	debt	A10	WS4-22
-providers/aws/sfn/sfn.go:smData	debt	A10	WS4-22
-providers/aws/sns/sns.go:topicData	debt	A10	WS4-22
-providers/aws/sqs/sqs.go:queueData	debt	A10	WS4-22	3
 providers/aws/ssm/ssm.go:paramData	debt	A10	WS4-23
 providers/aws/wafv2/wafv2.go:ipSetData	debt	A10	WS4-23
 providers/aws/wafv2/wafv2.go:regexSetData	debt	A10	WS4-23

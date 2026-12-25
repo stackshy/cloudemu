@@ -146,17 +146,25 @@ func (m *Mock) UpdateRuleGroup(
 		return nil, invalid("the rules need %d capacity units but the rule group capacity is %d", consumed, rg.Capacity)
 	}
 
-	rg.Description = cfg.Description
-	rg.Rules = cloneRawJSON(rules)
+	var out *nfdriver.RuleGroup
 
-	if cfg.SummaryRuleOptions != nil {
-		rg.SummaryRuleOptions = cloneStrings(cfg.SummaryRuleOptions)
-	}
+	_, _ = m.ruleGroups.Mutate(ruleGroupKey(rg.Name, rg.Type), func(p **nfdriver.RuleGroup) error {
+		rg := *p
+		rg.Description = cfg.Description
+		rg.Rules = cloneRawJSON(rules)
 
-	rg.LastModified = m.now()
-	rg.UpdateToken = newToken()
+		if cfg.SummaryRuleOptions != nil {
+			rg.SummaryRuleOptions = cloneStrings(cfg.SummaryRuleOptions)
+		}
 
-	return m.outRuleGroup(rg), nil
+		rg.LastModified = m.now()
+		rg.UpdateToken = newToken()
+		out = m.outRuleGroup(rg)
+
+		return nil
+	})
+
+	return out, nil
 }
 
 func (m *Mock) DeleteRuleGroup(_ context.Context, name, arn, ruleType string) (*nfdriver.RuleGroup, error) {

@@ -151,7 +151,7 @@ func (m *Mock) createTaskSetLocked(
 	if in.ClientToken != "" {
 		for _, existing := range m.taskSetsOf(svc) {
 			if existing.ClientToken == in.ClientToken {
-				out := cloneTaskSet(existing)
+				out := *existing.Clone()
 
 				return &out, nil
 			}
@@ -190,7 +190,7 @@ func (m *Mock) createTaskSetLocked(
 	m.taskSets.Set(taskSetKey(want, svc.Name, id), ts)
 	m.recordTags(ts.ARN, in.Tags)
 
-	out := cloneTaskSet(ts)
+	out := *ts.Clone()
 
 	return &out, nil
 }
@@ -385,11 +385,11 @@ func (m *Mock) mutateTaskSet(
 		return nil, apiErrf(errors.NotFound, excTaskSetNotFound, "The specified task set %q was not found.", id)
 	}
 
-	ts := cloneTaskSet(stored)
+	ts := *stored.Clone()
 	mutate(svc, &ts)
 	m.taskSets.Set(taskSetKey(want, svc.Name, ts.ID), &ts)
 
-	out := cloneTaskSet(&ts)
+	out := *ts.Clone()
 
 	return &out, nil
 }
@@ -421,7 +421,7 @@ func (m *Mock) DeleteTaskSet(ctx context.Context, in driver.DeleteTaskSetInput) 
 		m.taskSets.Delete(taskSetKey(want, svc.Name, stored.ID))
 		m.tags.Delete(stored.ARN)
 
-		out := cloneTaskSet(stored)
+		out := *stored.Clone()
 		out.Status = taskSetDraining
 		out.RunningCount, out.PendingCount, out.ComputedDesiredCount = 0, 0, 0
 
@@ -494,12 +494,12 @@ func (m *Mock) taskSetViews(svc *driver.Service) []driver.TaskSet {
 // viewTaskSet returns a copy of ts with live counts and stability, persisting
 // the refresh so stabilityStatusAt is stable across reads.
 func (m *Mock) viewTaskSet(svc *driver.Service, stored *driver.TaskSet) driver.TaskSet {
-	ts := cloneTaskSet(stored)
+	ts := *stored.Clone()
 	m.refreshTaskSet(&ts, svc.DesiredCount)
 
 	if ts.RunningCount != stored.RunningCount || ts.PendingCount != stored.PendingCount ||
 		ts.ComputedDesiredCount != stored.ComputedDesiredCount || ts.StabilityStatus != stored.StabilityStatus {
-		persisted := cloneTaskSet(&ts)
+		persisted := *ts.Clone()
 		m.taskSets.Set(taskSetKey(clusterNameFromARN(svc.ClusterARN), svc.Name, ts.ID), &persisted)
 	}
 
@@ -532,17 +532,17 @@ func (m *Mock) UpdateServicePrimaryTaskSet(_ context.Context, cluster, service, 
 			continue
 		}
 
-		demoted := cloneTaskSet(ts)
+		demoted := *ts.Clone()
 		demoted.Status, demoted.UpdatedAt = taskSetActive, now
 		m.taskSets.Set(taskSetKey(want, svc.Name, demoted.ID), &demoted)
 	}
 
-	promoted := cloneTaskSet(target)
+	promoted := *target.Clone()
 	promoted.Status, promoted.UpdatedAt = taskSetPrimary, now
 	m.taskSets.Set(taskSetKey(want, svc.Name, promoted.ID), &promoted)
 
 	m.services.Update(serviceKey(want, svc.Name), func(s *driver.Service) *driver.Service {
-		updated := cloneService(s)
+		updated := *s.Clone()
 		updated.TaskDefinition = promoted.TaskDefinition
 		updated.NetworkConfiguration = cloneNetworkConfig(promoted.NetworkConfiguration)
 
@@ -558,7 +558,7 @@ func (m *Mock) UpdateServicePrimaryTaskSet(_ context.Context, cluster, service, 
 // service's desired count changed. It returns the buffered task events.
 func (m *Mock) rescaleTaskSets(ctx context.Context, svc *driver.Service, events *pendingTaskEvents) {
 	for _, stored := range m.taskSetsOf(svc) {
-		ts := cloneTaskSet(stored)
+		ts := *stored.Clone()
 		m.refreshTaskSet(&ts, svc.DesiredCount)
 		m.scaleTaskSet(ctx, svc, &ts, events)
 		m.refreshTaskSet(&ts, svc.DesiredCount)
@@ -606,7 +606,7 @@ func (m *Mock) reconcileTaskSetAfterStop(ctx context.Context, task *driver.Task,
 			return
 		}
 
-		ts := cloneTaskSet(stored)
+		ts := *stored.Clone()
 		m.refreshTaskSet(&ts, current.DesiredCount)
 		m.scaleTaskSet(ctx, current, &ts, &events)
 		m.refreshTaskSet(&ts, current.DesiredCount)

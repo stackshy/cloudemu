@@ -2,6 +2,7 @@ package ec2
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -120,15 +121,17 @@ func (m *Mock) UpdateAutoScalingGroup(
 		return err
 	}
 
-	asg, ok := m.asgs.Get(name)
-	if !ok {
+	found, _ := m.asgs.Mutate(name, func(p **asgData) error {
+		(*p).config.MinSize = minSize
+		(*p).config.MaxSize = maxSize
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "ASG %q not found", name)
 	}
 
-	asg.config.MinSize = minSize
-	asg.config.MaxSize = maxSize
-
-	return m.reconcileASG(ctx, asg, desired)
+	return m.reconcileASG(ctx, name, desired)
 }
 
 // SetDesiredCapacity sets the desired capacity of an ASG.
@@ -145,11 +148,17 @@ func (m *Mock) SetDesiredCapacity(ctx context.Context, name string, desired int)
 		)
 	}
 
-	return m.reconcileASG(ctx, asg, desired)
+	return m.reconcileASG(ctx, name, desired)
 }
 
-// reconcileASG scales instances up or down to match the desired capacity.
-func (m *Mock) reconcileASG(ctx context.Context, asg *asgData, desired int) error {
+// reconcileASG scales the instances of the ASG name up or down to match the
+// desired capacity.
+func (m *Mock) reconcileASG(ctx context.Context, name string, desired int) error {
+	asg, ok := m.asgs.Get(name)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "ASG %q not found", name)
+	}
+
 	current := len(asg.config.InstanceIDs)
 
 	if desired > current {
@@ -171,9 +180,11 @@ func (m *Mock) scaleUp(ctx context.Context, asg *asgData, count int) error {
 		return err
 	}
 
-	asg.config.InstanceIDs = append(asg.config.InstanceIDs, extractInstanceIDs(instances)...)
-	asg.config.CurrentSize = len(asg.config.InstanceIDs)
-	asg.config.DesiredCapacity = asg.config.CurrentSize
+	launched := extractInstanceIDs(instances)
+
+	m.setASGInstances(asg.config.Name, func(ids []string) []string {
+		return append(ids, launched...)
+	})
 
 	return nil
 }
@@ -182,19 +193,31 @@ func (m *Mock) scaleDown(ctx context.Context, asg *asgData, count int) error {
 	ids := asg.config.InstanceIDs
 
 	// Terminate newest first (last added).
-	toTerminate := ids[len(ids)-count:]
-	remaining := make([]string, len(ids)-count)
-	copy(remaining, ids[:len(ids)-count])
+	toTerminate := slices.Clone(ids[len(ids)-count:])
 
 	if err := m.TerminateInstances(ctx, toTerminate); err != nil {
 		return err
 	}
 
-	asg.config.InstanceIDs = remaining
-	asg.config.CurrentSize = len(remaining)
-	asg.config.DesiredCapacity = asg.config.CurrentSize
+	m.setASGInstances(asg.config.Name, func(ids []string) []string {
+		return slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(toTerminate, id) })
+	})
 
 	return nil
+}
+
+// setASGInstances stores the instance list edit returns for the ASG name, and
+// its size and desired capacity with it. The instances are launched or
+// terminated before, outside the store write.
+func (m *Mock) setASGInstances(name string, edit func(ids []string) []string) {
+	_, _ = m.asgs.Mutate(name, func(p **asgData) error {
+		cfg := &(*p).config
+		cfg.InstanceIDs = edit(cfg.InstanceIDs)
+		cfg.CurrentSize = len(cfg.InstanceIDs)
+		cfg.DesiredCapacity = cfg.CurrentSize
+
+		return nil
+	})
 }
 
 func instanceConfigFromASG(asg *asgData) driver.InstanceConfig {
@@ -274,7 +297,7 @@ func (m *Mock) ExecuteScalingPolicy(ctx context.Context, asgName, policyName str
 
 	newDesired := computeNewDesired(&asg.config, &policy)
 
-	return m.reconcileASG(ctx, asg, newDesired)
+	return m.reconcileASG(ctx, asgName, newDesired)
 }
 
 func computeNewDesired(cfg *driver.AutoScalingGroup, policy *driver.ScalingPolicy) int {

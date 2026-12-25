@@ -19,10 +19,6 @@ func qlcNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "resolver query log config %q not found", id)
 }
 
-func cloneQLC(c *driver.QueryLogConfig) driver.QueryLogConfig { return *c }
-
-func cloneQLCAssoc(a *driver.QueryLogConfigAssociation) driver.QueryLogConfigAssociation { return *a }
-
 // countQLCAssocs counts associations for a config. Caller holds m.mu.
 func (m *Mock) countQLCAssocs(configID string) int32 {
 	var n int
@@ -48,7 +44,7 @@ func (m *Mock) CreateResolverQueryLogConfig(
 
 	if prior, ok := m.idempotentID("qlc", in.CreatorRequestID); ok {
 		if c, found := m.qlcs.Get(prior); found {
-			out := cloneQLC(c)
+			out := *c.Clone()
 
 			return &out, nil
 		}
@@ -73,7 +69,7 @@ func (m *Mock) CreateResolverQueryLogConfig(
 		m.tags.Set(c.ARN, copyTags(in.Tags))
 	}
 
-	out := cloneQLC(c)
+	out := *c.Clone()
 
 	return &out, nil
 }
@@ -87,7 +83,7 @@ func (m *Mock) GetResolverQueryLogConfig(_ context.Context, id string) (*driver.
 		return nil, qlcNotFound(id)
 	}
 
-	out := cloneQLC(c)
+	out := *c.Clone()
 	out.AssociationCount = m.countQLCAssocs(id)
 
 	return &out, nil
@@ -106,7 +102,7 @@ func (m *Mock) DeleteResolverQueryLogConfig(_ context.Context, id string) (*driv
 	m.qlcPolicies.Delete(c.ARN)
 	m.tags.Delete(c.ARN)
 
-	out := cloneQLC(c)
+	out := *c.Clone()
 	out.Status = qlcStatusDeleting
 
 	return &out, nil
@@ -151,7 +147,7 @@ func (m *Mock) AssociateResolverQueryLogConfig(
 	}
 	m.qlcAssocs.Set(id, a)
 
-	out := cloneQLCAssoc(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -179,7 +175,7 @@ func (m *Mock) DisassociateResolverQueryLogConfig(
 
 	m.qlcAssocs.Delete(found.ID)
 
-	out := cloneQLCAssoc(found)
+	out := *found.Clone()
 	out.Status = qlcAssocStatusDeleting
 
 	return &out, nil
@@ -196,7 +192,7 @@ func (m *Mock) GetResolverQueryLogConfigAssociation(
 		return nil, errors.Newf(errors.NotFound, "resolver query log config association %q not found", assocID)
 	}
 
-	out := cloneQLCAssoc(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -226,4 +222,10 @@ func (m *Mock) GetResolverQueryLogConfigPolicy(_ context.Context, arn string) (s
 	policy, _ := m.qlcPolicies.Get(arn)
 
 	return policy, nil
+}
+
+func cloneQLC(x *driver.QueryLogConfig) driver.QueryLogConfig { return *x.Clone() }
+
+func cloneQLCAssoc(x *driver.QueryLogConfigAssociation) driver.QueryLogConfigAssociation {
+	return *x.Clone()
 }

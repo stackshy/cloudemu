@@ -46,9 +46,6 @@ func (m *Mock) DescribeActivity(_ context.Context, arn string) (*driver.Activity
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	out := ad.act
 	out.Tags = copyTags(ad.act.Tags)
 
@@ -70,10 +67,8 @@ func (m *Mock) ListActivities(_ context.Context) ([]driver.Activity, error) {
 	out := make([]driver.Activity, 0, len(all))
 
 	for _, ad := range all {
-		ad.mu.RLock()
 		act := ad.act
 		act.Tags = copyTags(ad.act.Tags)
-		ad.mu.RUnlock()
 
 		out = append(out, act)
 	}

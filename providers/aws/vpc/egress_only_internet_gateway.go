@@ -25,7 +25,7 @@ func (m *Mock) CreateEgressOnlyInternetGateway(
 	}
 	m.egressOnlyIGWs.Set(eigw.ID, eigw)
 
-	out := cloneEgressOnlyIGW(eigw)
+	out := *eigw.Clone()
 
 	return &out, nil
 }
@@ -47,9 +47,6 @@ func (m *Mock) DescribeEgressOnlyInternetGateways(_ context.Context, ids []strin
 	return describeResources(m.egressOnlyIGWs, ids, cloneEgressOnlyIGW), nil
 }
 
-func cloneEgressOnlyIGW(e *driver.EgressOnlyInternetGateway) driver.EgressOnlyInternetGateway {
-	out := *e
-	out.Tags = copyTags(e.Tags)
-
-	return out
+func cloneEgressOnlyIGW(x *driver.EgressOnlyInternetGateway) driver.EgressOnlyInternetGateway {
+	return *x.Clone()
 }

@@ -61,27 +61,6 @@ type jobRecord struct {
 }
 
 //nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
-func cloneJobRecord(r jobRecord) jobRecord {
-	r.Job = cloneJob(r.Job)
-
-	if r.Stop != nil {
-		s := *r.Stop
-		r.Stop = &s
-	}
-
-	if r.ChildStops != nil {
-		cs := make(map[string]jobStop, len(r.ChildStops))
-		for k, v := range r.ChildStops {
-			cs[k] = v
-		}
-
-		r.ChildStops = cs
-	}
-
-	return r
-}
-
-//nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
 func cloneJob(j driver.Job) driver.Job {
 	if j.DependsOn != nil {
 		deps := make([]driver.JobDependency, len(j.DependsOn))

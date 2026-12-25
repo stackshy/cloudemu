@@ -28,7 +28,7 @@ func (m *Mock) CreateTransitGateway(_ context.Context, cfg driver.TransitGateway
 	}
 	m.transitGateways.Set(tgw.ID, tgw)
 
-	out := cloneTGW(tgw)
+	out := *tgw.Clone()
 
 	return &out, nil
 }
@@ -47,11 +47,10 @@ func (m *Mock) DeleteTransitGateway(_ context.Context, id string) (*driver.Trans
 		return nil, errors.Newf(errors.FailedPrecondition, "transit gateway %q has attachments or route tables", id)
 	}
 
-	tgw.State = NATStateDeleted
-
 	m.transitGateways.Delete(id)
 
-	out := cloneTGW(tgw)
+	out := *tgw.Clone()
+	out.State = NATStateDeleted
 
 	return &out, nil
 }
@@ -86,7 +85,7 @@ func (m *Mock) CreateTransitGatewayVPCAttachment(
 	}
 	m.tgwAttachments.Set(att.ID, att)
 
-	out := cloneTGWAttachment(att)
+	out := *att.Clone()
 
 	return &out, nil
 }
@@ -101,11 +100,10 @@ func (m *Mock) DeleteTransitGatewayVPCAttachment(_ context.Context, id string) (
 		return nil, errors.Newf(errors.NotFound, "transit gateway attachment %q not found", id)
 	}
 
-	att.State = NATStateDeleted
-
 	m.tgwAttachments.Delete(id)
 
-	out := cloneTGWAttachment(att)
+	out := *att.Clone()
+	out.State = NATStateDeleted
 
 	return &out, nil
 }
@@ -134,7 +132,7 @@ func (m *Mock) CreateTransitGatewayRouteTable(
 	}
 	m.tgwRouteTables.Set(rt.ID, rt)
 
-	out := cloneTGWRouteTable(rt)
+	out := *rt.Clone()
 
 	return &out, nil
 }
@@ -149,11 +147,10 @@ func (m *Mock) DeleteTransitGatewayRouteTable(_ context.Context, id string) (*dr
 		return nil, errors.Newf(errors.NotFound, "transit gateway route table %q not found", id)
 	}
 
-	rt.State = NATStateDeleted
-
 	m.tgwRouteTables.Delete(id)
 
-	out := cloneTGWRouteTable(rt)
+	out := *rt.Clone()
+	out.State = NATStateDeleted
 
 	return &out, nil
 }
@@ -227,11 +224,10 @@ func (m *Mock) DeleteTransitGatewayRoute(
 		return nil, errors.Newf(errors.NotFound, "transit gateway route %q not found", destinationCIDR)
 	}
 
-	route.State = NATStateDeleted
-
 	m.tgwRoutes.Delete(key)
 
 	out := *route
+	out.State = NATStateDeleted
 
 	return &out, nil
 }
@@ -306,24 +302,12 @@ func (m *Mock) requireRouteTableAndAttachment(routeTableID, attachmentID string)
 	return nil
 }
 
-func cloneTGW(t *driver.TransitGateway) driver.TransitGateway {
-	c := *t
-	c.Tags = copyTags(t.Tags)
+func cloneTGW(x *driver.TransitGateway) driver.TransitGateway { return *x.Clone() }
 
-	return c
+func cloneTGWAttachment(x *driver.TransitGatewayVPCAttachment) driver.TransitGatewayVPCAttachment {
+	return *x.Clone()
 }
 
-func cloneTGWAttachment(a *driver.TransitGatewayVPCAttachment) driver.TransitGatewayVPCAttachment {
-	c := *a
-	c.SubnetIDs = append([]string(nil), a.SubnetIDs...)
-	c.Tags = copyTags(a.Tags)
-
-	return c
-}
-
-func cloneTGWRouteTable(t *driver.TransitGatewayRouteTable) driver.TransitGatewayRouteTable {
-	c := *t
-	c.Tags = copyTags(t.Tags)
-
-	return c
+func cloneTGWRouteTable(x *driver.TransitGatewayRouteTable) driver.TransitGatewayRouteTable {
+	return *x.Clone()
 }

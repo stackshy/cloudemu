@@ -24,8 +24,6 @@ func fwDomainListNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "firewall domain list %q not found", id)
 }
 
-func cloneFWDomainList(d *driver.FirewallDomainList) driver.FirewallDomainList { return *d }
-
 func (m *Mock) CreateFirewallDomainList(
 	_ context.Context, creatorRequestID, name string, tags []driver.Tag,
 ) (*driver.FirewallDomainList, error) {
@@ -34,7 +32,7 @@ func (m *Mock) CreateFirewallDomainList(
 
 	if prior, ok := m.idempotentID("fwdomainlist", creatorRequestID); ok {
 		if d, found := m.fwDomLists.Get(prior); found {
-			out := cloneFWDomainList(d)
+			out := *d.Clone()
 
 			return &out, nil
 		}
@@ -59,7 +57,7 @@ func (m *Mock) CreateFirewallDomainList(
 		m.tags.Set(d.ARN, copyTags(tags))
 	}
 
-	out := cloneFWDomainList(d)
+	out := *d.Clone()
 
 	return &out, nil
 }
@@ -98,7 +96,7 @@ func (m *Mock) DeleteFirewallDomainList(_ context.Context, id string) (*driver.F
 	m.fwDomSettle.Clear(id)
 	m.tags.Delete(d.ARN)
 
-	out := cloneFWDomainList(d)
+	out := *d.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
@@ -117,19 +115,24 @@ func (m *Mock) UpdateFirewallDomains(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	d, ok := m.fwDomLists.Get(id)
-	if !ok {
+	if !m.fwDomLists.Has(id) {
 		return nil, fwDomainListNotFound(id)
 	}
 
 	cur, _ := m.fwDomains.Get(id)
-	m.fwDomains.Set(id, applyDomainOp(cur, operation, domains))
+	updated := applyDomainOp(cur, operation, domains)
+	m.fwDomains.Set(id, updated)
 
-	updated, _ := m.fwDomains.Get(id)
-	d.DomainCount = i32(len(updated))
-	d.ModifiedAt = m.now()
+	var out driver.FirewallDomainList
 
-	out := cloneFWDomainList(d)
+	_, _ = m.fwDomLists.Mutate(id, func(p **driver.FirewallDomainList) error {
+		(*p).DomainCount = i32(len(updated))
+		(*p).ModifiedAt = m.now()
+		out = *(*p).Clone()
+
+		return nil
+	})
+
 	out.Status = fwStatusUpdating
 
 	return &out, nil

@@ -53,9 +53,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 func snapshotTopic(td *topicData) (*topicSnapshot, error) {
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	subs, err := td.subscriptions.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("sns: snapshot subscriptions: %w", err)

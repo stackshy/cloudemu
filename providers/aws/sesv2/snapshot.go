@@ -107,9 +107,7 @@ func (m *Mock) snapshotIdentities() map[string]*identitySnapshot {
 	out := make(map[string]*identitySnapshot, m.identities.Len())
 
 	for name, d := range m.identities.All() {
-		d.mu.RLock()
 		out[name] = &identitySnapshot{Identity: d.id}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -123,9 +121,7 @@ func (m *Mock) snapshotConfigSets() map[string]*configSetSnapshot {
 	out := make(map[string]*configSetSnapshot, m.configSets.Len())
 
 	for name, d := range m.configSets.All() {
-		d.mu.RLock()
 		out[name] = &configSetSnapshot{ConfigurationSet: d.cs}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -139,9 +135,7 @@ func (m *Mock) snapshotTemplates() map[string]*templateSnapshot {
 	out := make(map[string]*templateSnapshot, m.templates.Len())
 
 	for name, d := range m.templates.All() {
-		d.mu.RLock()
 		out[name] = &templateSnapshot{Template: d.tpl}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -152,10 +146,8 @@ func (m *Mock) snapshotNested(snap *sesv2Snapshot) error {
 		snap.ContactLists = make(map[string]*contactListSnapshot, m.contactLists.Len())
 
 		for name, d := range m.contactLists.All() {
-			d.mu.RLock()
 			contacts, err := d.contacts.Snapshot()
 			cl := d.cl
-			d.mu.RUnlock()
 
 			if err != nil {
 				return fmt.Errorf("sesv2: snapshot contacts: %w", err)
@@ -169,10 +161,8 @@ func (m *Mock) snapshotNested(snap *sesv2Snapshot) error {
 		snap.Tenants = make(map[string]*tenantSnapshot, m.tenants.Len())
 
 		for name, d := range m.tenants.All() {
-			d.mu.RLock()
 			resources, err := d.resources.Snapshot()
 			tn := d.t
-			d.mu.RUnlock()
 
 			if err != nil {
 				return fmt.Errorf("sesv2: snapshot tenant resources: %w", err)

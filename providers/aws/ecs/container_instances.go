@@ -206,7 +206,7 @@ func (m *Mock) stopTasksOnInstance(instanceARN string) []*driver.Task {
 			continue
 		}
 
-		updated := cloneTask(t)
+		updated := *t.Clone()
 		updated.LastStatus = statusStopped
 		updated.DesiredStatus = statusStopped
 		updated.StoppedReason = "Container instance deregistered."
@@ -221,7 +221,7 @@ func (m *Mock) stopTasksOnInstance(instanceARN string) []*driver.Task {
 		m.tasks.Set(updated.ARN, &updated)
 		m.taskSettle.Clear(updated.ARN)
 
-		out := cloneTask(&updated)
+		out := *updated.Clone()
 		stopped = append(stopped, &out)
 	}
 

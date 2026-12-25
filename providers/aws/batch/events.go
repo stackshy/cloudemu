@@ -160,7 +160,7 @@ func (m *Mock) publishJobEvents(ctx context.Context, now time.Time) bool {
 			pending = append(pending, pendingJobEvent{arn: j.JobARN, detail: eventDetail(&j, s)})
 		}
 
-		next := cloneJobRecord(rec)
+		next := rec.Clone()
 		next.LastEmitted = j.Status
 		m.jobs.Set(rec.Job.JobID, next)
 	}

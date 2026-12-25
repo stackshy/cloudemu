@@ -85,13 +85,11 @@ func (m *Mock) snapshotStreams() map[string]*streamDataSnapshot {
 	out := make(map[string]*streamDataSnapshot, len(live))
 
 	for name, sd := range live {
-		sd.mu.RLock()
 
 		// A stream already in DELETING is committed to removal: the transient
 		// settle window isn't serialized, so restoring it would resurrect the
 		// stream as ACTIVE forever. Leave it out instead.
 		if sd.deleting {
-			sd.mu.RUnlock()
 
 			continue
 		}
@@ -101,7 +99,6 @@ func (m *Mock) snapshotStreams() map[string]*streamDataSnapshot {
 			Tags: sd.tags, ConsumerTags: sd.consumerTags, Policy: sd.policy, MaxRecKiB: sd.maxRecKiB,
 			WarmMiBps: sd.warmMiBps, Seq: sd.seq,
 		}
-		sd.mu.RUnlock()
 	}
 
 	return out

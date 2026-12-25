@@ -167,9 +167,6 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 // snapshotLayerPermissions captures ld's per-version resource policies, keyed
 // by version number as a string.
 func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnapshot {
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
-
 	if len(ld.permissions) == 0 {
 		return nil
 	}
@@ -189,9 +186,6 @@ func snapshotLayerContent(ld *layerData, includeAssets bool) map[string][]byte {
 	if !includeAssets {
 		return nil
 	}
-
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
 
 	if len(ld.content) == 0 {
 		return nil
@@ -227,7 +221,7 @@ func snapshotFunc(fd *funcData, draining []string) *funcSnapshot {
 	if fd.aliases != nil && fd.aliases.Len() > 0 {
 		fs.Aliases = make(map[string]driver.Alias, fd.aliases.Len())
 		for k, ad := range fd.aliases.All() {
-			fs.Aliases[k] = ad.alias
+			fs.Aliases[k] = ad.Clone().alias
 		}
 	}
 
@@ -342,12 +336,6 @@ func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
 		provisionedConcurrencyConfigs: fs.ProvisionedConcurrencyConfigs,
 		codeSigningConfigARN:          fs.CodeSigningConfigARN,
 	}
-
-	// Re-link the live handler if the host process has registered one for this
-	// function; a freshly built mock has none, matching a cold process start.
-	m.handlersMu.RLock()
-	fd.handler = m.handlers[name]
-	m.handlersMu.RUnlock()
 
 	for _, v := range fs.Versions {
 		vd := &versionData{

@@ -22,12 +22,11 @@ func (m *Mock) PutResourcePolicy(_ context.Context, resourceARN, policy string) 
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		cur.policy = policy
 
-	sd.policy = policy
-
-	return nil
+		return nil
+	})
 }
 
 // GetResourcePolicy returns a stream's resource policy.
@@ -36,9 +35,6 @@ func (m *Mock) GetResourcePolicy(_ context.Context, resourceARN string) (string,
 	if err != nil {
 		return "", err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	if sd.policy == "" {
 		return "", errNotFound("no resource policy attached to %q", resourceARN)
@@ -54,12 +50,11 @@ func (m *Mock) DeleteResourcePolicy(_ context.Context, resourceARN string) error
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		cur.policy = ""
 
-	sd.policy = ""
-
-	return nil
+		return nil
+	})
 }
 
 // DescribeLimits reports account shard limits and current usage.
@@ -67,13 +62,11 @@ func (m *Mock) DescribeLimits(_ context.Context) (*driver.Limits, error) {
 	var open, onDemand int32
 
 	for _, sd := range m.liveStreams() {
-		sd.mu.RLock()
 		open += openShardCount(sd.shards)
 
 		if sd.desc.StreamModeDetails == driver.ModeOnDemand {
 			onDemand++
 		}
-		sd.mu.RUnlock()
 	}
 
 	return &driver.Limits{

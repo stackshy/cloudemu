@@ -70,14 +70,6 @@ func failureCodeFor(err error) string {
 	}
 }
 
-func cloneRule(r *driver.Rule) driver.Rule {
-	out := *r
-	out.Match = append([]byte(nil), r.Match...)
-	out.Action = append([]byte(nil), r.Action...)
-
-	return out
-}
-
 func (m *Mock) CreateRule(_ context.Context, in *driver.CreateRuleInput) (*driver.Rule, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -115,7 +107,7 @@ func (m *Mock) CreateRule(_ context.Context, in *driver.CreateRuleInput) (*drive
 	m.rules.Set(id, rule)
 	m.writeTags(rule.ARN, in.Tags)
 
-	out := cloneRule(rule)
+	out := *rule.Clone()
 
 	return &out, nil
 }
@@ -149,38 +141,48 @@ func (m *Mock) GetRule(_ context.Context, serviceID, listenerID, ruleID string) 
 		return nil, err
 	}
 
-	out := cloneRule(rule)
+	out := *rule.Clone()
 
 	return &out, nil
 }
 
-// applyRuleUpdate mutates a stored rule with non-zero update fields after
-// validating the new priority. Nothing changes when it returns an error. Caller
-// holds m.mu.
-func (m *Mock) applyRuleUpdate(rule *driver.Rule, priority int32, match, action []byte) error {
+// applyRuleUpdate stores a rule's non-zero update fields after validating the
+// new priority, and returns the updated rule. Nothing changes when it returns
+// an error. Caller holds m.mu.
+func (m *Mock) applyRuleUpdate(rule *driver.Rule, priority int32, match, action []byte) (driver.Rule, error) {
 	if priority != 0 {
 		if err := validateRulePriority(priority); err != nil {
-			return err
+			return driver.Rule{}, err
 		}
 
 		if m.rulePriorityTaken(rule.ListenerID, priority, rule.ID) {
-			return conflictf("priority %d is already used by another rule on listener %q", priority, rule.ListenerID)
+			return driver.Rule{}, conflictf("priority %d is already used by another rule on listener %q", priority, rule.ListenerID)
+		}
+	}
+
+	var out driver.Rule
+
+	_, _ = m.rules.Mutate(rule.ID, func(p **driver.Rule) error {
+		r := *p
+		if priority != 0 {
+			r.Priority = priority
 		}
 
-		rule.Priority = priority
-	}
+		if len(match) > 0 {
+			r.Match = append([]byte(nil), match...)
+		}
 
-	if len(match) > 0 {
-		rule.Match = append([]byte(nil), match...)
-	}
+		if len(action) > 0 {
+			r.Action = append([]byte(nil), action...)
+		}
 
-	if len(action) > 0 {
-		rule.Action = append([]byte(nil), action...)
-	}
+		r.LastUpdatedAt = m.now()
+		out = *r.Clone()
 
-	rule.LastUpdatedAt = m.now()
+		return nil
+	})
 
-	return nil
+	return out, nil
 }
 
 func (m *Mock) UpdateRule(
@@ -198,11 +200,10 @@ func (m *Mock) UpdateRule(
 		return nil, err
 	}
 
-	if uerr := m.applyRuleUpdate(rule, priority, match, action); uerr != nil {
+	out, uerr := m.applyRuleUpdate(rule, priority, match, action)
+	if uerr != nil {
 		return nil, uerr
 	}
-
-	out := cloneRule(rule)
 
 	return &out, nil
 }
@@ -290,11 +291,12 @@ func (m *Mock) batchUpdateOne(serviceID, listenerID string, u driver.RuleUpdate)
 		return nil, err
 	}
 
-	if uerr := m.applyRuleUpdate(rule, u.Priority, u.Match, u.Action); uerr != nil {
+	out, uerr := m.applyRuleUpdate(rule, u.Priority, u.Match, u.Action)
+	if uerr != nil {
 		return nil, uerr
 	}
 
-	out := cloneRule(rule)
-
 	return &out, nil
 }
+
+func cloneRule(x *driver.Rule) driver.Rule { return *x.Clone() }

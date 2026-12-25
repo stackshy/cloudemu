@@ -37,18 +37,27 @@ func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) 
 		}
 	}
 
-	ld.mu.Lock()
-	ver := ld.nextVer
-	ld.nextVer++
+	var ver int
 
-	if len(cfg.Content) > 0 {
-		if ld.content == nil {
-			ld.content = make(map[int][]byte)
+	if found, _ := m.layers.Mutate(cfg.Name, func(p **layerData) error {
+		cur := *p
+		ver = cur.nextVer
+		cur.nextVer++
+
+		if len(cfg.Content) > 0 {
+			if cur.content == nil {
+				cur.content = make(map[int][]byte)
+			}
+
+			cur.content[ver] = bytes.Clone(cfg.Content)
 		}
 
-		ld.content[ver] = bytes.Clone(cfg.Content)
+		return nil
+	}); !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "layer %s not found", cfg.Name)
 	}
-	ld.mu.Unlock()
+
+	ld, _ = m.layers.Get(cfg.Name)
 
 	hash := sha256.Sum256(cfg.Content)
 	shaStr := fmt.Sprintf("%x", hash)
@@ -134,10 +143,12 @@ func (m *Mock) DeleteLayerVersion(_ context.Context, name string, version int) e
 	// Drop the deleted version's resource policy along with it. A future
 	// publish never reuses this version number, so the policy can never be
 	// referenced again.
-	ld.mu.Lock()
-	delete(ld.permissions, version)
-	delete(ld.content, version)
-	ld.mu.Unlock()
+	_, _ = m.layers.Mutate(name, func(p **layerData) error {
+		delete((*p).permissions, version)
+		delete((*p).content, version)
+
+		return nil
+	})
 
 	return nil
 }
@@ -149,9 +160,6 @@ func (m *Mock) LayerVersionContent(name string, version int) []byte {
 	if !ok {
 		return nil
 	}
-
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
 
 	return bytes.Clone(ld.content[version])
 }

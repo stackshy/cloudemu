@@ -120,16 +120,14 @@ func (m *Mock) drainSourceQueue(sourceURL, destURL string) (moved, toMove int64,
 		return 0, 0, ""
 	}
 
-	src.mu.Lock()
-	pending := append([]*sqsMessage(nil), src.messages...)
-	src.mu.Unlock()
+	pending := src.rt.Load().messages
 
 	toMove = int64(len(pending))
 
-	// Track the exact messages successfully moved (by pointer identity) rather
-	// than rebuilding the source from a stale snapshot: messages delivered to the
+	// Track the exact messages successfully moved (by ID) rather than
+	// rebuilding the source from a stale snapshot: messages delivered to the
 	// DLQ while the move is in flight must survive, not be clobbered.
-	movedSet := make(map[*sqsMessage]struct{}, len(pending))
+	movedSet := make(map[string]struct{}, len(pending))
 
 	for _, msg := range pending {
 		target := destURL
@@ -143,21 +141,23 @@ func (m *Mock) drainSourceQueue(sourceURL, destURL string) (moved, toMove int64,
 			continue
 		}
 
-		movedSet[msg] = struct{}{}
+		movedSet[msg.ID] = struct{}{}
 		moved++
 	}
 
-	src.mu.Lock()
+	_ = src.rt.Mutate(func(r *queueRuntime) error {
+		kept := make([]*sqsMessage, 0, len(r.messages))
 
-	kept := make([]*sqsMessage, 0, len(src.messages))
-	for _, msg := range src.messages {
-		if _, done := movedSet[msg]; !done {
-			kept = append(kept, msg)
+		for _, msg := range r.messages {
+			if _, done := movedSet[msg.ID]; !done {
+				kept = append(kept, msg)
+			}
 		}
-	}
 
-	src.messages = kept
-	src.mu.Unlock()
+		r.messages = kept
+
+		return nil
+	})
 
 	return moved, toMove, failure
 }
@@ -171,11 +171,7 @@ func (m *Mock) redriveTargetURL(msg *sqsMessage, dlqURL string) string {
 	}
 
 	for _, qd := range m.queues.SortedValues() {
-		qd.mu.Lock()
-		match := qd.dlqConfig != nil && qd.dlqConfig.TargetQueueURL == dlqURL
-		qd.mu.Unlock()
-
-		if match {
+		if qd.dlqConfig != nil && qd.dlqConfig.TargetQueueURL == dlqURL {
 			return qd.info.URL
 		}
 	}
@@ -192,12 +188,9 @@ func (m *Mock) appendMessageToQueue(url string, msg *sqsMessage) bool {
 		return false
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	now := m.opts.Clock.Now()
 
-	qd.messages = append(qd.messages, &sqsMessage{
+	copied := &sqsMessage{
 		ID:                msg.ID,
 		Body:              msg.Body,
 		GroupID:           msg.GroupID,
@@ -208,6 +201,12 @@ func (m *Mock) appendMessageToQueue(url string, msg *sqsMessage) bool {
 		SequenceNumber:    msg.SequenceNumber,
 		VisibleAt:         now,
 		SentAt:            now,
+	}
+
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		r.appendMessage(copied)
+
+		return nil
 	})
 
 	return true
@@ -219,18 +218,28 @@ func (m *Mock) appendMessageToQueue(url string, msg *sqsMessage) bool {
 // returns NotFound for any already-finished or unknown handle -- matching SQS,
 // which only cancels tasks in the RUNNING state.
 func (m *Mock) CancelMessageMoveTask(_ context.Context, taskHandle string) (int64, error) {
-	task, ok := m.moveTasks.Get(taskHandle)
-	if !ok {
+	var moved int64
+
+	found, err := m.moveTasks.Mutate(taskHandle, func(p **moveTask) error {
+		task := *p
+		if task.status != moveTaskRunning {
+			return errors.Newf(errors.NotFound, "message move task %q is not running", taskHandle)
+		}
+
+		task.status = moveTaskCancelled
+		moved = task.moved
+
+		return nil
+	})
+	if !found {
 		return 0, errors.Newf(errors.NotFound, "no message move task found for handle %q", taskHandle)
 	}
 
-	if task.status != moveTaskRunning {
-		return 0, errors.Newf(errors.NotFound, "message move task %q is not running", taskHandle)
+	if err != nil {
+		return 0, err
 	}
 
-	task.status = moveTaskCancelled
-
-	return task.moved, nil
+	return moved, nil
 }
 
 // ListMessageMoveTasks returns the move tasks for a source ARN, newest first,

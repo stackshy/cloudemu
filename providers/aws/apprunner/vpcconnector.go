@@ -43,7 +43,7 @@ func (m *Mock) CreateVpcConnector(ctx context.Context, in *driver.CreateVpcConne
 
 	m.vpcConnectors.Set(arn, conn)
 
-	out := copyVpcConnector(&conn)
+	out := conn.Clone()
 
 	return &out, nil
 }
@@ -127,7 +127,7 @@ func (m *Mock) DescribeVpcConnector(_ context.Context, arn string) (*driver.VpcC
 		return nil, notFound("VPC connector %q does not exist", arn)
 	}
 
-	out := copyVpcConnector(&conn)
+	out := conn.Clone()
 
 	return &out, nil
 }
@@ -150,7 +150,7 @@ func (m *Mock) DeleteVpcConnector(_ context.Context, arn string) (*driver.VpcCon
 
 	m.vpcConnectors.Delete(arn)
 
-	out := copyVpcConnector(&conn)
+	out := conn.Clone()
 	out.Status = driver.ResourceStatusInactive
 	out.DeletedAt = m.now()
 
@@ -168,7 +168,7 @@ func (m *Mock) ListVpcConnectors(_ context.Context, page driver.Page) ([]*driver
 	out := make([]*driver.VpcConnector, 0, end-start)
 
 	for i := start; i < end; i++ {
-		c := copyVpcConnector(&stored[i])
+		c := stored[i].Clone()
 		out = append(out, &c)
 	}
 

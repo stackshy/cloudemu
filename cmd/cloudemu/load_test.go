@@ -57,13 +57,10 @@ func TestServeLoad(t *testing.T) {
 // raceLoadRows are L01a-c: L01's load for one cloud's write against a
 // race-built serve.
 func raceLoadRows() []serveRow {
-	raceAWS := &servetest.Gap{Issues: []string{"A10"}, Symptom: `DATA RACE`, Flaky: true, Log: []string{"WARNING: DATA RACE"}}
-
 	return []serveRow{
 		{
 			Name: "serve/concurrent-mutation-race-aws", Leg: servetest.LegAWS,
-			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS), servetest.WithExpectedLog(raceAWS)},
-			Gap:  raceAWS,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
 			Run:  serveRaceMutation(s3TagMutation),
 		},
 	}

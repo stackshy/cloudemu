@@ -175,12 +175,26 @@ func (m *Mock) RestoreObject(
 		return false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	var accepted bool
 
+	err := bkt.vers.Mutate(func(vs *versionState) error {
+		var err error
+
+		accepted, err = m.restoreLocked(bkt, vs, key, versionID, req)
+
+		return err
+	})
+
+	return accepted, err
+}
+
+// restoreLocked is RestoreObject inside bkt.vers.Mutate.
+func (m *Mock) restoreLocked(
+	bkt *bucketMeta, vs *versionState, key, versionID string, req driver.RestoreRequest,
+) (bool, error) {
 	cur, curOK := bkt.objects.Get(key)
 
-	ver, idx, err := restoreVersion(bkt, key, versionID, cur, curOK)
+	ver, err := restoreVersion(*vs, key, versionID, cur, curOK)
 	if err != nil {
 		return false, err
 	}
@@ -188,7 +202,7 @@ func (m *Mock) RestoreObject(
 	// The current object is the target unless a non-current version was named.
 	targetsCurrent := curOK && (versionID == "" || cur.VersionID == versionID)
 	if !targetsCurrent && ver == nil {
-		return false, missingObjectErrLocked(bkt, key)
+		return false, missingObjectErrLocked(bkt, *vs, key)
 	}
 
 	sc, state := restoreTarget(cur, ver, targetsCurrent)
@@ -199,9 +213,7 @@ func (m *Mock) RestoreObject(
 	}
 
 	if ver != nil {
-		cp := *ver
-		cp.restore = next
-		bkt.versions[key][idx] = &cp
+		ver.restore = next
 	}
 
 	if targetsCurrent {
@@ -212,7 +224,7 @@ func (m *Mock) RestoreObject(
 }
 
 // setCurrentRestore replaces key's current object with a copy carrying the
-// restore state r. Callers hold versionsMu.
+// restore state r. Callers run it inside bkt.vers.Mutate.
 func setCurrentRestore(bkt *bucketMeta, key string, cur *s3Object, r restoreState) {
 	cp := *cur
 	cp.restore = r
@@ -222,27 +234,27 @@ func setCurrentRestore(bkt *bucketMeta, key string, cur *s3Object, r restoreStat
 // restoreVersion finds the version record a restore addresses: the named
 // version, or the current object's version on a versioned bucket. It is nil
 // on an unversioned bucket. A named version that is missing is NotFound; a
-// delete marker is a DeleteMarkerError. Callers hold versionsMu.
-func restoreVersion(bkt *bucketMeta, key, versionID string, cur *s3Object, curOK bool) (*s3Version, int, error) {
+// delete marker is a DeleteMarkerError.
+func restoreVersion(vs versionState, key, versionID string, cur *s3Object, curOK bool) (*s3Version, error) {
 	vid := versionID
 	if vid == "" && curOK {
 		vid = cur.VersionID
 	}
 
 	if vid == "" {
-		return nil, -1, nil
+		return nil, nil
 	}
 
-	ver, idx := versionAt(bkt, key, vid)
+	ver := findVersion(vs, key, vid)
 
 	switch {
 	case ver == nil && versionID != "":
-		return nil, -1, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
+		return nil, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	case ver != nil && ver.deleteMarker:
-		return nil, -1, &driver.DeleteMarkerError{LastModified: ver.lastModified, VersionID: ver.versionID}
+		return nil, &driver.DeleteMarkerError{LastModified: ver.lastModified, VersionID: ver.versionID}
 	}
 
-	return ver, idx, nil
+	return ver, nil
 }
 
 // restoreTarget returns the storage class and restore state of the record a
@@ -253,16 +265,4 @@ func restoreTarget(cur *s3Object, ver *s3Version, targetsCurrent bool) (string, 
 	}
 
 	return ver.systemProps.StorageClass, ver.restore
-}
-
-// versionAt returns key's version versionID and its index in the chain, or
-// nil. Callers hold versionsMu.
-func versionAt(bkt *bucketMeta, key, versionID string) (ver *s3Version, idx int) {
-	for i, v := range bkt.versions[key] {
-		if v.versionID == versionID {
-			return v, i
-		}
-	}
-
-	return nil, -1
 }

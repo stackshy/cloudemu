@@ -5,17 +5,16 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
-// taggable is the common shape for a resource whose tags can be read/modified
-// under a lock. Identities, configuration sets, and templates all satisfy it.
+// taggable is the common shape for a resource whose tags can be read and
+// edited. Identities, configuration sets, and templates all satisfy it.
 type taggable struct {
+	// get returns the tags of the resource as resolved.
 	get func() map[string]string
-	set func(map[string]string)
-	rw  interface {
-		Lock()
-		Unlock()
-	}
+	// edit applies fn to the tags of a copy of the resource and stores it.
+	edit func(fn func(tags *map[string]string) error) error
 }
 
 // resolveTaggable maps an SES ARN to the tag accessors for the referenced
@@ -35,8 +34,9 @@ func (m *Mock) resolveTaggable(arn string) (*taggable, error) {
 
 		return &taggable{
 			get: func() map[string]string { return d.id.Tags },
-			set: func(t map[string]string) { d.id.Tags = t },
-			rw:  &d.mu,
+			edit: func(fn func(*map[string]string) error) error {
+				return m.editIdentity(name, func(id *driver.Identity) error { return fn(&id.Tags) })
+			},
 		}, nil
 	case "configuration-set":
 		d, ok := m.configSets.Get(name)
@@ -46,8 +46,9 @@ func (m *Mock) resolveTaggable(arn string) (*taggable, error) {
 
 		return &taggable{
 			get: func() map[string]string { return d.cs.Tags },
-			set: func(t map[string]string) { d.cs.Tags = t },
-			rw:  &d.mu,
+			edit: func(fn func(*map[string]string) error) error {
+				return m.editConfigSet(name, func(cs *driver.ConfigurationSet) error { return fn(&cs.Tags) })
+			},
 		}, nil
 	case "template":
 		d, err := m.getTemplate(name)
@@ -57,8 +58,9 @@ func (m *Mock) resolveTaggable(arn string) (*taggable, error) {
 
 		return &taggable{
 			get: func() map[string]string { return d.tpl.Tags },
-			set: func(t map[string]string) { d.tpl.Tags = t },
-			rw:  &d.mu,
+			edit: func(fn func(*map[string]string) error) error {
+				return m.editTemplate(name, func(tpl *driver.Template) error { return fn(&tpl.Tags) })
+			},
 		}, nil
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported SES resource %q", kind)
@@ -92,17 +94,16 @@ func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string
 		return err
 	}
 
-	t.rw.Lock()
-	defer t.rw.Unlock()
+	return t.edit(func(cur *map[string]string) error {
+		merged, err := mergeTags(*cur, tags)
+		if err != nil {
+			return err
+		}
 
-	merged, err := mergeTags(t.get(), tags)
-	if err != nil {
-		return err
-	}
+		*cur = merged
 
-	t.set(merged)
-
-	return nil
+		return nil
+	})
 }
 
 // UntagResource removes the given tag keys from the resource named by arn.
@@ -112,17 +113,13 @@ func (m *Mock) UntagResource(_ context.Context, arn string, tagKeys []string) er
 		return err
 	}
 
-	t.rw.Lock()
-	defer t.rw.Unlock()
+	return t.edit(func(cur *map[string]string) error {
+		for _, k := range tagKeys {
+			delete(*cur, k)
+		}
 
-	cur := t.get()
-	for _, k := range tagKeys {
-		delete(cur, k)
-	}
-
-	t.set(cur)
-
-	return nil
+		return nil
+	})
 }
 
 // ListTagsForResource returns the tags on the resource named by arn.
@@ -131,9 +128,6 @@ func (m *Mock) ListTagsForResource(_ context.Context, arn string) (map[string]st
 	if err != nil {
 		return nil, err
 	}
-
-	t.rw.Lock()
-	defer t.rw.Unlock()
 
 	return copyTags(t.get()), nil
 }

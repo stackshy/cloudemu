@@ -222,9 +222,13 @@ func (m *Mock) recordPull(repository, digest string) {
 		return
 	}
 
-	if img, ok := rd.images.Get(digest); ok {
-		img.detail.LastPulledAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	}
+	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
+
+	_, _ = rd.images.Mutate(digest, func(p **imageData) error {
+		(*p).detail.LastPulledAt = now
+
+		return nil
+	})
 }
 
 // lifecyclePreview is the most recent lifecycle policy preview of a repository.

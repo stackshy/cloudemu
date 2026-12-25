@@ -62,12 +62,12 @@ func (m *Mock) RegisterTaskDefinition(ctx context.Context, in driver.RegisterTas
 	// reference fields (Volumes, PlacementConstraints, InferenceAccelerators,
 	// EphemeralStorage, RuntimePlatform, ProxyConfiguration) would otherwise be
 	// held by reference, so a caller mutating its input after register could
-	// corrupt the store. cloneTaskDef deep-copies every such field.
-	stored := cloneTaskDef(td)
+	// corrupt the store. TaskDefinition.Clone deep-copies every such field.
+	stored := *td.Clone()
 	m.taskDefs.Set(fmt.Sprintf("%s:%d", in.Family, revision), &stored)
 	m.recordTags(stored.ARN, in.Tags)
 
-	out := cloneTaskDef(&stored)
+	out := *stored.Clone()
 
 	return &out, nil
 }
@@ -164,7 +164,7 @@ func (m *Mock) ListTaskDefinitions(
 			continue
 		}
 
-		out = append(out, cloneTaskDef(td))
+		out = append(out, *td.Clone())
 	}
 
 	desc := strings.EqualFold(sortOrder, sortDesc)
@@ -240,7 +240,7 @@ func (m *Mock) DescribeTaskDefinition(_ context.Context, id string) (*driver.Tas
 		return nil, apiErrf(errors.NotFound, excClient, "task definition %q not found", id)
 	}
 
-	out := cloneTaskDef(td)
+	out := *td.Clone()
 	out.Tags = m.liveTags(td.ARN, td.Tags)
 
 	return &out, nil
@@ -263,12 +263,12 @@ func (m *Mock) DeregisterTaskDefinition(_ context.Context, id string) (*driver.T
 	}
 
 	// Copy-on-write: mutate a clone and Set it back under its stored key.
-	updated := cloneTaskDef(td)
+	updated := *td.Clone()
 	updated.Status = statusInactive
 	updated.DeregisteredAt = m.now()
 	m.taskDefs.Set(fmt.Sprintf("%s:%d", updated.Family, updated.Revision), &updated)
 
-	out := cloneTaskDef(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }

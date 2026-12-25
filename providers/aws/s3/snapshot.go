@@ -202,17 +202,13 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 }
 
 func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
+	cfg := bkt.config.Load()
 	bs := &bucketSnapshot{
 		Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt,
+		Tags: cfg.tags, Lifecycle: cfg.lifecycle, Policy: cfg.policy,
+		CORS: cfg.corsConfig, Encryption: cfg.encryption, Notifications: cfg.notifications,
 		Objects: make(map[string]*objectSnapshot, bkt.objects.Len()),
 	}
-
-	// Writers replace each configuration value whole, so the values read
-	// under the lock stay as they are while the snapshot is encoded.
-	bkt.configMu.RLock()
-	bs.Tags, bs.Lifecycle, bs.Policy = bkt.tags, bkt.lifecycle, bkt.policy
-	bs.CORS, bs.Encryption, bs.Notifications = bkt.corsConfig, bkt.encryption, bkt.notifications
-	bkt.configMu.RUnlock()
 
 	for key, obj := range bkt.objects.All() {
 		bs.Objects[key] = &objectSnapshot{
@@ -224,30 +220,27 @@ func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
 		}
 	}
 
-	snapshotBucketVersions(bkt, bs, includeAssets)
-	snapshotBucketRawConfigs(bkt, bs)
+	snapshotBucketVersions(bkt.vers.Load(), bs, includeAssets)
+	snapshotBucketRawConfigs(cfg.rawConfigs, bs)
 
 	return bs
 }
 
-func snapshotBucketVersions(bkt *bucketMeta, bs *bucketSnapshot, includeAssets bool) {
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+func snapshotBucketVersions(vs versionState, bs *bucketSnapshot, includeAssets bool) {
+	bs.VersionStatus = vs.versionStatus
+	bs.ObjectLock = vs.objectLockEnabled
 
-	bs.VersionStatus = bkt.versionStatus
-	bs.ObjectLock = bkt.objectLockEnabled
-
-	if d := bkt.lockDefault; d != nil {
+	if d := vs.lockDefault; d != nil {
 		bs.ObjectLockDefault = &lockDefaultSnapshot{Mode: d.mode, Days: d.days, Years: d.years}
 	}
 
-	if len(bkt.versions) == 0 {
+	if len(vs.versions) == 0 {
 		return
 	}
 
-	bs.Versions = make(map[string][]*versionSnapshot, len(bkt.versions))
+	bs.Versions = make(map[string][]*versionSnapshot, len(vs.versions))
 
-	for key, chain := range bkt.versions {
+	for key, chain := range vs.versions {
 		out := make([]*versionSnapshot, 0, len(chain))
 
 		for _, v := range chain {
@@ -263,16 +256,13 @@ func snapshotBucketVersions(bkt *bucketMeta, bs *bucketSnapshot, includeAssets b
 	}
 }
 
-func snapshotBucketRawConfigs(bkt *bucketMeta, bs *bucketSnapshot) {
-	bkt.rawConfigMu.Lock()
-	defer bkt.rawConfigMu.Unlock()
-
-	if len(bkt.rawConfigs) == 0 {
+func snapshotBucketRawConfigs(rawConfigs map[string][]byte, bs *bucketSnapshot) {
+	if len(rawConfigs) == 0 {
 		return
 	}
 
-	bs.RawConfigs = make(map[string][]byte, len(bkt.rawConfigs))
-	for k, v := range bkt.rawConfigs {
+	bs.RawConfigs = make(map[string][]byte, len(rawConfigs))
+	for k, v := range rawConfigs {
 		bs.RawConfigs[k] = v
 	}
 }
@@ -311,13 +301,13 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 	bkt := &bucketMeta{
 		Name: bs.Name, Region: bs.Region, CreatedAt: bs.CreatedAt,
-		objects:           memstore.New[*s3Object](),
-		multiparts:        memstore.New[*multipartUpload](),
-		objectLockEnabled: bs.ObjectLock,
-		versionStatus:     bs.VersionStatus,
-		lifecycle:         bs.Lifecycle, policy: bs.Policy, corsConfig: bs.CORS,
-		encryption: bs.Encryption, tags: bs.Tags, notifications: bs.Notifications,
-		rawConfigs: bs.RawConfigs,
+		objects:    memstore.New[*s3Object](),
+		multiparts: memstore.New[*multipartUpload](),
+		config: memstore.NewCell(bucketConfig{
+			lifecycle: bs.Lifecycle, policy: bs.Policy, corsConfig: bs.CORS,
+			encryption: bs.Encryption, tags: bs.Tags, notifications: bs.Notifications,
+			rawConfigs: bs.RawConfigs,
+		}),
 	}
 
 	for key, os := range bs.Objects {
@@ -329,21 +319,23 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		})
 	}
 
+	vs := versionState{objectLockEnabled: bs.ObjectLock, versionStatus: bs.VersionStatus}
 	if d := bs.ObjectLockDefault; d != nil {
-		bkt.lockDefault = &objectLockDefault{mode: d.Mode, days: d.Days, years: d.Years}
+		vs.lockDefault = &objectLockDefault{mode: d.Mode, days: d.Days, years: d.Years}
 	}
 
-	restoreBucketVersions(bkt, bs)
+	restoreBucketVersions(&vs, bs)
+	bkt.vers = memstore.NewCell(vs)
 
 	return bkt
 }
 
-func restoreBucketVersions(bkt *bucketMeta, bs *bucketSnapshot) {
+func restoreBucketVersions(vs *versionState, bs *bucketSnapshot) {
 	if len(bs.Versions) == 0 {
 		return
 	}
 
-	bkt.versions = make(map[string][]*s3Version, len(bs.Versions))
+	vs.versions = make(map[string][]*s3Version, len(bs.Versions))
 
 	for key, chain := range bs.Versions {
 		out := make([]*s3Version, 0, len(chain))
@@ -358,9 +350,9 @@ func restoreBucketVersions(bkt *bucketMeta, bs *bucketSnapshot) {
 		}
 
 		for _, v := range out {
-			bkt.number(v)
+			vs.number(v)
 		}
 
-		bkt.versions[key] = out
+		vs.versions[key] = out
 	}
 }

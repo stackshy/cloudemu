@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -40,10 +39,11 @@ type archivedEvent struct {
 // archiveData is an archive and the events it holds. busName is the event bus
 // it captures from. mu guards info and events.
 type archiveData struct {
-	mu      sync.RWMutex
 	info    driver.Archive
 	busName string
-	events  []archivedEvent
+	// events is append-only: a writer appends past the length every published
+	// copy sees, or prunes into a fresh array, so clones share it.
+	events []archivedEvent //clonegen:share
 }
 
 func errBusNotExist(name string) error {
@@ -135,34 +135,31 @@ func (m *Mock) DescribeArchive(_ context.Context, name string) (*driver.Archive,
 	return &out, nil
 }
 
-// archiveView prunes expired events and returns a copy of the archive's info
-// with EventCount and SizeBytes filled in.
+// archiveView returns a copy of the archive's info with EventCount and
+// SizeBytes filled in from its unexpired events.
 func (m *Mock) archiveView(ad *archiveData) driver.Archive {
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	m.pruneLocked(ad)
-
 	out := ad.info
-	out.EventCount = int64(len(ad.events))
 
-	for i := range ad.events {
-		out.SizeBytes += int64(ad.events[i].Size)
+	events := m.liveEvents(ad)
+	for i := range events {
+		out.EventCount++
+		out.SizeBytes += int64(events[i].Size)
 	}
 
 	return out
 }
 
-// pruneLocked drops events older than the archive's retention period. The
-// caller holds ad.mu for writing.
-func (m *Mock) pruneLocked(ad *archiveData) {
+// liveEvents returns the archive's events inside its retention period: a
+// fresh slice when a retention period applies, else the stored slice, which
+// callers only append to.
+func (m *Mock) liveEvents(ad *archiveData) []archivedEvent {
 	if ad.info.RetentionDays <= 0 || len(ad.events) == 0 {
-		return
+		return ad.events
 	}
 
 	cutoff := m.opts.Clock.Now().Add(-time.Duration(ad.info.RetentionDays) * hoursPerDay * time.Hour)
 
-	kept := ad.events[:0]
+	kept := make([]archivedEvent, 0, len(ad.events))
 
 	for i := range ad.events {
 		if ad.events[i].Archived.After(cutoff) {
@@ -170,7 +167,7 @@ func (m *Mock) pruneLocked(ad *archiveData) {
 		}
 	}
 
-	ad.events = kept
+	return kept
 }
 
 // msgArchiveUpdateEmpty is EventBridge's reply to an UpdateArchive call that
@@ -218,32 +215,35 @@ func (m *Mock) UpdateArchive(_ context.Context, upd *driver.ArchiveUpdate) (*dri
 		return nil, err
 	}
 
-	ad, ok := m.archives.Get(upd.Name)
-	if !ok {
+	var updated *archiveData
+
+	found, _ := m.archives.Mutate(upd.Name, func(p **archiveData) error {
+		a := *p
+		if upd.Description != nil {
+			a.info.Description = *upd.Description
+		}
+
+		if upd.EventPattern != nil {
+			a.info.EventPattern = compactPattern(*upd.EventPattern)
+		}
+
+		if upd.RetentionDays != nil {
+			a.info.RetentionDays = *upd.RetentionDays
+		}
+
+		if upd.KMSKeyIdentifier != nil {
+			a.info.KMSKeyIdentifier = *upd.KMSKeyIdentifier
+		}
+
+		updated = a
+
+		return nil
+	})
+	if !found {
 		return nil, errArchiveNotExist(upd.Name)
 	}
 
-	ad.mu.Lock()
-
-	if upd.Description != nil {
-		ad.info.Description = *upd.Description
-	}
-
-	if upd.EventPattern != nil {
-		ad.info.EventPattern = compactPattern(*upd.EventPattern)
-	}
-
-	if upd.RetentionDays != nil {
-		ad.info.RetentionDays = *upd.RetentionDays
-	}
-
-	if upd.KMSKeyIdentifier != nil {
-		ad.info.KMSKeyIdentifier = *upd.KMSKeyIdentifier
-	}
-
-	ad.mu.Unlock()
-
-	out := m.archiveView(ad)
+	out := m.archiveView(updated)
 
 	return &out, nil
 }
@@ -317,7 +317,7 @@ func (m *Mock) captureToArchives(busName string, event *driver.Event) {
 
 	var size int
 
-	for _, ad := range m.archives.All() {
+	for name, ad := range m.archives.All() {
 		if ad.busName != busName {
 			continue
 		}
@@ -326,37 +326,34 @@ func (m *Mock) captureToArchives(busName string, event *driver.Event) {
 			size = len(m.eventEnvelope(event))
 		}
 
-		m.captureOne(ad, event, size)
+		m.captureOne(name, event, size)
 	}
 }
 
-func (m *Mock) captureOne(ad *archiveData, event *driver.Event, size int) {
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+func (m *Mock) captureOne(name string, event *driver.Event, size int) {
+	_, _ = m.archives.Mutate(name, func(p **archiveData) error {
+		ad := *p
+		if ad.info.State != archiveStateEnabled || !matchesPattern(event, ad.info.EventPattern) {
+			return nil
+		}
 
-	if ad.info.State != archiveStateEnabled || !matchesPattern(event, ad.info.EventPattern) {
-		return
-	}
+		ad.events = append(m.liveEvents(ad),
+			archivedEvent{Event: *event, Archived: m.opts.Clock.Now().UTC(), Size: size})
 
-	m.pruneLocked(ad)
-
-	ad.events = append(ad.events, archivedEvent{Event: *event, Archived: m.opts.Clock.Now().UTC(), Size: size})
+		return nil
+	})
 }
 
 // archiveEventsBetween returns a copy of the archive's events whose time falls
 // in [start, end), in archive order.
 func (m *Mock) archiveEventsBetween(ad *archiveData, start, end time.Time) []driver.Event {
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	events := m.liveEvents(ad)
+	out := make([]driver.Event, 0, len(events))
 
-	m.pruneLocked(ad)
-
-	out := make([]driver.Event, 0, len(ad.events))
-
-	for i := range ad.events {
-		t := ad.events[i].Event.Time
+	for i := range events {
+		t := events[i].Event.Time
 		if !t.Before(start) && t.Before(end) {
-			out = append(out, ad.events[i].Event)
+			out = append(out, events[i].Event)
 		}
 	}
 

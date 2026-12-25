@@ -105,18 +105,26 @@ func (m *Mock) UpdateFirewallPolicy(
 		return nil, err
 	}
 
-	p.Description = cfg.Description
-	p.StatelessDefaultActions = cloneStrings(cfg.StatelessDefaultActions)
-	p.StatelessFragmentDefaultActions = cloneStrings(cfg.StatelessFragmentDefaultActions)
-	p.StatefulDefaultActions = cloneStrings(cfg.StatefulDefaultActions)
-	p.StatefulRuleGroupReferences = cloneRuleGroupRefs(cfg.StatefulRuleGroupReferences)
-	p.StatelessRuleGroupReferences = cloneRuleGroupRefs(cfg.StatelessRuleGroupReferences)
-	p.TLSInspectionConfigurationARN = cfg.TLSInspectionConfigurationARN
-	p.Extra = clonePolicyExtra(&cfg.Extra)
-	p.LastModified = m.now()
-	p.UpdateToken = newToken()
+	var out *nfdriver.FirewallPolicy
 
-	return m.outPolicy(p), nil
+	_, _ = m.policies.Mutate(p.Name, func(pp **nfdriver.FirewallPolicy) error {
+		p := *pp
+		p.Description = cfg.Description
+		p.StatelessDefaultActions = cloneStrings(cfg.StatelessDefaultActions)
+		p.StatelessFragmentDefaultActions = cloneStrings(cfg.StatelessFragmentDefaultActions)
+		p.StatefulDefaultActions = cloneStrings(cfg.StatefulDefaultActions)
+		p.StatefulRuleGroupReferences = cloneRuleGroupRefs(cfg.StatefulRuleGroupReferences)
+		p.StatelessRuleGroupReferences = cloneRuleGroupRefs(cfg.StatelessRuleGroupReferences)
+		p.TLSInspectionConfigurationARN = cfg.TLSInspectionConfigurationARN
+		p.Extra = clonePolicyExtra(&cfg.Extra)
+		p.LastModified = m.now()
+		p.UpdateToken = newToken()
+		out = m.outPolicy(p)
+
+		return nil
+	})
+
+	return out, nil
 }
 
 func (m *Mock) DeleteFirewallPolicy(_ context.Context, name, arn string) (*nfdriver.FirewallPolicy, error) {

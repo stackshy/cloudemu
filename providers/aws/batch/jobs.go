@@ -928,7 +928,7 @@ func (sr *stopRequest) applyToJob(o *observer, rec *jobRecord) (jobRecord, bool)
 		return jobRecord{}, false
 	}
 
-	next := cloneJobRecord(*rec)
+	next := rec.Clone()
 	s := sr.stopFor(&v)
 	next.Stop = &s
 
@@ -938,7 +938,7 @@ func (sr *stopRequest) applyToJob(o *observer, rec *jobRecord) (jobRecord, bool)
 // applyToArray stops one child (idx >= 0) or, for the parent (idx -1), every
 // affected child, marking the parent canceled/terminated when any child was.
 func (sr *stopRequest) applyToArray(o *observer, rec *jobRecord, idx int) (jobRecord, bool) {
-	next := cloneJobRecord(*rec)
+	next := rec.Clone()
 	cv := o.childViews(rec)
 	changed := false
 

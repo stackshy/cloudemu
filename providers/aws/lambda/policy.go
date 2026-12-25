@@ -70,23 +70,26 @@ func (m *Mock) AddPermission(ctx context.Context, functionName, qualifier string
 		return err
 	}
 
-	if fd.policies == nil {
-		fd.policies = make(map[string]map[string]driver.PermissionStatement)
-	}
-
 	key := policyKey(qualifier)
-	if fd.policies[key] == nil {
-		fd.policies[key] = make(map[string]driver.PermissionStatement)
-	}
-
 	if _, exists := fd.policies[key][stmt.StatementID]; exists {
 		return cerrors.Newf(cerrors.AlreadyExists, "statement %s already exists", stmt.StatementID)
 	}
 
-	fd.policies[key][stmt.StatementID] = stmt
-	m.funcs.Set(functionName, fd)
+	_, err := m.funcs.Mutate(functionName, func(fd *funcData) error {
+		if fd.policies == nil {
+			fd.policies = make(map[string]map[string]driver.PermissionStatement)
+		}
 
-	return nil
+		if fd.policies[key] == nil {
+			fd.policies[key] = make(map[string]driver.PermissionStatement)
+		}
+
+		fd.policies[key][stmt.StatementID] = stmt
+
+		return nil
+	})
+
+	return err
 }
 
 // RemovePermission drops a statement from a function's (qualifier-scoped)
@@ -112,10 +115,13 @@ func (m *Mock) RemovePermission(ctx context.Context, functionName, qualifier, st
 		return cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
 	}
 
-	delete(fd.policies[key], statementID)
-	m.funcs.Set(functionName, fd)
+	_, err := m.funcs.Mutate(functionName, func(fd *funcData) error {
+		delete(fd.policies[key], statementID)
 
-	return nil
+		return nil
+	})
+
+	return err
 }
 
 // GetPolicy returns the function's (qualifier-scoped) resource-based policy as a

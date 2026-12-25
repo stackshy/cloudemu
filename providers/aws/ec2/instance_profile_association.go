@@ -64,8 +64,7 @@ func cloneProfile(p *driver.IamInstanceProfile) *driver.IamInstanceProfile {
 func (m *Mock) AssociateIamInstanceProfile(
 	ctx context.Context, instanceID, profileARN, profileName string,
 ) (*driver.IamInstanceProfileAssociation, error) {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
+	if !m.instances.Has(instanceID) {
 		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
@@ -94,7 +93,7 @@ func (m *Mock) AssociateIamInstanceProfile(
 		State:      assocStateAssociated,
 	}
 	m.iamProfileAssociations.Set(assoc.ID, assoc)
-	m.setInstanceProfile(inst, profile)
+	m.setInstanceProfile(instanceID, profile)
 
 	return assoc.toDriver(assocStateAssociating), nil
 }
@@ -141,19 +140,21 @@ func (m *Mock) ReplaceIamInstanceProfileAssociation(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	assoc, ok := m.iamProfileAssociations.Get(associationID)
-	if !ok {
+	var out *driver.IamInstanceProfileAssociation
+
+	found, _ := m.iamProfileAssociations.Mutate(associationID, func(p **iamProfileAssociation) error {
+		(*p).Profile = cloneProfile(profile)
+		out = (*p).toDriver(assocStateAssociating)
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "association %q not found", associationID)
 	}
 
-	assoc.Profile = cloneProfile(profile)
-	m.iamProfileAssociations.Set(assoc.ID, assoc)
+	m.setInstanceProfile(out.InstanceID, profile)
 
-	if inst, found := m.instances.Get(assoc.InstanceID); found {
-		m.setInstanceProfile(inst, profile)
-	}
-
-	return assoc.toDriver(assocStateAssociating), nil
+	return out, nil
 }
 
 // DisassociateIamInstanceProfile removes an association, clearing the instance's
@@ -171,9 +172,7 @@ func (m *Mock) DisassociateIamInstanceProfile(
 
 	m.iamProfileAssociations.Delete(associationID)
 
-	if inst, found := m.instances.Get(assoc.InstanceID); found {
-		m.setInstanceProfile(inst, nil)
-	}
+	m.setInstanceProfile(assoc.InstanceID, nil)
 
 	return assoc.toDriver(assocStateDisassociating), nil
 }
@@ -219,13 +218,15 @@ func (m *Mock) findAssociationByInstanceLocked(instanceID string) *iamProfileAss
 	return nil
 }
 
-// setInstanceProfile reflects a profile (or nil to clear) on the stored instance
-// under its own lock, so DescribeInstances renders the current association.
-func (*Mock) setInstanceProfile(inst *instanceData, profile *driver.IamInstanceProfile) {
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
+// setInstanceProfile reflects a profile (or nil to clear) on the stored
+// instance, so DescribeInstances renders the current association. A missing
+// instance is skipped.
+func (m *Mock) setInstanceProfile(instanceID string, profile *driver.IamInstanceProfile) {
+	_ = m.editInstance(instanceID, func(inst *instanceData) error {
+		inst.iamInstanceProfile = cloneProfile(profile)
 
-	inst.iamInstanceProfile = cloneProfile(profile)
+		return nil
+	})
 }
 
 // matchAssociation reports whether a satisfies every populated filter in in.

@@ -44,7 +44,6 @@ providers/aws/ec2.instanceData.shutdownBehavior	debt	A2	WS2-02
 providers/aws/ecr.Mock.previewWindows	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecr.Mock.scanWindows	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecr.uploadSession.buf	debt	A6	WS2-42
-providers/aws/ecr.uploadSession.repo	debt	A6	WS2-42
 providers/aws/ecr.uploadSession.repository	debt	A6	WS2-42
 providers/aws/ecs.Mock.deploymentLock	transient	-	per-service lock table
 providers/aws/ecs.Mock.deploymentSettle	transient	-	settle window; a restored resource reports its settled state
@@ -118,7 +117,7 @@ providers/aws/resourceexplorer2.Mock.accountID	static	-	set from options at cons
 providers/aws/resourceexplorer2.Mock.region	static	-	set from options at construction
 providers/aws/route53resolver.Mock.fwDomSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/s3.bucketMeta.multiparts	debt	A6	WS2-42
-providers/aws/s3.bucketMeta.removed	transient	-	listing resume marks for versions deleted mid-listing
+providers/aws/s3.versionState.removed	transient	-	listing resume marks for versions deleted mid-listing
 providers/aws/sagemaker.Mock.clTrans	transient	-	cluster transitions in flight
 providers/aws/sagemaker.Mock.epDue	transient	-	endpoint transitions in flight
 providers/aws/sagemaker.Mock.invFailures	transient	-	seeded test failures
@@ -140,9 +139,9 @@ providers/aws/sfn.Mock.activityQueue	debt	I1	WS4-10
 providers/aws/sfn.Mock.pending	debt	I1	WS4-10
 providers/aws/sfn.Mock.runs	transient	-	running execution goroutines
 providers/aws/sfn.execData.closeEmitted	transient	-	events already sent in this process
+providers/aws/sfn.execData.gen	transient	-	running execution goroutines
 providers/aws/sfn.execData.running	transient	-	running execution goroutines
 providers/aws/sfn.execData.settle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/sfn.runHandle.set	transient	-	running execution goroutines
 providers/aws/sns.httpState.disp	callback	-	delivery dispatcher wired by the factory
 providers/aws/sns.httpState.signer	transient	-	per-process signing key; the cert URL serves the current one
 providers/aws/sqs.Mock.policyEval	callback	-	policy evaluator wired by the factory

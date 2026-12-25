@@ -166,7 +166,7 @@ func (m *Mock) mutateTags(arn string, fn func(map[string]string) map[string]stri
 	case kindComputeEnvironment:
 		ok = m.computeEnvs.Update(nameFromARN(kindComputeEnvironment, arn),
 			func(ce driver.ComputeEnvironment) driver.ComputeEnvironment {
-				next := cloneComputeEnvironment(ce)
+				next := ce.Clone()
 				next.Tags = fn(next.Tags)
 
 				return next
@@ -174,7 +174,7 @@ func (m *Mock) mutateTags(arn string, fn func(map[string]string) map[string]stri
 	case kindJobQueue:
 		ok = m.jobQueues.Update(nameFromARN(kindJobQueue, arn),
 			func(q driver.JobQueue) driver.JobQueue {
-				next := cloneJobQueue(q)
+				next := q.Clone()
 				next.Tags = fn(next.Tags)
 
 				return next
@@ -182,7 +182,7 @@ func (m *Mock) mutateTags(arn string, fn func(map[string]string) map[string]stri
 	case kindJobDefinition:
 		ok = m.jobDefs.Update(nameFromARN(kindJobDefinition, arn),
 			func(jd driver.JobDefinition) driver.JobDefinition {
-				next := cloneJobDefinition(jd)
+				next := jd.Clone()
 				next.Tags = fn(next.Tags)
 
 				return next
@@ -190,7 +190,7 @@ func (m *Mock) mutateTags(arn string, fn func(map[string]string) map[string]stri
 	case kindSchedulingPolicy:
 		ok = m.schedPolicies.Update(nameFromARN(kindSchedulingPolicy, arn),
 			func(p driver.SchedulingPolicy) driver.SchedulingPolicy {
-				next := cloneSchedulingPolicy(p)
+				next := p.Clone()
 				next.Tags = fn(next.Tags)
 
 				return next
@@ -199,7 +199,7 @@ func (m *Mock) mutateTags(arn string, fn func(map[string]string) map[string]stri
 		// jobsMu: publishJobEvents rewrites job records under it.
 		m.jobsMu.Lock()
 		ok = m.jobs.Update(nameFromARN(kindJob, arn), func(r jobRecord) jobRecord {
-			next := cloneJobRecord(r)
+			next := r.Clone()
 			next.Job.Tags = fn(next.Job.Tags)
 
 			return next

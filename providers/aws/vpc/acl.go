@@ -146,33 +146,36 @@ func (m *Mock) DescribeNetworkACLs(_ context.Context, ids []string) ([]driver.Ne
 
 // AddNetworkACLRule adds a rule to the specified network ACL, keeping rules sorted by number.
 func (m *Mock) AddNetworkACLRule(_ context.Context, aclID string, rule *driver.NetworkACLRule) error {
-	acl, ok := m.networkACLs.Get(aclID)
-	if !ok {
+	found, err := m.networkACLs.Mutate(aclID, func(p **networkACLData) error {
+		acl := *p
+
+		// A rule number is unique per direction. Real EC2 rejects a second entry at
+		// the same (ruleNumber, egress) with NetworkAclEntryAlreadyExists; replacing
+		// an entry is a distinct action (ReplaceNetworkAclEntry).
+		for _, r := range acl.Rules {
+			if r.RuleNumber == rule.RuleNumber && r.Egress == rule.Egress {
+				return errors.Newf(errors.AlreadyExists,
+					"entry with rule number %d already exists in network ACL %q", rule.RuleNumber, aclID)
+			}
+		}
+
+		acl.Rules = append(acl.Rules, *rule)
+		sort.Slice(acl.Rules, func(i, j int) bool {
+			return acl.Rules[i].RuleNumber < acl.Rules[j].RuleNumber
+		})
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "network ACL %q not found", aclID)
 	}
 
-	// A rule number is unique per direction. Real EC2 rejects a second entry at
-	// the same (ruleNumber, egress) with NetworkAclEntryAlreadyExists; replacing
-	// an entry is a distinct action (ReplaceNetworkAclEntry).
-	for _, r := range acl.Rules {
-		if r.RuleNumber == rule.RuleNumber && r.Egress == rule.Egress {
-			return errors.Newf(errors.AlreadyExists,
-				"entry with rule number %d already exists in network ACL %q", rule.RuleNumber, aclID)
-		}
-	}
-
-	acl.Rules = append(acl.Rules, *rule)
-	sort.Slice(acl.Rules, func(i, j int) bool {
-		return acl.Rules[i].RuleNumber < acl.Rules[j].RuleNumber
-	})
-
-	return nil
+	return err
 }
 
 // RemoveNetworkACLRule removes a rule from the specified network ACL by rule number and direction.
 func (m *Mock) RemoveNetworkACLRule(_ context.Context, aclID string, ruleNumber int, egress bool) error {
-	acl, ok := m.networkACLs.Get(aclID)
-	if !ok {
+	if !m.networkACLs.Has(aclID) {
 		return errors.Newf(errors.NotFound, "network ACL %q not found", aclID)
 	}
 
@@ -183,14 +186,22 @@ func (m *Mock) RemoveNetworkACLRule(_ context.Context, aclID string, ruleNumber 
 			"the network ACL entry %d is the reserved default rule and cannot be deleted or modified", ruleNumber)
 	}
 
-	for i, r := range acl.Rules {
-		if r.RuleNumber == ruleNumber && r.Egress == egress {
-			acl.Rules = append(acl.Rules[:i], acl.Rules[i+1:]...)
-			return nil
+	found, err := m.networkACLs.Mutate(aclID, func(p **networkACLData) error {
+		acl := *p
+		for i, r := range acl.Rules {
+			if r.RuleNumber == ruleNumber && r.Egress == egress {
+				acl.Rules = append(acl.Rules[:i], acl.Rules[i+1:]...)
+				return nil
+			}
 		}
+
+		return errors.Newf(errors.NotFound, "rule %d not found in network ACL %q", ruleNumber, aclID)
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "network ACL %q not found", aclID)
 	}
 
-	return errors.Newf(errors.NotFound, "rule %d not found in network ACL %q", ruleNumber, aclID)
+	return err
 }
 
 func toNetworkACLInfo(acl *networkACLData) driver.NetworkACL {

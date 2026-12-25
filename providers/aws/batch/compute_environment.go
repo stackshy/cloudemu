@@ -12,15 +12,6 @@ import (
 
 const ceHealthyReason = "ComputeEnvironment Healthy"
 
-//nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
-func cloneComputeEnvironment(ce driver.ComputeEnvironment) driver.ComputeEnvironment {
-	ce.ComputeResources = copyRaw(ce.ComputeResources)
-	ce.Tags = copyTags(ce.Tags)
-	ce.UnmanagedvCpus = copyInt32(ce.UnmanagedvCpus)
-
-	return ce
-}
-
 // CreateComputeEnvironment creates a compute environment and provisions it
 // synchronously: it is VALID immediately (real Batch transitions
 // CREATING -> VALID asynchronously, which Terraform waits on).
@@ -70,7 +61,7 @@ func (m *Mock) CreateComputeEnvironment(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "compute environment %q already exists", in.Name)
 	}
 
-	out := cloneComputeEnvironment(ce)
+	out := ce.Clone()
 
 	return &out, nil
 }
@@ -78,7 +69,7 @@ func (m *Mock) CreateComputeEnvironment(
 // DescribeComputeEnvironments returns the named compute environments (by name or
 // ARN) in request order, or all of them (name order) when no filter is given.
 func (m *Mock) DescribeComputeEnvironments(_ context.Context, names []string) ([]driver.ComputeEnvironment, error) {
-	return describeByNames(m.computeEnvs, names, kindComputeEnvironment, cloneComputeEnvironment), nil
+	return describeByNames(m.computeEnvs, names, kindComputeEnvironment, driver.ComputeEnvironment.Clone), nil
 }
 
 // UpdateComputeEnvironment applies an in-place change. computeResources members
@@ -94,7 +85,7 @@ func (m *Mock) UpdateComputeEnvironment(
 	var mergeErr error
 
 	ok := m.computeEnvs.Update(name, func(ce driver.ComputeEnvironment) driver.ComputeEnvironment {
-		next := cloneComputeEnvironment(ce)
+		next := ce.Clone()
 		if in.State != "" {
 			next.State = in.State
 		}
@@ -111,7 +102,7 @@ func (m *Mock) UpdateComputeEnvironment(
 		}
 
 		next.ComputeResources = merged
-		updated = cloneComputeEnvironment(next)
+		updated = next.Clone()
 
 		return next
 	})

@@ -351,25 +351,25 @@ func (a *API) PITRWindow(ctx context.Context, table string) (float64, float64, e
 		func(ctx context.Context) (float64, float64, error) { return a.Mock.PITRWindow(ctx, table) })
 }
 
-func (a *API) PutItem(ctx context.Context, table string, item map[string]any) error {
+func (a *API) PutItem(ctx context.Context, table string, arg2 map[string]any) error {
 	if a.chain == nil {
-		return a.Mock.PutItem(ctx, table, item)
+		return a.Mock.PutItem(ctx, table, arg2)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "PutItem", CanFail: true},
-		func() map[string]any { return map[string]any{"table": table, "item": item} },
-		func(ctx context.Context) error { return a.Mock.PutItem(ctx, table, item) })
+		func() map[string]any { return map[string]any{"table": table, "item": arg2} },
+		func(ctx context.Context) error { return a.Mock.PutItem(ctx, table, arg2) })
 }
 
-func (a *API) PutItemConditional(ctx context.Context, table string, item map[string]any, cond driver.Condition) (map[string]any, error) {
+func (a *API) PutItemConditional(ctx context.Context, table string, arg2 map[string]any, cond driver.Condition) (map[string]any, error) {
 	if a.chain == nil {
-		return a.Mock.PutItemConditional(ctx, table, item, cond)
+		return a.Mock.PutItemConditional(ctx, table, arg2, cond)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "PutItemConditional", CanFail: true},
-		func() map[string]any { return map[string]any{"table": table, "item": item, "cond": cond} },
+		func() map[string]any { return map[string]any{"table": table, "item": arg2, "cond": cond} },
 		func(ctx context.Context) (map[string]any, error) {
-			return a.Mock.PutItemConditional(ctx, table, item, cond)
+			return a.Mock.PutItemConditional(ctx, table, arg2, cond)
 		})
 }
 

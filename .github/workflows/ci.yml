@@ -1293,10 +1293,9 @@ jobs:
       # the static guards and the interceptor chain (features/intercept).
       # TestGuardRaceOnChangedPackages runs this script
       # on a sample diff. Nightly (schedule) and on
-      # manual dispatch: the whole-tree race detector. The per-entity-mutex
-      # idiom (see SQS queueData.mu / EC2 instanceData.mu; use memstore.Update,
-      # never Get+Set) keeps the tree race-clean; -race is 2-10x slower, hence
-      # the timeout.
+      # manual dispatch: the whole-tree race detector. Stored values are never
+      # written in place (memstore.Mutate/Update/Cell, never Get+Set), which
+      # keeps the tree race-clean; -race is 2-10x slower, hence the timeout.
       # As in the Test job, serve starts only for guards and harness
       # self-tests: the real-user rows run in Real-user nightly, which runs the
       # load rows on a race-built serve.
@@ -1346,6 +1345,8 @@ jobs:
           echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, Azure VMs, GCP compute, background workers, interceptor chain)"
           go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
           go test -race -count=1 ./features/intercept
+          echo "PR: concurrent writers on the migrated AWS stores (A10)"
+          go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn
           go test -race -count=1 ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
           go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestProviderClosedOnResetAndRestore' ./server/serverkit
       # PRs only restore; development pushes and the nightly run save a fresh

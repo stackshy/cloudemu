@@ -123,11 +123,7 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 		return asl.ChildOutcome{}, err
 	}
 
-	ed.mu.RLock()
-	run := ed.run
-	ed.mu.RUnlock()
-
-	if run != nil {
+	if run := i.m.runs.get(ed.gen); run != nil {
 		select {
 		case <-run.done:
 		case <-ctx.Done():
@@ -135,8 +131,10 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 		}
 	}
 
-	ed.mu.RLock()
-	defer ed.mu.RUnlock()
+	// Read again: the run may have closed the execution meanwhile.
+	if ed, err = i.m.getExec(arn); err != nil {
+		return asl.ChildOutcome{}, err
+	}
 
 	e := &ed.exec
 

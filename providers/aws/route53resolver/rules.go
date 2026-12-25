@@ -28,7 +28,7 @@ func (m *Mock) CreateResolverRule(
 
 	if prior, ok := m.idempotentID("rule", in.CreatorRequestID); ok {
 		if r, found := m.rules.Get(prior); found {
-			out := cloneRule(r)
+			out := *r.Clone()
 
 			return &out, nil
 		}
@@ -64,7 +64,7 @@ func (m *Mock) CreateResolverRule(
 		m.tags.Set(r.ARN, copyTags(in.Tags))
 	}
 
-	out := cloneRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -78,7 +78,7 @@ func (m *Mock) GetResolverRule(_ context.Context, id string) (*driver.ResolverRu
 		return nil, ruleNotFound(id)
 	}
 
-	out := cloneRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -94,7 +94,7 @@ func (m *Mock) UpdateResolverRule(
 		return nil, ruleNotFound(id)
 	}
 
-	updated := cloneRule(r)
+	updated := *r.Clone()
 	if in.Name != nil {
 		updated.Name = *in.Name
 	}
@@ -110,7 +110,7 @@ func (m *Mock) UpdateResolverRule(
 	updated.ModifiedAt = m.now()
 	m.rules.Set(id, &updated)
 
-	out := cloneRule(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }
@@ -134,7 +134,7 @@ func (m *Mock) DeleteResolverRule(_ context.Context, id string) (*driver.Resolve
 	m.rulePolicies.Delete(r.ARN)
 	m.tags.Delete(r.ARN)
 
-	out := cloneRule(r)
+	out := *r.Clone()
 	out.Status = ruleStatusDeleting
 	out.ModifiedAt = m.now()
 

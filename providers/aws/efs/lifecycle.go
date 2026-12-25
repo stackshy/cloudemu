@@ -35,7 +35,7 @@ func (m *Mock) settleDeadline(d time.Duration) time.Time {
 
 // fsStateLocked is the lifecycle state a file system reports now: "deleting"
 // once DeleteFileSystem has accepted it, "creating" until its create window
-// elapses, otherwise its stored (available) state. Callers hold fd.mu.
+// elapses, otherwise its stored (available) state.
 func (m *Mock) fsStateLocked(fd *fsData) string {
 	switch {
 	case !fd.deleteAt.IsZero():
@@ -48,7 +48,7 @@ func (m *Mock) fsStateLocked(fd *fsData) string {
 }
 
 // fsViewLocked returns the file system as callers see it, with the lifecycle
-// state overlaid. Callers hold fd.mu.
+// state overlaid.
 func (m *Mock) fsViewLocked(fd *fsData) driver.FileSystem {
 	out := fd.fs
 	out.LifeCycleState = m.fsStateLocked(fd)
@@ -59,7 +59,7 @@ func (m *Mock) fsViewLocked(fd *fsData) driver.FileSystem {
 // requireAvailableLocked rejects an operation on a file system that is not
 // "available" with IncorrectFileSystemLifeCycleState, as real EFS does for
 // CreateMountTarget, CreateAccessPoint, UpdateFileSystem, the policy/backup/
-// lifecycle/replication writes and UpdateFileSystemProtection. Callers hold fd.mu.
+// lifecycle/replication writes and UpdateFileSystemProtection.
 func (m *Mock) requireAvailableLocked(fd *fsData) error {
 	if st := m.fsStateLocked(fd); st != driver.StateAvailable {
 		return incorrectFSState(fd.fs.FileSystemID, st)
@@ -68,8 +68,7 @@ func (m *Mock) requireAvailableLocked(fd *fsData) error {
 	return nil
 }
 
-// mtStateLocked is the lifecycle state a mount target reports now. Callers hold
-// fd.mu.
+// mtStateLocked is the lifecycle state a mount target reports now.
 func (m *Mock) mtStateLocked(fd *fsData, mt *driver.MountTarget) string {
 	if _, ok := fd.mtDeleteAt[mt.MountTargetID]; ok {
 		return driver.StateDeleting
@@ -83,7 +82,7 @@ func (m *Mock) mtStateLocked(fd *fsData, mt *driver.MountTarget) string {
 }
 
 // mtViewLocked returns a copy of a mount target with its lifecycle state
-// overlaid. Callers hold fd.mu.
+// overlaid.
 func (m *Mock) mtViewLocked(fd *fsData, mt *driver.MountTarget) driver.MountTarget {
 	out := *mt
 	out.LifeCycleState = m.mtStateLocked(fd, mt)
@@ -100,6 +99,19 @@ func (m *Mock) getFS(id string) (*fsData, bool) {
 	return fd, ok
 }
 
+// editFS applies fn to a copy of the file system id and stores the copy when
+// fn succeeds.
+func (m *Mock) editFS(id string, fn func(*fsData) error) error {
+	found, err := m.fileSystems.Mutate(id, func(p **fsData) error {
+		return fn(*p)
+	})
+	if !found {
+		return notFound(driver.KindFileSystem, "file system %q not found", id)
+	}
+
+	return err
+}
+
 // settleFS is getFS that also reports whether it changed stored state (reaped
 // the file system or any of its mount targets, or dropped an elapsed create
 // window), so Tick can report that change to the serve scheduler.
@@ -113,16 +125,21 @@ func (m *Mock) settleFS(id string) (fd *fsData, ok, changed bool) {
 		return nil, false, true
 	}
 
-	return fd, true, m.reapMountTargets(fd)
+	if !m.reapMountTargets(fd) {
+		return fd, true, false
+	}
+
+	// The reap stored a new copy; hand that one out.
+	fd, ok = m.fileSystems.Get(id)
+
+	return fd, ok, true
 }
 
 // reapFS removes a file system whose deletion window has elapsed, releasing its
 // creation token, and reports whether it did.
 func (m *Mock) reapFS(id string, fd *fsData) bool {
-	fd.mu.RLock()
 	gone := !fd.deleteAt.IsZero() && !m.now().Before(fd.deleteAt)
 	token := fd.fs.CreationToken
-	fd.mu.RUnlock()
 
 	if !gone {
 		return false
@@ -141,12 +158,51 @@ func (m *Mock) reapFS(id string, fd *fsData) bool {
 // drops create windows that have elapsed. It reports whether it changed
 // anything.
 func (m *Mock) reapMountTargets(fd *fsData) bool {
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
-
 	now := m.now()
-	changed := false
+	if !mountTargetsDue(fd, now) {
+		return false
+	}
 
+	var (
+		changed bool
+		removed []string
+	)
+
+	_ = m.editFS(fd.fs.FileSystemID, func(cur *fsData) error {
+		changed, removed = settleMountTargets(cur, now)
+
+		return nil
+	})
+
+	for _, id := range removed {
+		m.mtIndex.Delete(id)
+	}
+
+	return changed
+}
+
+// mountTargetsDue reports whether any mount-target window of fd has elapsed
+// at now.
+func mountTargetsDue(fd *fsData, now time.Time) bool {
+	for _, ready := range fd.mtReadyAt {
+		if !now.Before(ready) {
+			return true
+		}
+	}
+
+	for _, at := range fd.mtDeleteAt {
+		if !now.Before(at) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// settleMountTargets drops the elapsed create windows of fd, a copy being
+// edited, and removes the mount targets whose deletion window has elapsed. It
+// reports whether it changed anything and the removed mount-target ids.
+func settleMountTargets(fd *fsData, now time.Time) (changed bool, removed []string) {
 	for id, ready := range fd.mtReadyAt {
 		if !now.Before(ready) {
 			delete(fd.mtReadyAt, id)
@@ -154,8 +210,6 @@ func (m *Mock) reapMountTargets(fd *fsData) bool {
 			changed = true
 		}
 	}
-
-	removed := false
 
 	for id, at := range fd.mtDeleteAt {
 		if now.Before(at) {
@@ -165,27 +219,24 @@ func (m *Mock) reapMountTargets(fd *fsData) bool {
 		delete(fd.mtDeleteAt, id)
 		delete(fd.mtReadyAt, id)
 		delete(fd.mountTgts, id)
-		m.mtIndex.Delete(id)
 
-		removed = true
+		removed = append(removed, id)
 	}
 
-	if removed {
+	if len(removed) > 0 {
 		//nolint:gosec // mount-target count is tiny, never near int32 max
 		fd.fs.NumberOfMountTargets = int32(len(fd.mountTgts))
 	}
 
-	return changed || removed
+	return changed || len(removed) > 0, removed
 }
 
-// removeMountTargetLocked deletes a mount target immediately. Callers hold fd.mu
-// for writing.
-func (m *Mock) removeMountTargetLocked(fd *fsData, mountTargetID string) {
+// removeMountTargetLocked deletes a mount target from fd, a copy being
+// edited. The caller drops it from mtIndex after storing fd.
+func removeMountTargetLocked(fd *fsData, mountTargetID string) {
 	delete(fd.mountTgts, mountTargetID)
 	delete(fd.mtReadyAt, mountTargetID)
 	delete(fd.mtDeleteAt, mountTargetID)
 	//nolint:gosec // mount-target count is tiny, never near int32 max
 	fd.fs.NumberOfMountTargets = int32(len(fd.mountTgts))
-
-	m.mtIndex.Delete(mountTargetID)
 }

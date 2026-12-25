@@ -216,9 +216,8 @@ func TestInvokeUsesPreviousConfigurationWhileUpdateInProgress(t *testing.T) {
 
 	served := func(version string) funcData {
 		fd, _ := m.funcs.Get("my-func")
-		m.servePrior(&fd, version)
 
-		return fd
+		return m.servedRevision(&fd, version)
 	}
 
 	during := served(latestVersion)

@@ -22,15 +22,15 @@ func (d *objectLockDefault) retainUntil(now time.Time) time.Time {
 	return now.AddDate(d.years, 0, d.days)
 }
 
-// applyDefaultRetentionLocked gives obj the bucket's default retention when it
-// carries no explicit retention. Callers hold versionsMu.
-func (m *Mock) applyDefaultRetentionLocked(bkt *bucketMeta, obj *s3Object) {
-	if bkt.lockDefault == nil || obj.lock.retentionMode != "" {
+// applyDefaultRetentionLocked gives obj, a record not yet stored, the bucket's
+// default retention when it carries no explicit retention.
+func (m *Mock) applyDefaultRetentionLocked(vs *versionState, obj *s3Object) {
+	if vs.lockDefault == nil || obj.lock.retentionMode != "" {
 		return
 	}
 
-	obj.lock.retentionMode = bkt.lockDefault.mode
-	obj.lock.retainUntil = bkt.lockDefault.retainUntil(m.opts.Clock.Now())
+	obj.lock.retentionMode = vs.lockDefault.mode
+	obj.lock.retainUntil = vs.lockDefault.retainUntil(m.opts.Clock.Now())
 }
 
 // validLockMode reports whether mode is an S3 Object Lock retention mode.
@@ -59,17 +59,16 @@ func (m *Mock) PutObjectLockConfiguration(_ context.Context, bucket string, cfg 
 		def = &objectLockDefault{mode: cfg.DefaultMode, days: cfg.DefaultDays, years: cfg.DefaultYears}
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	return bkt.vers.Mutate(func(vs *versionState) error {
+		if vs.versionStatus != versioningEnabled {
+			return driver.ErrObjectLockNeedsVersioning
+		}
 
-	if bkt.versionStatus != versioningEnabled {
-		return driver.ErrObjectLockNeedsVersioning
-	}
+		vs.objectLockEnabled = true
+		vs.lockDefault = def
 
-	bkt.objectLockEnabled = true
-	bkt.lockDefault = def
-
-	return nil
+		return nil
+	})
 }
 
 // GetObjectLockConfiguration implements driver.ObjectLockBucket.
@@ -79,15 +78,13 @@ func (m *Mock) GetObjectLockConfiguration(_ context.Context, bucket string) (*dr
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	if !bkt.objectLockEnabled {
+	vs := bkt.vers.Load()
+	if !vs.objectLockEnabled {
 		return nil, driver.ErrNoObjectLockConfiguration
 	}
 
 	cfg := &driver.ObjectLockConfiguration{}
-	if d := bkt.lockDefault; d != nil {
+	if d := vs.lockDefault; d != nil {
 		cfg.DefaultMode, cfg.DefaultDays, cfg.DefaultYears = d.mode, d.days, d.years
 	}
 
@@ -110,11 +107,7 @@ func (m *Mock) PutObjectWithLock(
 		return cerrors.New(cerrors.InvalidArgument, "Unknown wormMode directive.")
 	}
 
-	bkt.versionsMu.Lock()
-	enabled := bkt.objectLockEnabled
-	bkt.versionsMu.Unlock()
-
-	if !enabled {
+	if !bkt.vers.Load().objectLockEnabled {
 		return objectLockMissingError()
 	}
 

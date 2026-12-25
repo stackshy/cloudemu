@@ -110,7 +110,7 @@ func (m *Mock) CreateVPCBlockPublicAccessExclusion(
 	}
 	m.vpcBPAExclusions.Set(id, e)
 
-	out := cloneBPAExclusion(e)
+	out := *e.Clone()
 
 	return &out, nil
 }
@@ -144,16 +144,19 @@ func (m *Mock) ModifyVPCBlockPublicAccessExclusion(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	e, ok := m.vpcBPAExclusions.Get(id)
-	if !ok {
+	var out driver.VPCBlockPublicAccessExclusion
+
+	if found, _ := m.vpcBPAExclusions.Mutate(id, func(p **driver.VPCBlockPublicAccessExclusion) error {
+		e := *p
+		e.InternetGatewayExclusionMode = internetGatewayExclusionMode
+		e.State = "update-complete"
+		e.LastUpdateTimestamp = m.opts.Clock.Now().UTC()
+		out = *e.Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "vpc block public access exclusion %q not found", id)
 	}
-
-	e.InternetGatewayExclusionMode = internetGatewayExclusionMode
-	e.State = "update-complete"
-	e.LastUpdateTimestamp = m.opts.Clock.Now().UTC()
-
-	out := cloneBPAExclusion(e)
 
 	return &out, nil
 }
@@ -171,9 +174,9 @@ func (m *Mock) DeleteVPCBlockPublicAccessExclusion(
 		return nil, errors.Newf(errors.NotFound, "vpc block public access exclusion %q not found", id)
 	}
 
-	e.State = "delete-complete"
-	e.LastUpdateTimestamp = m.opts.Clock.Now().UTC()
-	out := cloneBPAExclusion(e)
+	out := *e.Clone()
+	out.State = stateDeleteComplete
+	out.LastUpdateTimestamp = m.opts.Clock.Now().UTC()
 
 	m.vpcBPAExclusions.Delete(id)
 
@@ -190,9 +193,6 @@ func (m *Mock) DescribeVPCBlockPublicAccessExclusions(
 	return describeResources(m.vpcBPAExclusions, ids, cloneBPAExclusion), nil
 }
 
-func cloneBPAExclusion(e *driver.VPCBlockPublicAccessExclusion) driver.VPCBlockPublicAccessExclusion {
-	out := *e
-	out.Tags = copyTags(e.Tags)
-
-	return out
+func cloneBPAExclusion(x *driver.VPCBlockPublicAccessExclusion) driver.VPCBlockPublicAccessExclusion {
+	return *x.Clone()
 }

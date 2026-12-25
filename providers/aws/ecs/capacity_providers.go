@@ -366,7 +366,7 @@ func (m *Mock) resolveCapacityProvider(region, id string) (driver.CapacityProvid
 // describeCapacityProvider deep-copies a stored provider and overlays its live
 // ARN-keyed tags.
 func (m *Mock) describeCapacityProvider(cp *driver.CapacityProvider) driver.CapacityProvider {
-	out := cloneCapacityProvider(cp)
+	out := *cp.Clone()
 	out.Tags = m.liveTags(cp.ARN, cp.Tags)
 
 	return out
@@ -395,7 +395,7 @@ func (m *Mock) UpdateCapacityProvider(
 			return cp
 		}
 
-		updated = cloneCapacityProvider(cp)
+		updated = *cp.Clone()
 		if uerr = applyCapacityProviderUpdate(&updated, &in); uerr != nil {
 			return cp
 		}
@@ -492,12 +492,12 @@ func (m *Mock) DeleteCapacityProvider(_ context.Context, _, capacityProvider str
 		return nil, err
 	}
 
-	deleted := cloneCapacityProvider(cp)
+	deleted := *cp.Clone()
 	deleted.Status = statusInactive
 	deleted.UpdateStatus = cpDeleteComplete
 	deleted.Tags = m.liveTags(cp.ARN, cp.Tags)
 
-	stored := cloneCapacityProvider(&deleted)
+	stored := *deleted.Clone()
 	m.capacityProviders.Set(name, &stored)
 	m.tags.Delete(cp.ARN)
 

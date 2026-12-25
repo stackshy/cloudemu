@@ -72,7 +72,7 @@ func (m *Mock) CreateResolverEndpoint(
 
 	if prior, ok := m.idempotentID("endpoint", in.CreatorRequestID); ok {
 		if e, found := m.endpoints.Get(prior); found {
-			out := cloneEndpoint(e)
+			out := *e.Clone()
 
 			return &out, nil
 		}
@@ -127,7 +127,7 @@ func (m *Mock) CreateResolverEndpoint(
 		m.tags.Set(e.ARN, copyTags(in.Tags))
 	}
 
-	out := cloneEndpoint(e)
+	out := *e.Clone()
 
 	return &out, nil
 }
@@ -145,7 +145,7 @@ func (m *Mock) GetResolverEndpoint(_ context.Context, id string) (*driver.Resolv
 	// then transitions it to OPERATIONAL. Advance the status on read so the SDK's
 	// ResolverEndpointCreated waiter (which polls GetResolverEndpoint) completes.
 	if e.Status == statusCreating {
-		updated := cloneEndpoint(e)
+		updated := *e.Clone()
 		updated.Status = statusOperational
 		updated.StatusMessage = "This Resolver Endpoint is operational."
 		updated.ModifiedAt = m.now()
@@ -153,7 +153,7 @@ func (m *Mock) GetResolverEndpoint(_ context.Context, id string) (*driver.Resolv
 		e = &updated
 	}
 
-	out := cloneEndpoint(e)
+	out := *e.Clone()
 
 	return &out, nil
 }
@@ -169,7 +169,7 @@ func (m *Mock) UpdateResolverEndpoint(
 		return nil, notFound(id)
 	}
 
-	updated := cloneEndpoint(e)
+	updated := *e.Clone()
 	if in.Name != nil {
 		updated.Name = *in.Name
 	}
@@ -185,7 +185,7 @@ func (m *Mock) UpdateResolverEndpoint(
 	updated.ModifiedAt = m.now()
 	m.endpoints.Set(id, &updated)
 
-	out := cloneEndpoint(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }
@@ -209,7 +209,7 @@ func (m *Mock) DeleteResolverEndpoint(_ context.Context, id string) (*driver.Res
 	m.endpoints.Delete(id)
 	m.tags.Delete(e.ARN)
 
-	out := cloneEndpoint(e)
+	out := *e.Clone()
 	out.Status = statusDeleting
 	out.ModifiedAt = m.now()
 
@@ -245,13 +245,13 @@ func (m *Mock) AssociateResolverEndpointIPAddress(
 		ModifiedAt: now,
 	}
 
-	updated := cloneEndpoint(e)
+	updated := *e.Clone()
 	updated.IPAddresses = append(updated.IPAddresses, add)
 	updated.IPAddressCount = i32(len(updated.IPAddresses))
 	updated.ModifiedAt = now
 	m.endpoints.Set(id, &updated)
 
-	out := cloneEndpoint(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }
@@ -274,7 +274,7 @@ func (m *Mock) DisassociateResolverEndpointIPAddress(
 			"resolver endpoint %q must retain at least %d IP addresses", id, minEndpointIPs)
 	}
 
-	updated := cloneEndpoint(e)
+	updated := *e.Clone()
 
 	idx := -1
 
@@ -295,7 +295,7 @@ func (m *Mock) DisassociateResolverEndpointIPAddress(
 	updated.ModifiedAt = m.now()
 	m.endpoints.Set(id, &updated)
 
-	out := cloneEndpoint(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }

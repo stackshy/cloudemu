@@ -8,6 +8,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
+// tagList is the stored tag set of one resource, a named type so the tags
+// store hands each writer a clone.
+type tagList []driver.Tag
+
 // maxUserTags is the ECS per-resource tag limit. Tags whose key starts with
 // the reserved aws: prefix do not count against it.
 const maxUserTags = 50
@@ -45,7 +49,7 @@ func (m *Mock) TagResource(_ context.Context, resourceARN string, tags []driver.
 	overLimit := false
 
 	m.tags.SetIfAbsent(key, nil)
-	m.tags.Update(key, func(existing []driver.Tag) []driver.Tag {
+	m.tags.Update(key, func(existing tagList) tagList {
 		merged := mergeTags(existing, tags)
 		if userTagCount(merged) > maxUserTags {
 			overLimit = true
@@ -83,7 +87,7 @@ func (m *Mock) UntagResource(_ context.Context, resourceARN string, tagKeys []st
 		drop[k] = true
 	}
 
-	m.tags.Update(key, func(existing []driver.Tag) []driver.Tag {
+	m.tags.Update(key, func(existing tagList) tagList {
 		kept := make([]driver.Tag, 0, len(existing))
 
 		for _, t := range existing {

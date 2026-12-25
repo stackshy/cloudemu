@@ -187,16 +187,11 @@ func setProvisionedConcurrencyConfig(fd *funcData, cfg driver.ProvisionedConcurr
 // weighted RoutingConfig (AdditionalVersionWeights set). Provisioned
 // concurrency cannot attach to a target split across versions. A qualifier
 // that names a version (not an alias) or an unweighted alias returns false.
-// ad is a shared pointer held in the aliases store, so its alias field is read
-// under ad.mu, the same guard UpdateAlias/GetAlias/ListAliases use.
 func aliasHasWeightedRouting(fd *funcData, qualifier string) bool {
 	ad, ok := fd.aliases.Get(qualifier)
 	if !ok {
 		return false
 	}
-
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
 
 	return ad.alias.RoutingConfig != nil && len(ad.alias.RoutingConfig.AdditionalVersionWeights) > 0
 }

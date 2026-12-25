@@ -124,7 +124,6 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 	out := make(map[string]*instanceSnapshot, m.instances.Len())
 
 	for id, d := range m.instances.All() {
-		d.mu.Lock()
 		out[id] = &instanceSnapshot{
 			ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 			PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
@@ -134,7 +133,6 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			ReservationID: d.reservationID, KeyName: d.keyName, Monitoring: d.monitoring,
 			MetadataOptions: d.metadataOptions, IamInstanceProfile: d.iamInstanceProfile,
 		}
-		d.mu.Unlock()
 	}
 
 	return out

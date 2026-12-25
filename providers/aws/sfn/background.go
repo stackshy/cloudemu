@@ -50,24 +50,43 @@ func (unsupportedTask) Wait(context.Context, time.Duration, time.Duration) asl.T
 // a run leaves the execution record untouched.
 var errMockClosed = errors.New("sfn: mock closed")
 
-// runSet owns the background interpreter goroutines of one generation of the
-// mock: every run's context derives from ctx and wg tracks the goroutines.
+// errUnchanged ends a Mutate callback that has nothing to write.
+var errUnchanged = errors.New("sfn: unchanged")
+
+// runSet owns the mock's background interpreter goroutines.
 type runSet struct {
+	mu sync.Mutex
+	// group is what new runs join; cancelAll replaces it.
+	group *runGroup
+	// live holds the unfinished runs by generation, and lastGen is the last
+	// generation handed out.
+	live    map[uint64]*runHandle
+	lastGen uint64
+}
+
+// runGroup is the runs one Close or Restore stops together: every run's
+// context derives from ctx and wg tracks the goroutines.
+type runGroup struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	wg     sync.WaitGroup
 }
 
 func newRunSet() *runSet {
+	return &runSet{group: newRunGroup(), live: map[uint64]*runHandle{}}
+}
+
+func newRunGroup() *runGroup {
 	ctx, cancel := context.WithCancelCause(context.Background())
 
-	return &runSet{ctx: ctx, cancel: cancel}
+	return &runGroup{ctx: ctx, cancel: cancel}
 }
 
 // runHandle is one run (generation) of one execution: its own context, cancel
 // and done channel, so a stale run can never act on a newer one's record.
 type runHandle struct {
-	set    *runSet
+	group  *runGroup
+	gen    uint64
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	done   chan struct{}
@@ -93,28 +112,54 @@ func (h *runHandle) callerContext(ctx context.Context) context.Context {
 
 func (h *runHandle) finish() { h.once.Do(func() { close(h.done) }) }
 
-// newRun registers a run under the mock's current run set. The run context
-// carries the caller's recursion depth and region but not its cancellation.
+// newRun registers a run under the current group. The run context carries the
+// caller's recursion depth and region but not its cancellation.
 func (m *Mock) newRun(ctx context.Context) *runHandle {
-	m.runMu.Lock()
-	set := m.runs
-	set.wg.Add(1)
-	m.runMu.Unlock()
+	r := m.runs
 
-	base := regionctx.WithRegion(set.ctx, regionctx.RegionOr(ctx, m.opts.Region))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.group.wg.Add(1)
+
+	r.lastGen++
+
+	base := regionctx.WithRegion(r.group.ctx, regionctx.RegionOr(ctx, m.opts.Region))
 	base = recursionguard.WithDepth(base, recursionguard.Depth(ctx))
 	rc, cancel := context.WithCancelCause(base)
 
-	return &runHandle{set: set, ctx: rc, cancel: cancel, done: make(chan struct{})}
+	h := &runHandle{group: r.group, gen: r.lastGen, ctx: rc, cancel: cancel, done: make(chan struct{})}
+	r.live[h.gen] = h
+
+	return h
 }
 
-// cancelRuns cancels every background run and waits for the goroutines to exit.
-// Canceled runs leave their execution records untouched. The mock stays usable.
-func (m *Mock) cancelRuns() {
-	m.runMu.Lock()
-	old := m.runs
-	m.runs = newRunSet()
-	m.runMu.Unlock()
+// end marks run h finished and forgets it.
+func (r *runSet) end(h *runHandle) {
+	h.finish()
+
+	r.mu.Lock()
+	delete(r.live, h.gen)
+	r.mu.Unlock()
+
+	h.group.wg.Done()
+}
+
+// get returns the unfinished run gen, or nil.
+func (r *runSet) get(gen uint64) *runHandle {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.live[gen]
+}
+
+// cancelAll cancels every background run and waits for the goroutines to exit.
+// Canceled runs leave their execution records untouched. The set stays usable.
+func (r *runSet) cancelAll() {
+	r.mu.Lock()
+	old := r.group
+	r.group = newRunGroup()
+	r.mu.Unlock()
 
 	old.cancel(errMockClosed)
 	old.wg.Wait()
@@ -122,7 +167,7 @@ func (m *Mock) cancelRuns() {
 
 // Close stops every background execution and waits for their goroutines.
 func (m *Mock) Close() error {
-	m.cancelRuns()
+	m.runs.cancelAll()
 
 	return nil
 }
@@ -140,13 +185,12 @@ func (m *Mock) startBackground(
 			ARN: arn, Name: name, StateMachineArn: in.StateMachineArn, Status: driver.ExecStatusRunning,
 			Input: in.Input, StartDate: now, Definition: spec.definition,
 		},
-		running: true, run: h, closeEmitted: true,
+		running: true, gen: h.gen, closeEmitted: true,
 	}
 
 	if !m.executions.SetIfAbsent(arn, ed) {
 		h.cancel(nil)
-		h.finish()
-		h.set.wg.Done()
+		m.runs.end(h)
 
 		return m.idempotentReuse(arn, name, driver.TypeStandard, in.Input, true, now)
 	}
@@ -155,7 +199,14 @@ func (m *Mock) startBackground(
 
 	awaitParked(ctx, m.launch(ctx, ed, h, spec, ""))
 
-	return snapshotExec(ed), nil
+	// The run has recorded its first event by now.
+	if cur, ok := m.executions.Get(arn); ok {
+		ed = cur
+	}
+
+	out := ed.exec
+
+	return &out, nil
 }
 
 // awaitParked waits for ch with the caller's write scope parked: the run that
@@ -168,17 +219,8 @@ func awaitParked(ctx context.Context, ch <-chan struct{}) {
 	<-ch
 }
 
-func snapshotExec(ed *execData) *driver.Execution {
-	ed.mu.RLock()
-	defer ed.mu.RUnlock()
-
-	out := ed.exec
-
-	return &out
-}
-
-// launch starts the interpreter goroutine for run h of ed (already marked
-// running with h installed) and returns a channel closed once its first history
+// launch starts the interpreter goroutine for run h of ed (stored already,
+// marked running and owned by h) and returns a channel closed once its first history
 // event is recorded and its RUNNING status event published. prefix is the
 // close-metric prefix ("" or redrivenPrefix).
 func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *runSpec, prefix string) <-chan struct{} {
@@ -189,14 +231,13 @@ func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *run
 	announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &in, func() { close(first) })
 
 	go func() {
-		defer h.set.wg.Done()
-		defer h.finish()
+		defer m.runs.end(h)
 		defer announce()
 
 		res := interpret(h.ctx, spec.definition, &in)
 
 		announce()
-		m.finishBackground(context.WithoutCancel(ctx), ed, h, res, prefix)
+		m.finishBackground(context.WithoutCancel(ctx), ed.exec.ARN, h, res, prefix)
 	}()
 
 	return first
@@ -209,20 +250,24 @@ func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *run
 func (m *Mock) streamHistory(
 	ctx context.Context, ed *execData, h *runHandle, in *asl.RunInput, started func(),
 ) (announce func()) {
-	running := snapshotExec(ed)
+	running := ed.exec
 
 	announce = sync.OnceFunc(func() {
 		defer started()
 
-		m.emitExecutionStatus(ctx, running, driver.ExecStatusRunning)
+		m.emitExecutionStatus(ctx, &running, driver.ExecStatusRunning)
 	})
 
 	in.OnEvent = func(ev driver.HistoryEvent) {
-		ed.mu.Lock()
-		if ed.run == h && ed.exec.Status == driver.ExecStatusRunning {
-			ed.exec.History = append(ed.exec.History, ev)
-		}
-		ed.mu.Unlock()
+		_, _ = m.executions.Mutate(running.ARN, func(p **execData) error {
+			if (*p).gen != h.gen || (*p).exec.Status != driver.ExecStatusRunning {
+				return errUnchanged
+			}
+
+			(*p).exec.History = append((*p).exec.History, ev)
+
+			return nil
+		})
 
 		announce()
 	}
@@ -231,7 +276,7 @@ func (m *Mock) streamHistory(
 }
 
 // recordResumePoint keeps where run res ended for the next redrive. A stopped run
-// that recorded none keeps the one it started from. The caller holds ed.mu.
+// that recorded none keeps the one it started from. ed is a private copy.
 func (ed *execData) recordResumePoint(res *asl.RunResult) {
 	if ed.exec.Status != driver.ExecStatusRunning && res.FailedState == "" {
 		return
@@ -244,28 +289,36 @@ func (ed *execData) recordResumePoint(res *asl.RunResult) {
 // meanwhile (then only the resume point is kept), publishes the close side
 // effects, and does nothing at all when h is stale (a redrive replaced it) or
 // the mock is shutting down.
-func (m *Mock) finishBackground(ctx context.Context, ed *execData, h *runHandle, res *asl.RunResult, prefix string) {
-	ed.mu.Lock()
+func (m *Mock) finishBackground(ctx context.Context, arn string, h *runHandle, res *asl.RunResult, prefix string) {
+	var (
+		stopped bool
+		closed  driver.Execution
+	)
 
-	if ed.run != h || errors.Is(context.Cause(h.ctx), errMockClosed) {
-		ed.mu.Unlock()
+	found, err := m.executions.Mutate(arn, func(p **execData) error {
+		ed := *p
+		if ed.gen != h.gen || errors.Is(context.Cause(h.ctx), errMockClosed) {
+			return errUnchanged
+		}
+
+		stopped = ed.exec.Status != driver.ExecStatusRunning
+		ed.recordResumePoint(res)
+
+		if !stopped {
+			ed.exec.Status, ed.exec.Output, ed.exec.Error, ed.exec.Cause = res.Status, res.Output, res.Error, res.Cause
+			ed.exec.StopDate = m.now()
+			ed.exec.History = res.History
+		}
+
+		ed.running = false
+		ed.settle = settle.Window{}
+		closed = ed.exec
+
+		return nil
+	})
+	if !found || err != nil {
 		return
 	}
-
-	stopped := ed.exec.Status != driver.ExecStatusRunning
-	ed.recordResumePoint(res)
-
-	if !stopped {
-		ed.exec.Status, ed.exec.Output, ed.exec.Error, ed.exec.Cause = res.Status, res.Output, res.Error, res.Cause
-		ed.exec.StopDate = m.now()
-		ed.exec.History = res.History
-	}
-
-	ed.running = false
-	ed.settle = settle.Window{}
-	closed := ed.exec
-
-	ed.mu.Unlock()
 
 	h.cancel(nil)
 

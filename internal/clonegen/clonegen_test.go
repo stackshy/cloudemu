@@ -307,6 +307,15 @@ func TestCloneIsDeep(t *testing.T) {
 	universe := reachable(reflect.TypeFor[aws.Provider](), reflect.TypeFor[azure.Provider](),
 		reflect.TypeFor[gcp.Provider](), reflect.TypeFor[oci.Provider]())
 
+	// A listed type nested in another keeps its own shared fields, since the
+	// outer Clone calls the nested one.
+	shareByType := map[reflect.Type]map[string]bool{}
+	for _, e := range entries {
+		if rt, ok := universe[e.key()]; ok {
+			shareByType[rt] = share[e.key()]
+		}
+	}
+
 	for _, e := range entries {
 		t.Run(e.key(), func(t *testing.T) {
 			rt, ok := universe[e.key()]
@@ -325,7 +334,7 @@ func TestCloneIsDeep(t *testing.T) {
 					t.Fatalf("seed %d: clone differs from the original", seed)
 				}
 
-				if path := sharedRef(orig.Elem(), clone.Elem(), "x", share[e.key()]); path != "" {
+				if path := sharedRef(orig.Elem(), clone.Elem(), "x", shareByType); path != "" {
 					t.Fatalf("seed %d: clone shares %s with the original", seed, path)
 				}
 			}
@@ -516,8 +525,9 @@ func fillRef(r *rand.Rand, v reflect.Value, depth int) {
 }
 
 // sharedRef returns the path of the first map, slice or pointer a and b
-// share, or "". skip names top-level fields that may be shared.
-func sharedRef(a, b reflect.Value, path string, skip map[string]bool) string {
+// share, or "". share names, per listed struct type, the fields that may be
+// shared.
+func sharedRef(a, b reflect.Value, path string, share map[reflect.Type]map[string]bool) string {
 	if a.Type() == timeType {
 		return ""
 	}
@@ -532,7 +542,7 @@ func sharedRef(a, b reflect.Value, path string, skip map[string]bool) string {
 			return path
 		}
 
-		return sharedRef(a.Elem(), b.Elem(), "(*"+path+")", nil)
+		return sharedRef(a.Elem(), b.Elem(), "(*"+path+")", share)
 	case reflect.Map:
 		if a.IsNil() {
 			return ""
@@ -543,7 +553,7 @@ func sharedRef(a, b reflect.Value, path string, skip map[string]bool) string {
 		}
 
 		for _, k := range a.MapKeys() {
-			if p := sharedRef(a.MapIndex(k), b.MapIndex(k), fmt.Sprintf("%s[%v]", path, k), nil); p != "" {
+			if p := sharedRef(a.MapIndex(k), b.MapIndex(k), fmt.Sprintf("%s[%v]", path, k), share); p != "" {
 				return p
 			}
 		}
@@ -552,32 +562,32 @@ func sharedRef(a, b reflect.Value, path string, skip map[string]bool) string {
 			return path
 		}
 
-		return sharedElems(a, b, path)
+		return sharedElems(a, b, path, share)
 	case reflect.Array:
-		return sharedElems(a, b, path)
+		return sharedElems(a, b, path, share)
 	case reflect.Struct:
 		for i := range a.NumField() {
 			name := a.Type().Field(i).Name
-			if skip[name] {
+			if share[a.Type()][name] {
 				continue
 			}
 
-			if p := sharedRef(a.Field(i), b.Field(i), path+"."+name, nil); p != "" {
+			if p := sharedRef(a.Field(i), b.Field(i), path+"."+name, share); p != "" {
 				return p
 			}
 		}
 	case reflect.Interface:
 		if !a.IsNil() && !b.IsNil() {
-			return sharedRef(a.Elem(), b.Elem(), path, nil)
+			return sharedRef(a.Elem(), b.Elem(), path, share)
 		}
 	}
 
 	return ""
 }
 
-func sharedElems(a, b reflect.Value, path string) string {
+func sharedElems(a, b reflect.Value, path string, share map[reflect.Type]map[string]bool) string {
 	for i := range a.Len() {
-		if p := sharedRef(a.Index(i), b.Index(i), fmt.Sprintf("%s[%d]", path, i), nil); p != "" {
+		if p := sharedRef(a.Index(i), b.Index(i), fmt.Sprintf("%s[%d]", path, i), share); p != "" {
 			return p
 		}
 	}

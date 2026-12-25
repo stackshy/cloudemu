@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -48,16 +49,16 @@ type queueGauges struct {
 	hasOldest bool
 }
 
-// sampleGauges reads the queue's state gauges as of now. Caller holds qd.mu.
-func sampleGauges(qd *queueData, now time.Time) queueGauges {
+// sampleGauges reads the gauges of a queue holding messages as of now.
+func sampleGauges(fifo bool, messages []*sqsMessage, now time.Time) queueGauges {
 	var (
 		g      queueGauges
 		oldest time.Time
 		groups map[string]struct{}
 	)
 
-	for _, msg := range qd.messages {
-		if g.countState(msg, now) && qd.info.FIFO && msg.GroupID != "" {
+	for _, msg := range messages {
+		if g.countState(msg, now) && fifo && msg.GroupID != "" {
 			if groups == nil {
 				groups = make(map[string]struct{})
 			}
@@ -65,7 +66,7 @@ func sampleGauges(qd *queueData, now time.Time) queueGauges {
 			groups[msg.GroupID] = struct{}{}
 		}
 
-		if countsForAge(qd.info.FIFO, msg) && (!g.hasOldest || msg.SentAt.Before(oldest)) {
+		if countsForAge(fifo, msg) && (!g.hasOldest || msg.SentAt.Before(oldest)) {
 			oldest = msg.SentAt
 			g.hasOldest = true
 		}
@@ -134,23 +135,26 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 }
 
 // dueGauges samples qd when it is active and its gauges are due at now, and
-// records the sample time. It returns nil otherwise. Callers must not hold
-// qd.mu.
+// records the sample time. It returns nil otherwise.
 func dueGauges(qd *queueData, now time.Time) []mondriver.MetricDatum {
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	var data []mondriver.MetricDatum
 
-	if !qd.lastSampleAt.IsZero() && now.Sub(qd.lastSampleAt) < gaugeInterval {
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		if !r.lastSampleAt.IsZero() && now.Sub(r.lastSampleAt) < gaugeInterval {
+			return nil
+		}
+
+		if len(r.messages) == 0 && now.Sub(r.lastAccessed) >= activeWindow {
+			return nil
+		}
+
+		r.lastSampleAt = now
+		data = gaugeData(qd.info.Name, qd.info.FIFO, sampleGauges(qd.info.FIFO, r.messages, now), now)
+
 		return nil
-	}
+	})
 
-	if len(qd.messages) == 0 && now.Sub(qd.lastAccessedAt()) >= activeWindow {
-		return nil
-	}
-
-	qd.lastSampleAt = now
-
-	return gaugeData(qd.info.Name, qd.info.FIFO, sampleGauges(qd, now), now)
+	return data
 }
 
 // gaugeData builds the datums of one gauge sample.
@@ -183,18 +187,11 @@ func gaugeData(queue string, fifo bool, g queueGauges, now time.Time) []mondrive
 
 // touch records an action on the queue at now.
 func (qd *queueData) touch(now time.Time) {
-	qd.lastAccessed.Store(now.UnixNano())
-}
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		r.lastAccessed = now.UTC()
 
-// lastAccessedAt is the time of the last action on the queue, or the zero
-// time when none was recorded.
-func (qd *queueData) lastAccessedAt() time.Time {
-	n := qd.lastAccessed.Load()
-	if n == 0 {
-		return time.Time{}
-	}
-
-	return time.Unix(0, n).UTC()
+		return nil
+	})
 }
 
 // accessQueue looks up the queue at url for an API action and records the
@@ -206,4 +203,21 @@ func (m *Mock) accessQueue(ctx context.Context, url string) (*queueData, bool) {
 	}
 
 	return qd, ok
+}
+
+// editQueue records an access to the queue at url and applies edit to a copy
+// of it.
+func (m *Mock) editQueue(ctx context.Context, url string, edit func(*queueData) error) error {
+	if _, ok := m.accessQueue(ctx, url); !ok {
+		return errors.Newf(errors.NotFound, "queue %q not found", url)
+	}
+
+	found, err := m.queues.Mutate(m.storedURL(ctx, url), func(p **queueData) error {
+		return edit(*p)
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "queue %q not found", url)
+	}
+
+	return err
 }

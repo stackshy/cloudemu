@@ -29,6 +29,14 @@ const (
 	directionInbound = "INBOUND"
 )
 
+// domainSet is the stored domain names of one firewall domain list, and
+// tagList the stored tags of one resource: named so their stores hand each
+// writer a clone.
+type (
+	domainSet []string
+	tagList   []driver.Tag
+)
+
 // Mock is an in-memory mock of AWS Route 53 Resolver.
 type Mock struct {
 	endpoints    *memstore.Store[*driver.ResolverEndpoint]             // keyed by endpoint ID
@@ -41,14 +49,14 @@ type Mock struct {
 	rslvrConfigs *memstore.Store[*driver.ResolverConfig]               // keyed by VPC/resource ID
 	dnssecCfgs   *memstore.Store[*driver.ResolverDnssecConfig]         // keyed by VPC/resource ID
 	fwDomLists   *memstore.Store[*driver.FirewallDomainList]           // keyed by domain-list ID
-	fwDomains    *memstore.Store[[]string]                             // keyed by domain-list ID
+	fwDomains    *memstore.Store[domainSet]                            // keyed by domain-list ID
 	fwRuleGroups *memstore.Store[*driver.FirewallRuleGroup]            // keyed by rule-group ID
 	fwRules      *memstore.Store[*driver.FirewallRule]                 // keyed by group|domainList|qtype
 	fwAssocs     *memstore.Store[*driver.FirewallRuleGroupAssociation] // keyed by association ID
 	fwConfigs    *memstore.Store[*driver.FirewallConfig]               // keyed by VPC/resource ID
 	fwPolicies   *memstore.Store[string]                               // keyed by rule-group ARN
 	outposts     *memstore.Store[*driver.OutpostResolver]              // keyed by outpost-resolver ID
-	tags         *memstore.Store[[]driver.Tag]                         // keyed by resource ARN
+	tags         *memstore.Store[tagList]                              // keyed by resource ARN
 	idem         *memstore.Store[string]                               // "kind|creatorRequestID" -> resource ID
 	opts         *config.Options
 	objects      objstore.Reader // S3 reader for ImportFirewallDomains; nil until SetObjectStore
@@ -69,14 +77,14 @@ func New(opts *config.Options) *Mock {
 		rslvrConfigs: memstore.New[*driver.ResolverConfig](),
 		dnssecCfgs:   memstore.New[*driver.ResolverDnssecConfig](),
 		fwDomLists:   memstore.New[*driver.FirewallDomainList](),
-		fwDomains:    memstore.New[[]string](),
+		fwDomains:    memstore.New[domainSet](),
 		fwRuleGroups: memstore.New[*driver.FirewallRuleGroup](),
 		fwRules:      memstore.New[*driver.FirewallRule](),
 		fwAssocs:     memstore.New[*driver.FirewallRuleGroupAssociation](),
 		fwConfigs:    memstore.New[*driver.FirewallConfig](),
 		fwPolicies:   memstore.New[string](),
 		outposts:     memstore.New[*driver.OutpostResolver](),
-		tags:         memstore.New[[]driver.Tag](),
+		tags:         memstore.New[tagList](),
 		idem:         memstore.New[string](),
 		fwDomSettle:  settle.NewSet(),
 		opts:         opts,
@@ -136,33 +144,9 @@ func (m *Mock) arn(resource string) string {
 	return idgen.AWSARN("route53resolver", m.opts.Region, m.opts.AccountID, resource)
 }
 
-// cloneEndpoint deep-copies an endpoint so stored records never share a slice
-// backing array with a returned value (copy-on-write read discipline).
-func cloneEndpoint(e *driver.ResolverEndpoint) driver.ResolverEndpoint {
-	out := *e
-	out.SecurityGroupIDs = append([]string(nil), e.SecurityGroupIDs...)
-	out.Protocols = append([]string(nil), e.Protocols...)
-	out.IPAddresses = append([]driver.IPAddress(nil), e.IPAddresses...)
-
-	return out
-}
-
 // copyTags returns a defensive copy of a tag slice.
 func copyTags(t []driver.Tag) []driver.Tag {
 	return append([]driver.Tag(nil), t...)
-}
-
-// cloneRule deep-copies a resolver rule (its TargetIPs slice is copied).
-func cloneRule(r *driver.ResolverRule) driver.ResolverRule {
-	out := *r
-	out.TargetIPs = append([]driver.TargetAddress(nil), r.TargetIPs...)
-
-	return out
-}
-
-// cloneAssoc copies a rule association (no reference-type fields).
-func cloneAssoc(a *driver.ResolverRuleAssociation) driver.ResolverRuleAssociation {
-	return *a
 }
 
 // sortedValues returns the store's values sorted by key, each deep-copied via
@@ -191,3 +175,9 @@ func (m *Mock) SetObjectStore(s objstore.Reader) {
 
 	m.objects = s
 }
+
+func cloneAssoc(x *driver.ResolverRuleAssociation) driver.ResolverRuleAssociation { return *x.Clone() }
+
+func cloneEndpoint(x *driver.ResolverEndpoint) driver.ResolverEndpoint { return *x.Clone() }
+
+func cloneRule(x *driver.ResolverRule) driver.ResolverRule { return *x.Clone() }

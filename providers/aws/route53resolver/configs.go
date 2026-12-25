@@ -20,10 +20,6 @@ const (
 	flagLocal  = "USE_LOCAL_RESOURCE_SETTING"
 )
 
-func cloneResolverConfig(c *driver.ResolverConfig) driver.ResolverConfig { return *c }
-
-func cloneDnssecConfig(c *driver.ResolverDnssecConfig) driver.ResolverDnssecConfig { return *c }
-
 // autodefinedReverseFor maps a request flag to a stored autodefined-reverse
 // status. Autodefined reverse-DNS rules are enabled by default in AWS.
 func autodefinedReverseFor(flag string) string {
@@ -91,7 +87,7 @@ func (m *Mock) GetResolverConfig(_ context.Context, resourceID string) (*driver.
 	defer m.mu.Unlock()
 
 	if c, ok := m.rslvrConfigs.Get(resourceID); ok {
-		out := cloneResolverConfig(c)
+		out := *c.Clone()
 
 		return &out, nil
 	}
@@ -111,10 +107,16 @@ func (m *Mock) UpdateResolverConfig(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	c := m.resolverConfigFor(resourceID)
-	c.AutodefinedReverse = autodefinedReverseFor(autodefinedReverseFlag)
+	m.resolverConfigFor(resourceID)
 
-	out := cloneResolverConfig(c)
+	var out driver.ResolverConfig
+
+	_, _ = m.rslvrConfigs.Mutate(resourceID, func(p **driver.ResolverConfig) error {
+		(*p).AutodefinedReverse = autodefinedReverseFor(autodefinedReverseFlag)
+		out = *(*p).Clone()
+
+		return nil
+	})
 
 	return &out, nil
 }
@@ -133,7 +135,7 @@ func (m *Mock) GetResolverDnssecConfig(
 	defer m.mu.Unlock()
 
 	if c, ok := m.dnssecCfgs.Get(resourceID); ok {
-		out := cloneDnssecConfig(c)
+		out := *c.Clone()
 
 		return &out, nil
 	}
@@ -152,10 +154,16 @@ func (m *Mock) UpdateResolverDnssecConfig(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	c := m.dnssecConfigFor(resourceID)
-	c.ValidationStatus = dnssecStatusFor(validation)
+	m.dnssecConfigFor(resourceID)
 
-	out := cloneDnssecConfig(c)
+	var out driver.ResolverDnssecConfig
+
+	_, _ = m.dnssecCfgs.Mutate(resourceID, func(p **driver.ResolverDnssecConfig) error {
+		(*p).ValidationStatus = dnssecStatusFor(validation)
+		out = *(*p).Clone()
+
+		return nil
+	})
 
 	return &out, nil
 }
@@ -168,3 +176,7 @@ func (m *Mock) ListResolverDnssecConfigs(
 
 	return paginate(sortedValues(m.dnssecCfgs.All(), cloneDnssecConfig), o, boundsDefault)
 }
+
+func cloneDnssecConfig(x *driver.ResolverDnssecConfig) driver.ResolverDnssecConfig { return *x.Clone() }
+
+func cloneResolverConfig(x *driver.ResolverConfig) driver.ResolverConfig { return *x.Clone() }

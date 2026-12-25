@@ -57,9 +57,6 @@ func (m *Mock) GetEmailTemplate(_ context.Context, name string) (*driver.Templat
 		return nil, err
 	}
 
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	out := copyTemplate(&d.tpl)
 
 	return &out, nil
@@ -71,17 +68,15 @@ func (m *Mock) UpdateEmailTemplate(_ context.Context, in driver.TemplateInput) e
 		return err
 	}
 
-	d, err := m.getTemplate(in.Name)
-	if err != nil {
+	if _, err := m.getTemplate(in.Name); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editTemplate(in.Name, func(tpl *driver.Template) error {
+		tpl.Content = in.Content
 
-	d.tpl.Content = in.Content
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteEmailTemplate removes a template.
@@ -99,9 +94,7 @@ func (m *Mock) ListEmailTemplates(_ context.Context) ([]driver.Template, error) 
 	out := make([]driver.Template, 0, len(all))
 
 	for _, d := range all {
-		d.mu.RLock()
 		out = append(out, copyTemplate(&d.tpl))
-		d.mu.RUnlock()
 	}
 
 	return out, nil
@@ -116,9 +109,7 @@ func (m *Mock) TestRenderEmailTemplate(_ context.Context, name, templateData str
 		return "", err
 	}
 
-	d.mu.RLock()
 	content := d.tpl.Content
-	d.mu.RUnlock()
 
 	vars, err := parseTemplateData(templateData)
 	if err != nil {
@@ -142,6 +133,19 @@ func (m *Mock) getTemplate(name string) (*templateData, error) {
 	}
 
 	return d, nil
+}
+
+// editTemplate applies fn to a copy of the template name and stores it when
+// fn succeeds.
+func (m *Mock) editTemplate(name string, fn func(*driver.Template) error) error {
+	found, err := m.templates.Mutate(name, func(p **templateData) error {
+		return fn(&(*p).tpl)
+	})
+	if !found {
+		return errTemplateNotFound(name)
+	}
+
+	return err
 }
 
 // parseTemplateData decodes the JSON template-data object into a string map.

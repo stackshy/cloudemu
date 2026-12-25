@@ -168,8 +168,12 @@ func (m *Mock) syncEndpointRoutes(ep *driver.VPCEndpoint) {
 		}
 	}
 
-	for _, rt := range m.routeTables.All() {
-		rt.Routes = endpointRoutes(rt.Routes, ep.ID, plID, want[rt.ID])
+	for id := range m.routeTables.All() {
+		_, _ = m.routeTables.Mutate(id, func(p **routeTableData) error {
+			(*p).Routes = endpointRoutes((*p).Routes, ep.ID, plID, want[id])
+
+			return nil
+		})
 	}
 }
 

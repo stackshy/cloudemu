@@ -168,13 +168,23 @@ func (m *Mock) ReleaseInstanceNetworkInterfaces(_ context.Context, instanceID st
 			continue
 		}
 
-		eni.AttachmentID = ""
-		eni.InstanceID = ""
-		eni.DeviceIndex = 0
-		eni.Status = ENIStatusAvailable
+		m.detachENI(id)
 	}
 
 	return nil
+}
+
+// detachENI clears the attachment of the network interface stored at id.
+func (m *Mock) detachENI(id string) {
+	_, _ = m.enis.Mutate(id, func(p **eniData) error {
+		e := *p
+		e.AttachmentID = ""
+		e.InstanceID = ""
+		e.DeviceIndex = 0
+		e.Status = ENIStatusAvailable
+
+		return nil
+	})
 }
 
 // SetPrimaryNetworkInterfaceSourceDestCheck mirrors a
@@ -187,9 +197,13 @@ func (m *Mock) SetPrimaryNetworkInterfaceSourceDestCheck(_ context.Context, inst
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, eni := range m.enis.All() {
+	for id, eni := range m.enis.All() {
 		if eni.InstanceID == instanceID && eni.DeviceIndex == primaryDeviceIndex {
-			eni.SourceDestCheck = value
+			_, _ = m.enis.Mutate(id, func(p **eniData) error {
+				(*p).SourceDestCheck = value
+
+				return nil
+			})
 
 			return nil
 		}
@@ -239,10 +253,16 @@ func (m *Mock) AttachNetworkInterface(
 	}
 
 	attachmentID := idgen.GenerateID("eni-attach-")
-	eni.AttachmentID = attachmentID
-	eni.InstanceID = instanceID
-	eni.DeviceIndex = deviceIndex
-	eni.Status = ENIStatusInUse
+
+	_, _ = m.enis.Mutate(networkInterfaceID, func(p **eniData) error {
+		e := *p
+		e.AttachmentID = attachmentID
+		e.InstanceID = instanceID
+		e.DeviceIndex = deviceIndex
+		e.Status = ENIStatusInUse
+
+		return nil
+	})
 
 	return attachmentID, nil
 }
@@ -255,15 +275,12 @@ func (m *Mock) DetachNetworkInterface(_ context.Context, attachmentID string, _ 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, eni := range m.enis.All() {
+	for id, eni := range m.enis.All() {
 		if eni.AttachmentID != attachmentID {
 			continue
 		}
 
-		eni.AttachmentID = ""
-		eni.InstanceID = ""
-		eni.DeviceIndex = 0
-		eni.Status = ENIStatusAvailable
+		m.detachENI(id)
 
 		return nil
 	}
@@ -306,21 +323,24 @@ func (m *Mock) ModifyNetworkInterfaceAttribute(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	eni, ok := m.enis.Get(id)
-	if !ok {
+	found, _ := m.enis.Mutate(id, func(p **eniData) error {
+		eni := *p
+		if update.SourceDestCheck != nil {
+			eni.SourceDestCheck = *update.SourceDestCheck
+		}
+
+		if update.Description != nil {
+			eni.Description = *update.Description
+		}
+
+		if update.Groups != nil {
+			eni.SecurityGroups = append([]string(nil), update.Groups...)
+		}
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "network interface %q not found", id)
-	}
-
-	if update.SourceDestCheck != nil {
-		eni.SourceDestCheck = *update.SourceDestCheck
-	}
-
-	if update.Description != nil {
-		eni.Description = *update.Description
-	}
-
-	if update.Groups != nil {
-		eni.SecurityGroups = append([]string(nil), update.Groups...)
 	}
 
 	return nil

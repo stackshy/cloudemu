@@ -109,7 +109,7 @@ func (m *Mock) CreateService(ctx context.Context, in driver.CreateServiceInput) 
 	// The name is claimed with a copy: convergence below keeps mutating svc, and
 	// the stored claim is read concurrently (metrics, other requests) until the
 	// finished record replaces it.
-	claim := cloneService(svc)
+	claim := *svc.Clone()
 	if err := m.reserveServiceName(serviceKey(cluster, in.ServiceName), &claim); err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (m *Mock) CreateService(ctx context.Context, in driver.CreateServiceInput) 
 	m.emitServiceSteadyState(ctx, svc)
 	m.publishClusterMetrics(cluster)
 
-	out := cloneService(svc)
+	out := *svc.Clone()
 
 	return &out, nil
 }
@@ -603,7 +603,7 @@ func (m *Mock) reconcileServiceLocked(ctx context.Context, task *driver.Task, na
 	}
 
 	m.services.Update(key, func(s *driver.Service) *driver.Service {
-		updated := cloneService(s)
+		updated := *s.Clone()
 		updated.RunningCount, updated.PendingCount = m.liveServiceTaskCounts(cluster, task.Group)
 
 		for i := range updated.Deployments {
@@ -711,7 +711,7 @@ func (m *Mock) UpdateService(ctx context.Context, in driver.UpdateServiceInput) 
 func (m *Mock) updateManagedService(
 	ctx context.Context, cluster string, svc *driver.Service, in *driver.UpdateServiceInput,
 ) (*driver.Service, error) {
-	updated := cloneService(svc)
+	updated := *svc.Clone()
 	applyServiceScalars(&updated, in)
 	applyServiceRefs(&updated, in)
 
@@ -740,7 +740,7 @@ func (m *Mock) updateManagedService(
 	m.emitServiceUpdateEvents(ctx, &updated, deployed, redeployed)
 	m.publishClusterMetrics(cluster)
 
-	out := cloneService(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }
@@ -851,7 +851,7 @@ func (m *Mock) updateExternalService(ctx context.Context, svc *driver.Service, i
 				"The specified service is not active. You can't update a service that is inactive.")
 		}
 
-		updated := cloneService(current)
+		updated := *current.Clone()
 		applyServiceScalars(&updated, in)
 		applyServiceRefs(&updated, in)
 
@@ -867,7 +867,7 @@ func (m *Mock) updateExternalService(ctx context.Context, svc *driver.Service, i
 			m.rescaleTaskSets(ctx, &updated, &events)
 		}
 
-		out := cloneService(&updated)
+		out := *updated.Clone()
 		applyTaskSetCounts(&out, m.taskSetViews(&updated))
 
 		return &out, nil
@@ -1029,7 +1029,7 @@ func (m *Mock) ListServices(_ context.Context, cluster string) ([]driver.Service
 		// deleted service is marked INACTIVE but kept for DescribeServices, so
 		// filter the tombstones out here.
 		if clusterNameFromARN(s.ClusterARN) == want && s.Status != statusInactive {
-			out = append(out, cloneService(s))
+			out = append(out, *s.Clone())
 		}
 	}
 
@@ -1048,7 +1048,7 @@ func (m *Mock) DescribeServices(ctx context.Context, cluster string, ids []strin
 
 	for _, id := range ids {
 		if s, ok := m.resolveService(want, id); ok {
-			out := cloneService(s)
+			out := *s.Clone()
 			out.Tags = m.liveTags(s.ARN, s.Tags)
 			out.TaskSets = m.describedTaskSets(want, s)
 			applyTaskSetCounts(&out, out.TaskSets)
@@ -1122,7 +1122,7 @@ func (m *Mock) DeleteService(ctx context.Context, cluster, service string, force
 	// deleted (and is removed here) or it is refused as ServiceNotActive.
 	unlock := m.taskSetLock.lock(serviceKey(want, svc.Name))
 
-	updated := cloneService(svc)
+	updated := *svc.Clone()
 	m.drainService(ctx, &updated, &events, false)
 	m.deleteTaskSetsOf(ctx, &updated, &events)
 	m.markServiceDeleted(&updated)
@@ -1133,7 +1133,7 @@ func (m *Mock) DeleteService(ctx context.Context, cluster, service string, force
 	m.publish(ctx, &events)
 	m.publishClusterMetrics(want)
 
-	out := cloneService(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }

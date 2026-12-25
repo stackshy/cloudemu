@@ -9,17 +9,24 @@ import (
 
 // withConfigSet locks the named config set and runs fn against it.
 func (m *Mock) withConfigSet(name string, fn func(cs *driver.ConfigurationSet)) error {
-	d, ok := m.configSets.Get(name)
-	if !ok {
+	return m.editConfigSet(name, func(cs *driver.ConfigurationSet) error {
+		fn(cs)
+
+		return nil
+	})
+}
+
+// editConfigSet applies fn to a copy of the configuration set name and stores
+// it when fn succeeds.
+func (m *Mock) editConfigSet(name string, fn func(*driver.ConfigurationSet) error) error {
+	found, err := m.configSets.Mutate(name, func(p **configSetData) error {
+		return fn(&(*p).cs)
+	})
+	if !found {
 		return errConfigSetNotFound(name)
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	fn(&d.cs)
-
-	return nil
+	return err
 }
 
 // CreateConfigurationSetEventDestination adds an event destination.
@@ -93,9 +100,6 @@ func (m *Mock) GetConfigurationSetEventDestinations(_ context.Context, configSet
 	if !ok {
 		return nil, errConfigSetNotFound(configSet)
 	}
-
-	d.mu.RLock()
-	defer d.mu.RUnlock()
 
 	return append([]driver.EventDestination(nil), d.cs.EventDestinations...), nil
 }

@@ -65,54 +65,55 @@ func (m *Mock) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver
 		return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, "")
 	}
 
-	ad, ok := fd.aliases.Get(cfg.Name)
-	if !ok {
+	var result driver.Alias
+
+	// The edit goes to a clone that replaces the stored alias only when every
+	// check passes: UpdateAlias is atomic in real AWS, so a failed validation
+	// leaves the alias unchanged.
+	found, err := fd.aliases.Mutate(cfg.Name, func(p **aliasData) error {
+		ad := *p
+
+		effectiveVersion := ad.alias.FunctionVersion
+
+		if cfg.FunctionVersion != "" {
+			if !m.versionExists(&fd, cfg.FunctionVersion) {
+				return m.errFunctionNotFound(ctx, cfg.FunctionName, cfg.FunctionVersion)
+			}
+
+			effectiveVersion = cfg.FunctionVersion
+		}
+
+		if cfg.RoutingConfig != nil {
+			// Validate the routing config against the prospective FunctionVersion,
+			// which is the effective primary target for this alias.
+			if err := m.validateRoutingConfig(ctx, &fd, effectiveVersion, cfg.RoutingConfig); err != nil {
+				return err
+			}
+		}
+
+		ad.alias.FunctionVersion = effectiveVersion
+
+		if cfg.Description != "" {
+			ad.alias.Description = cfg.Description
+		}
+
+		if cfg.RoutingConfig != nil {
+			ad.alias.RoutingConfig = copyRoutingConfig(cfg.RoutingConfig)
+		}
+
+		ad.alias.RevisionID = newRevisionID()
+		result = ad.Clone().alias
+
+		return nil
+	})
+	if !found {
 		// Real Lambda's UpdateAlias text names the alias-qualified function ARN.
 		return nil, cerrors.Newf(cerrors.NotFound, "Alias not found: %s:%s", fd.info.ARN, cfg.Name)
 	}
 
-	// ad is a shared pointer held in the store; guard the read-validate-mutate of
-	// its alias fields so a concurrent Update/Get/List cannot race it.
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	// Compute the prospective effective FunctionVersion without touching the
-	// live alias yet. UpdateAlias is atomic in real AWS: if any validation
-	// fails the alias must be left completely unchanged.
-	effectiveVersion := ad.alias.FunctionVersion
-
-	if cfg.FunctionVersion != "" {
-		if !m.versionExists(&fd, cfg.FunctionVersion) {
-			return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, cfg.FunctionVersion)
-		}
-
-		effectiveVersion = cfg.FunctionVersion
+	if err != nil {
+		return nil, err
 	}
-
-	if cfg.RoutingConfig != nil {
-		// Validate the routing config against the prospective FunctionVersion,
-		// which is the effective primary target for this alias.
-		if err := m.validateRoutingConfig(ctx, &fd, effectiveVersion, cfg.RoutingConfig); err != nil {
-			return nil, err
-		}
-	}
-
-	// All validation passed: commit the changes to the live alias.
-	ad.alias.FunctionVersion = effectiveVersion
-
-	if cfg.Description != "" {
-		ad.alias.Description = cfg.Description
-	}
-
-	if cfg.RoutingConfig != nil {
-		ad.alias.RoutingConfig = copyRoutingConfig(cfg.RoutingConfig)
-	}
-
-	ad.alias.RevisionID = newRevisionID()
-
-	// ad is the shared pointer already held in the store, so the in-place
-	// mutations above are already visible: no re-Set needed.
-	result := ad.alias
 
 	return &result, nil
 }
@@ -184,9 +185,7 @@ func (m *Mock) GetAlias(ctx context.Context, functionName, aliasName string) (*d
 		return nil, cerrors.Newf(cerrors.NotFound, "Cannot find alias arn: %s:%s", fd.info.ARN, aliasName)
 	}
 
-	ad.mu.Lock()
-	result := ad.alias
-	ad.mu.Unlock()
+	result := ad.Clone().alias
 
 	return &result, nil
 }
@@ -202,9 +201,7 @@ func (m *Mock) ListAliases(ctx context.Context, functionName string) ([]driver.A
 	aliases := make([]driver.Alias, 0, len(all))
 
 	for _, ad := range all {
-		ad.mu.Lock()
-		aliases = append(aliases, ad.alias)
-		ad.mu.Unlock()
+		aliases = append(aliases, ad.Clone().alias)
 	}
 
 	return aliases, nil

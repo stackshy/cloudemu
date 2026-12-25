@@ -207,7 +207,7 @@ func (m *Mock) restoreInto(ctx context.Context, targetTable string, srcCfg *driv
 	cfg.StreamArn = ""
 	cfg.StreamLabel = ""
 
-	td := &tableData{items: memstore.New[map[string]any](), config: cfg}
+	td := &tableData{items: memstore.New[item](), config: cfg}
 
 	for _, it := range items {
 		copied := deepCopyItem(it)

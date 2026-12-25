@@ -9,23 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
-//nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
-func cloneJobDefinition(jd driver.JobDefinition) driver.JobDefinition {
-	jd.ContainerProperties = copyRaw(jd.ContainerProperties)
-	jd.NodeProperties = copyRaw(jd.NodeProperties)
-	jd.EcsProperties = copyRaw(jd.EcsProperties)
-	jd.EksProperties = copyRaw(jd.EksProperties)
-	jd.RetryStrategy = copyRaw(jd.RetryStrategy)
-	jd.Timeout = copyRaw(jd.Timeout)
-	jd.Parameters = copyTags(jd.Parameters)
-	jd.PlatformCapabilities = copyStrings(jd.PlatformCapabilities)
-	jd.PropagateTags = copyBool(jd.PropagateTags)
-	jd.SchedulingPriority = copyInt32(jd.SchedulingPriority)
-	jd.Tags = copyTags(jd.Tags)
-
-	return jd
-}
-
 // RegisterJobDefinition registers a new revision. A repeated name yields the
 // next revision (N+1) with a new ARN; prior revisions remain ACTIVE until
 // deregistered. platformCapabilities is stored as sent: real Batch treats an
@@ -82,7 +65,7 @@ func (m *Mock) RegisterJobDefinition(
 
 	m.registerMu.Unlock()
 
-	out := cloneJobDefinition(jd)
+	out := jd.Clone()
 
 	return &out, nil
 }
@@ -115,7 +98,7 @@ func (m *Mock) DescribeJobDefinitions(
 			continue
 		}
 
-		out = append(out, cloneJobDefinition(defs[i]))
+		out = append(out, defs[i].Clone())
 	}
 
 	return out, nil
@@ -131,7 +114,7 @@ func (m *Mock) describeByRef(refs []string) []driver.JobDefinition {
 		key := nameFromARN(kindJobDefinition, ref)
 		if strings.Contains(key, ":") {
 			if jd, ok := m.jobDefs.Get(key); ok {
-				out = append(out, cloneJobDefinition(jd))
+				out = append(out, jd.Clone())
 			}
 
 			continue
@@ -140,7 +123,7 @@ func (m *Mock) describeByRef(refs []string) []driver.JobDefinition {
 		defs := m.sortedJobDefs()
 		for i := range defs {
 			if defs[i].Name == key {
-				out = append(out, cloneJobDefinition(defs[i]))
+				out = append(out, defs[i].Clone())
 			}
 		}
 	}
@@ -158,7 +141,7 @@ func (m *Mock) DeregisterJobDefinition(_ context.Context, nameRevisionOrARN stri
 	}
 
 	m.jobDefs.Update(key, func(jd driver.JobDefinition) driver.JobDefinition {
-		next := cloneJobDefinition(jd)
+		next := jd.Clone()
 		next.Status = driver.JDStatusInactive
 
 		return next

@@ -5,36 +5,28 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-// tagsOf resolves a non-instance EC2 resource ID (by prefix) to its mutable tag
-// map. Returns false when the ID is unknown or the resource does not exist.
-// Instances are handled separately by mutateInstanceTags because their tag map
-// is guarded by the per-instance instanceData.mu, not m.mu.
+// tagsOf returns the stored tags of a non-instance EC2 resource ID (by
+// prefix). Returns false when the ID is unknown or the resource does not
+// exist. The map is shared: callers only read it.
 func (m *Mock) tagsOf(id string) (map[string]string, bool) {
 	switch {
 	case strings.HasPrefix(id, "vol-"):
 		if d, ok := m.volumes.Get(id); ok {
-			if d.Tags == nil {
-				d.Tags = map[string]string{}
-			}
-
 			return d.Tags, true
 		}
 	case strings.HasPrefix(id, "snap-"):
 		if d, ok := m.snapshots.Get(id); ok {
-			if d.Tags == nil {
-				d.Tags = map[string]string{}
-			}
-
 			return d.Tags, true
 		}
 	case strings.HasPrefix(id, "ami-"):
 		if d, ok := m.images.Get(id); ok {
-			if d.Tags == nil {
-				d.Tags = map[string]string{}
-			}
-
+			return d.Tags, true
+		}
+	case strings.HasPrefix(id, "i-"):
+		if d, ok := m.instances.Get(id); ok {
 			return d.Tags, true
 		}
 	}
@@ -42,25 +34,35 @@ func (m *Mock) tagsOf(id string) (map[string]string, bool) {
 	return nil, false
 }
 
-// mutateInstanceTags runs fn against an instance's tag map under that instance's
-// own lock, so CreateTags/DeleteTags never race a concurrent DescribeInstances
-// read of the same map. Returns false when the instance does not exist.
-func (m *Mock) mutateInstanceTags(id string, fn func(map[string]string)) bool {
-	inst, ok := m.instances.Get(id)
-	if !ok {
-		return false
+// editTags runs fn against the tags of a copy of the instance, volume,
+// snapshot or image id and stores the copy. Returns false when the resource
+// does not exist.
+func (m *Mock) editTags(id string, fn func(map[string]string)) bool {
+	var found bool
+
+	switch {
+	case strings.HasPrefix(id, "i-"):
+		found, _ = m.instances.Mutate(id, func(p **instanceData) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
+	case strings.HasPrefix(id, "vol-"):
+		found, _ = m.volumes.Mutate(id, func(p **driver.VolumeInfo) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
+	case strings.HasPrefix(id, "snap-"):
+		found, _ = m.snapshots.Mutate(id, func(p **driver.SnapshotInfo) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
+	case strings.HasPrefix(id, "ami-"):
+		found, _ = m.images.Mutate(id, func(p **driver.ImageInfo) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
 	}
 
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
+	return found
+}
 
-	if inst.Tags == nil {
-		inst.Tags = map[string]string{}
+// withTags runs fn on tags, created when nil, and returns them.
+func withTags(tags map[string]string, fn func(map[string]string)) map[string]string {
+	if tags == nil {
+		tags = map[string]string{}
 	}
 
-	fn(inst.Tags)
+	fn(tags)
 
-	return true
+	return tags
 }
 
 // TagResource applies tags to an EC2 instance, volume, snapshot, or image by
@@ -73,23 +75,9 @@ func (m *Mock) TagResource(_ context.Context, id string, tags map[string]string)
 		}
 	}
 
-	if strings.HasPrefix(id, "i-") {
-		if !m.mutateInstanceTags(id, apply) {
-			return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
-		}
-
-		return nil
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	dst, ok := m.tagsOf(id)
-	if !ok {
+	if !m.editTags(id, apply) {
 		return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
 	}
-
-	apply(dst)
 
 	return nil
 }
@@ -111,23 +99,9 @@ func (m *Mock) UntagResource(_ context.Context, id string, keys []string) error 
 		}
 	}
 
-	if strings.HasPrefix(id, "i-") {
-		if !m.mutateInstanceTags(id, remove) {
-			return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
-		}
-
-		return nil
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	dst, ok := m.tagsOf(id)
-	if !ok {
+	if !m.editTags(id, remove) {
 		return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
 	}
-
-	remove(dst)
 
 	return nil
 }
@@ -136,34 +110,17 @@ func (m *Mock) UntagResource(_ context.Context, id string, keys []string) error 
 // snapshot, or image, or NotFound for an unknown ID. The EC2 CreateTags and
 // DeleteTags handler reads it for every resource in a batch before writing, so
 // an unknown id, a tag-limit breach, or a DeleteTags value mismatch is decided
-// before any resource changes. It takes the same locks as TagResource.
+// before any resource changes.
 func (m *Mock) ResourceTags(_ context.Context, id string) (map[string]string, error) {
-	var out map[string]string
-
-	snapshot := func(src map[string]string) {
-		out = make(map[string]string, len(src))
-		for k, v := range src {
-			out[k] = v
-		}
-	}
-
-	if strings.HasPrefix(id, "i-") {
-		if !m.mutateInstanceTags(id, snapshot) {
-			return nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
-		}
-
-		return out, nil
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	src, ok := m.tagsOf(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
 	}
 
-	snapshot(src)
+	out := make(map[string]string, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
 
 	return out, nil
 }

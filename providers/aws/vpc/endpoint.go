@@ -78,9 +78,12 @@ func (m *Mock) CreateVPCEndpoint(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.setEndpointRouteTables(ep, cfg.RouteTableIDs); err != nil {
+	rts, err := m.endpointRouteTables(ep, cfg.RouteTableIDs)
+	if err != nil {
 		return nil, err
 	}
+
+	ep.RouteTableIDs = rts
 
 	// An Interface endpoint provisions one requester-managed ENI per subnet, which
 	// consumes a subnet IP and (like a NAT gateway's ENI) blocks a premature subnet
@@ -95,7 +98,7 @@ func (m *Mock) CreateVPCEndpoint(
 	m.endpoints.Set(id, ep)
 	m.syncEndpointRoutes(ep)
 
-	return copyEndpoint(ep), nil
+	return ep.Clone(), nil
 }
 
 // DeleteVPCEndpoint deletes the VPC endpoint with the given ID, releasing any
@@ -169,45 +172,47 @@ func (m *Mock) ModifyVPCEndpoint(
 		)
 	}
 
+	var rts []string
+
 	if cfg.RouteTableIDs != nil {
-		if err := m.setEndpointRouteTables(ep, cfg.RouteTableIDs); err != nil {
+		var err error
+		if rts, err = m.endpointRouteTables(ep, cfg.RouteTableIDs); err != nil {
 			return nil, err
 		}
-
-		m.syncEndpointRoutes(ep)
 	}
 
-	if len(cfg.SubnetIDs) > 0 {
-		ep.SubnetIDs = copyStringSlice(cfg.SubnetIDs)
+	var updated *driver.VPCEndpoint
+
+	_, _ = m.endpoints.Mutate(id, func(p **driver.VPCEndpoint) error {
+		e := *p
+		if cfg.RouteTableIDs != nil {
+			e.RouteTableIDs = rts
+		}
+
+		if len(cfg.SubnetIDs) > 0 {
+			e.SubnetIDs = copyStringSlice(cfg.SubnetIDs)
+		}
+
+		if len(cfg.SecurityGroupIDs) > 0 {
+			e.SecurityGroupIDs = copyStringSlice(cfg.SecurityGroupIDs)
+		}
+
+		if len(cfg.Tags) > 0 {
+			e.Tags = copyTags(cfg.Tags)
+		}
+
+		updated = e
+
+		return nil
+	})
+
+	if cfg.RouteTableIDs != nil {
+		m.syncEndpointRoutes(updated)
 	}
 
-	if len(cfg.SecurityGroupIDs) > 0 {
-		ep.SecurityGroupIDs = copyStringSlice(cfg.SecurityGroupIDs)
-	}
-
-	if len(cfg.Tags) > 0 {
-		ep.Tags = copyTags(cfg.Tags)
-	}
-
-	return copyEndpoint(ep), nil
+	return updated.Clone(), nil
 }
 
 func toEndpointInfo(ep *driver.VPCEndpoint) driver.VPCEndpoint {
-	return *copyEndpoint(ep)
-}
-
-func copyEndpoint(ep *driver.VPCEndpoint) *driver.VPCEndpoint {
-	return &driver.VPCEndpoint{
-		ID:                  ep.ID,
-		VPCID:               ep.VPCID,
-		ServiceName:         ep.ServiceName,
-		EndpointType:        ep.EndpointType,
-		State:               ep.State,
-		SubnetIDs:           copyStringSlice(ep.SubnetIDs),
-		SecurityGroupIDs:    copyStringSlice(ep.SecurityGroupIDs),
-		RouteTableIDs:       copyStringSlice(ep.RouteTableIDs),
-		Tags:                copyTags(ep.Tags),
-		CreatedAt:           ep.CreatedAt,
-		NetworkInterfaceIDs: copyStringSlice(ep.NetworkInterfaceIDs),
-	}
+	return *ep.Clone()
 }

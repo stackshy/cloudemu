@@ -34,8 +34,8 @@ realuser-engine/other 1
 realuser-kubectl/other 3
 
 # Terraform (<leg>): every lifecycle step of the leg's fixtures.
-terraform/aws-inprocess 64
-terraform/aws-serve 80
+terraform/aws-inprocess 72
+terraform/aws-serve 90
 terraform/azure 30
 terraform/gcp 30
 terraform/k8s 10

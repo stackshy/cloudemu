@@ -11,16 +11,20 @@ import (
 func (m *Mock) PublishStateMachineVersion(
 	_ context.Context, arn, description string,
 ) (versionArn string, created time.Time, err error) {
-	sd, err := m.getSM(arn)
-	if err != nil {
+	if _, err = m.getSM(arn); err != nil {
 		return "", time.Time{}, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
 	now := m.now()
-	versionArn = publishLocked(&sd.sm, description, now)
+
+	err = m.editSM(arn, func(sm *driver.StateMachine) error {
+		versionArn = publishLocked(sm, description, now)
+
+		return nil
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
 
 	return versionArn, now, nil
 }
@@ -30,9 +34,6 @@ func (m *Mock) ListStateMachineVersions(_ context.Context, arn string) ([]driver
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	return append([]driver.Version(nil), sd.sm.PublishedVersions...), nil
 }
@@ -48,8 +49,7 @@ func (m *Mock) DeleteStateMachineVersion(_ context.Context, versionArn string) e
 
 	smArn := versionArn[:idx]
 
-	sd, err := m.getSM(smArn)
-	if err != nil {
+	if _, err := m.getSM(smArn); err != nil {
 		return err
 	}
 
@@ -59,39 +59,33 @@ func (m *Mock) DeleteStateMachineVersion(_ context.Context, versionArn string) e
 		return conflict("state machine version %q is referenced by alias %q", versionArn, alias)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.editSM(smArn, func(sm *driver.StateMachine) error {
+		kept := sm.PublishedVersions[:0]
 
-	kept := sd.sm.PublishedVersions[:0]
-
-	for _, v := range sd.sm.PublishedVersions {
-		if v.ARN != versionArn {
-			kept = append(kept, v)
+		for _, v := range sm.PublishedVersions {
+			if v.ARN != versionArn {
+				kept = append(kept, v)
+			}
 		}
-	}
 
-	sd.sm.PublishedVersions = kept
-	if sd.sm.LatestVersionArn == versionArn {
-		sd.sm.LatestVersionArn = ""
-	}
+		sm.PublishedVersions = kept
+		if sm.LatestVersionArn == versionArn {
+			sm.LatestVersionArn = ""
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // aliasRoutingTo returns the ARN of an alias whose routing configuration
 // references the given version ARN, or "" if none do.
 func (m *Mock) aliasRoutingTo(versionArn string) string {
 	for _, ad := range m.aliases.All() {
-		ad.mu.RLock()
 		for i := range ad.alias.Routing {
 			if ad.alias.Routing[i].StateMachineVersionArn == versionArn {
-				arn := ad.alias.ARN
-				ad.mu.RUnlock()
-
-				return arn
+				return ad.alias.ARN
 			}
 		}
-		ad.mu.RUnlock()
 	}
 
 	return ""
@@ -200,9 +194,6 @@ func (m *Mock) validateRouting(smName string, routing []driver.RouteEntry) error
 // versionExists reports whether a published version with the given ARN exists on
 // the state machine.
 func versionExists(sd *smData, versionArn string) bool {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	for i := range sd.sm.PublishedVersions {
 		if sd.sm.PublishedVersions[i].ARN == versionArn {
 			return true
@@ -218,9 +209,6 @@ func (m *Mock) DescribeStateMachineAlias(_ context.Context, arn string) (*driver
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	out := ad.alias
 	out.Routing = append([]driver.RouteEntry(nil), ad.alias.Routing...)
 
@@ -230,24 +218,30 @@ func (m *Mock) DescribeStateMachineAlias(_ context.Context, arn string) (*driver
 func (m *Mock) UpdateStateMachineAlias(
 	_ context.Context, arn, description string, routing []driver.RouteEntry,
 ) (time.Time, error) {
-	ad, err := m.getAlias(arn)
-	if err != nil {
+	if _, err := m.getAlias(arn); err != nil {
 		return time.Time{}, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	if description != "" {
-		ad.alias.Description = description
-	}
-
-	if len(routing) > 0 {
-		ad.alias.Routing = append([]driver.RouteEntry(nil), routing...)
-	}
-
 	now := m.now()
-	ad.alias.UpdateDate = now
+
+	found, _ := m.aliases.Mutate(arn, func(p **aliasData) error {
+		alias := &(*p).alias
+
+		if description != "" {
+			alias.Description = description
+		}
+
+		if len(routing) > 0 {
+			alias.Routing = append([]driver.RouteEntry(nil), routing...)
+		}
+
+		alias.UpdateDate = now
+
+		return nil
+	})
+	if !found {
+		return time.Time{}, resourceNotFound(arn)
+	}
 
 	return now, nil
 }
@@ -272,9 +266,7 @@ func (m *Mock) ListStateMachineAliases(_ context.Context, stateMachineArn string
 	out := make([]driver.Alias, 0, len(all))
 
 	for _, ad := range all {
-		ad.mu.RLock()
 		alias := ad.alias
-		ad.mu.RUnlock()
 
 		// The alias ARN embeds the owning state machine name as its 4th
 		// colon-separated tail segment (stateMachine:<name>:<alias>).

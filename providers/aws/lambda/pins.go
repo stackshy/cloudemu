@@ -120,8 +120,7 @@ func (m *Mock) pinDeployment(ctx context.Context, fd *funcData, executedVersion 
 
 		m.pins.unpin(key)
 
-		*fd = cur
-		m.servePrior(fd, executedVersion)
+		*fd = m.servedRevision(&cur, executedVersion)
 	}
 
 	return "", cerrors.Newf(cerrors.Internal, "invoke function %s: deployment changed during the invocation", name)

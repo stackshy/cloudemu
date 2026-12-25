@@ -40,8 +40,6 @@ type fsData struct {
 	// file system's StorageBytes and PermittedThroughput metrics.
 	storageSampleAt    time.Time
 	throughputSampleAt time.Time
-
-	mu sync.RWMutex
 }
 
 // Mock is an in-memory implementation of AWS EFS.

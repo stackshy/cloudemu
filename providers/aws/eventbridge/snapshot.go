@@ -83,9 +83,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 func snapshotBus(bd *busData) (*busSnapshot, error) {
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	bs := &busSnapshot{Info: bd.info}
 
 	if len(bd.events) > 0 {
@@ -231,13 +228,11 @@ func (m *Mock) snapshotArchives() map[string]*archiveSnapshot {
 	out := make(map[string]*archiveSnapshot, m.archives.Len())
 
 	for name, ad := range m.archives.All() {
-		ad.mu.RLock()
 		out[name] = &archiveSnapshot{
 			Info:    ad.info,
 			BusName: ad.busName,
 			Events:  append([]archivedEvent(nil), ad.events...),
 		}
-		ad.mu.RUnlock()
 	}
 
 	return out

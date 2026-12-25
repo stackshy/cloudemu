@@ -13,11 +13,11 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // sfnSnapshot is the full serialized state of the Step Functions mock. Each
-// store wraps its driver record in an unexported *xData holding a per-record
-// mutex that json.Marshal cannot see, so the exported driver value is promoted
-// out of each wrapper keyed by its resource id. The execution settle overlay is
-// a transient Describe-surface window and is intentionally not captured; neither
-// are the per-record mutexes nor the wired *config.Options.
+// store wraps its driver record in an unexported *xData that json.Marshal
+// cannot see, so the exported driver value is promoted out of each wrapper
+// keyed by its resource id. The execution settle overlay is a transient
+// Describe-surface window and is intentionally not captured; neither is the
+// wired *config.Options.
 type sfnSnapshot struct {
 	Machines   map[string]driver.StateMachine `json:"machines,omitempty"`
 	Executions map[string]driver.Execution    `json:"executions,omitempty"`
@@ -30,9 +30,8 @@ type sfnSnapshot struct {
 	Tasks map[string]closedToken `json:"tasks,omitempty"`
 }
 
-// snapshotWrapped promotes a store of mutex-guarded *D wrappers to a plain
-// map[id]V, reading each record's exported value through get (which locks the
-// record's own mutex).
+// snapshotWrapped promotes a store of *D wrappers to a plain map[id]V, reading
+// each record's exported value through get.
 func snapshotWrapped[D, V any](s *memstore.Store[*D], get func(*D) V) map[string]V {
 	if s.Len() == 0 {
 		return nil
@@ -55,11 +54,11 @@ func restoreWrapped[D, V any](s *memstore.Store[*D], in map[string]V, build func
 	}
 }
 
-func getSM(d *smData) driver.StateMachine  { d.mu.RLock(); defer d.mu.RUnlock(); return d.sm }
-func getExec(d *execData) driver.Execution { d.mu.RLock(); defer d.mu.RUnlock(); return d.exec }
-func getAct(d *actData) driver.Activity    { d.mu.RLock(); defer d.mu.RUnlock(); return d.act }
-func getAlias(d *aliasData) driver.Alias   { d.mu.RLock(); defer d.mu.RUnlock(); return d.alias }
-func getRun(d *mapRunData) driver.MapRun   { d.mu.RLock(); defer d.mu.RUnlock(); return d.run }
+func getSM(d *smData) driver.StateMachine  { return d.sm }
+func getExec(d *execData) driver.Execution { return d.exec }
+func getAct(d *actData) driver.Activity    { return d.act }
+func getAlias(d *aliasData) driver.Alias   { return d.alias }
+func getRun(d *mapRunData) driver.MapRun   { return d.run }
 
 func buildSM(v *driver.StateMachine) *smData { return &smData{sm: *v} }
 
@@ -127,7 +126,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	// Parked runs belong to the state being replaced: stop them first.
-	m.cancelRuns()
+	m.runs.cancelAll()
 
 	restoreWrapped(m.machines, snap.Machines, buildSM)
 	restoreWrapped(m.executions, snap.Executions, buildExec)

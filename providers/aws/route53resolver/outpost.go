@@ -12,8 +12,6 @@ func outpostNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "outpost resolver %q not found", id)
 }
 
-func cloneOutpost(o *driver.OutpostResolver) driver.OutpostResolver { return *o }
-
 func (m *Mock) CreateOutpostResolver(
 	_ context.Context, in *driver.CreateOutpostResolverInput,
 ) (*driver.OutpostResolver, error) {
@@ -22,7 +20,7 @@ func (m *Mock) CreateOutpostResolver(
 
 	if prior, ok := m.idempotentID("outpost", in.CreatorRequestID); ok {
 		if o, found := m.outposts.Get(prior); found {
-			out := cloneOutpost(o)
+			out := *o.Clone()
 
 			return &out, nil
 		}
@@ -48,7 +46,7 @@ func (m *Mock) CreateOutpostResolver(
 		m.tags.Set(o.ARN, copyTags(in.Tags))
 	}
 
-	out := cloneOutpost(o)
+	out := *o.Clone()
 
 	return &out, nil
 }
@@ -62,7 +60,7 @@ func (m *Mock) GetOutpostResolver(_ context.Context, id string) (*driver.Outpost
 		return nil, outpostNotFound(id)
 	}
 
-	out := cloneOutpost(o)
+	out := *o.Clone()
 
 	return &out, nil
 }
@@ -73,26 +71,29 @@ func (m *Mock) UpdateOutpostResolver(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	o, ok := m.outposts.Get(in.ID)
-	if !ok {
+	var out driver.OutpostResolver
+
+	if found, _ := m.outposts.Mutate(in.ID, func(p **driver.OutpostResolver) error {
+		o := *p
+		if in.Name != nil {
+			o.Name = *in.Name
+		}
+
+		if in.PreferredInstanceType != nil {
+			o.PreferredInstanceType = *in.PreferredInstanceType
+		}
+
+		if in.InstanceCount != nil {
+			o.InstanceCount = *in.InstanceCount
+		}
+
+		o.ModifiedAt = m.now()
+		out = *o.Clone()
+
+		return nil
+	}); !found {
 		return nil, outpostNotFound(in.ID)
 	}
-
-	if in.Name != nil {
-		o.Name = *in.Name
-	}
-
-	if in.PreferredInstanceType != nil {
-		o.PreferredInstanceType = *in.PreferredInstanceType
-	}
-
-	if in.InstanceCount != nil {
-		o.InstanceCount = *in.InstanceCount
-	}
-
-	o.ModifiedAt = m.now()
-
-	out := cloneOutpost(o)
 
 	return &out, nil
 }
@@ -109,7 +110,7 @@ func (m *Mock) DeleteOutpostResolver(_ context.Context, id string) (*driver.Outp
 	m.outposts.Delete(id)
 	m.tags.Delete(o.ARN)
 
-	out := cloneOutpost(o)
+	out := *o.Clone()
 	out.Status = statusDeleting
 
 	return &out, nil
@@ -121,3 +122,5 @@ func (m *Mock) ListOutpostResolvers(_ context.Context, o driver.ListOptions) ([]
 
 	return paginate(sortedValues(m.outposts.All(), cloneOutpost), o, boundsDefault)
 }
+
+func cloneOutpost(x *driver.OutpostResolver) driver.OutpostResolver { return *x.Clone() }

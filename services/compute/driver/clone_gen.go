@@ -8,6 +8,79 @@ import (
 )
 
 // Clone returns a deep copy of x.
+func (x *ImageInfo) Clone() *ImageInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+	c.BlockDeviceMappings = slices.Clone(c.BlockDeviceMappings)
+	c.LaunchPermissions = slices.Clone(c.LaunchPermissions)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *KeyPairInfo) Clone() *KeyPairInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *LaunchTemplate) Clone() *LaunchTemplate {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.InstanceConfig.Tags = maps.Clone(c.InstanceConfig.Tags)
+	c.InstanceConfig.SecurityGroups = slices.Clone(c.InstanceConfig.SecurityGroups)
+	c.InstanceConfig.Zones = slices.Clone(c.InstanceConfig.Zones)
+	if c.InstanceConfig.Identity != nil {
+		c.InstanceConfig.Identity = c.InstanceConfig.Identity.Clone()
+	}
+	if c.InstanceConfig.Plan != nil {
+		p1 := *c.InstanceConfig.Plan
+		c.InstanceConfig.Plan = &p1
+	}
+	c.InstanceConfig.NetworkInterfaces = slices.Clone(c.InstanceConfig.NetworkInterfaces)
+	c.InstanceConfig.BlockDeviceMappings = slices.Clone(c.InstanceConfig.BlockDeviceMappings)
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *LaunchTemplateVersion) Clone() *LaunchTemplateVersion {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.InstanceConfig.Tags = maps.Clone(c.InstanceConfig.Tags)
+	c.InstanceConfig.SecurityGroups = slices.Clone(c.InstanceConfig.SecurityGroups)
+	c.InstanceConfig.Zones = slices.Clone(c.InstanceConfig.Zones)
+	if c.InstanceConfig.Identity != nil {
+		c.InstanceConfig.Identity = c.InstanceConfig.Identity.Clone()
+	}
+	if c.InstanceConfig.Plan != nil {
+		p1 := *c.InstanceConfig.Plan
+		c.InstanceConfig.Plan = &p1
+	}
+	c.InstanceConfig.NetworkInterfaces = slices.Clone(c.InstanceConfig.NetworkInterfaces)
+	c.InstanceConfig.BlockDeviceMappings = slices.Clone(c.InstanceConfig.BlockDeviceMappings)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *ManagedIdentity) Clone() *ManagedIdentity {
 	if x == nil {
 		return nil
@@ -15,6 +88,66 @@ func (x *ManagedIdentity) Clone() *ManagedIdentity {
 
 	c := *x
 	c.UserAssigned = maps.Clone(c.UserAssigned)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *PlacementGroup) Clone() *PlacementGroup {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *SnapshotInfo) Clone() *SnapshotInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+	c.CreateVolumePermissions = slices.Clone(c.CreateVolumePermissions)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *SpotInstanceRequest) Clone() *SpotInstanceRequest {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.InstanceConfig.Tags = maps.Clone(c.InstanceConfig.Tags)
+	c.InstanceConfig.SecurityGroups = slices.Clone(c.InstanceConfig.SecurityGroups)
+	c.InstanceConfig.Zones = slices.Clone(c.InstanceConfig.Zones)
+	if c.InstanceConfig.Identity != nil {
+		c.InstanceConfig.Identity = c.InstanceConfig.Identity.Clone()
+	}
+	if c.InstanceConfig.Plan != nil {
+		p1 := *c.InstanceConfig.Plan
+		c.InstanceConfig.Plan = &p1
+	}
+	c.InstanceConfig.NetworkInterfaces = slices.Clone(c.InstanceConfig.NetworkInterfaces)
+	c.InstanceConfig.BlockDeviceMappings = slices.Clone(c.InstanceConfig.BlockDeviceMappings)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *VolumeInfo) Clone() *VolumeInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
 
 	return &c
 }
@@ -39,6 +172,12 @@ func (x Instance) Clone() Instance {
 		p3 := *x.Plan
 		x.Plan = &p3
 	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x ScalingPolicy) Clone() ScalingPolicy {
 
 	return x
 }

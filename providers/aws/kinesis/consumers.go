@@ -22,36 +22,47 @@ func (m *Mock) RegisterStreamConsumer(
 		return nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	if _, exists := sd.consumers[consumerName]; exists {
-		return nil, errInUse("consumer %q already exists on the stream", consumerName)
-	}
-
 	if len(tags) > maxTagsPerResource {
 		return nil, limitExceeded("a resource can have at most %d tags, got %d", maxTagsPerResource, len(tags))
 	}
 
-	createdAt := m.nextConsumerCreation()
-	c := &driver.Consumer{
-		ConsumerName:              consumerName,
-		ConsumerARN:               m.consumerARN(ctx, sd.desc.StreamName, consumerName, createdAt),
-		ConsumerStatus:            driver.ConsumerActive,
-		ConsumerCreationTimestamp: createdAt,
-		StreamARN:                 sd.desc.StreamARN,
-	}
-	sd.consumers[consumerName] = c
+	var out driver.Consumer
 
-	if len(tags) > 0 {
-		if sd.consumerTags == nil {
-			sd.consumerTags = map[string]map[string]string{}
+	err = m.edit(sd, func(cur *streamData) error {
+		if _, exists := cur.consumers[consumerName]; exists {
+			return errInUse("consumer %q already exists on the stream", consumerName)
 		}
 
-		sd.consumerTags[consumerName] = copyTags(tags)
-	}
+		createdAt := m.nextConsumerCreation()
+		c := &driver.Consumer{
+			ConsumerName:              consumerName,
+			ConsumerARN:               m.consumerARN(ctx, cur.desc.StreamName, consumerName, createdAt),
+			ConsumerStatus:            driver.ConsumerActive,
+			ConsumerCreationTimestamp: createdAt,
+			StreamARN:                 cur.desc.StreamARN,
+		}
 
-	out := *c
+		if cur.consumers == nil {
+			cur.consumers = map[string]*driver.Consumer{}
+		}
+
+		cur.consumers[consumerName] = c
+
+		if len(tags) > 0 {
+			if cur.consumerTags == nil {
+				cur.consumerTags = map[string]map[string]string{}
+			}
+
+			cur.consumerTags[consumerName] = copyTags(tags)
+		}
+
+		out = *c
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &out, nil
 }
@@ -63,19 +74,18 @@ func (m *Mock) DeregisterStreamConsumer(_ context.Context, streamARN, consumerNa
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		c, ok := cur.consumers[name]
+		if !ok {
+			return errNotFound("consumer %q not found", name)
+		}
 
-	c, ok := sd.consumers[name]
-	if !ok {
-		return errNotFound("consumer %q not found", name)
-	}
+		delete(cur.consumers, name)
+		delete(cur.consumerTags, name)
+		forgetSubscriptions(cur, c.ConsumerARN)
 
-	delete(sd.consumers, name)
-	delete(sd.consumerTags, name)
-	forgetSubscriptions(sd, c.ConsumerARN)
-
-	return nil
+		return nil
+	})
 }
 
 // DescribeStreamConsumer returns a consumer by name or ARN.
@@ -86,9 +96,6 @@ func (m *Mock) DescribeStreamConsumer(
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	c, ok := sd.consumers[name]
 	if !ok {
@@ -109,9 +116,6 @@ func (m *Mock) ListStreamConsumers(
 	if err != nil {
 		return nil, "", err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	names := make([]string, 0, len(sd.consumers))
 	for name := range sd.consumers {
@@ -170,9 +174,23 @@ func (m *Mock) SubscribeToShard(
 		return nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var res *driver.SubscribeToShardResult
 
+	err = m.edit(sd, func(cur *streamData) error {
+		r, serr := m.subscribe(cur, &in)
+		res = r
+
+		return serr
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return res, nil
+}
+
+// subscribe opens or renews a SubscribeToShard subscription on sd.
+func (m *Mock) subscribe(sd *streamData, in *driver.SubscribeToShardInput) (*driver.SubscribeToShardResult, error) {
 	shard := findShardByID(sd.shards, in.ShardID)
 	if shard == nil {
 		return nil, errNotFound("shard %q not found", in.ShardID)
@@ -211,7 +229,7 @@ func (m *Mock) SubscribeToShard(
 		res.ChildShards = childShardsOf(sd.shards, shard.shard.ShardID)
 	}
 
-	stampEvent(&in, res, m.now())
+	stampEvent(in, res, m.now())
 
 	return res, nil
 }
@@ -222,7 +240,6 @@ func (m *Mock) SubscribeToShard(
 const subscribeCooldown = 5 * time.Second
 
 // armSubscription enforces the 5-second rule and records this subscription.
-// Caller holds sd.mu for writing.
 func (m *Mock) armSubscription(sd *streamData, consumerARN, shardID string) error {
 	key := consumerARN + "|" + shardID
 	now := m.now()
@@ -242,7 +259,7 @@ func (m *Mock) armSubscription(sd *streamData, consumerARN, shardID string) erro
 }
 
 // forgetSubscriptions drops the subscription timestamps of a deregistered
-// consumer so a re-registered consumer starts clean. Caller holds sd.mu.
+// consumer so a re-registered consumer starts clean.
 func forgetSubscriptions(sd *streamData, consumerARN string) {
 	prefix := consumerARN + "|"
 
@@ -288,14 +305,11 @@ func (m *Mock) findConsumerStream(streamARN, consumerName, consumerARN string) (
 	// Fall back to scanning by consumer ARN.
 	if consumerARN != "" {
 		for _, sd := range m.liveStreams() {
-			sd.mu.RLock()
 			for name, c := range sd.consumers {
 				if c.ConsumerARN == consumerARN {
-					sd.mu.RUnlock()
 					return sd, name, nil
 				}
 			}
-			sd.mu.RUnlock()
 		}
 
 		return nil, "", errNotFound("consumer %q not found", consumerARN)

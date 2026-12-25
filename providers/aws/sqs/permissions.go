@@ -11,14 +11,13 @@ import (
 // the given SQS actions on the queue, mutating the stored access policy. It is
 // AWS-specific and used directly by the SQS wire handler.
 func (m *Mock) AddPermission(ctx context.Context, queueURL, label string, accountIDs, actions []string) error {
-	qd, ok := m.accessQueue(ctx, queueURL)
-	if !ok {
-		return errors.Newf(errors.NotFound, "queue %q not found", queueURL)
-	}
+	return m.editQueue(ctx, queueURL, func(qd *queueData) error {
+		return m.addPermission(qd, label, accountIDs, actions)
+	})
+}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
+// addPermission adds the AddPermission statement to qd's policy.
+func (m *Mock) addPermission(qd *queueData, label string, accountIDs, actions []string) error {
 	doc, err := queuePolicyDoc(qd)
 	if err != nil {
 		return errors.Newf(errors.InvalidArgument, "queue policy is not valid JSON: %v", err)
@@ -50,14 +49,13 @@ func (m *Mock) AddPermission(ctx context.Context, queueURL, label string, accoun
 // RemovePermission removes the statement whose Sid equals label. It is
 // AWS-specific and used directly by the SQS wire handler.
 func (m *Mock) RemovePermission(ctx context.Context, queueURL, label string) error {
-	qd, ok := m.accessQueue(ctx, queueURL)
-	if !ok {
-		return errors.Newf(errors.NotFound, "queue %q not found", queueURL)
-	}
+	return m.editQueue(ctx, queueURL, func(qd *queueData) error {
+		return m.removePermission(qd, label)
+	})
+}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
+// removePermission drops the statement labeled label from qd's policy.
+func (m *Mock) removePermission(qd *queueData, label string) error {
 	if qd.policy == "" {
 		return errors.Newf(errors.InvalidArgument, "label %q not found", label)
 	}

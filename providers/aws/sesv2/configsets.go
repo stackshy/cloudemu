@@ -45,9 +45,6 @@ func (m *Mock) GetConfigurationSet(_ context.Context, name string) (*driver.Conf
 		return nil, errConfigSetNotFound(name)
 	}
 
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	out := d.cs
 	out.Tags = copyTags(d.cs.Tags)
 	out.SuppressedReasons = append([]string(nil), d.cs.SuppressedReasons...)
@@ -71,9 +68,7 @@ func (m *Mock) ListConfigurationSets(_ context.Context) ([]string, error) {
 	out := make([]string, 0, len(all))
 
 	for _, d := range all {
-		d.mu.RLock()
 		out = append(out, d.cs.Name)
-		d.mu.RUnlock()
 	}
 
 	return out, nil

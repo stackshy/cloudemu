@@ -146,26 +146,37 @@ func (m *Mock) CreateLaunchTemplateVersion(
 	}
 
 	merged := mergeInstanceConfig(base, input.InstanceConfig)
-	next := tmpl.LatestVersion + 1
 	now := m.opts.Clock.Now().UTC().Format(timeFormat)
 
-	ver := &driver.LaunchTemplateVersion{
-		LaunchTemplateID:   tmpl.ID,
-		LaunchTemplateName: tmpl.Name,
-		VersionNumber:      next,
-		DefaultVersion:     next == tmpl.DefaultVersion,
-		CreatedBy:          tmpl.CreatedBy,
-		CreateTime:         now,
-		VersionDescription: input.VersionDescription,
-		InstanceConfig:     merged,
+	var result driver.LaunchTemplateVersion
+
+	// The version number is taken and the version stored in one template write,
+	// so two concurrent creates never get the same number.
+	found, _ := m.templates.Mutate(tmpl.Name, func(p **driver.LaunchTemplate) error {
+		cur := *p
+		next := cur.LatestVersion + 1
+
+		result = driver.LaunchTemplateVersion{
+			LaunchTemplateID:   cur.ID,
+			LaunchTemplateName: cur.Name,
+			VersionNumber:      next,
+			DefaultVersion:     next == cur.DefaultVersion,
+			CreatedBy:          cur.CreatedBy,
+			CreateTime:         now,
+			VersionDescription: input.VersionDescription,
+			InstanceConfig:     merged,
+		}
+
+		ver := result
+		m.templateVersions.Set(templateVersionKey(cur.Name, next), &ver)
+		cur.LatestVersion = next
+		cur.Version = next
+
+		return nil
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "template %q not found", tmpl.Name)
 	}
-
-	m.templateVersions.Set(templateVersionKey(tmpl.Name, next), ver)
-	tmpl.LatestVersion = next
-	tmpl.Version = next
-	m.templates.Set(tmpl.Name, tmpl)
-
-	result := *ver
 
 	return &result, nil
 }
@@ -269,8 +280,15 @@ func (m *Mock) ModifyLaunchTemplate(
 				"launch template version %q does not exist", input.DefaultVersion)
 		}
 
-		tmpl.DefaultVersion = n
-		m.templates.Set(tmpl.Name, tmpl)
+		found, _ := m.templates.Mutate(tmpl.Name, func(p **driver.LaunchTemplate) error {
+			(*p).DefaultVersion = n
+			tmpl = *p
+
+			return nil
+		})
+		if !found {
+			return nil, cerrors.Newf(cerrors.NotFound, "template %q not found", tmpl.Name)
+		}
 	}
 
 	result := *tmpl
@@ -377,9 +395,6 @@ func (m *Mock) GetLaunchTemplateData(_ context.Context, instanceID string) (*dri
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
-
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
 
 	sg := make([]string, len(inst.SecurityGroups))
 	copy(sg, inst.SecurityGroups)

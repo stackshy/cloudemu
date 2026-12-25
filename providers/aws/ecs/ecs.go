@@ -47,7 +47,7 @@ type Mock struct {
 	tasks             *memstore.Store[*driver.Task]           // keyed by task ARN
 	services          *memstore.Store[*driver.Service]        // keyed by "cluster/name"
 	instances         *memstore.Store[*driver.ContainerInstance]
-	tags              *memstore.Store[[]driver.Tag]             // keyed by resource ARN
+	tags              *memstore.Store[tagList]                  // keyed by resource ARN
 	settings          *memstore.Store[*driver.AccountSetting]   // keyed by setting name
 	attributes        *memstore.Store[*driver.Attribute]        // keyed by targetId + "\x00" + name
 	capacityProviders *memstore.Store[*driver.CapacityProvider] // keyed by name; excludes the predefined FARGATE/FARGATE_SPOT
@@ -140,7 +140,7 @@ func New(opts *config.Options) *Mock {
 		tasks:             memstore.New[*driver.Task](),
 		services:          memstore.New[*driver.Service](),
 		instances:         memstore.New[*driver.ContainerInstance](),
-		tags:              memstore.New[[]driver.Tag](),
+		tags:              memstore.New[tagList](),
 		settings:          memstore.New[*driver.AccountSetting](),
 		attributes:        memstore.New[*driver.Attribute](),
 		capacityProviders: memstore.New[*driver.CapacityProvider](),

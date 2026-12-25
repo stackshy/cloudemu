@@ -72,11 +72,14 @@ const (
 // uploadSessionTTL after startedAt, and ends with its repository.
 type uploadSession struct {
 	repository string
-	// repo is the repository instance that opened the session. A completed
-	// upload is stored only while it is still the live repository of that
-	// name, so a delete and re-create in between cannot receive it.
-	repo      *repoData
-	buf       []byte
+	// blobs is the blob store of the repository instance that opened the
+	// session. A completed upload is stored only while it is still the blob
+	// store of the live repository of that name, so a delete and re-create in
+	// between cannot receive it. Clones of the repository share it.
+	blobs *memstore.Store[[]byte] //clonegen:share
+	// buf only grows by append under the uploads store's lock, so clones may
+	// share it: a holder of an older clone never reads past its own length.
+	buf       []byte //clonegen:share
 	startedAt time.Time
 }
 
@@ -234,7 +237,7 @@ func (m *Mock) StartLayerUpload(_ context.Context, repository string) (string, e
 	}
 
 	id := idgen.UUID()
-	m.uploads.Set(id, &uploadSession{repository: repository, repo: rd, startedAt: m.opts.Clock.Now()})
+	m.uploads.Set(id, &uploadSession{repository: repository, blobs: rd.blobs, startedAt: m.opts.Clock.Now()})
 
 	return id, nil
 }
@@ -317,11 +320,11 @@ func (m *Mock) CompleteLayerUpload(_ context.Context, repository, uploadID, dige
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if rd, live := m.repos.Get(repository); !live || rd != s.repo {
+	if rd, live := m.repos.Get(repository); !live || rd.blobs != s.blobs {
 		return 0, uploadNotFound(uploadID, repository)
 	}
 
-	s.repo.blobs.Set(digest, full)
+	s.blobs.Set(digest, full)
 
 	return int64(len(full)), nil
 }
@@ -360,8 +363,8 @@ func (s *uploadSession) expired(now time.Time) bool {
 func (m *Mock) purgeExpiredUploads() {
 	now := m.opts.Clock.Now()
 
-	for id, s := range m.uploads.Filter(func(_ string, s *uploadSession) bool { return s.expired(now) }) {
-		m.uploads.UpdateOrDelete(id, func(cur *uploadSession) (*uploadSession, bool) { return cur, cur != s })
+	for id := range m.uploads.Filter(func(_ string, s *uploadSession) bool { return s.expired(now) }) {
+		m.uploads.UpdateOrDelete(id, func(cur *uploadSession) (*uploadSession, bool) { return cur, !cur.expired(now) })
 	}
 }
 

@@ -65,8 +65,8 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // whether it changed state: a reap, or published metrics (the datapoints land
 // in CloudWatch's persisted state and the sample times in EFS's). It has the
 // config.Tickable signature of the shared serve scheduler; library mode never
-// calls it, so tests drive it with a FakeClock. Each file system is sampled
-// under its own lock and everything is published after all locks are released.
+// calls it, so tests drive it with a FakeClock. Each file system is sampled in
+// its own store write and everything is published after the writes.
 func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	var (
 		data    []mondriver.MetricDatum
@@ -98,11 +98,22 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 
 // dueMetrics samples fd's metrics that are due at now and records the sample
 // times. A file system that is still creating or already deleting reports
-// nothing. Callers must not hold fd.mu.
+// nothing.
 func (m *Mock) dueMetrics(fd *fsData, now time.Time) []mondriver.MetricDatum {
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	var data []mondriver.MetricDatum
 
+	_ = m.editFS(fd.fs.FileSystemID, func(cur *fsData) error {
+		data = m.sampleMetrics(cur, now)
+
+		return nil
+	})
+
+	return data
+}
+
+// sampleMetrics returns fd's metrics that are due at now and records the
+// sample times on fd, a copy being edited.
+func (m *Mock) sampleMetrics(fd *fsData, now time.Time) []mondriver.MetricDatum {
 	if m.fsStateLocked(fd) != driver.StateAvailable {
 		return nil
 	}

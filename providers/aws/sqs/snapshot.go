@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -124,8 +125,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 func snapshotQueue(qd *queueData) *queueSnapshot {
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	rt := qd.rt.Load()
 
 	qs := &queueSnapshot{
 		Info: qd.info, DelaySeconds: qd.delaySeconds, VisibilityTimeout: qd.visibilityTimeout,
@@ -135,14 +135,14 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 		Policy: qd.policy, KMSMasterKeyID: qd.kmsMasterKeyID, KMSDataKeyReuse: qd.kmsDataKeyReuse,
 		SqsManagedSSE: qd.sqsManagedSSE, DeduplicationScope: qd.deduplicationScope,
 		FifoThroughputLim: qd.fifoThroughputLim, CreatedAt: qd.createdAt,
-		LastModifiedAt: qd.lastModifiedAt, DeduplicationIndex: qd.deduplicationIndex,
-		DLQConfig: qd.dlqConfig, SeqCounter: qd.seqCounter.Load(),
-		LastAccessedAt: qd.lastAccessedAt(), LastSampleAt: qd.lastSampleAt,
+		LastModifiedAt: qd.lastModifiedAt, DeduplicationIndex: rt.deduplicationIndex,
+		DLQConfig: qd.dlqConfig, SeqCounter: rt.seqCounter,
+		LastAccessedAt: rt.lastAccessed, LastSampleAt: rt.lastSampleAt,
 	}
 
-	if len(qd.messages) > 0 {
-		qs.Messages = make([]*messageSnapshot, 0, len(qd.messages))
-		for _, msg := range qd.messages {
+	if len(rt.messages) > 0 {
+		qs.Messages = make([]*messageSnapshot, 0, len(rt.messages))
+		for _, msg := range rt.messages {
 			qs.Messages = append(qs.Messages, snapshotMessage(msg))
 		}
 	}
@@ -195,24 +195,24 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 		policy: qs.Policy, kmsMasterKeyID: qs.KMSMasterKeyID, kmsDataKeyReuse: qs.KMSDataKeyReuse,
 		sqsManagedSSE: qs.SqsManagedSSE, deduplicationScope: qs.DeduplicationScope,
 		fifoThroughputLim: qs.FifoThroughputLim, createdAt: qs.CreatedAt,
-		lastModifiedAt: qs.LastModifiedAt, deduplicationIndex: qs.DeduplicationIndex,
-		dlqConfig: qs.DLQConfig, lastSampleAt: qs.LastSampleAt,
+		lastModifiedAt: qs.LastModifiedAt, dlqConfig: qs.DLQConfig,
 	}
 
-	if !qs.LastAccessedAt.IsZero() {
-		qd.touch(qs.LastAccessedAt)
+	rt := queueRuntime{
+		deduplicationIndex: qs.DeduplicationIndex,
+		seqCounter:         qs.SeqCounter,
+		lastAccessed:       qs.LastAccessedAt.UTC(),
+		lastSampleAt:       qs.LastSampleAt,
 	}
 
-	if qd.deduplicationIndex == nil {
-		qd.deduplicationIndex = make(map[string]time.Time)
+	if rt.deduplicationIndex == nil {
+		rt.deduplicationIndex = make(map[string]time.Time)
 	}
-
-	qd.seqCounter.Store(qs.SeqCounter)
 
 	if len(qs.Messages) > 0 {
-		qd.messages = make([]*sqsMessage, 0, len(qs.Messages))
+		rt.messages = make([]*sqsMessage, 0, len(qs.Messages))
 		for _, ms := range qs.Messages {
-			qd.messages = append(qd.messages, &sqsMessage{
+			rt.messages = append(rt.messages, &sqsMessage{
 				ID: ms.ID, Body: ms.Body, GroupID: ms.GroupID, DeduplicationID: ms.DeduplicationID,
 				Attributes: ms.Attributes, MessageAttributes: ms.MessageAttributes,
 				SystemAttributes: ms.SystemAttributes, SenderID: ms.SenderID,
@@ -222,6 +222,8 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 			})
 		}
 	}
+
+	qd.rt = memstore.NewCell(rt)
 
 	return qd
 }

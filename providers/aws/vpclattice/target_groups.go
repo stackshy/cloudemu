@@ -19,8 +19,7 @@ func targetGroupNotFound(id string) error {
 // the status overlay and the ARNs of the services forwarding to it. Caller
 // holds m.mu.
 func (m *Mock) cloneTargetGroup(t *driver.TargetGroup) driver.TargetGroup {
-	out := *t
-	out.Config = append([]byte(nil), t.Config...)
+	out := *t.Clone()
 	out.ServiceARNs = m.targetGroupServiceARNs(t.ID)
 	out.Status = m.observe(t.ID, t.Status)
 
@@ -103,16 +102,20 @@ func (m *Mock) UpdateTargetGroup(
 
 	id := idFromIdentifier(identifier)
 
-	tg, ok := m.targetGroups.Get(id)
-	if !ok {
+	var tg *driver.TargetGroup
+
+	if found, _ := m.targetGroups.Mutate(id, func(p **driver.TargetGroup) error {
+		tg = *p
+		if len(healthCheck) > 0 {
+			tg.Config = mergeHealthCheck(tg.Config, healthCheck)
+		}
+
+		tg.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, targetGroupNotFound(id)
 	}
-
-	if len(healthCheck) > 0 {
-		tg.Config = mergeHealthCheck(tg.Config, healthCheck)
-	}
-
-	tg.LastUpdatedAt = m.now()
 
 	out := m.cloneTargetGroup(tg)
 

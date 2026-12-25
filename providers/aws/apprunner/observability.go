@@ -42,7 +42,7 @@ func (m *Mock) CreateObservabilityConfiguration(
 
 	m.observability.Set(arn, cfg)
 
-	out := copyObservability(&cfg)
+	out := cfg.Clone()
 
 	return &out, nil
 }
@@ -105,7 +105,7 @@ func (m *Mock) DescribeObservabilityConfiguration(
 		return nil, notFound("observability configuration %q does not exist", arn)
 	}
 
-	out := copyObservability(&cfg)
+	out := cfg.Clone()
 
 	return &out, nil
 }
@@ -155,7 +155,7 @@ func (m *Mock) DeleteObservabilityConfiguration(
 	m.observability.Delete(cfg.ObservabilityConfigurationArn)
 	m.promoteObservabilityLatest(cfg.ObservabilityConfigurationName)
 
-	out := copyObservability(&cfg)
+	out := cfg.Clone()
 	out.Status = driver.ResourceStatusInactive
 	out.DeletedAt = m.now()
 
@@ -220,7 +220,7 @@ func pageObservability(
 	out := make([]*driver.ObservabilityConfiguration, 0, end-start)
 
 	for i := start; i < end; i++ {
-		c := copyObservability(&matched[i])
+		c := matched[i].Clone()
 		out = append(out, &c)
 	}
 

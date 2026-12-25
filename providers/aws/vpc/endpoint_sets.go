@@ -2,6 +2,7 @@ package vpc
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -23,22 +24,39 @@ func (m *Mock) ModifyVPCEndpointSets(
 		return nil, errors.Newf(errors.NotFound, "vpc endpoint %q not found", id)
 	}
 
-	rts := applyIDDelta(ep.RouteTableIDs, change.AddRouteTableIDs, change.RemoveRouteTableIDs)
-	if err := m.setEndpointRouteTables(ep, rts); err != nil {
+	rts, err := m.endpointRouteTables(ep, applyIDDelta(ep.RouteTableIDs, change.AddRouteTableIDs, change.RemoveRouteTableIDs))
+	if err != nil {
 		return nil, err
 	}
 
-	m.syncEndpointRoutes(ep)
-
 	subnets := applyIDDelta(ep.SubnetIDs, change.AddSubnetIDs, change.RemoveSubnetIDs)
+	groups := applyIDDelta(ep.SecurityGroupIDs, change.AddSecurityGroupIDs, change.RemoveSecurityGroupIDs)
+
+	var enis []string
 	if ep.EndpointType == vpcEndpointTypeInterface {
-		m.syncEndpointENIs(ep, subnets)
+		enis = m.syncEndpointENIs(ep, subnets)
 	}
 
-	ep.SubnetIDs = subnets
-	ep.SecurityGroupIDs = applyIDDelta(ep.SecurityGroupIDs, change.AddSecurityGroupIDs, change.RemoveSecurityGroupIDs)
+	var updated *driver.VPCEndpoint
 
-	return copyEndpoint(ep), nil
+	_, _ = m.endpoints.Mutate(id, func(p **driver.VPCEndpoint) error {
+		e := *p
+		e.RouteTableIDs = rts
+		e.SubnetIDs = subnets
+		e.SecurityGroupIDs = groups
+
+		if e.EndpointType == vpcEndpointTypeInterface {
+			e.NetworkInterfaceIDs = enis
+		}
+
+		updated = e
+
+		return nil
+	})
+
+	m.syncEndpointRoutes(updated)
+
+	return updated.Clone(), nil
 }
 
 // applyIDDelta returns cur without the removed ids and with the added ones
@@ -67,26 +85,24 @@ func applyIDDelta(cur, add, remove []string) []string {
 	return out
 }
 
-// setEndpointRouteTables sets ep's route tables to ids (deduplicated). A
+// endpointRouteTables returns ids deduplicated as ep's new route tables. A
 // Gateway endpoint cannot take a table that already routes the same service
 // through another endpoint: EC2 allows one endpoint route per service per
-// route table and answers RouteAlreadyExists. The caller holds m.mu and syncs
-// the routes afterwards.
-func (m *Mock) setEndpointRouteTables(ep *driver.VPCEndpoint, ids []string) error {
+// route table and answers RouteAlreadyExists. The caller holds m.mu, stores
+// the tables and syncs the routes afterwards.
+func (m *Mock) endpointRouteTables(ep *driver.VPCEndpoint, ids []string) ([]string, error) {
 	ids = applyIDDelta(nil, ids, nil)
 
 	if plID := endpointPrefixList(ep); plID != "" {
 		for _, rtID := range ids {
 			if m.routeTableHasOtherEndpointRoute(rtID, plID, ep.ID) {
-				return errors.Newf(errors.AlreadyExists,
+				return nil, errors.Newf(errors.AlreadyExists,
 					"route table %s already has a route with destination-prefix-list-id %s", rtID, plID)
 			}
 		}
 	}
 
-	ep.RouteTableIDs = ids
-
-	return nil
+	return ids, nil
 }
 
 // routeTableHasOtherEndpointRoute reports whether rtID routes plID to an
@@ -107,8 +123,9 @@ func (m *Mock) routeTableHasOtherEndpointRoute(rtID, plID, endpointID string) bo
 }
 
 // syncEndpointENIs gives an Interface endpoint exactly one ENI in each of
-// subnets, releasing the ENIs of subnets it left. The caller holds m.mu.
-func (m *Mock) syncEndpointENIs(ep *driver.VPCEndpoint, subnets []string) {
+// subnets, releasing the ENIs of subnets it left, and returns the endpoint's
+// ENI IDs. The caller holds m.mu.
+func (m *Mock) syncEndpointENIs(ep *driver.VPCEndpoint, subnets []string) []string {
 	want := make(map[string]bool, len(subnets))
 	for _, s := range subnets {
 		want[s] = true
@@ -141,13 +158,22 @@ func (m *Mock) syncEndpointENIs(ep *driver.VPCEndpoint, subnets []string) {
 	}
 
 	sort.Strings(ids)
-	ep.NetworkInterfaceIDs = ids
+
+	return ids
 }
 
 // dropRouteTableFromEndpoints removes a deleted route table from every
 // endpoint that listed it. The caller holds m.mu.
 func (m *Mock) dropRouteTableFromEndpoints(rtID string) {
-	for _, ep := range m.endpoints.All() {
-		ep.RouteTableIDs = applyIDDelta(ep.RouteTableIDs, nil, []string{rtID})
+	for id, ep := range m.endpoints.All() {
+		if !slices.Contains(ep.RouteTableIDs, rtID) {
+			continue
+		}
+
+		_, _ = m.endpoints.Mutate(id, func(p **driver.VPCEndpoint) error {
+			(*p).RouteTableIDs = applyIDDelta((*p).RouteTableIDs, nil, []string{rtID})
+
+			return nil
+		})
 	}
 }

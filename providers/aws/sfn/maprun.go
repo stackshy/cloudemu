@@ -20,11 +20,9 @@ func (m *Mock) SeedMapRun(executionArn string, run driver.MapRun) (string, error
 		return "", err
 	}
 
-	ed.mu.RLock()
 	smArn := ed.exec.StateMachineArn
 	smName := smNameFromARN(smArn)
 	execName := ed.exec.Name
-	ed.mu.RUnlock()
 
 	arn := m.mapRunARN(arnRegion(smArn, m.opts.Region), smName, execName, idgen.GenerateID("mr-"))
 	now := m.now()
@@ -65,9 +63,6 @@ func (m *Mock) DescribeMapRun(_ context.Context, mapRunArn string) (*driver.MapR
 		return nil, err
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := rd.run
 
 	return &out, nil
@@ -82,9 +77,7 @@ func (m *Mock) ListMapRuns(_ context.Context, executionArn string) ([]driver.Map
 	out := make([]driver.MapRun, 0, len(all))
 
 	for _, rd := range all {
-		rd.mu.RLock()
 		run := rd.run
-		rd.mu.RUnlock()
 
 		if run.ExecutionArn != executionArn {
 			continue
@@ -97,24 +90,29 @@ func (m *Mock) ListMapRuns(_ context.Context, executionArn string) ([]driver.Map
 }
 
 func (m *Mock) UpdateMapRun(_ context.Context, in driver.UpdateMapRunInput) error {
-	rd, err := m.getMapRun(in.MapRunArn)
-	if err != nil {
+	if _, err := m.getMapRun(in.MapRunArn); err != nil {
 		return err
 	}
 
-	rd.mu.Lock()
-	defer rd.mu.Unlock()
+	found, _ := m.mapRuns.Mutate(in.MapRunArn, func(p **mapRunData) error {
+		run := &(*p).run
 
-	if in.MaxConcurrency != nil {
-		rd.run.MaxConcurrency = *in.MaxConcurrency
-	}
+		if in.MaxConcurrency != nil {
+			run.MaxConcurrency = *in.MaxConcurrency
+		}
 
-	if in.ToleratedFailureCount != nil {
-		rd.run.ToleratedFailureCount = *in.ToleratedFailureCount
-	}
+		if in.ToleratedFailureCount != nil {
+			run.ToleratedFailureCount = *in.ToleratedFailureCount
+		}
 
-	if in.ToleratedFailurePercentage != nil {
-		rd.run.ToleratedFailurePercentage = *in.ToleratedFailurePercentage
+		if in.ToleratedFailurePercentage != nil {
+			run.ToleratedFailurePercentage = *in.ToleratedFailurePercentage
+		}
+
+		return nil
+	})
+	if !found {
+		return mapRunNotFound(in.MapRunArn)
 	}
 
 	return nil

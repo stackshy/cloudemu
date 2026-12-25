@@ -308,14 +308,11 @@ func removeVersionEntry(versions []*versionData, version string) []*versionData 
 // at (ResourceConflictException).
 func aliasReferencing(fd *funcData, version string) string {
 	for name, ad := range fd.aliases.All() {
-		ad.mu.Lock()
 		referenced := ad.alias.FunctionVersion == version
 
 		if !referenced && ad.alias.RoutingConfig != nil {
 			_, referenced = ad.alias.RoutingConfig.AdditionalVersionWeights[version]
 		}
-
-		ad.mu.Unlock()
 
 		if referenced {
 			return name

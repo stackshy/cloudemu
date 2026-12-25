@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/big"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -50,8 +49,10 @@ const (
 // and closedAt (zero while open) time-stamp the shard's lifetime so ListShards
 // can honor the timestamp-based ShardFilter types.
 type shardState struct {
-	shard     driver.Shard
-	records   []driver.Record
+	shard driver.Shard
+	// records is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	records   []driver.Record //clonegen:share
 	closed    bool
 	createdAt time.Time
 	closedAt  time.Time
@@ -82,7 +83,6 @@ type streamData struct {
 	updateWin settle.Window
 	deleteWin settle.Window
 	deleting  bool
-	mu        sync.RWMutex
 }
 
 // EventSourceInvoker delivers a Kinesis event batch to whatever Lambda
@@ -215,9 +215,24 @@ func (m *Mock) resolve(name, arn string) (*streamData, error) {
 
 // nextSeq returns the next monotonic sequence number string for a stream.
 func (sd *streamData) nextSeq() string {
-	n := atomic.AddInt64(&sd.seq, 1)
+	sd.seq++
 
-	return formatSeq(n)
+	return formatSeq(sd.seq)
+}
+
+// edit applies fn to a copy of the stream sd and stores the copy when fn
+// succeeds.
+func (m *Mock) edit(sd *streamData, fn func(*streamData) error) error {
+	name := sd.desc.StreamName
+
+	found, err := m.streams.Mutate(name, func(p **streamData) error {
+		return fn(*p)
+	})
+	if !found {
+		return errNotFoundName(name)
+	}
+
+	return err
 }
 
 func formatSeq(n int64) string {

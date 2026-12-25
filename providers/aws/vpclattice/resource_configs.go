@@ -15,10 +15,8 @@ func resourceConfigNotFound(id string) error {
 }
 
 func (m *Mock) cloneResourceConfig(c *driver.ResourceConfiguration) driver.ResourceConfiguration {
-	out := *c
+	out := *c.Clone()
 	out.Status = m.observe(c.ID, c.Status)
-	out.PortRanges = append([]string(nil), c.PortRanges...)
-	out.Definition = append([]byte(nil), c.Definition...)
 
 	return out
 }
@@ -84,24 +82,28 @@ func (m *Mock) UpdateResourceConfiguration(
 
 	id := idFromIdentifier(in.ID)
 
-	c, ok := m.resourceConfigs.Get(id)
-	if !ok {
+	var c *driver.ResourceConfiguration
+
+	if found, _ := m.resourceConfigs.Mutate(id, func(p **driver.ResourceConfiguration) error {
+		c = *p
+		if in.PortRanges != nil {
+			c.PortRanges = append([]string(nil), in.PortRanges...)
+		}
+
+		if len(in.Definition) > 0 {
+			c.Definition = append([]byte(nil), in.Definition...)
+		}
+
+		if in.AllowAssociationToShared != nil {
+			c.AllowAssociationToShared = *in.AllowAssociationToShared
+		}
+
+		c.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, resourceConfigNotFound(id)
 	}
-
-	if in.PortRanges != nil {
-		c.PortRanges = append([]string(nil), in.PortRanges...)
-	}
-
-	if len(in.Definition) > 0 {
-		c.Definition = append([]byte(nil), in.Definition...)
-	}
-
-	if in.AllowAssociationToShared != nil {
-		c.AllowAssociationToShared = *in.AllowAssociationToShared
-	}
-
-	c.LastUpdatedAt = m.now()
 
 	out := m.cloneResourceConfig(c)
 

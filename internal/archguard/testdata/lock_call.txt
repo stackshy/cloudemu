@@ -12,7 +12,6 @@ providers/aws/rds/rds.go:Mock.transitionInstance	debt	I2	WS4-12
 providers/aws/rds/read_replica.go:Mock.CreateDBInstanceReadReplica	debt	I2	WS4-12
 providers/aws/redshift/redshift.go:Mock.RebootCluster	debt	I2	WS4-12
 providers/aws/redshift/redshift.go:Mock.RestoreClusterFromSnapshot	debt	I2	WS4-12
-providers/aws/sns/sns.go:Mock.Subscribe	debt	I2	WS4-12	2
 providers/azure/acr/acr.go:Mock.PutImage	debt	I2	WS4-13
 providers/azure/aks/aks.go:Mock.CreateOrUpdateCluster	debt	I2	WS4-13
 providers/azure/blobstorage/blob_extensions.go:Mock.AppendBlockWithConditions	debt	I2	WS4-13

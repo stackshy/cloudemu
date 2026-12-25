@@ -130,16 +130,19 @@ func setObjectLockForTest(t *testing.T, m *Mock, bucket, key string, l objectLoc
 		t.Fatalf("bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	_ = bkt.vers.Mutate(func(vs *versionState) error {
+		if obj, has := bkt.objects.Get(key); has {
+			cp := *obj
+			cp.lock = l
+			bkt.objects.Set(key, &cp)
+		}
 
-	if obj, has := bkt.objects.Get(key); has {
-		obj.lock = l
-	}
+		if v := currentVersionLocked(*vs, key); v != nil {
+			v.lock = l
+		}
 
-	if v := currentVersionLocked(bkt, key); v != nil {
-		v.lock = l
-	}
+		return nil
+	})
 }
 
 // TestObjectLockOverwriteBlocked covers overwrite protection: on a bucket where a

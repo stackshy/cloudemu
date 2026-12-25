@@ -81,20 +81,13 @@ func (m *Mock) snapshotFileSystems() map[string]*fsDataSnapshot {
 	out := make(map[string]*fsDataSnapshot, m.fileSystems.Len())
 
 	for id, d := range m.fileSystems.All() {
-		d.mu.RLock()
 		out[id] = d.snapshotLocked()
-		d.mu.RUnlock()
 	}
 
 	return out
 }
 
-// snapshotLocked copies d into its exported snapshot form. Everything that is
-// mutated in place after creation (the mount-target and access-point maps and
-// their values, the lifecycle-window maps, and the tag maps) is copied, because
-// the snapshot is marshaled after d.mu is released while requests and Tick keep
-// writing those. The lifecycle policies and the replication configuration are
-// only ever replaced wholesale, so sharing them is safe. Callers hold d.mu.
+// snapshotLocked copies d into its exported snapshot form.
 func (d *fsData) snapshotLocked() *fsDataSnapshot {
 	fs := d.fs
 	fs.Tags = maps.Clone(d.fs.Tags)

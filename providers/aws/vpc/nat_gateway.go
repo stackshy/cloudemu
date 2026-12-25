@@ -85,9 +85,7 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 	// The NAT gateway holds the Elastic IP, so real EC2 refuses to release it
 	// until the NAT gateway is deleted (InvalidIPAddress.InUse).
 	if connectivity == natConnectivityPublic {
-		if eip, ok := m.eips.Get(cfg.AllocationID); ok {
-			eip.AssociationID = idgen.GenerateID("eipassoc-")
-		}
+		m.setEIPAssociationID(cfg.AllocationID, idgen.GenerateID("eipassoc-"))
 	}
 
 	m.natGateways.Set(id, nat)
@@ -98,6 +96,16 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 }
 
 // DeleteNATGateway deletes the NAT gateway with the given ID.
+// setEIPAssociationID stores the association id of an Elastic IP, if it
+// exists.
+func (m *Mock) setEIPAssociationID(allocationID, assocID string) {
+	_, _ = m.eips.Mutate(allocationID, func(p **eipData) error {
+		(*p).AssociationID = assocID
+
+		return nil
+	})
+}
+
 func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 	nat, ok := m.natGateways.Get(id)
 	if !ok {
@@ -109,9 +117,7 @@ func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 
 	// Releasing the NAT gateway frees its Elastic IP so it can be released.
 	if nat.AllocationID != "" {
-		if eip, ok := m.eips.Get(nat.AllocationID); ok {
-			eip.AssociationID = ""
-		}
+		m.setEIPAssociationID(nat.AllocationID, "")
 	}
 
 	return nil

@@ -295,19 +295,22 @@ func (fd *funcData) engineKeys() []string {
 	return slices.Compact(keys)
 }
 
-// servePrior turns fd, a caller's copy, into what an invocation of
-// executedVersion runs: for $LATEST while an update is InProgress, the code and
-// configuration from before the update. Published versions are immutable and
-// never affected. It reads only fd, so a copy taken at any moment serves a
-// revision that copy still holds.
-func (m *Mock) servePrior(fd *funcData, executedVersion string) {
+// servedRevision returns what an invocation of executedVersion runs: for
+// $LATEST while an update is InProgress, the code and configuration from
+// before the update. Published versions are immutable and never affected. It
+// reads only fd, so a copy taken at any moment serves a revision that copy
+// still holds.
+func (m *Mock) servedRevision(fd *funcData, executedVersion string) funcData {
+	out := *fd
 	if executedVersion != latestVersion || fd.prior == nil || fd.prior.window.Settled(m.opts.Clock.Now()) {
-		return
+		return out
 	}
 
 	p := fd.prior
-	fd.info = p.info
-	fd.engineBacked = p.engineBacked
-	fd.engineName = p.engineName
-	fd.awsConfig = p.awsConfig
+	out.info = p.info
+	out.engineBacked = p.engineBacked
+	out.engineName = p.engineName
+	out.awsConfig = p.awsConfig
+
+	return out
 }

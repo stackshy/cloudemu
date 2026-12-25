@@ -59,7 +59,7 @@ func (m *Mock) CreateVpcEndpointAssociation(
 	}
 	m.associations.Set(a.ARN, a)
 
-	return cloneAssociation(a), nil
+	return a.Clone(), nil
 }
 
 func (m *Mock) DescribeVpcEndpointAssociation(_ context.Context, arn string) (*nfdriver.VPCEndpointAssociation, error) {
@@ -71,7 +71,7 @@ func (m *Mock) DescribeVpcEndpointAssociation(_ context.Context, arn string) (*n
 		return nil, err
 	}
 
-	return cloneAssociation(a), nil
+	return a.Clone(), nil
 }
 
 func (m *Mock) DeleteVpcEndpointAssociation(_ context.Context, arn string) (*nfdriver.VPCEndpointAssociation, error) {
@@ -83,7 +83,7 @@ func (m *Mock) DeleteVpcEndpointAssociation(_ context.Context, arn string) (*nfd
 		return nil, err
 	}
 
-	out := cloneAssociation(a)
+	out := a.Clone()
 	out.Status = statusDeleting
 
 	m.associations.Delete(a.ARN)
@@ -118,7 +118,7 @@ func (m *Mock) ListVpcEndpointAssociations(
 
 	out := make([]nfdriver.VPCEndpointAssociation, 0, len(items))
 	for _, a := range items {
-		out = append(out, *cloneAssociation(a))
+		out = append(out, *a.Clone())
 	}
 
 	return out, next, nil
@@ -148,13 +148,6 @@ func (m *Mock) associationCount(firewallARN string) int {
 	}
 
 	return n
-}
-
-func cloneAssociation(a *nfdriver.VPCEndpointAssociation) *nfdriver.VPCEndpointAssociation {
-	out := *a
-	out.Tags = copyTags(a.Tags)
-
-	return &out
 }
 
 // associationZone is the Availability Zone of an association's subnet: the zone

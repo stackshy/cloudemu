@@ -29,7 +29,7 @@ func (m *Mock) CreateIpamPrefixListResolver(
 	}
 	m.ipamResolvers.Set(id, r)
 
-	out := cloneResolver(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -47,14 +47,16 @@ func (m *Mock) ModifyIpamPrefixListResolver(_ context.Context, id, description s
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	r, ok := m.ipamResolvers.Get(id)
-	if !ok {
+	var out driver.IpamPrefixListResolver
+
+	if found, _ := m.ipamResolvers.Mutate(id, func(p **driver.IpamPrefixListResolver) error {
+		(*p).Description = description
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "ipam prefix list resolver %q not found", id)
 	}
-
-	r.Description = description
-
-	out := cloneResolver(r)
 
 	return &out, nil
 }
@@ -75,11 +77,10 @@ func (m *Mock) DeleteIpamPrefixListResolver(_ context.Context, id string) (*driv
 		}
 	}
 
-	r.State = ipamStateDeleteComplete
-
 	m.ipamResolvers.Delete(id)
 
-	out := cloneResolver(r)
+	out := *r.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -109,7 +110,7 @@ func (m *Mock) CreateIpamPrefixListResolverTarget(
 	}
 	m.ipamResolverTargets.Set(id, t)
 
-	out := cloneResolverTarget(t)
+	out := *t.Clone()
 
 	return &out, nil
 }
@@ -129,19 +130,22 @@ func (m *Mock) ModifyIpamPrefixListResolverTarget(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, ok := m.ipamResolverTargets.Get(id)
-	if !ok {
+	var out driver.IpamPrefixListResolverTarget
+
+	if found, _ := m.ipamResolverTargets.Mutate(id, func(p **driver.IpamPrefixListResolverTarget) error {
+		t := *p
+		if desiredVersion > 0 {
+			t.DesiredVersion = desiredVersion
+			t.LastSyncedVersion = desiredVersion
+		}
+
+		t.TrackLatestVersion = trackLatest
+		out = *t.Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "ipam prefix list resolver target %q not found", id)
 	}
-
-	if desiredVersion > 0 {
-		t.DesiredVersion = desiredVersion
-		t.LastSyncedVersion = desiredVersion
-	}
-
-	t.TrackLatestVersion = trackLatest
-
-	out := cloneResolverTarget(t)
 
 	return &out, nil
 }
@@ -156,11 +160,10 @@ func (m *Mock) DeleteIpamPrefixListResolverTarget(_ context.Context, id string) 
 		return nil, errors.Newf(errors.NotFound, "ipam prefix list resolver target %q not found", id)
 	}
 
-	t.State = ipamStateDeleteComplete
-
 	m.ipamResolverTargets.Delete(id)
 
-	out := cloneResolverTarget(t)
+	out := *t.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -232,7 +235,7 @@ func (m *Mock) CreateIpamExternalResourceVerificationToken(
 	}
 	m.ipamTokens.Set(id, t)
 
-	out := cloneToken(t)
+	out := *t.Clone()
 
 	return &out, nil
 }
@@ -249,11 +252,10 @@ func (m *Mock) DeleteIpamExternalResourceVerificationToken(
 		return nil, errors.Newf(errors.NotFound, "ipam verification token %q not found", id)
 	}
 
-	t.State = ipamStateDeleteComplete
-
 	m.ipamTokens.Delete(id)
 
-	out := cloneToken(t)
+	out := *t.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -268,23 +270,12 @@ func (m *Mock) DescribeIpamExternalResourceVerificationTokens(
 	return describeResources(m.ipamTokens, ids, cloneToken), nil
 }
 
-func cloneResolver(r *driver.IpamPrefixListResolver) driver.IpamPrefixListResolver {
-	out := *r
-	out.Tags = copyTags(r.Tags)
+func cloneResolver(x *driver.IpamPrefixListResolver) driver.IpamPrefixListResolver { return *x.Clone() }
 
-	return out
+func cloneResolverTarget(x *driver.IpamPrefixListResolverTarget) driver.IpamPrefixListResolverTarget {
+	return *x.Clone()
 }
 
-func cloneResolverTarget(t *driver.IpamPrefixListResolverTarget) driver.IpamPrefixListResolverTarget {
-	out := *t
-	out.Tags = copyTags(t.Tags)
-
-	return out
-}
-
-func cloneToken(t *driver.IpamExternalResourceVerificationToken) driver.IpamExternalResourceVerificationToken {
-	out := *t
-	out.Tags = copyTags(t.Tags)
-
-	return out
+func cloneToken(x *driver.IpamExternalResourceVerificationToken) driver.IpamExternalResourceVerificationToken {
+	return *x.Clone()
 }

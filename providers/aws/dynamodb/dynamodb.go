@@ -66,9 +66,20 @@ const (
 
 var _ driver.Database = (*Mock)(nil)
 
+// item is one stored DynamoDB item. It is a named type so the items store
+// hands each writer a clone: attribute values are JSON-shaped trees.
+type item map[string]any
+
+// Clone returns a deep copy of it.
+func (it item) Clone() item {
+	c, _ := memstore.CloneTree(map[string]any(it)).(map[string]any)
+
+	return c
+}
+
 type tableData struct {
 	config        driver.TableConfig
-	items         *memstore.Store[map[string]any]
+	items         *memstore.Store[item]
 	ttlConfig     driver.TTLConfig
 	streamConfig  driver.StreamConfig
 	streamRecords []driver.StreamRecord
@@ -539,7 +550,7 @@ func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 
-	td := &tableData{items: memstore.New[map[string]any]()}
+	td := &tableData{items: memstore.New[item]()}
 
 	if cfg.StreamEnabled {
 		viewType := cfg.StreamViewType

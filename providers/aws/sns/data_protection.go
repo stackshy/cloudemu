@@ -18,16 +18,13 @@ type dataProtectionPolicyDoc struct {
 // any earlier one. As in SNS the policy must be a JSON document with a Name,
 // Version and at least one Statement; an empty string clears the policy.
 func (m *Mock) PutDataProtectionPolicy(_ context.Context, topicID, policy string) error {
-	td, ok := m.topics.Get(topicID)
-	if !ok {
+	if !m.topics.Has(topicID) {
 		return errors.Newf(errors.NotFound, "topic %q not found", topicID)
 	}
 
 	// An empty policy clears it; Terraform's delete of the policy resource sends this.
 	if policy == "" {
-		td.mu.Lock()
-		td.info.DataProtectionPolicy = ""
-		td.mu.Unlock()
+		m.setDataProtectionPolicy(topicID, "")
 
 		return nil
 	}
@@ -43,11 +40,18 @@ func (m *Mock) PutDataProtectionPolicy(_ context.Context, topicID, policy string
 			"Invalid parameter: DataProtectionPolicy Reason: Name, Version and Statement are required")
 	}
 
-	td.mu.Lock()
-	td.info.DataProtectionPolicy = policy
-	td.mu.Unlock()
+	m.setDataProtectionPolicy(topicID, policy)
 
 	return nil
+}
+
+// setDataProtectionPolicy stores policy on the topic.
+func (m *Mock) setDataProtectionPolicy(topicID, policy string) {
+	_, _ = m.topics.Mutate(topicID, func(p **topicData) error {
+		(*p).info.DataProtectionPolicy = policy
+
+		return nil
+	})
 }
 
 // GetDataProtectionPolicy returns the topic's data protection policy, or "" when
@@ -57,9 +61,6 @@ func (m *Mock) GetDataProtectionPolicy(_ context.Context, topicID string) (strin
 	if !ok {
 		return "", errors.Newf(errors.NotFound, "topic %q not found", topicID)
 	}
-
-	td.mu.RLock()
-	defer td.mu.RUnlock()
 
 	return td.info.DataProtectionPolicy, nil
 }

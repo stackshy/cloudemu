@@ -39,7 +39,7 @@ func (m *Mock) CreateNetworkInsightsPath(
 	}
 	m.networkInsightsPaths.Set(id, p)
 
-	out := cloneInsightsPath(p)
+	out := *p.Clone()
 
 	return &out, nil
 }
@@ -95,7 +95,7 @@ func (m *Mock) StartNetworkInsightsAnalysis(
 	}
 	m.networkInsightsAnalyses.Set(id, a)
 
-	out := cloneInsightsAnalysis(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -152,7 +152,7 @@ func (m *Mock) CreateNetworkInsightsAccessScope(
 	}
 	m.networkInsightsAccessScopes.Set(id, s)
 
-	out := cloneAccessScope(s)
+	out := *s.Clone()
 
 	return &out, nil
 }
@@ -195,7 +195,7 @@ func (m *Mock) GetNetworkInsightsAccessScopeContent(
 		return nil, errors.Newf(errors.NotFound, "network insights access scope %q not found", id)
 	}
 
-	out := cloneAccessScope(s)
+	out := *s.Clone()
 
 	return &out, nil
 }
@@ -227,7 +227,7 @@ func (m *Mock) StartNetworkInsightsAccessScopeAnalysis(
 	}
 	m.networkInsightsAccessScopeAnalyses.Set(id, a)
 
-	out := cloneAccessScopeAnalysis(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -288,39 +288,6 @@ func (m *Mock) insightsARN(resource, id string) string {
 	return "arn:aws:ec2:" + m.opts.Region + ":" + m.opts.AccountID + ":" + resource + "/" + id
 }
 
-func cloneInsightsPath(p *driver.NetworkInsightsPath) driver.NetworkInsightsPath {
-	out := *p
-	out.Tags = copyTags(p.Tags)
-
-	return out
-}
-
-func cloneInsightsAnalysis(a *driver.NetworkInsightsAnalysis) driver.NetworkInsightsAnalysis {
-	out := *a
-	out.Tags = copyTags(a.Tags)
-	out.FilterInARNs = append([]string(nil), a.FilterInARNs...)
-	out.FilterOutARNs = append([]string(nil), a.FilterOutARNs...)
-	out.AdditionalAccounts = append([]string(nil), a.AdditionalAccounts...)
-
-	return out
-}
-
-func cloneAccessScope(s *driver.NetworkInsightsAccessScope) driver.NetworkInsightsAccessScope {
-	out := *s
-	out.Tags = copyTags(s.Tags)
-	out.MatchPaths = cloneAccessScopePaths(s.MatchPaths)
-	out.ExcludePaths = cloneAccessScopePaths(s.ExcludePaths)
-
-	return out
-}
-
-func cloneAccessScopeAnalysis(a *driver.NetworkInsightsAccessScopeAnalysis) driver.NetworkInsightsAccessScopeAnalysis {
-	out := *a
-	out.Tags = copyTags(a.Tags)
-
-	return out
-}
-
 func cloneAccessScopePaths(paths []driver.AccessScopePath) []driver.AccessScopePath {
 	if len(paths) == 0 {
 		return nil
@@ -349,3 +316,17 @@ func cloneAccessScopeStatement(s *driver.AccessScopeStatement) *driver.AccessSco
 		},
 	}
 }
+
+func cloneAccessScope(x *driver.NetworkInsightsAccessScope) driver.NetworkInsightsAccessScope {
+	return *x.Clone()
+}
+
+func cloneAccessScopeAnalysis(x *driver.NetworkInsightsAccessScopeAnalysis) driver.NetworkInsightsAccessScopeAnalysis {
+	return *x.Clone()
+}
+
+func cloneInsightsAnalysis(x *driver.NetworkInsightsAnalysis) driver.NetworkInsightsAnalysis {
+	return *x.Clone()
+}
+
+func cloneInsightsPath(x *driver.NetworkInsightsPath) driver.NetworkInsightsPath { return *x.Clone() }

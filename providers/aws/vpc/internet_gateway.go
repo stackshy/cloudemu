@@ -118,8 +118,12 @@ func (m *Mock) AttachInternetGateway(
 		)
 	}
 
-	igw.VpcID = vpcID
-	igw.State = IGWStateAttached
+	_, _ = m.igws.Mutate(igwID, func(p **igwData) error {
+		(*p).VpcID = vpcID
+		(*p).State = IGWStateAttached
+
+		return nil
+	})
 
 	return nil
 }
@@ -156,8 +160,12 @@ func (m *Mock) DetachInternetGateway(
 		)
 	}
 
-	igw.VpcID = ""
-	igw.State = IGWStateDetached
+	_, _ = m.igws.Mutate(igwID, func(p **igwData) error {
+		(*p).VpcID = ""
+		(*p).State = IGWStateDetached
+
+		return nil
+	})
 
 	return nil
 }

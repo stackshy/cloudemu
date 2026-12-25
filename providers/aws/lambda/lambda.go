@@ -210,21 +210,19 @@ type versionData struct {
 	updateWindow settle.Window
 }
 
+// aliasData is one stored alias. Writes go through the aliases store's Mutate.
 type aliasData struct {
-	mu    sync.Mutex // guards alias, mutated in place after the entity is stored
 	alias driver.Alias
 }
 
+// layerData is one stored layer. nextVer and permissions change through the
+// layers store's Mutate; versions is a store of its own, shared by clones.
 type layerData struct {
-	// mu guards nextVer (the monotonic version counter's read-modify-write) and
-	// permissions, the two pieces of layerData mutated in place after the entry
-	// is stored; versions is itself a memstore.Store and is safe on its own.
-	mu          sync.Mutex
-	versions    *memstore.Store[*driver.LayerVersion]
+	versions    *memstore.Store[*driver.LayerVersion] //clonegen:share
 	nextVer     int
 	permissions map[int]*layerVersionPolicy
 	// content holds each version's zip bytes, so a function that imports the
-	// layer gets its files and its real CodeSize. Guarded by mu.
+	// layer gets its files and its real CodeSize.
 	content map[int][]byte
 }
 
@@ -239,11 +237,10 @@ type layerVersionPolicy struct {
 
 type funcData struct {
 	info         driver.FunctionInfo
-	handler      driver.HandlerFunc
 	engineBacked bool // real code deployed to the configured FunctionEngine
 	versions     []*versionData
 	nextVersion  int
-	aliases      *memstore.Store[*aliasData]
+	aliases      *memstore.Store[*aliasData] //clonegen:share
 	concurrency  *driver.ConcurrencyConfig
 	// policies is the resource-based policy keyed by qualifier (normalized via
 	// policyKey: "" and "$LATEST" collapse to the unqualified function policy),
@@ -440,12 +437,8 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 //
 //nolint:gocritic // hugeParam: info is copied into the entry.
 func (m *Mock) newFuncData(info driver.FunctionInfo, engineBacked bool) funcData {
-	m.handlersMu.RLock()
-	h := m.handlers[info.Name]
-	m.handlersMu.RUnlock()
-
 	return funcData{
-		info: info, handler: h, engineBacked: engineBacked,
+		info: info, engineBacked: engineBacked,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 		// AWS always reports a TracingConfig, defaulting to PassThrough when the
@@ -607,7 +600,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 
 	// While an update is InProgress, $LATEST still runs the code and
 	// configuration it had before the update.
-	m.servePrior(&fd, executedVersion)
+	fd = m.servedRevision(&fd, executedVersion)
 
 	// A DryRun validates the function, qualifier, and permissions but runs
 	// nothing and emits no metrics: resolveQualifier above has already rejected
@@ -659,7 +652,7 @@ func (m *Mock) runInvocation(
 	dims := map[string]string{"FunctionName": input.FunctionName}
 	start := m.opts.Clock.Now()
 
-	h := m.resolveHandler(fd, input.FunctionName)
+	h := m.resolveHandler(input.FunctionName)
 
 	if h == nil && fd.engineBacked {
 		return m.invokeEngine(ctx, input, fd, dims, executedVersion, start)
@@ -716,14 +709,10 @@ func (m *Mock) durationMillis(start time.Time) float64 {
 	return float64(m.opts.Clock.Since(start)) / float64(time.Millisecond)
 }
 
-// resolveHandler returns the Go handler to run for an invoke: the one attached
-// to the function record, else one registered out-of-band via RegisterHandler,
-// or nil when the function has no Go handler (a stub or engine-backed invoke).
-func (m *Mock) resolveHandler(fd *funcData, name string) driver.HandlerFunc {
-	if fd.handler != nil {
-		return fd.handler
-	}
-
+// resolveHandler returns the Go handler registered for the function through
+// RegisterHandler, or nil when it has none (a stub or engine-backed invoke).
+// Handlers live beside the store, never in a stored funcData.
+func (m *Mock) resolveHandler(name string) driver.HandlerFunc {
 	m.handlersMu.RLock()
 	defer m.handlersMu.RUnlock()
 
@@ -926,14 +915,6 @@ func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler
 	m.handlersMu.Unlock()
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if fd, ok := m.funcs.Get(name); ok {
-		fd.handler = handler
-		m.funcs.Set(name, fd)
-	}
 }
 
 // applyConfigUpdates applies non-zero config fields to the function info.

@@ -34,15 +34,22 @@ type VPCDescriber interface {
 	DescribeVPCs(ctx context.Context, ids []string) ([]netdriver.VPCInfo, error)
 }
 
+// targetList is the stored targets of one target group and tagMap the stored
+// tags of one resource: named so their stores hand each writer a clone.
+type (
+	targetList []driver.RegisteredTarget
+	tagMap     map[string]string
+)
+
 // Mock is an in-memory mock of AWS VPC Lattice.
 type Mock struct {
-	serviceNetworks *memstore.Store[*driver.ServiceNetwork]    // keyed by service-network ID
-	services        *memstore.Store[*driver.Service]           // keyed by service ID
-	listeners       *memstore.Store[*driver.Listener]          // keyed by listener ID
-	rules           *memstore.Store[*driver.Rule]              // keyed by rule ID
-	targetGroups    *memstore.Store[*driver.TargetGroup]       // keyed by target-group ID
-	targets         *memstore.Store[[]driver.RegisteredTarget] // keyed by target-group ID
-	snVpcAssocs     *memstore.Store[*driver.SNVpcAssociation]  // keyed by association ID
+	serviceNetworks *memstore.Store[*driver.ServiceNetwork]   // keyed by service-network ID
+	services        *memstore.Store[*driver.Service]          // keyed by service ID
+	listeners       *memstore.Store[*driver.Listener]         // keyed by listener ID
+	rules           *memstore.Store[*driver.Rule]             // keyed by rule ID
+	targetGroups    *memstore.Store[*driver.TargetGroup]      // keyed by target-group ID
+	targets         *memstore.Store[targetList]               // keyed by target-group ID
+	snVpcAssocs     *memstore.Store[*driver.SNVpcAssociation] // keyed by association ID
 	snSvcAssocs     *memstore.Store[*driver.SNServiceAssociation]
 	snResAssocs     *memstore.Store[*driver.SNResourceAssociation]
 	resourceConfigs *memstore.Store[*driver.ResourceConfiguration]
@@ -51,7 +58,7 @@ type Mock struct {
 	authPolicies    *memstore.Store[*driver.AuthPolicy]         // keyed by resource identifier
 	resourcePolics  *memstore.Store[string]                     // keyed by resource ARN
 	domainVerifs    *memstore.Store[*driver.DomainVerification] // keyed by verification ID
-	tags            *memstore.Store[map[string]string]          // keyed by resource ARN
+	tags            *memstore.Store[tagMap]                     // keyed by resource ARN
 	opts            *config.Options
 	networking      VPCDescriber // optional; nil skips VPC existence checks
 	statusSettle    *settle.Set  // resource id (targets: groupID|target) -> CREATE_IN_PROGRESS/INITIAL window
@@ -66,7 +73,7 @@ func New(opts *config.Options) *Mock {
 		listeners:       memstore.New[*driver.Listener](),
 		rules:           memstore.New[*driver.Rule](),
 		targetGroups:    memstore.New[*driver.TargetGroup](),
-		targets:         memstore.New[[]driver.RegisteredTarget](),
+		targets:         memstore.New[targetList](),
 		snVpcAssocs:     memstore.New[*driver.SNVpcAssociation](),
 		snSvcAssocs:     memstore.New[*driver.SNServiceAssociation](),
 		snResAssocs:     memstore.New[*driver.SNResourceAssociation](),
@@ -76,7 +83,7 @@ func New(opts *config.Options) *Mock {
 		authPolicies:    memstore.New[*driver.AuthPolicy](),
 		resourcePolics:  memstore.New[string](),
 		domainVerifs:    memstore.New[*driver.DomainVerification](),
-		tags:            memstore.New[map[string]string](),
+		tags:            memstore.New[tagMap](),
 		opts:            opts,
 		statusSettle:    settle.NewSet(),
 	}

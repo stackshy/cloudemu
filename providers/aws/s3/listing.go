@@ -171,21 +171,20 @@ func (m *Mock) ListObjectVersions(_ context.Context, bucket string, opts driver.
 		return nil, cerrors.New(cerrors.InvalidArgument, "A version-id marker cannot be specified without a key marker.")
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	vs := bkt.vers.Load()
 
-	if !bkt.issuedVersionID(opts.KeyMarker, opts.VersionIDMarker) {
+	if !vs.issuedVersionID(opts.KeyMarker, opts.VersionIDMarker) {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid version id specified")
 	}
 
 	page := versionPage{opts: &opts, limit: pageLimit(&opts), result: &driver.VersionListResult{}}
 
-	for _, k := range versionedKeys(bkt) {
+	for _, k := range versionedKeys(bkt, vs) {
 		if page.limit == 0 || page.result.IsTruncated {
 			break
 		}
 
-		page.addKey(bkt, k)
+		page.addKey(bkt, vs, k)
 	}
 
 	return page.result, nil
@@ -193,9 +192,9 @@ func (m *Mock) ListObjectVersions(_ context.Context, bucket string, opts driver.
 
 // versionedKeys is the sorted union of keys with history and keys present only
 // as current objects (put while versioning was off: the null version).
-func versionedKeys(bkt *bucketMeta) []string {
+func versionedKeys(bkt *bucketMeta, vs versionState) []string {
 	keys := bkt.objects.Keys()
-	for k := range bkt.versions {
+	for k := range vs.versions {
 		keys = append(keys, k)
 	}
 
@@ -215,7 +214,7 @@ type versionPage struct {
 	result     *driver.VersionListResult
 }
 
-func (p *versionPage) addKey(bkt *bucketMeta, key string) {
+func (p *versionPage) addKey(bkt *bucketMeta, vs versionState, key string) {
 	if !strings.HasPrefix(key, p.opts.Prefix) {
 		return
 	}
@@ -232,9 +231,9 @@ func (p *versionPage) addKey(bkt *bucketMeta, key string) {
 	var versions []driver.ObjectVersion
 
 	if key == p.opts.KeyMarker {
-		versions = versionsAfter(bkt, key, p.opts.VersionIDMarker)
+		versions = versionsAfter(bkt, vs, key, p.opts.VersionIDMarker)
 	} else {
-		versions = keyVersions(bkt, key)
+		versions = keyVersions(bkt, vs, key)
 	}
 
 	for i := range versions {
@@ -276,8 +275,8 @@ func (p *versionPage) take(key, versionID string) bool {
 
 // keyVersions lists a key's versions newest first. A key with no history is
 // its current object, reported as the "null" version.
-func keyVersions(bkt *bucketMeta, key string) []driver.ObjectVersion {
-	chain := bkt.versions[key]
+func keyVersions(bkt *bucketMeta, vs versionState, key string) []driver.ObjectVersion {
+	chain := vs.versions[key]
 	if len(chain) == 0 {
 		obj, ok := bkt.objects.Get(key)
 		if !ok {
@@ -309,13 +308,12 @@ func keyVersions(bkt *bucketMeta, key string) []driver.ObjectVersion {
 
 // issuedVersionID reports whether versionID is one S3 would accept as key's
 // version-id-marker: none, "null", a retained version or a deleted one.
-// Callers hold versionsMu.
-func (b *bucketMeta) issuedVersionID(key, versionID string) bool {
-	if versionID == "" || versionID == nullVersionID || findVersion(b, key, versionID) != nil {
+func (vs versionState) issuedVersionID(key, versionID string) bool {
+	if versionID == "" || versionID == nullVersionID || findVersion(vs, key, versionID) != nil {
 		return true
 	}
 
-	_, removed := b.removed[key][versionID]
+	_, removed := vs.removed[key][versionID]
 
 	return removed
 }
@@ -324,8 +322,8 @@ func (b *bucketMeta) issuedVersionID(key, versionID string) bool {
 // first. The marker version may have been deleted since the previous page
 // (emptying a bucket does exactly that), so its remembered place in the chain is
 // used. A "null" marker the key never had lists every version.
-func versionsAfter(bkt *bucketMeta, key, marker string) []driver.ObjectVersion {
-	versions := keyVersions(bkt, key)
+func versionsAfter(bkt *bucketMeta, vs versionState, key, marker string) []driver.ObjectVersion {
+	versions := keyVersions(bkt, vs, key)
 
 	for i := range versions {
 		if versions[i].VersionID == marker {
@@ -333,14 +331,14 @@ func versionsAfter(bkt *bucketMeta, key, marker string) []driver.ObjectVersion {
 		}
 	}
 
-	seq, removed := bkt.removed[key][marker]
+	seq, removed := vs.removed[key][marker]
 	if !removed {
 		return versions
 	}
 
 	older := 0
 
-	for _, v := range bkt.versions[key] {
+	for _, v := range vs.versions[key] {
 		if v.seq < seq {
 			older++
 		}

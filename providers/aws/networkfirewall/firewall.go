@@ -268,18 +268,27 @@ func (m *Mock) mutateFirewall(name, token string, change func(*nfdriver.Firewall
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	fw, err := m.firewallForUpdate(name, token)
-	if err != nil {
+	if _, err := m.firewallForUpdate(name, token); err != nil {
 		return nil, err
 	}
 
-	if err := change(fw); err != nil {
+	var out *nfdriver.Firewall
+
+	if _, err := m.firewalls.Mutate(name, func(p **nfdriver.Firewall) error {
+		fw := *p
+		if err := change(fw); err != nil {
+			return err
+		}
+
+		fw.UpdateToken = newToken()
+		out = m.outFirewall(fw)
+
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	fw.UpdateToken = newToken()
-
-	return m.outFirewall(fw), nil
+	return out, nil
 }
 
 func (m *Mock) firewallForUpdate(name, token string) (*nfdriver.Firewall, error) {

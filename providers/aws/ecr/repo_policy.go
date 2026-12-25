@@ -9,14 +9,16 @@ func (m *Mock) SetRepositoryPolicy(_ context.Context, repository, policyText str
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	if found, _ := m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).repoPolicy = policyText
+		registryID = (*p).info.RegistryID
+
+		return nil
+	}); !found {
 		return "", "", apiErrf(excRepositoryNotFound, "repository %q not found", repository)
 	}
 
-	rd.repoPolicy = policyText
-
-	return rd.info.RegistryID, rd.repoPolicy, nil
+	return registryID, policyText, nil
 }
 
 // GetRepositoryPolicy returns a repository's resource policy and owning
@@ -52,8 +54,13 @@ func (m *Mock) DeleteRepositoryPolicy(_ context.Context, repository string) (reg
 		return "", "", apiErrf(excRepositoryPolicyNotFound, "no repository policy for %q", repository)
 	}
 
-	policy = rd.repoPolicy
-	rd.repoPolicy = ""
+	policy, registryID = rd.repoPolicy, rd.info.RegistryID
 
-	return rd.info.RegistryID, policy, nil
+	_, _ = m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).repoPolicy = ""
+
+		return nil
+	})
+
+	return registryID, policy, nil
 }

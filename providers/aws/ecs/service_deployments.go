@@ -213,7 +213,7 @@ func (m *Mock) ensureServiceDeployment(svc *driver.Service) {
 // while a transient window is open, in which case finishedAt/stoppedAt are not
 // yet set.
 func (m *Mock) observedDeployment(d *driver.ServiceDeployment) driver.ServiceDeployment {
-	out := cloneServiceDeployment(d)
+	out := *d.Clone()
 
 	if observed := m.deploymentSettle.State(d.ARN, m.opts.Clock.Now(), d.Status); observed != d.Status {
 		out.Status = observed
@@ -382,7 +382,7 @@ func (m *Mock) DescribeServiceRevisions(_ context.Context, arns []string) ([]dri
 			continue
 		}
 
-		out = append(out, cloneServiceRevision(r))
+		out = append(out, *r.Clone())
 	}
 
 	return out, failures, nil
@@ -445,7 +445,7 @@ func (m *Mock) stopDeploymentLocked(arn, stopType, svcKey string) (*driver.Servi
 			"The service deployment has already completed and can't be stopped.")
 	}
 
-	updated := cloneServiceDeployment(stored)
+	updated := *stored.Clone()
 	now := m.now()
 	updated.UpdatedAt = now
 
@@ -467,7 +467,7 @@ func (m *Mock) stopDeploymentLocked(arn, stopType, svcKey string) (*driver.Servi
 			return nil, apiErrf(errors.FailedPrecondition, excConflict, "The previous service revision is no longer available.")
 		}
 
-		copied := cloneServiceRevision(rev)
+		copied := *rev.Clone()
 		revert = &copied
 		updated.Status, updated.FinishedAt = driver.DeploymentStatusRollbackSuccessful, now
 		updated.Rollback = &driver.ServiceDeploymentRollback{Reason: rollbackReasonUser, ServiceRevisionARN: source, StartedAt: now}
@@ -492,7 +492,7 @@ func (m *Mock) revertService(ctx context.Context, svcKey string, rev *driver.Ser
 		return
 	}
 
-	updated := cloneService(svc)
+	updated := *svc.Clone()
 	updated.TaskDefinition = rev.TaskDefinition
 	updated.NetworkConfiguration = cloneNetworkConfig(rev.NetworkConfiguration)
 

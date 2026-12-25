@@ -64,7 +64,9 @@ func (m *Mock) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigni
 
 	m.cscs.Set(out.ARN, out)
 
-	return cloneCodeSigningConfig(&out), nil
+	res := out.Clone()
+
+	return &res, nil
 }
 
 // GetCodeSigningConfig returns the code signing config with the given ARN.
@@ -74,7 +76,9 @@ func (m *Mock) GetCodeSigningConfig(_ context.Context, arn string) (*driver.Code
 		return nil, errCodeSigningConfigNotFound(arn)
 	}
 
-	return cloneCodeSigningConfig(&c), nil
+	out := c.Clone()
+
+	return &out, nil
 }
 
 // ListCodeSigningConfigs returns every code signing config, sorted by ARN so
@@ -84,7 +88,7 @@ func (m *Mock) ListCodeSigningConfigs(_ context.Context) ([]driver.CodeSigningCo
 	out := make([]driver.CodeSigningConfig, 0, len(all))
 
 	for _, c := range all {
-		out = append(out, *cloneCodeSigningConfig(&c))
+		out = append(out, c.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ARN < out[j].ARN })
@@ -124,7 +128,9 @@ func (m *Mock) UpdateCodeSigningConfig(
 	c.LastModified = m.opts.Clock.Now().UTC().Format(codeSigningTimeFormat)
 	m.cscs.Set(arn, c)
 
-	return cloneCodeSigningConfig(&c), nil
+	out := c.Clone()
+
+	return &out, nil
 }
 
 // DeleteCodeSigningConfig deletes a code signing config. AWS allows it "only if
@@ -251,14 +257,6 @@ func validateCodeSigningConfig(description string, profiles []string, policy str
 
 func errCodeSigningConfigNotFound(arn string) error {
 	return cerrors.Newf(cerrors.NotFound, "Code signing configuration not found: %s", arn)
-}
-
-func cloneCodeSigningConfig(c *driver.CodeSigningConfig) *driver.CodeSigningConfig {
-	out := *c
-	out.SigningProfileVersionARNs = append([]string(nil), c.SigningProfileVersionARNs...)
-	out.Tags = maps.Clone(c.Tags)
-
-	return &out
 }
 
 // TagCodeSigningConfig adds or overwrites tags on a code signing config

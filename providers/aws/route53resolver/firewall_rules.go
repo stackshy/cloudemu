@@ -14,8 +14,6 @@ func fwRuleKey(groupID, domainListID, qtype string) string {
 	return groupID + "|" + domainListID + "|" + qtype
 }
 
-func cloneFWRule(r *driver.FirewallRule) driver.FirewallRule { return *r }
-
 // ruleFromInput materializes a stored rule from an input, stamping timestamps.
 func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule {
 	blockResponse := in.BlockResponse
@@ -46,11 +44,6 @@ func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule 
 
 // refreshRuleCount recomputes a rule group's RuleCount. Caller holds m.mu.
 func (m *Mock) refreshRuleCount(groupID string) {
-	g, ok := m.fwRuleGroups.Get(groupID)
-	if !ok {
-		return
-	}
-
 	var n int
 
 	for _, r := range m.fwRules.All() {
@@ -59,7 +52,11 @@ func (m *Mock) refreshRuleCount(groupID string) {
 		}
 	}
 
-	g.RuleCount = i32(n)
+	_, _ = m.fwRuleGroups.Mutate(groupID, func(p **driver.FirewallRuleGroup) error {
+		(*p).RuleCount = i32(n)
+
+		return nil
+	})
 }
 
 func (m *Mock) createRuleLocked(in *driver.FirewallRuleInput) (*driver.FirewallRule, error) {
@@ -113,7 +110,7 @@ func (m *Mock) deleteRuleLocked(groupID, domainListID, qtype string) (*driver.Fi
 	m.fwRules.Delete(key)
 	m.refreshRuleCount(groupID)
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
@@ -128,7 +125,7 @@ func (m *Mock) CreateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 		return nil, err
 	}
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -149,7 +146,7 @@ func (m *Mock) UpdateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 		return nil, err
 	}
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -173,7 +170,7 @@ func (m *Mock) ListFirewallRules(
 
 	for _, r := range m.fwRules.All() {
 		if r.FirewallRuleGroupID == groupID {
-			out = append(out, cloneFWRule(r))
+			out = append(out, *r.Clone())
 		}
 	}
 
@@ -243,7 +240,7 @@ func (m *Mock) applyRuleBatch(in []driver.FirewallRuleInput) []driver.FirewallRu
 
 	for i := range in {
 		r := m.ruleFromInput(&in[i])
-		out = append(out, cloneFWRule(r))
+		out = append(out, *r.Clone())
 
 		m.fwRules.Set(fwRuleKey(in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype), r)
 		m.refreshRuleCount(in[i].FirewallRuleGroupID)
@@ -277,7 +274,7 @@ func (m *Mock) BatchUpdateFirewallRules(
 
 	for i := range in {
 		r, _ := m.updateRuleLocked(&in[i])
-		out = append(out, cloneFWRule(r))
+		out = append(out, *r.Clone())
 	}
 
 	return out, nil

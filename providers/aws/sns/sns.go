@@ -11,7 +11,6 @@ import (
 	"maps"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -70,10 +69,11 @@ type publishedMessage struct {
 
 type topicData struct {
 	info          driver.TopicInfo
-	subscriptions *memstore.Store[driver.SubscriptionInfo]
-	messages      []publishedMessage
-	deleted       int // monotonic count of unsubscribed endpoints
-	mu            sync.RWMutex
+	subscriptions *memstore.Store[driver.SubscriptionInfo] //clonegen:share
+	// messages is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	messages []publishedMessage //clonegen:share
+	deleted  int                // monotonic count of unsubscribed endpoints
 }
 
 // confirmationProtocols is the set of SNS protocols whose subscriptions start
@@ -302,11 +302,7 @@ func (td *topicData) withCounts() driver.TopicInfo {
 
 	info.SubscriptionsConfirmed = confirmed
 	info.SubscriptionsPending = pending
-
-	td.mu.RLock()
 	info.SubscriptionsDeleted = td.deleted
-	td.mu.RUnlock()
-
 	info.SubscriptionCount = confirmed + pending
 
 	return info
@@ -333,52 +329,60 @@ func (m *Mock) ListTopics(_ context.Context, filter scope.Scope) ([]driver.Topic
 // CreateOrUpdate-on-existing semantics (display name and tags come from the
 // request; identity is preserved).
 func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
-	td, ok := m.topics.Get(cfg.Name)
-	if !ok {
+	var updated *topicData
+
+	found, err := m.topics.Mutate(cfg.Name, func(p **topicData) error {
+		td := *p
+		if err := applyTopicUpdate(&td.info, &cfg); err != nil {
+			return err
+		}
+
+		updated = td
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
 	}
 
-	if cfg.DisplayName != "" {
-		td.info.DisplayName = cfg.DisplayName
+	if err != nil {
+		return nil, err
 	}
 
-	if cfg.Tags != nil {
-		td.info.Tags = maps.Clone(cfg.Tags)
-	}
-
-	if cfg.Policy != "" {
-		td.info.Policy = cfg.Policy
-	}
-
-	if cfg.DeliveryPolicy != "" {
-		td.info.DeliveryPolicy = cfg.DeliveryPolicy
-	}
-
-	if cfg.KmsMasterKeyID != "" {
-		td.info.KmsMasterKeyID = cfg.KmsMasterKeyID
-	}
-
-	if cfg.ContentBasedDeduplicationSet {
-		if !td.info.FifoTopic {
-			return nil, errors.New(errors.InvalidArgument,
-				"Invalid parameter: Attributes Reason: ContentBasedDeduplication attribute "+
-					"is not applicable for standard topics")
-		}
-
-		td.info.ContentBasedDeduplication = cfg.ContentBasedDeduplication
-	}
-
-	applyUpdateFeedbackAttrs(&td.info, &cfg)
-
-	if !cfg.Scope.IsZero() {
-		td.info.Scope = cfg.Scope
-	}
-
-	m.topics.Set(cfg.Name, td)
-
-	result := td.withCounts()
+	result := updated.withCounts()
 
 	return &result, nil
+}
+
+// applyTopicUpdate copies the set fields of cfg onto info.
+func applyTopicUpdate(info *driver.TopicInfo, cfg *driver.TopicConfig) error {
+	if cfg.ContentBasedDeduplicationSet && !info.FifoTopic {
+		return errors.New(errors.InvalidArgument,
+			"Invalid parameter: Attributes Reason: ContentBasedDeduplication attribute "+
+				"is not applicable for standard topics")
+	}
+
+	setIfNonEmpty(&info.DisplayName, cfg.DisplayName)
+
+	if cfg.Tags != nil {
+		info.Tags = maps.Clone(cfg.Tags)
+	}
+
+	setIfNonEmpty(&info.Policy, cfg.Policy)
+	setIfNonEmpty(&info.DeliveryPolicy, cfg.DeliveryPolicy)
+	setIfNonEmpty(&info.KmsMasterKeyID, cfg.KmsMasterKeyID)
+
+	if cfg.ContentBasedDeduplicationSet {
+		info.ContentBasedDeduplication = cfg.ContentBasedDeduplication
+	}
+
+	applyUpdateFeedbackAttrs(info, cfg)
+
+	if !cfg.Scope.IsZero() {
+		info.Scope = cfg.Scope
+	}
+
+	return nil
 }
 
 // applyCreateFeedbackAttrs copies SignatureVersion, TracingConfig,
@@ -457,39 +461,59 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 
 	// Subscribe is idempotent on (TopicArn, Protocol, Endpoint): real SNS
 	// returns the existing subscription (pending or confirmed) instead of
-	// creating a duplicate. td.mu serializes the scan-then-create so two
-	// concurrent identical Subscribe calls can't both observe "not found" and
-	// each create their own subscription.
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	// creating a duplicate. The topic's Mutate serializes the scan-then-create
+	// so two concurrent identical Subscribe calls can't both observe "not found"
+	// and each create their own subscription.
+	var (
+		sub     driver.SubscriptionInfo
+		created bool
+		cur     *topicData
+	)
 
-	for _, s := range td.subscriptions.All() {
-		if s.Protocol == cfg.Protocol && s.Endpoint == cfg.Endpoint {
-			// Re-subscribing a still-pending http(s) endpoint resends the confirmation.
-			if isHTTPProtocol(s.Protocol) && s.Status == statusPending {
-				m.controlMessage(td, &s, msgTypeSubscribe, base)
-			}
+	found, err := m.topics.Mutate(cfg.TopicID, func(p **topicData) error {
+		var err error
 
-			result := s
+		cur = *p
+		sub, created, err = m.subscribeLocked(cur, &cfg)
 
-			return &result, nil
-		}
+		return err
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.TopicID)
 	}
 
-	sub, err := m.newSubscription(td, &cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	td.subscriptions.Set(sub.ID, sub)
-
-	if isHTTPProtocol(sub.Protocol) {
-		m.controlMessage(td, &sub, msgTypeSubscribe, base)
+	// A new http(s) subscription, or a re-subscribe of a still-pending one,
+	// gets a confirmation.
+	if isHTTPProtocol(sub.Protocol) && (created || sub.Status == statusPending) {
+		m.controlMessage(cur, &sub, msgTypeSubscribe, base)
 	}
 
 	result := sub
 
 	return &result, nil
+}
+
+// subscribeLocked returns td's subscription matching cfg, creating it when
+// none exists. Callers run it inside the topic's Mutate.
+func (m *Mock) subscribeLocked(td *topicData, cfg *driver.SubscriptionConfig) (driver.SubscriptionInfo, bool, error) {
+	for _, s := range td.subscriptions.All() {
+		if s.Protocol == cfg.Protocol && s.Endpoint == cfg.Endpoint {
+			return s, false, nil
+		}
+	}
+
+	sub, err := m.newSubscription(td, cfg)
+	if err != nil {
+		return sub, false, err
+	}
+
+	td.subscriptions.Set(sub.ID, sub)
+
+	return sub, true, nil
 }
 
 // validateSubscribe checks the Subscribe request's protocol and endpoint.
@@ -552,15 +576,17 @@ func (m *Mock) newSubscription(td *topicData, cfg *driver.SubscriptionConfig) (d
 func (m *Mock) Unsubscribe(ctx context.Context, subscriptionID string) error {
 	all := m.topics.All()
 
-	for _, td := range all {
+	for name, td := range all {
 		sub, found := td.subscriptions.Get(subscriptionID)
 		if !found || !td.subscriptions.Delete(subscriptionID) {
 			continue
 		}
 
-		td.mu.Lock()
-		td.deleted++
-		td.mu.Unlock()
+		_, _ = m.topics.Mutate(name, func(p **topicData) error {
+			(*p).deleted++
+
+			return nil
+		})
 
 		if isHTTPProtocol(sub.Protocol) && sub.Status == statusConfirmed {
 			m.controlMessage(td, &sub, msgTypeUnsubscribe,
@@ -632,27 +658,40 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 		attrs[k] = v
 	}
 
-	td.mu.Lock()
-	td.messages = append(td.messages, publishedMessage{
+	msg := publishedMessage{
 		ID:         msgID,
 		TopicID:    input.TopicID,
 		Subject:    input.Subject,
 		Message:    input.Message,
 		Attributes: attrs,
-	})
-	ordinal := len(td.messages)
-	td.mu.Unlock()
+	}
 
-	m.fanOutToSQS(ctx, td, msgID, &input)
-	m.fanOutToLambda(ctx, td, msgID, &input)
-	m.fanOutToHTTP(ctx, td, msgID, &input)
+	var (
+		ordinal int
+		cur     *topicData
+	)
+
+	if found, _ := m.topics.Mutate(input.TopicID, func(p **topicData) error {
+		t := *p
+		t.messages = append(t.messages, msg)
+		ordinal = len(t.messages)
+		cur = t
+
+		return nil
+	}); !found {
+		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
+	}
+
+	m.fanOutToSQS(ctx, cur, msgID, &input)
+	m.fanOutToLambda(ctx, cur, msgID, &input)
+	m.fanOutToHTTP(ctx, cur, msgID, &input)
 
 	dims := map[string]string{"TopicName": input.TopicID}
 	m.emitMetric("NumberOfMessagesPublished", 1, "Count", dims)
 	m.emitMetric("PublishSize", float64(len(input.Message)), "Bytes", dims)
 
 	out := &driver.PublishOutput{MessageID: msgID}
-	if td.info.FifoTopic {
+	if cur.info.FifoTopic {
 		out.SequenceNumber = fifoSequenceNumber(ordinal)
 	}
 

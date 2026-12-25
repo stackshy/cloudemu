@@ -482,7 +482,7 @@ func TestUploadStartRacesDelete(t *testing.T) {
 
 	live, _ := m.repos.Get("app")
 	for _, s := range m.uploads.All() {
-		assert.Same(t, live, s.repo, "a session belongs to a repository instance that no longer exists")
+		assert.Same(t, live.blobs, s.blobs, "a session belongs to a repository instance that no longer exists")
 	}
 }
 

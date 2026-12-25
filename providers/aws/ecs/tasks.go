@@ -324,7 +324,7 @@ func (m *Mock) launchTask(ctx context.Context, spec *taskSpec, pendingOnShortfal
 		m.tasks.Set(task.ARN, task)
 		m.recordTags(task.ARN, spec.tags)
 		m.beginLaunchSettle(task)
-		clone := cloneTask(task)
+		clone := *task.Clone()
 
 		return &clone, nil
 	}
@@ -340,7 +340,7 @@ func (m *Mock) launchTask(ctx context.Context, spec *taskSpec, pendingOnShortfal
 		m.stampLaunch(task, spec.td)
 		m.tasks.Set(task.ARN, task)
 		m.recordTags(task.ARN, spec.tags)
-		clone := cloneTask(task)
+		clone := *task.Clone()
 
 		return &clone, failure
 	}
@@ -351,7 +351,7 @@ func (m *Mock) launchTask(ctx context.Context, spec *taskSpec, pendingOnShortfal
 	m.tasks.Set(task.ARN, task)
 	m.recordTags(task.ARN, spec.tags)
 	m.beginLaunchSettle(task)
-	clone := cloneTask(task)
+	clone := *task.Clone()
 
 	return &clone, nil
 }
@@ -478,7 +478,7 @@ func (m *Mock) overlayStatus(t *driver.Task) {
 // is enabled) before the terminal RUNNING/STOPPED, matching the
 // aws-sdk-go-v2 TasksRunning/TasksStopped waiters.
 func (m *Mock) observedTask(t *driver.Task) driver.Task {
-	out := cloneTask(t)
+	out := *t.Clone()
 	out.Tags = m.liveTags(t.ARN, t.Tags)
 	m.overlayStatus(&out)
 
@@ -695,7 +695,7 @@ func (m *Mock) StopTask(ctx context.Context, cluster, task, reason string) (*dri
 
 	m.publishClusterMetrics(clusterNameFromARN(updated.ClusterARN))
 
-	out := cloneTask(updated)
+	out := *updated.Clone()
 	m.overlayStatus(&out)
 
 	return &out, nil
@@ -775,7 +775,7 @@ func (m *Mock) stopTaskLocked(ctx context.Context, cluster, task, reason string)
 
 	// Copy-on-write: mutate a clone (with its own Containers backing array) and
 	// Set it back, never mutating the stored record a concurrent reader may hold.
-	updated := cloneTask(t)
+	updated := *t.Clone()
 	updated.LastStatus = statusStopped
 	updated.DesiredStatus = statusStopped
 	updated.StoppedReason = reason

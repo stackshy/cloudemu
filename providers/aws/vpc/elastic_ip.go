@@ -143,10 +143,16 @@ func (m *Mock) AssociateAddress(
 
 	// A fresh association id is returned each time.
 	assocID := idgen.GenerateID("eipassoc-")
-	eip.AssociationID = assocID
-	eip.InstanceID = in.InstanceID
-	eip.NetworkInterfaceID = in.NetworkInterfaceID
-	eip.PrivateIP = in.PrivateIP
+
+	_, _ = m.eips.Mutate(allocationID, func(p **eipData) error {
+		e := *p
+		e.AssociationID = assocID
+		e.InstanceID = in.InstanceID
+		e.NetworkInterfaceID = in.NetworkInterfaceID
+		e.PrivateIP = in.PrivateIP
+
+		return nil
+	})
 
 	return assocID, nil
 }
@@ -158,15 +164,12 @@ func (m *Mock) DisassociateAddress(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, eip := range m.eips.All() {
+	for id, eip := range m.eips.All() {
 		if eip.AssociationID != associationID {
 			continue
 		}
 
-		eip.AssociationID = ""
-		eip.InstanceID = ""
-		eip.NetworkInterfaceID = ""
-		eip.PrivateIP = ""
+		m.clearEIPAssociation(id)
 
 		return nil
 	}
@@ -186,18 +189,28 @@ func (m *Mock) DisassociateInstanceAddresses(_ context.Context, instanceID strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, eip := range m.eips.All() {
+	for id, eip := range m.eips.All() {
 		if eip.InstanceID != instanceID {
 			continue
 		}
 
-		eip.AssociationID = ""
-		eip.InstanceID = ""
-		eip.NetworkInterfaceID = ""
-		eip.PrivateIP = ""
+		m.clearEIPAssociation(id)
 	}
 
 	return nil
+}
+
+// clearEIPAssociation unbinds the Elastic IP stored at id from its target.
+func (m *Mock) clearEIPAssociation(id string) {
+	_, _ = m.eips.Mutate(id, func(p **eipData) error {
+		e := *p
+		e.AssociationID = ""
+		e.InstanceID = ""
+		e.NetworkInterfaceID = ""
+		e.PrivateIP = ""
+
+		return nil
+	})
 }
 
 // sameEIPTarget reports whether the requested association points at the target

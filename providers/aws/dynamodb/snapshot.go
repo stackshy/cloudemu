@@ -33,7 +33,7 @@ type backupSnapshot struct {
 
 type tableSnapshot struct {
 	Config        driver.TableConfig                   `json:"config"`
-	Items         map[string]map[string]any            `json:"items,omitempty"`
+	Items         map[string]item                      `json:"items,omitempty"`
 	TTLConfig     driver.TTLConfig                     `json:"ttlConfig,omitempty"`
 	StreamConfig  driver.StreamConfig                  `json:"streamConfig,omitempty"`
 	StreamRecords []driver.StreamRecord                `json:"streamRecords,omitempty"`
@@ -106,7 +106,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	for name, ts := range snap.Tables {
 		td := &tableData{
 			config:        ts.Config,
-			items:         memstore.New[map[string]any](),
+			items:         memstore.New[item](),
 			ttlConfig:     ts.TTLConfig,
 			streamConfig:  ts.StreamConfig,
 			streamRecords: ts.StreamRecords,

@@ -194,31 +194,33 @@ func (m *Mock) PutRecord(ctx context.Context, in driver.PutRecordInput) (*driver
 		return nil, err
 	}
 
-	sd.mu.Lock()
+	var res *driver.PutRecordResult
 
-	if limit := recordSizeLimit(sd); len(in.Data) > limit {
-		sd.mu.Unlock()
-		return nil, invalidArg("record data of %d bytes exceeds the %d-byte limit", len(in.Data), limit)
-	}
+	streamName := sd.desc.StreamName
 
-	shard, seq, err := m.appendRecord(sd, in.PartitionKey, in.ExplicitHashKey, in.Data)
+	err = m.edit(sd, func(cur *streamData) error {
+		if limit := recordSizeLimit(cur); len(in.Data) > limit {
+			return invalidArg("record data of %d bytes exceeds the %d-byte limit", len(in.Data), limit)
+		}
+
+		shard, seq, aerr := m.appendRecord(cur, in.PartitionKey, in.ExplicitHashKey, in.Data)
+		if aerr != nil {
+			return aerr
+		}
+
+		res = &driver.PutRecordResult{ShardID: shard, SequenceNumber: seq, EncryptionType: cur.desc.EncryptionType}
+
+		return nil
+	})
 	if err != nil {
-		sd.mu.Unlock()
 		return nil, err
 	}
 
-	res := &driver.PutRecordResult{
-		ShardID:        shard,
-		SequenceNumber: seq,
-		EncryptionType: sd.desc.EncryptionType,
-	}
 	esm := driver.LambdaEventRecord{
-		ShardID: shard, SequenceNumber: seq, PartitionKey: in.PartitionKey,
+		ShardID: res.ShardID, SequenceNumber: res.SequenceNumber, PartitionKey: in.PartitionKey,
 		Data: in.Data, ArrivalTime: m.now(),
 	}
-	streamName := sd.desc.StreamName
 	streamARN := m.streamARN(ctx, streamName)
-	sd.mu.Unlock()
 
 	m.emitPutRecordMetrics(ctx, streamName, len(in.Data), start)
 	m.deliverToLambda(ctx, streamARN, []driver.LambdaEventRecord{esm})
@@ -242,13 +244,51 @@ func (m *Mock) PutRecords(
 		return nil, 0, err
 	}
 
-	sd.mu.Lock()
-
 	if err := validateBatchSize(sd, entries); err != nil {
-		sd.mu.Unlock()
 		return nil, 0, err
 	}
 
+	var (
+		out []driver.PutRecordsResultEntry
+		esm []driver.LambdaEventRecord
+	)
+
+	streamName := sd.desc.StreamName
+
+	_ = m.edit(sd, func(cur *streamData) error {
+		out, esm = m.appendBatch(cur, entries)
+
+		return nil
+	})
+
+	var (
+		failed    int32
+		succBytes int
+	)
+
+	for i := range out {
+		if out[i].ErrorCode != "" {
+			failed++
+		} else {
+			succBytes += len(entries[i].Data)
+		}
+	}
+
+	streamARN := m.streamARN(ctx, streamName)
+
+	m.emitPutRecordsMetrics(ctx, streamName, putRecordsOutcome{
+		total: len(entries), failed: int(failed), bytes: succBytes,
+	}, start)
+	m.deliverToLambda(ctx, streamARN, esm)
+
+	return out, failed, nil
+}
+
+// appendBatch stores each PutRecords entry on sd and returns the per-entry
+// results with the records to hand to Lambda.
+func (m *Mock) appendBatch(
+	sd *streamData, entries []driver.PutRecordsRequestEntry,
+) ([]driver.PutRecordsResultEntry, []driver.LambdaEventRecord) {
 	out := make([]driver.PutRecordsResultEntry, 0, len(entries))
 	esm := make([]driver.LambdaEventRecord, 0, len(entries))
 
@@ -277,32 +317,10 @@ func (m *Mock) PutRecords(
 		})
 	}
 
-	var (
-		failed    int32
-		succBytes int
-	)
-
-	for i := range out {
-		if out[i].ErrorCode != "" {
-			failed++
-		} else {
-			succBytes += len(entries[i].Data)
-		}
-	}
-
-	streamName := sd.desc.StreamName
-	streamARN := m.streamARN(ctx, streamName)
-	sd.mu.Unlock()
-
-	m.emitPutRecordsMetrics(ctx, streamName, putRecordsOutcome{
-		total: len(entries), failed: int(failed), bytes: succBytes,
-	}, start)
-	m.deliverToLambda(ctx, streamARN, esm)
-
-	return out, failed, nil
+	return out, esm
 }
 
-// appendRecord routes and stores one record; caller holds sd.mu.
+// appendRecord routes and stores one record on sd, a copy being edited.
 func (m *Mock) appendRecord(
 	sd *streamData, partitionKey, explicitHashKey string, data []byte,
 ) (shardID, sequenceNumber string, err error) {
@@ -330,6 +348,8 @@ func (m *Mock) appendRecord(
 	}
 
 	seq := sd.nextSeq()
+	// A plain append writes past the length every published copy of the shard
+	// sees, so no reader of the shared array observes it.
 	shard.records = append(shard.records, driver.Record{
 		SequenceNumber:              seq,
 		ApproximateArrivalTimestamp: m.now(),
@@ -349,9 +369,6 @@ func (m *Mock) GetShardIterator(_ context.Context, in driver.GetShardIteratorInp
 	if err != nil {
 		return "", err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	shard := findShardByID(sd.shards, in.ShardID)
 	if shard == nil {
@@ -480,9 +497,6 @@ func (m *Mock) readRecords(tok iteratorToken, limit int32) (*driver.GetRecordsOu
 	if !ok {
 		return nil, errNotFoundName(tok.StreamName)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	shard := findShardByID(sd.shards, tok.ShardID)
 	if shard == nil {
@@ -655,9 +669,6 @@ func (m *Mock) ListShards(_ context.Context, in driver.ListShardsInput) (*driver
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	filtered, err := filterShards(sd.shards, filter, sd.desc.StreamCreationTimestamp)
 	if err != nil {

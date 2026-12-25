@@ -31,8 +31,7 @@ func busNameOrDefault(name string) string {
 // keyed by StatementID; or a full Policy JSON document, which replaces the whole
 // policy. It mirrors the AWS EventBridge PutPermission API.
 func (m *Mock) PutPermission(_ context.Context, busName string, in driver.PermissionInput) error {
-	bd, ok := m.buses.Get(busNameOrDefault(busName))
-	if !ok {
+	if !m.buses.Has(busNameOrDefault(busName)) {
 		return errors.Newf(errors.NotFound, "event bus %q not found", busNameOrDefault(busName))
 	}
 
@@ -40,23 +39,34 @@ func (m *Mock) PutPermission(_ context.Context, busName string, in driver.Permis
 		return err
 	}
 
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+	return m.editPolicy(busName, func(bd *busData) error {
+		if in.Policy != "" {
+			stmts, err := parsePolicyStatements(in.Policy)
+			if err != nil {
+				return err
+			}
 
-	if in.Policy != "" {
-		stmts, err := parsePolicyStatements(in.Policy)
-		if err != nil {
-			return err
+			bd.policyStmts = stmts
+
+			return nil
 		}
 
-		bd.policyStmts = stmts
+		bd.policyStmts = upsertStatement(bd.policyStmts, buildStatement(in, bd.info.ARN))
 
 		return nil
+	})
+}
+
+// editPolicy applies edit to the bus's policy statements.
+func (m *Mock) editPolicy(busName string, edit func(*busData) error) error {
+	found, err := m.buses.Mutate(busNameOrDefault(busName), func(p **busData) error {
+		return edit(*p)
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "event bus %q not found", busNameOrDefault(busName))
 	}
 
-	bd.policyStmts = upsertStatement(bd.policyStmts, buildStatement(in, bd.info.ARN))
-
-	return nil
+	return err
 }
 
 // validatePutPermission enforces the mutually-exclusive form rules and the
@@ -100,32 +110,26 @@ func validateLegacyPermission(in driver.PermissionInput) error {
 // StatementID, or clears the entire policy when removeAll is set. An unknown
 // StatementID is reported as NotFound (ResourceNotFoundException on the wire).
 func (m *Mock) RemovePermission(_ context.Context, busName, statementID string, removeAll bool) error {
-	bd, ok := m.buses.Get(busNameOrDefault(busName))
-	if !ok {
-		return errors.Newf(errors.NotFound, "event bus %q not found", busNameOrDefault(busName))
-	}
+	return m.editPolicy(busName, func(bd *busData) error {
+		if removeAll {
+			bd.policyStmts = nil
 
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+			return nil
+		}
 
-	if removeAll {
-		bd.policyStmts = nil
+		if statementID == "" {
+			return errors.New(errors.InvalidArgument, "statementId or removeAllPermissions must be specified")
+		}
+
+		idx := indexOfStatement(bd.policyStmts, statementID)
+		if idx < 0 {
+			return errors.Newf(errors.NotFound, "Statement with the id %q does not exist on the resource policy.", statementID)
+		}
+
+		bd.policyStmts = append(bd.policyStmts[:idx], bd.policyStmts[idx+1:]...)
 
 		return nil
-	}
-
-	if statementID == "" {
-		return errors.New(errors.InvalidArgument, "statementId or removeAllPermissions must be specified")
-	}
-
-	idx := indexOfStatement(bd.policyStmts, statementID)
-	if idx < 0 {
-		return errors.Newf(errors.NotFound, "Statement with the id %q does not exist on the resource policy.", statementID)
-	}
-
-	bd.policyStmts = append(bd.policyStmts[:idx], bd.policyStmts[idx+1:]...)
-
-	return nil
+	})
 }
 
 // buildStatement renders a legacy PutPermission trio into an IAM policy

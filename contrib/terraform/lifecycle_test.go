@@ -125,6 +125,7 @@ func lifecycleRows() []lifecycleRow {
 	serve := []backend{backendServe}
 
 	return []lifecycleRow{
+		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
@@ -767,6 +768,8 @@ func (r stateResource) address(key any) string {
 func importIDFormats() map[string]string {
 	return map[string]string{
 		"aws_cloudwatch_log_stream":   "{log_group_name}:{name}",
+		"aws_ecs_cluster":             "{name}",
+		"aws_kinesis_stream":          "{name}",
 		"aws_route_table_association": "{subnet_id}/{route_table_id}",
 	}
 }
@@ -827,11 +830,15 @@ func (w *workdir) reimport(ctx context.Context) error {
 // importIgnore lists, per resource type, the arguments the provider cannot
 // read back from the API, so a plan right after an import sets them from the
 // config on the real cloud too. The lists are the provider's own
-// ImportStateVerifyIgnore lists.
+// ImportStateVerifyIgnore lists, plus the Lambda source_code_hash, which the
+// provider's read copies from the state.
 func importIgnore() map[string][]string {
 	return map[string][]string{
 		"aws_ecr_repository":               {"force_delete"},
+		"aws_instance":                     {"user_data_replace_on_change"},
+		"aws_kinesis_stream":               {"enforce_consumer_deletion"},
 		"aws_kms_key":                      {"bypass_policy_lockout_safety_check", "deletion_window_in_days"},
+		"aws_lambda_function":              {"filename", "publish", "source_code_hash"},
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
 		"google_sql_database_instance":     {"deletion_protection"},
@@ -1055,6 +1062,8 @@ func importMissingErrors() map[string]string {
 		// The importer finds the route table first; its not-found error is
 		// the SDK's retry.NotFoundError text.
 		"aws_route_table_association": "couldn't find resource",
+		// The importer finds the stream by name first, with the same error.
+		"aws_kinesis_stream": "couldn't find resource",
 	}
 }
 

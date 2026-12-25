@@ -67,46 +67,39 @@ func (m *Mock) CreatePeeringConnection(
 
 // AcceptPeeringConnection accepts a pending peering connection.
 func (m *Mock) AcceptPeeringConnection(_ context.Context, peeringID string) error {
-	p, ok := m.peerings.Get(peeringID)
-	if !ok {
+	return m.settlePeering(peeringID, PeeringStatusActive)
+}
+
+// settlePeering moves a pending peering connection to status.
+func (m *Mock) settlePeering(peeringID, status string) error {
+	found, err := m.peerings.Mutate(peeringID, func(pp **peeringData) error {
+		p := *pp
+		if p.Status != PeeringStatusPending {
+			return errors.Newf(errors.FailedPrecondition, "peering %q is in state %q, expected %q",
+				peeringID, p.Status, PeeringStatusPending)
+		}
+
+		p.Status = status
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "peering connection %q not found", peeringID)
 	}
 
-	if p.Status != PeeringStatusPending {
-		return errors.Newf(errors.FailedPrecondition, "peering %q is in state %q, expected %q",
-			peeringID, p.Status, PeeringStatusPending)
-	}
-
-	p.Status = PeeringStatusActive
-
-	return nil
+	return err
 }
 
 // RejectPeeringConnection rejects a pending peering connection.
 func (m *Mock) RejectPeeringConnection(_ context.Context, peeringID string) error {
-	p, ok := m.peerings.Get(peeringID)
-	if !ok {
-		return errors.Newf(errors.NotFound, "peering connection %q not found", peeringID)
-	}
-
-	if p.Status != PeeringStatusPending {
-		return errors.Newf(errors.FailedPrecondition, "peering %q is in state %q, expected %q",
-			peeringID, p.Status, PeeringStatusPending)
-	}
-
-	p.Status = PeeringStatusRejected
-
-	return nil
+	return m.settlePeering(peeringID, PeeringStatusRejected)
 }
 
 // DeletePeeringConnection deletes a peering connection.
 func (m *Mock) DeletePeeringConnection(_ context.Context, peeringID string) error {
-	p, ok := m.peerings.Get(peeringID)
-	if !ok {
+	if !m.peerings.Has(peeringID) {
 		return errors.Newf(errors.NotFound, "peering connection %q not found", peeringID)
 	}
-
-	p.Status = PeeringStatusDeleted
 
 	m.peerings.Delete(peeringID)
 

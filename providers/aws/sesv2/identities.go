@@ -68,9 +68,6 @@ func (m *Mock) GetEmailIdentity(_ context.Context, name string) (*driver.Identit
 		return nil, err
 	}
 
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	out := copyIdentity(&d.id)
 
 	return &out, nil
@@ -91,9 +88,7 @@ func (m *Mock) ListEmailIdentities(_ context.Context) ([]driver.Identity, error)
 	out := make([]driver.Identity, 0, len(all))
 
 	for _, d := range all {
-		d.mu.RLock()
 		out = append(out, copyIdentity(&d.id))
-		d.mu.RUnlock()
 	}
 
 	return out, nil
@@ -101,39 +96,35 @@ func (m *Mock) ListEmailIdentities(_ context.Context) ([]driver.Identity, error)
 
 // PutEmailIdentityDkimAttributes toggles DKIM signing for an identity.
 func (m *Mock) PutEmailIdentityDkimAttributes(_ context.Context, name string, signingEnabled bool) error {
-	d, err := m.getIdentity(name)
-	if err != nil {
+	if _, err := m.getIdentity(name); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(name, func(id *driver.Identity) error {
+		id.DkimSigningEnabled = signingEnabled
 
-	d.id.DkimSigningEnabled = signingEnabled
-
-	return nil
+		return nil
+	})
 }
 
 // PutEmailIdentityMailFromAttributes sets a custom MAIL FROM domain.
 func (m *Mock) PutEmailIdentityMailFromAttributes(_ context.Context, name, mailFromDomain, behaviorOnMxFail string) error {
-	d, err := m.getIdentity(name)
-	if err != nil {
+	if _, err := m.getIdentity(name); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(name, func(id *driver.Identity) error {
+		id.MailFromDomain = mailFromDomain
+		id.MailFromBehaviorOnMxFail = behaviorOnMxFail
 
-	d.id.MailFromDomain = mailFromDomain
-	d.id.MailFromBehaviorOnMxFail = behaviorOnMxFail
+		if mailFromDomain == "" {
+			id.MailFromDomainStatus = ""
+		} else {
+			id.MailFromDomainStatus = driver.StatusSuccess
+		}
 
-	if mailFromDomain == "" {
-		d.id.MailFromDomainStatus = ""
-	} else {
-		d.id.MailFromDomainStatus = driver.StatusSuccess
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) getIdentity(name string) (*identityData, error) {
@@ -143,6 +134,19 @@ func (m *Mock) getIdentity(name string) (*identityData, error) {
 	}
 
 	return d, nil
+}
+
+// editIdentity applies fn to a copy of the identity name and stores it when
+// fn succeeds.
+func (m *Mock) editIdentity(name string, fn func(*driver.Identity) error) error {
+	found, err := m.identities.Mutate(name, func(p **identityData) error {
+		return fn(&(*p).id)
+	})
+	if !found {
+		return errIdentityNotFound(name)
+	}
+
+	return err
 }
 
 func errIdentityNotFound(name string) error {

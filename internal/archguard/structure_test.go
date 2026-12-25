@@ -125,7 +125,8 @@ func fileNameSites(files []string) []site {
 // providers/<cloud>/<service>/ (driver packages aside) that has no
 // same-named non-test file anywhere under server/<cloud>/ (docs/STRUCTURE.md
 // section 3). The service's own <service>.go, clone.go, tags.go and the
-// generated intercept_gen.go are provider-only by the section 4 template.
+// generated clone_gen.go and intercept_gen.go are provider-only by the
+// section 4 template.
 func sameFileNameSites(files []string) []site {
 	wire := map[string]bool{} // cloud + "/" + base
 
@@ -146,8 +147,8 @@ func sameFileNameSites(files []string) []site {
 		}
 
 		base := path.Base(f)
-		if base == path.Base(path.Dir(f))+".go" || base == "clone.go" || base == "tags.go" || base == "intercept_gen.go" ||
-			wire[parts[1]+"/"+base] {
+		if base == path.Base(path.Dir(f))+".go" || base == "clone.go" || base == "clone_gen.go" || base == "tags.go" ||
+			base == "intercept_gen.go" || wire[parts[1]+"/"+base] {
 			continue
 		}
 

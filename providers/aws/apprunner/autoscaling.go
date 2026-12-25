@@ -72,7 +72,7 @@ func validateScaling(maxConcurrency, minSize, maxSize int32) error {
 // autoScalingView copies a stored configuration and fills HasAssociatedService,
 // which is derived from the services that currently reference it.
 func (m *Mock) autoScalingView(c *driver.AutoScalingConfiguration) driver.AutoScalingConfiguration {
-	out := copyAutoScaling(c)
+	out := c.Clone()
 	out.HasAssociatedService = m.autoScalingInUse(c.AutoScalingConfigurationArn)
 
 	return out
@@ -235,7 +235,7 @@ func (m *Mock) DeleteAutoScalingConfiguration(
 
 	m.promoteAutoScalingLatest(cfg.AutoScalingConfigurationName)
 
-	out := copyAutoScaling(&cfg)
+	out := cfg.Clone()
 	out.Latest = false
 	out.Status = driver.AutoScalingStatusInactive
 	out.DeletedAt = m.now()

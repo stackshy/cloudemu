@@ -35,7 +35,7 @@ func (m *Mock) CreateManagedPrefixList(_ context.Context, cfg driver.PrefixListC
 	}
 	m.prefixLists.Set(pl.ID, pl)
 
-	out := clonePrefixList(pl)
+	out := *pl.Clone()
 
 	return &out, nil
 }
@@ -50,11 +50,10 @@ func (m *Mock) DeleteManagedPrefixList(_ context.Context, id string) (*driver.Pr
 		return nil, errors.Newf(errors.NotFound, "prefix list %q not found", id)
 	}
 
-	pl.State = "delete-complete"
-
 	m.prefixLists.Delete(id)
 
-	out := clonePrefixList(pl)
+	out := *pl.Clone()
+	out.State = stateDeleteComplete
 
 	return &out, nil
 }
@@ -88,14 +87,6 @@ func cloneEntries(in []driver.PrefixListEntry) []driver.PrefixListEntry {
 	return append([]driver.PrefixListEntry(nil), in...)
 }
 
-func clonePrefixList(p *driver.PrefixList) driver.PrefixList {
-	out := *p
-	out.Entries = cloneEntries(p.Entries)
-	out.Tags = copyTags(p.Tags)
-
-	return out
-}
-
 // ModifyManagedPrefixList adds and/or removes entries, bumping the version.
 //
 //nolint:gocritic // slices match the driver signature.
@@ -105,35 +96,44 @@ func (m *Mock) ModifyManagedPrefixList(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pl, ok := m.prefixLists.Get(id)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "prefix list %q not found", id)
-	}
-
 	remove := make(map[string]bool, len(removeCIDRs))
 	for _, c := range removeCIDRs {
 		remove[c] = true
 	}
 
-	kept := pl.Entries[:0:0]
+	var out driver.PrefixList
 
-	for _, e := range pl.Entries {
-		if !remove[e.CIDR] {
-			kept = append(kept, e)
+	found, err := m.prefixLists.Mutate(id, func(p **driver.PrefixList) error {
+		pl := *p
+		kept := pl.Entries[:0:0]
+
+		for _, e := range pl.Entries {
+			if !remove[e.CIDR] {
+				kept = append(kept, e)
+			}
 		}
+
+		updated := append(kept, addEntries...)
+		if len(updated) > pl.MaxEntries {
+			return errors.Newf(errors.InvalidArgument,
+				"prefix list would have %d entries, exceeding maxEntries %d", len(updated), pl.MaxEntries)
+		}
+
+		pl.Entries = updated
+		pl.Version++
+		out = *pl.Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "prefix list %q not found", id)
 	}
 
-	updated := append(kept, addEntries...)
-	if len(updated) > pl.MaxEntries {
-		return nil, errors.Newf(errors.InvalidArgument,
-			"prefix list would have %d entries, exceeding maxEntries %d", len(updated), pl.MaxEntries)
+	if err != nil {
+		return nil, err
 	}
-
-	pl.Entries = updated
-	pl.Version++
-	m.prefixLists.Set(id, pl)
-
-	out := clonePrefixList(pl)
 
 	return &out, nil
 }
+
+func clonePrefixList(x *driver.PrefixList) driver.PrefixList { return *x.Clone() }
