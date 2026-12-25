@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // the OCI key fingerprint format
 	"crypto/rand"
@@ -34,6 +35,8 @@ import (
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
@@ -61,6 +64,7 @@ func TestServeEnforceAuth(t *testing.T) {
 		{Name: "aws/auth/seeded-key", Opts: auth, Run: awsSeededKeyWorks},
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
+		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{
@@ -235,6 +239,176 @@ func awsDynamoDBAuthShape(t *testing.T, inst *servetest.Instance) error {
 	_, err = anon.ListTables(ctx, &dynamodb.ListTablesInput{})
 	if code := apiCodeOf(err); !strings.Contains(code, "MissingAuthenticationToken") {
 		return fmt.Errorf("%w: SDK error code %q, want MissingAuthenticationToken: %v", errUnexpected, code, err)
+	}
+
+	return nil
+}
+
+// queryAuthCase is one query-protocol request of awsQueryFormsAuthorized: the
+// service its SigV4 scope names, its Version and Action, and the IAM action
+// AWS authorizes it as.
+type queryAuthCase struct {
+	signFor, version, action, iamAction string
+	path                                string // "/" unless the request goes to a queue URL
+	kv                                  []string
+}
+
+// queryAuthCases are the query APIs the AWS router sends to a handler by their
+// SigV4 scope (server/aws/query_router.go), one read action each, plus the
+// SQS forms that name a queue: in the QueueUrl parameter and as the path.
+func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
+	return []queryAuthCase{
+		{signFor: "autoscaling", version: "2011-01-01", action: "DescribeAutoScalingGroups", iamAction: "autoscaling:DescribeAutoScalingGroups"},
+		{signFor: "cloudformation", version: "2010-05-15", action: "ListStacks", iamAction: "cloudformation:ListStacks"},
+		{signFor: "monitoring", version: "2010-08-01", action: "ListMetrics", iamAction: "cloudwatch:ListMetrics"},
+		{signFor: "ec2", version: "2016-11-15", action: "DescribeVpcs", iamAction: "ec2:DescribeVpcs"},
+		{signFor: "elasticache", version: "2015-02-02", action: "DescribeCacheClusters", iamAction: "elasticache:DescribeCacheClusters"},
+		{
+			signFor: "elasticloadbalancing", version: "2015-12-01", action: "DescribeLoadBalancers",
+			iamAction: "elasticloadbalancing:DescribeLoadBalancers",
+		},
+		{signFor: "iam", version: "2010-05-08", action: "ListUsers", iamAction: "iam:ListUsers"},
+		{signFor: "rds", version: "2014-10-31", action: "DescribeDBInstances", iamAction: "rds:DescribeDBInstances"},
+		{signFor: "redshift", version: "2012-12-01", action: "DescribeClusters", iamAction: "redshift:DescribeClusters"},
+		{signFor: "sns", version: "2010-03-31", action: "ListTopics", iamAction: "sns:ListTopics"},
+		{signFor: "sqs", version: sqsQueryVersion, action: "ListQueues", iamAction: "sqs:ListQueues"},
+		{
+			signFor: "sqs", version: sqsQueryVersion, action: "SendMessage", iamAction: "sqs:SendMessage",
+			kv: []string{"QueueUrl", queueURL, "MessageBody", "query form"},
+		},
+		{
+			signFor: "sqs", version: sqsQueryVersion, action: "SendMessage", iamAction: "sqs:SendMessage", path: queuePath,
+			kv: []string{"MessageBody", "queue URL path"},
+		},
+		{signFor: "sts", version: "2011-06-15", action: "GetAccessKeyInfo", iamAction: "sts:GetAccessKeyInfo", kv: []string{"AccessKeyId", keyID}},
+	}
+}
+
+// awsQueryFormsAuthorized is G53: under --enforce-auth a query-protocol
+// request is authorized as the action of the service its SigV4 scope names,
+// for every query API serve routes by scope. A user whose policy grants none
+// of those actions gets 403 AccessDenied naming <service>:<Action> and
+// changes nothing; a user granted exactly those actions gets 200. Before the
+// query router, an SQS query request reached EC2 and was authorized as
+// ec2:<Action>.
+func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := seedAWSKey(ctx, inst); err != nil {
+		return err
+	}
+
+	admin := sqs.NewFromConfig(awsConfig(inst, "us-east-1", seededAWSKey))
+
+	q, err := admin.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String("g53-queue")})
+	if err != nil {
+		return fmt.Errorf("CreateQueue: %w", err)
+	}
+
+	queueURL := aws.ToString(q.QueueUrl)
+
+	u, err := url.Parse(queueURL)
+	if err != nil {
+		return err
+	}
+
+	iamc := iam.NewFromConfig(awsConfig(inst, "us-east-1", seededAWSKey))
+
+	denied, err := iamUserWithPolicy(ctx, iamc, "g53-denied", "s3:ListAllMyBuckets")
+	if err != nil {
+		return err
+	}
+
+	cases := queryAuthCases(queueURL, u.Path, denied.id)
+
+	actions := make([]string, 0, len(cases))
+	for _, c := range cases {
+		actions = append(actions, c.iamAction)
+	}
+
+	allowed, err := iamUserWithPolicy(ctx, iamc, "g53-allowed", actions...)
+	if err != nil {
+		return err
+	}
+
+	for _, c := range cases {
+		if err := queryFormAuthz(ctx, inst, c, denied, allowed); err != nil {
+			return err
+		}
+	}
+
+	return wantQueueMessages(ctx, admin, queueURL, "2")
+}
+
+// queryFormAuthz sends c as denied, which must be refused naming the IAM
+// action, then as allowed, which must be served.
+func queryFormAuthz(ctx context.Context, inst *servetest.Instance, c queryAuthCase, denied, allowed awsKey) error {
+	req := queryRequest{signFor: c.signFor, path: cmp.Or(c.path, "/"), params: queryParams(c.action, c.version, c.kv...)}
+	op := c.signFor + " " + c.action + " at " + req.path
+
+	req.key = denied
+
+	resp, err := queryCall(ctx, inst, req)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want(op+" without "+c.iamAction, http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if err := bodyContains(resp, "is not authorized to perform: "+c.iamAction); err != nil {
+		return fmt.Errorf("%s: %w", op, err)
+	}
+
+	req.key = allowed
+
+	if resp, err = queryCall(ctx, inst, req); err != nil {
+		return err
+	}
+
+	return resp.want(op+" with "+c.iamAction, http.StatusOK)
+}
+
+// iamUserWithPolicy creates an IAM user whose one inline policy allows
+// actions on every resource, and returns its access key.
+func iamUserWithPolicy(ctx context.Context, c *iam.Client, name string, actions ...string) (awsKey, error) {
+	doc, err := json.Marshal(map[string]any{
+		"Version":   "2012-10-17",
+		"Statement": []map[string]any{{"Effect": "Allow", "Action": actions, "Resource": "*"}},
+	})
+	if err != nil {
+		return awsKey{}, err
+	}
+
+	if _, err := c.CreateUser(ctx, &iam.CreateUserInput{UserName: aws.String(name)}); err != nil {
+		return awsKey{}, fmt.Errorf("CreateUser %s: %w", name, err)
+	}
+
+	if _, err := c.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
+		UserName: aws.String(name), PolicyName: aws.String(name), PolicyDocument: aws.String(string(doc)),
+	}); err != nil {
+		return awsKey{}, fmt.Errorf("PutUserPolicy %s: %w", name, err)
+	}
+
+	key, err := c.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{UserName: aws.String(name)})
+	if err != nil {
+		return awsKey{}, fmt.Errorf("CreateAccessKey %s: %w", name, err)
+	}
+
+	return awsKey{id: aws.ToString(key.AccessKey.AccessKeyId), secret: aws.ToString(key.AccessKey.SecretAccessKey)}, nil
+}
+
+// wantQueueMessages checks how many messages a queue holds.
+func wantQueueMessages(ctx context.Context, c *sqs.Client, queueURL, want string) error {
+	attrs, err := c.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
+		QueueUrl: aws.String(queueURL), AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameApproximateNumberOfMessages},
+	})
+	if err != nil {
+		return fmt.Errorf("GetQueueAttributes: %w", err)
+	}
+
+	if got := attrs.Attributes[string(sqstypes.QueueAttributeNameApproximateNumberOfMessages)]; got != want {
+		return fmt.Errorf("%w: queue holds %s messages, want %s", errUnexpected, got, want)
 	}
 
 	return nil

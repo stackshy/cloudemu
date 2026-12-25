@@ -1118,10 +1118,11 @@ const sqsQueryNS = ` xmlns="http://queue.amazonaws.com/doc/2012-11-05/">`
 
 // queryRequest is one AWS query-protocol request: params as a form POST to
 // path. signFor is the service of the SigV4 credential scope, or empty for an
-// unsigned request. host replaces the Host header, as a client that addresses
-// the service's own endpoint sends it.
+// unsigned request; key signs it (fakeAWSKey when empty). host replaces the
+// Host header, as a client that addresses the service's own endpoint sends it.
 type queryRequest struct {
 	signFor, path, host string
+	key                 awsKey
 	params              url.Values
 }
 
@@ -1143,7 +1144,13 @@ func queryCall(ctx context.Context, inst *servetest.Instance, q queryRequest) (*
 
 	if q.signFor != "" {
 		sum := sha256.Sum256([]byte(body))
-		creds := aws.Credentials{AccessKeyID: fakeAWSKey.id, SecretAccessKey: fakeAWSKey.secret}
+
+		k := q.key
+		if k.id == "" {
+			k = fakeAWSKey
+		}
+
+		creds := aws.Credentials{AccessKeyID: k.id, SecretAccessKey: k.secret}
 
 		if err := v4.NewSigner().SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), q.signFor, "us-east-1", time.Now()); err != nil {
 			return nil, err
