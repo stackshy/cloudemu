@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // newK8sPersistApp builds an admin-enabled, persisting App with the shared
@@ -54,7 +55,7 @@ func seedK8sCluster(t *testing.T, app *App) string {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost,
 		"/k8s/"+uid+"/api/v1/namespaces/default/pods", strings.NewReader(parityPodBody))
-	app.k8s.ServeHTTP(rec, req)
+	k8sserver.New(app.k8s).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create pod via data plane = %d, want 201: %s", rec.Code, rec.Body.String())
@@ -128,7 +129,7 @@ func TestK8sRestoreRoundTripThroughApp(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet,
 		"/k8s/"+uid+"/api/v1/namespaces/default/pods/parity-pod", nil)
-	dst.k8s.ServeHTTP(rec, req)
+	k8sserver.New(dst.k8s).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET restored pod = %d, want 200 (restored kubeconfig endpoint broke): %s",
@@ -190,7 +191,7 @@ func TestOCMRestoreRoundTripThroughApp(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	dst.k8s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+	k8sserver.New(dst.k8s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
 		"/k8s/"+uid+"/apis/config.openshift.io/v1/clusterversions/version", nil))
 
 	if rec.Code != http.StatusOK {

@@ -24,14 +24,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 )
 
-// pathPrefix is the URL segment that namespaces every cluster's data plane.
+// PathPrefix is the URL segment that namespaces every cluster's data plane.
 // kubeconfigs returned by EKS/AKS/GKE control-plane handlers point at
-// <httptest-server>/k8s/<cluster-uid>.
-const pathPrefix = "/k8s/"
+// <base-url>/k8s/<cluster-uid>, and server/kubernetes serves that path.
+const PathPrefix = "/k8s/"
 
 // APIServer is the shared in-memory Kubernetes data-plane API server. It
-// holds independent ClusterState per registered cluster UID and dispatches
-// HTTP requests to the right state based on the URL prefix.
+// holds independent ClusterState per registered cluster UID. server/kubernetes
+// serves its HTTP API and looks the cluster up by the UID in the URL.
 //
 // One APIServer instance is wired into all three SDK-compat cloud servers
 // (awsserver, azureserver, gcpserver) so kubeconfigs from any provider land
@@ -242,84 +242,6 @@ func (s *APIServer) BaseURL() string {
 	defer s.mu.RUnlock()
 
 	return s.baseURL
-}
-
-// Matches reports whether r is rooted under the /k8s/ prefix and should be
-// served by this APIServer. Used by the SDK-compat cloud servers to route
-// requests away from S3/EC2/EKS-control-plane and into the data plane.
-func (*APIServer) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, pathPrefix)
-}
-
-// openAPIVersion is the version the OpenAPI document reports: the addressed
-// cluster's when the path names one, the default otherwise.
-func (s *APIServer) openAPIVersion(path string) string {
-	uid, _, _ := strings.Cut(strings.TrimPrefix(path, pathPrefix), "/")
-	if state := s.Lookup(uid); state != nil {
-		return state.ServerVersion().GitVersion
-	}
-
-	return defaultServerVersion().GitVersion
-}
-
-// ServeHTTP peels off /k8s/{uid} and dispatches the remainder of the URL
-// into the matching ClusterState's handler. Unknown UIDs return 404 in the
-// Kubernetes Status shape so client-go decodes the error correctly.
-func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// OpenAPI is cluster-independent and its v3 serverRelativeURL follow-ups
-	// arrive without the /k8s/<uid> prefix, so answer them here before the UID
-	// dispatch (which would 404 on the missing cluster segment).
-	if serveOpenAPI(w, r, s.openAPIVersion(r.URL.Path)) {
-		return
-	}
-
-	rest := strings.TrimPrefix(r.URL.Path, pathPrefix)
-
-	slash := strings.IndexByte(rest, '/')
-	if slash < 0 {
-		writeNotFound(w, "k8s api: cluster UID missing from path")
-
-		return
-	}
-
-	uid := rest[:slash]
-
-	state := s.Lookup(uid)
-	if state == nil {
-		writeNotFound(w, "k8s api: unknown cluster "+uid)
-
-		return
-	}
-
-	state.settleVersion()
-
-	// Rewrite the request URL so downstream handlers see the standard
-	// Kubernetes paths (/api/v1/..., /apis/apps/v1/...) without the cluster
-	// prefix.
-	r.URL.Path = rest[slash:]
-
-	// The OpenShift OAuth server (oc login) needs the cluster's ABSOLUTE URL to
-	// advertise its endpoints, so it is dispatched here — where the host and UID
-	// are still known — rather than from ClusterState, which only sees the
-	// stripped path.
-	if state.flavor == FlavorOpenShift && IsOpenShiftOAuthPath(r.URL.Path) {
-		state.serveOAuth(w, r, requestScheme(r)+"://"+r.Host+pathPrefix+uid)
-
-		return
-	}
-
-	state.ServeHTTP(w, r)
-}
-
-// requestScheme returns "https" when the request arrived over TLS, else "http".
-// The OAuth metadata endpoints must be absolute and scheme-correct so oc follows
-// them back to the same server.
-func requestScheme(r *http.Request) string {
-	if r.TLS != nil {
-		return "https"
-	}
-
-	return "http"
 }
 
 // newUID returns a fresh 32-char lowercase hex string used as the cluster's

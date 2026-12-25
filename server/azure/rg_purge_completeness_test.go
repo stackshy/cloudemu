@@ -77,7 +77,7 @@ var rgPurgeExempt = map[string]exemption{
 	"server/azure/databricks/scim.Handler":              {Reason: databricksDP},
 	"server/azure/ai.DataPlaneHandler":                  {Reason: "inference data plane"},
 	"server/azure/search.DataPlaneHandler":              {Reason: "search data plane"},
-	"providers/kubernetes.APIServer":                    {Reason: "AKS Kubernetes data plane, torn down by the cluster delete"},
+	"server/kubernetes.Handler":                         {Reason: "AKS Kubernetes data plane, torn down by the cluster delete"},
 	"server/azure/resourcegraph.Handler":                {Reason: "read-only inventory query"},
 	"server/azure/resourcegraph.ResourcesHandler":       {Reason: "read-only inventory listing"},
 	"server/azure/costmanagement.Handler":               {Reason: "read-only cost query"},

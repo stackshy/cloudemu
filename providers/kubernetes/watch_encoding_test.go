@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const (
@@ -55,7 +56,7 @@ func newWatchFixtureAPI(t *testing.T) (string, *kubernetes.APIServer) {
 
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	ts.Config.SetKeepAlivesEnabled(false)
 	api.SetBaseURL(ts.URL)
 

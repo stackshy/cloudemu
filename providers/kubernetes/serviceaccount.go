@@ -8,6 +8,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveServiceAccounts dispatches /api/v1/{namespaces/{ns}/serviceaccounts|
@@ -19,14 +21,14 @@ import (
 //nolint:dupl // see comment above.
 func (s *ClusterState) serveServiceAccounts(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: serviceaccounts are only served at /api/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: serviceaccounts are only served at /api/v1")
 
 		return
 	}
 
 	if route.Namespace == "" {
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: serviceaccounts cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: serviceaccounts cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -43,7 +45,7 @@ func (s *ClusterState) serveServiceAccounts(w http.ResponseWriter, r *http.Reque
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -70,7 +72,7 @@ func (s *ClusterState) serveServiceAccountCollection(w http.ResponseWriter, r *h
 	case http.MethodPost:
 		s.createServiceAccount(w, r, namespace)
 	default:
-		writeMethodNotAllowed(w, "k8s api: serviceaccounts collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: serviceaccounts collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -90,7 +92,7 @@ func (s *ClusterState) serveServiceAccountItem(w http.ResponseWriter, r *http.Re
 	case http.MethodDelete:
 		s.deleteServiceAccount(w, r, namespace, name)
 	default:
-		writeMethodNotAllowed(w, "k8s api: serviceaccount item: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: serviceaccount item: method not allowed: "+r.Method)
 	}
 }
 
@@ -101,7 +103,7 @@ func (s *ClusterState) createServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: serviceaccount: metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: serviceaccount: metadata.name is required")
 
 		return
 	}
@@ -118,7 +120,7 @@ func (s *ClusterState) createServiceAccount(w http.ResponseWriter, r *http.Reque
 	defer s.mu.Unlock()
 
 	if _, ok := s.serviceAccounts[key]; ok {
-		writeAlreadyExists(w, "k8s api: serviceaccount already exists: "+key)
+		k8sstatus.WriteAlreadyExists(w, "k8s api: serviceaccount already exists: "+key)
 
 		return
 	}
@@ -127,7 +129,7 @@ func (s *ClusterState) createServiceAccount(w http.ResponseWriter, r *http.Reque
 	in.TypeMeta = metav1.TypeMeta{Kind: "ServiceAccount", APIVersion: "v1"}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, &in)
+		k8sstatus.WriteJSON(w, http.StatusCreated, &in)
 
 		return
 	}
@@ -135,7 +137,7 @@ func (s *ClusterState) createServiceAccount(w http.ResponseWriter, r *http.Reque
 	sa := in
 	s.serviceAccounts[key] = &sa
 	s.wServiceAccounts.publish(EventAdded, namespace, *sa.DeepCopy())
-	writeJSON(w, http.StatusCreated, &sa)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &sa)
 }
 
 func (s *ClusterState) listServiceAccounts(w http.ResponseWriter, r *http.Request, namespace string) {
@@ -195,7 +197,7 @@ func (s *ClusterState) getServiceAccount(w http.ResponseWriter, r *http.Request,
 
 	sa, ok := s.serviceAccounts[serviceAccountKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: serviceaccount not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: serviceaccount not found: "+namespace+"/"+name)
 
 		return
 	}
@@ -222,7 +224,7 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 
 	cur, ok := s.serviceAccounts[key]
 	if !ok {
-		writeNotFound(w, "k8s api: serviceaccount not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: serviceaccount not found: "+key)
 
 		return
 	}
@@ -239,7 +241,7 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -248,14 +250,14 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	if finalizersDrained(&sa.ObjectMeta) {
 		delete(s.serviceAccounts, key)
 		s.wServiceAccounts.publish(EventDeleted, namespace, *sa.DeepCopy())
-		writeJSON(w, http.StatusOK, &sa)
+		k8sstatus.WriteJSON(w, http.StatusOK, &sa)
 
 		return
 	}
 
 	s.serviceAccounts[key] = &sa
 	s.wServiceAccounts.publish(EventModified, namespace, *sa.DeepCopy())
-	writeJSON(w, http.StatusOK, &sa)
+	k8sstatus.WriteJSON(w, http.StatusOK, &sa)
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
@@ -268,7 +270,7 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 
 	cur, ok := s.serviceAccounts[key]
 	if !ok {
-		writeNotFound(w, "k8s api: serviceaccount not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: serviceaccount not found: "+key)
 
 		return
 	}
@@ -291,7 +293,7 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -299,14 +301,14 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.serviceAccounts, key)
 		s.wServiceAccounts.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
 
 	s.serviceAccounts[key] = patched
 	s.wServiceAccounts.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	k8sstatus.WriteJSON(w, http.StatusOK, patched)
 }
 
 func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -317,7 +319,7 @@ func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Reque
 
 	sa, ok := s.serviceAccounts[key]
 	if !ok {
-		writeNotFound(w, "k8s api: serviceaccount not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: serviceaccount not found: "+key)
 
 		return
 	}
@@ -327,7 +329,7 @@ func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, sa.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, sa.DeepCopy())
 
 		return
 	}
@@ -337,14 +339,14 @@ func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Reque
 	if s.markForDeletion(&sa.ObjectMeta) {
 		sa.ResourceVersion = s.nextClusterRVLocked()
 		s.wServiceAccounts.publish(EventModified, namespace, *sa.DeepCopy())
-		writeJSON(w, http.StatusOK, sa.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, sa.DeepCopy())
 
 		return
 	}
 
 	delete(s.serviceAccounts, key)
 	s.wServiceAccounts.publish(EventDeleted, namespace, *sa.DeepCopy())
-	writeJSON(w, http.StatusOK, sa.DeepCopy())
+	k8sstatus.WriteJSON(w, http.StatusOK, sa.DeepCopy())
 }
 
 func serviceAccountKey(namespace, name string) string {

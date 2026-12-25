@@ -7,6 +7,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // reapRegistryObjectLocked deletes one registry object with the same
@@ -44,7 +46,7 @@ func (s *ClusterState) registrySubresource(w http.ResponseWriter, r *http.Reques
 	switch route.Subresource {
 	case subresourceStatus:
 		if !st.def.hasStatus {
-			writeNotFound(w, "k8s api: "+st.def.kind+" has no status subresource")
+			k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" has no status subresource")
 
 			return
 		}
@@ -52,14 +54,14 @@ func (s *ClusterState) registrySubresource(w http.ResponseWriter, r *http.Reques
 		s.registryStatus(w, r, st, route.Namespace, route.Name)
 	case subresourceScale:
 		if !st.def.hasScale {
-			writeNotFound(w, "k8s api: "+st.def.kind+" has no scale subresource")
+			k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" has no scale subresource")
 
 			return
 		}
 
 		s.registryScale(w, r, st, route.Namespace, route.Name)
 	default:
-		writeNotFound(w, "k8s api: subresource not implemented: "+route.Subresource)
+		k8sstatus.WriteNotFound(w, "k8s api: subresource not implemented: "+route.Subresource)
 	}
 }
 
@@ -69,7 +71,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
 
 		return
 	}
@@ -82,7 +84,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, st.present(cur))
+		k8sstatus.WriteJSON(w, http.StatusOK, st.present(cur))
 	case http.MethodPut:
 		in := &unstructured.Unstructured{}
 		if !readJSON(w, r, in) {
@@ -97,7 +99,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
 		s.stampRegistryRVLocked(cur)
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		writeJSON(w, http.StatusOK, st.present(cur))
+		k8sstatus.WriteJSON(w, http.StatusOK, st.present(cur))
 	case http.MethodPatch:
 		patched, pok := s.applyUnstructuredPatch(w, r, cur)
 		if !pok {
@@ -108,9 +110,9 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
 		s.stampRegistryRVLocked(cur)
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		writeJSON(w, http.StatusOK, st.present(cur))
+		k8sstatus.WriteJSON(w, http.StatusOK, st.present(cur))
 	default:
-		writeMethodNotAllowed(w, "k8s api: status subresource: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: status subresource: method not allowed: "+r.Method)
 	}
 }
 
@@ -120,7 +122,7 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+		k8sstatus.WriteNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
 
 		return
 	}
@@ -133,7 +135,7 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, scaleFor(cur))
+		k8sstatus.WriteJSON(w, http.StatusOK, scaleFor(cur))
 	case http.MethodPut, http.MethodPatch:
 		replicas, perr := s.scaleReplicasFromRequest(w, r, cur)
 		if perr {
@@ -154,9 +156,9 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 		s.reconcileRegistryLocked(st, cur)
 
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		writeJSON(w, http.StatusOK, scaleFor(cur))
+		k8sstatus.WriteJSON(w, http.StatusOK, scaleFor(cur))
 	default:
-		writeMethodNotAllowed(w, "k8s api: scale subresource: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: scale subresource: method not allowed: "+r.Method)
 	}
 }
 
@@ -226,7 +228,7 @@ func (s *ClusterState) dryRunSubresourceLocked(w http.ResponseWriter, r *http.Re
 	out := cur.DeepCopy()
 
 	if r.Method != http.MethodPut && r.Method != http.MethodPatch {
-		writeMethodNotAllowed(w, "k8s api: subresource: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: subresource: method not allowed: "+r.Method)
 
 		return
 	}
@@ -235,7 +237,7 @@ func (s *ClusterState) dryRunSubresourceLocked(w http.ResponseWriter, r *http.Re
 		replicas, failed := s.scaleReplicasFromRequest(w, r, out)
 		if !failed {
 			_ = unstructured.SetNestedField(out.Object, replicas, "spec", "replicas")
-			writeJSON(w, http.StatusOK, scaleFor(out))
+			k8sstatus.WriteJSON(w, http.StatusOK, scaleFor(out))
 		}
 
 		return
@@ -255,5 +257,5 @@ func (s *ClusterState) dryRunSubresourceLocked(w http.ResponseWriter, r *http.Re
 
 	status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
 	_ = unstructured.SetNestedField(out.Object, status, "status")
-	writeJSON(w, http.StatusOK, out)
+	k8sstatus.WriteJSON(w, http.StatusOK, out)
 }

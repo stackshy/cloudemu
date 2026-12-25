@@ -109,8 +109,8 @@ GET - /foundation-models -> *bedrock.Handler
 GET - /foundation-models sigv4=bedrock -> *bedrock.Handler
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:SageMaker.StartTime body={} -> *sagemaker.Handler
 GET - /FeatureGroup/ sigv4=sagemaker -> *sagemaker.Handler
-GET - /k8s/ -> *kubernetes.APIServer
-GET - /k8s/ sigv4=kubernetes -> *kubernetes.APIServer
+GET - /k8s/ -> *kubernetes.Handler
+GET - /k8s/ sigv4=kubernetes -> *kubernetes.Handler
 GET - /2013-04-01/hostedzone -> *route53.Handler
 GET - /2013-04-01/hostedzone sigv4=route53 -> *route53.Handler
 GET - /2020-05-31/distribution -> *cloudfront.Handler
@@ -144,7 +144,7 @@ POST - /auth/realms/redhat-external/protocol/openid-connect/token Content-Type:a
 GET - /api/clusters_mgmt/v1/frob -> *ocm.Handler
 
 # The Kubernetes data plane under /k8s/{uid} on the AWS port.
-GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
+GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 
 # E2: SQS speaks the AWS query protocol too. A form POST signed for sqs and an
 # unsigned one with SQS's API version both belong to SQS.

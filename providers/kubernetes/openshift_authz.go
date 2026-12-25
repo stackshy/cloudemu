@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // OpenShift authorization reviews. `oc login` (and `oc policy`, the console)
@@ -62,17 +64,17 @@ func (s *ClusterState) serveOpenShiftReview(w http.ResponseWriter, r *http.Reque
 
 	switch plural {
 	case "subjectaccessreviews", "localsubjectaccessreviews":
-		writeJSON(w, http.StatusOK, map[string]any{
+		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 			"kind": "SubjectAccessReviewResponse", "apiVersion": gv,
 			"namespace": ns, "allowed": true, "reason": "cloudemu allows all",
 		})
 	case "resourceaccessreviews", "localresourceaccessreviews":
-		writeJSON(w, http.StatusOK, map[string]any{
+		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 			"kind": "ResourceAccessReviewResponse", "apiVersion": gv,
 			"namespace": ns, "users": []any{s.userForRequest(r)}, "groups": []any{"system:authenticated"},
 		})
 	default: // selfsubjectrulesreviews, subjectrulesreviews
-		writeJSON(w, http.StatusOK, map[string]any{
+		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 			"kind": "SelfSubjectRulesReview", "apiVersion": gv,
 			"status": map[string]any{
 				"rules": []any{
@@ -86,7 +88,7 @@ func (s *ClusterState) serveOpenShiftReview(w http.ResponseWriter, r *http.Reque
 // serveSelfSubjectReview answers the authentication.k8s.io SelfSubjectReview
 // `oc whoami` posts, echoing the caller's resolved identity.
 func (s *ClusterState) serveSelfSubjectReview(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 		"kind": "SelfSubjectReview", "apiVersion": "authentication.k8s.io/v1",
 		"status": map[string]any{
 			"userInfo": map[string]any{

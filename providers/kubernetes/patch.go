@@ -8,6 +8,8 @@ import (
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Patch content types kubectl and client-go send. JSON-merge-patch (RFC 7396)
@@ -15,6 +17,7 @@ import (
 // `set`, `edit`, `label`, etc.; JSONPatch (RFC 6902) is `kubectl patch
 // --type=json`. apply-patch (server-side apply) is treated as a merge.
 const (
+	contentTypeJSON           = "application/json"
 	contentTypeJSONMergePatch = "application/merge-patch+json"
 	contentTypeStrategicMerge = "application/strategic-merge-patch+json"
 	contentTypeJSONPatch      = "application/json-patch+json"
@@ -39,14 +42,14 @@ const (
 func applyJSONPatch[T any](w http.ResponseWriter, r *http.Request, current *T) (*T, bool) {
 	patch, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeBadRequest(w, "k8s api: read patch body: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: read patch body: "+err.Error())
 
 		return nil, false
 	}
 
 	curBytes, err := json.Marshal(current)
 	if err != nil {
-		writeBadRequest(w, "k8s api: marshal current object: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: marshal current object: "+err.Error())
 
 		return nil, false
 	}
@@ -58,7 +61,7 @@ func applyJSONPatch[T any](w http.ResponseWriter, r *http.Request, current *T) (
 
 	var patched T
 	if err := json.Unmarshal(merged, &patched); err != nil {
-		writeBadRequest(w, "k8s api: decode patched object: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: decode patched object: "+err.Error())
 
 		return nil, false
 	}
@@ -74,7 +77,7 @@ func applyPatchBytes[T any](w http.ResponseWriter, ct string, curBytes, patch []
 	case "", contentTypeJSON, contentTypeJSONMergePatch, contentTypeApplyPatch:
 		merged, err := mergePatch(curBytes, patch)
 		if err != nil {
-			writeBadRequest(w, "k8s api: apply merge patch: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: apply merge patch: "+err.Error())
 
 			return nil, false
 		}
@@ -84,7 +87,7 @@ func applyPatchBytes[T any](w http.ResponseWriter, ct string, curBytes, patch []
 	case contentTypeStrategicMerge:
 		merged, err := strategicpatch.StrategicMergePatch(curBytes, patch, dataStruct)
 		if err != nil {
-			writeBadRequest(w, "k8s api: apply strategic-merge patch: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: apply strategic-merge patch: "+err.Error())
 
 			return nil, false
 		}
@@ -94,14 +97,14 @@ func applyPatchBytes[T any](w http.ResponseWriter, ct string, curBytes, patch []
 	case contentTypeJSONPatch:
 		p, err := jsonpatch.DecodePatch(patch)
 		if err != nil {
-			writeBadRequest(w, "k8s api: decode json patch: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: decode json patch: "+err.Error())
 
 			return nil, false
 		}
 
 		merged, err := p.Apply(curBytes)
 		if err != nil {
-			writeBadRequest(w, "k8s api: apply json patch: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: apply json patch: "+err.Error())
 
 			return nil, false
 		}
@@ -109,7 +112,7 @@ func applyPatchBytes[T any](w http.ResponseWriter, ct string, curBytes, patch []
 		return merged, true
 
 	default:
-		writeBadRequest(w, "k8s api: unsupported patch content-type: "+ct)
+		k8sstatus.WriteBadRequest(w, "k8s api: unsupported patch content-type: "+ct)
 
 		return nil, false
 	}

@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const (
@@ -43,7 +44,7 @@ func serverURLFromKubeconfig(t *testing.T, kubeconfig []byte) string {
 // kubeconfig reaches the OpenShift API; deleting it tears the data plane down.
 func TestARO_CreateGetDelete_WithDataPlane(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	api.SetBaseURL(ts.URL)
@@ -344,7 +345,7 @@ func versionOf(c *aro.OpenShiftCluster) string {
 // runs on Azure.
 func TestARO_ClusterReportsAzurePlatform(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -376,7 +377,7 @@ func TestARO_ClusterReportsAzurePlatform(t *testing.T) {
 // in history, newest first.
 func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 

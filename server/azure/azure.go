@@ -114,6 +114,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/server/azure/vnet"
 	webpubsubsrv "github.com/stackshy/cloudemu/v2/server/azure/webpubsub"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 	azureaidriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
@@ -1248,7 +1249,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other Azure path. Registered before the BlobStorage fallback.
 	if d.K8sAPI != nil {
-		hs = append(hs, d.K8sAPI)
+		hs = append(hs, k8sserver.New(d.K8sAPI))
 	}
 
 	// Resource Graph matches /providers/Microsoft.ResourceGraph/...,

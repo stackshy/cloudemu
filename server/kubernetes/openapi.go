@@ -6,10 +6,31 @@ import (
 
 	openapiv2 "github.com/google/gnostic-models/openapiv2"
 	"google.golang.org/protobuf/proto"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // openAPITitle is the info.title of the OpenAPI documents.
 const openAPITitle = "cloudemu-kubernetes"
+
+// The first path segment of the core API and of the named groups.
+const (
+	pathSegAPI  = "api"
+	pathSegAPIs = "apis"
+)
+
+// openAPIVersion is the version the OpenAPI document reports: the addressed
+// cluster's when the path names one, the default otherwise.
+func (h *Handler) openAPIVersion(path string) string {
+	uid, _, _ := strings.Cut(strings.TrimPrefix(path, k8s.PathPrefix), "/")
+	if state := h.api.Lookup(uid); state != nil {
+		return state.ServerVersion().GitVersion
+	}
+
+	return k8s.DefaultServerVersion().GitVersion
+}
 
 // serveOpenAPI answers the OpenAPI discovery endpoints (v2 and v3).
 //
@@ -44,7 +65,7 @@ func serveOpenAPI(w http.ResponseWriter, r *http.Request, version string) bool {
 	prefix := ""
 	// Strip a possible /k8s/<uid> prefix so both prefixed and bare requests
 	// resolve here.
-	if strings.HasPrefix(path, pathPrefix) {
+	if strings.HasPrefix(path, k8s.PathPrefix) {
 		if i := strings.Index(path, "/openapi/"); i >= 0 {
 			prefix, path = path[:i], path[i:]
 		}
@@ -52,12 +73,12 @@ func serveOpenAPI(w http.ResponseWriter, r *http.Request, version string) bool {
 
 	switch {
 	case path == "/openapi/v3":
-		writeJSON(w, http.StatusOK, openAPIV3Root(prefix))
+		k8sstatus.WriteJSON(w, http.StatusOK, openAPIV3Root(prefix))
 
 		return true
 	case strings.HasPrefix(path, "/openapi/v3/"):
 		gvPath := strings.TrimPrefix(path, "/openapi/v3/")
-		writeJSON(w, http.StatusOK, openAPIV3Doc(gvPath))
+		k8sstatus.WriteJSON(w, http.StatusOK, openAPIV3Doc(gvPath))
 
 		return true
 	case path == "/openapi/v2":
@@ -90,7 +111,7 @@ func serveOpenAPIV2(w http.ResponseWriter, r *http.Request, version string) {
 
 		b, err := proto.Marshal(doc)
 		if err != nil {
-			writeStatus(w, http.StatusInternalServerError, "InternalError", "k8s api: encode openapi: "+err.Error())
+			k8sstatus.WriteError(w, cerrors.New(cerrors.Internal, "k8s api: encode openapi: "+err.Error()))
 
 			return
 		}
@@ -104,7 +125,7 @@ func serveOpenAPIV2(w http.ResponseWriter, r *http.Request, version string) {
 
 	// helm and older tooling probe v2 as JSON; a minimal but valid Swagger 2.0
 	// envelope with no definitions means "nothing to contradict".
-	writeJSON(w, http.StatusOK, swaggerEnvelope{
+	k8sstatus.WriteJSON(w, http.StatusOK, swaggerEnvelope{
 		Swagger:     "2.0",
 		Info:        &openapiv2.Info{Title: openAPITitle, Version: version},
 		Paths:       map[string]any{},
@@ -124,15 +145,15 @@ type swaggerEnvelope struct {
 // (the cluster's /k8s/<uid>, or "" for the bare path). kubectl fetches the one
 // matching the object it is validating.
 func openAPIV3Root(prefix string) map[string]any {
-	paths := map[string]any{
-		"api/v1": groupV3Ref(prefix, "api/v1"),
-	}
+	paths := map[string]any{}
 
-	for _, gv := range discoveryGroupsFrom(registeredResources()) {
-		for _, v := range gv.versions {
-			p := "apis/" + gv.group + "/" + v
-			paths[p] = groupV3Ref(prefix, p)
+	for _, gv := range k8s.ServedGroupVersions() {
+		p := pathSegAPIs + "/" + gv.Group + "/" + gv.Version
+		if gv.Group == "" {
+			p = pathSegAPI + "/" + gv.Version
 		}
+
+		paths[p] = groupV3Ref(prefix, p)
 	}
 
 	return map[string]any{"paths": paths}
@@ -151,7 +172,7 @@ func openAPIV3Doc(gvPath string) map[string]any {
 	group, version := parseGVPath(gvPath)
 
 	schemas := map[string]any{}
-	for _, kind := range kindsForGroupVersion(group, version) {
+	for _, kind := range k8s.ServedKinds(group, version) {
 		schemas[schemaKey(group, version, kind)] = map[string]any{
 			"type":                 "object",
 			"additionalProperties": true,
@@ -182,43 +203,6 @@ func parseGVPath(p string) (group, version string) {
 	}
 
 	return "", ""
-}
-
-// kindsForGroupVersion returns the distinct kinds the server serves in a
-// group-version, reusing the same source discovery is built from so the two
-// can't drift.
-func kindsForGroupVersion(group, version string) []string {
-	var res []apiResource
-
-	defs := registeredResources()
-
-	switch {
-	case group == "" && version == apiVersionV1:
-		res = coreResourcesFrom(defs)
-	case group == apiGroupApps && version == apiVersionV1:
-		res = appsResourcesFrom(defs)
-	case group == apiGroupPolicy && version == apiVersionV1:
-		res = policyResources()
-	default:
-		res = registryAPIResourcesFrom(defs, group, version)
-	}
-
-	seen := map[string]bool{}
-	kinds := make([]string, 0, len(res))
-
-	for _, r := range res {
-		// Skip subresources (name contains '/', e.g. deployments/scale): they
-		// share their parent's Kind and aren't separately validated.
-		if strings.Contains(r.Name, "/") || seen[r.Kind] {
-			continue
-		}
-
-		seen[r.Kind] = true
-
-		kinds = append(kinds, r.Kind)
-	}
-
-	return kinds
 }
 
 func schemaKey(group, version, kind string) string {

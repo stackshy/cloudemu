@@ -13,6 +13,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Server-side apply with field ownership. Each apply request carries a
@@ -64,14 +66,14 @@ func (s *ClusterState) serverSideApply(
 ) (*unstructured.Unstructured, bool) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeBadRequest(w, "k8s api: read apply body: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: read apply body: "+err.Error())
 
 		return nil, false
 	}
 
 	applied := map[string]any{}
 	if err := utiljson.Unmarshal(body, &applied); err != nil {
-		writeBadRequest(w, "k8s api: decode apply body: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: decode apply body: "+err.Error())
 
 		return nil, false
 	}
@@ -103,7 +105,7 @@ func (s *ClusterState) serverSideApply(
 	prevLeaves := managerApplyLeaves(cur, manager)
 
 	if conflicts := s.applyConflicts(cur, applied, appliedLeaves, manager); len(conflicts) > 0 && !force {
-		writeStatus(w, http.StatusConflict, metav1.StatusReasonConflict,
+		k8sstatus.WriteStatus(w, http.StatusConflict, metav1.StatusReasonConflict,
 			"Apply failed with conflicts: fields managed by another manager: "+strings.Join(conflicts, ", "))
 
 		return nil, false
@@ -505,7 +507,7 @@ func serverSideApplyTyped[T any](
 ) (*T, bool) {
 	curMap := objectMap(cur)
 	if curMap == nil {
-		writeBadRequest(w, "k8s api: encode current object for apply")
+		k8sstatus.WriteBadRequest(w, "k8s api: encode current object for apply")
 
 		return nil, false
 	}
@@ -524,7 +526,7 @@ func serverSideApplyTyped[T any](
 func typedFromUnstructured[T any](w http.ResponseWriter, u *unstructured.Unstructured) (*T, bool) {
 	out := new(T)
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, out); err != nil {
-		writeBadRequest(w, "k8s api: decode merged typed object: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: decode merged typed object: "+err.Error())
 
 		return nil, false
 	}
@@ -654,7 +656,7 @@ func jsonEqual(a, b any) bool {
 func decodeUnstructuredMap(w http.ResponseWriter, merged any) (*unstructured.Unstructured, bool) {
 	m, ok := merged.(map[string]any)
 	if !ok {
-		writeBadRequest(w, "k8s api: apply produced a non-object result")
+		k8sstatus.WriteBadRequest(w, "k8s api: apply produced a non-object result")
 
 		return nil, false
 	}

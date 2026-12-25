@@ -8,6 +8,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveEndpoints dispatches /api/v1/{namespaces/{ns}/endpoints|endpoints}
@@ -19,14 +21,14 @@ import (
 // expose only Get / List / Watch so client-go Reflectors work.
 func (s *ClusterState) serveEndpoints(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: endpoints are only served at /api/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: endpoints are only served at /api/v1")
 
 		return
 	}
 
 	if route.Namespace == "" {
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: endpoints cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: endpoints cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -43,7 +45,7 @@ func (s *ClusterState) serveEndpoints(w http.ResponseWriter, r *http.Request, ro
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -55,7 +57,7 @@ func (s *ClusterState) serveEndpoints(w http.ResponseWriter, r *http.Request, ro
 	}
 
 	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, "k8s api: endpoints are read-only in Wave 2: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: endpoints are read-only in Wave 2: "+r.Method)
 
 		return
 	}
@@ -65,7 +67,7 @@ func (s *ClusterState) serveEndpoints(w http.ResponseWriter, r *http.Request, ro
 
 func (s *ClusterState) serveEndpointsCollection(w http.ResponseWriter, r *http.Request, namespace string) {
 	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, "k8s api: endpoints collection is read-only in Wave 2: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: endpoints collection is read-only in Wave 2: "+r.Method)
 
 		return
 	}
@@ -136,7 +138,7 @@ func (s *ClusterState) getEndpoints(w http.ResponseWriter, r *http.Request, name
 
 	ep, ok := s.endpoints[endpointsKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: endpoints not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: endpoints not found: "+namespace+"/"+name)
 
 		return
 	}

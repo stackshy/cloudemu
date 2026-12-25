@@ -11,6 +11,8 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Job defaulting and selector generation (pkg/apis/batch/v1 defaults and
@@ -44,7 +46,7 @@ func prepareJob(w http.ResponseWriter, obj *unstructured.Unstructured) bool {
 		})
 	}
 
-	writeInvalid(w, kindJob, obj.GetName(),
+	k8sstatus.WriteInvalid(w, kindJob, obj.GetName(),
 		"Job.batch \""+obj.GetName()+"\" is invalid: "+errs.ToAggregate().Error(), causes)
 
 	return false

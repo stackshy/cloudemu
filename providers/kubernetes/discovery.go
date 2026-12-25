@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveDiscovery answers the Kubernetes API discovery endpoints.
@@ -34,7 +36,7 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 
 	switch strings.TrimSuffix(r.URL.Path, "/") {
 	case "/api":
-		writeJSON(w, http.StatusOK, map[string]any{
+		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 			"kind":       "APIVersions",
 			"apiVersion": "v1",
 			"versions":   []string{"v1"},
@@ -51,7 +53,7 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 			groups = append(groups, apiGroup(gv.group, gv.versions))
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
+		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 			"kind":       "APIGroupList",
 			"apiVersion": "v1",
 			"groups":     groups,
@@ -60,19 +62,20 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 		return true
 
 	case "/api/v1":
-		writeJSON(w, http.StatusOK, apiResourceList("", "v1", s.coreResources()))
+		k8sstatus.WriteJSON(w, http.StatusOK, apiResourceList("", "v1", s.coreResources()))
 
 		return true
 
 	// OpenAPI (v2 JSON/protobuf and v3) is served cluster-independently by
-	// serveOpenAPI, intercepted in APIServer.ServeHTTP before this handler.
-	// Helm and kubectl both validate rendered manifests against it.
+	// server/kubernetes before the request reaches this handler, from
+	// ServedGroupVersions and ServedKinds. Helm and kubectl both validate
+	// rendered manifests against it.
 
 	// /version is not discovery proper, but kubectl and helm both probe it and
 	// some code paths refuse to proceed without a parseable server version.
 	case "/version":
 		// The body is per cluster: EKS, AKS and GKE each format it their own way.
-		writeJSON(w, http.StatusOK, s.ServerVersion())
+		k8sstatus.WriteJSON(w, http.StatusOK, s.ServerVersion())
 
 		return true
 	}
@@ -81,7 +84,7 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 	// registry (plus the typed apps/policy groups) so every served group and
 	// its resources, including subresources, are advertised.
 	if res, gv, group, ok := s.groupVersionDiscovery(r.URL.Path); ok {
-		writeJSON(w, http.StatusOK, apiResourceList(group, gv, res))
+		k8sstatus.WriteJSON(w, http.StatusOK, apiResourceList(group, gv, res))
 
 		return true
 	}
@@ -144,6 +147,63 @@ func discoveryGroupsFrom(defs []*resourceDef) []groupVersion {
 	}
 
 	return out
+}
+
+// GroupVersion is an API group and version the server serves. Group is empty
+// for the core API.
+type GroupVersion struct {
+	Group, Version string
+}
+
+// ServedGroupVersions lists the built-in group-versions every cluster serves:
+// the core v1 API first, then each /apis group at each of its versions. The
+// OpenAPI documents are built from it.
+func ServedGroupVersions() []GroupVersion {
+	out := []GroupVersion{{Version: apiVersionV1}}
+
+	for _, gv := range discoveryGroupsFrom(registeredResources()) {
+		for _, v := range gv.versions {
+			out = append(out, GroupVersion{Group: gv.group, Version: v})
+		}
+	}
+
+	return out
+}
+
+// ServedKinds returns the distinct kinds the server serves in a group-version,
+// reusing the same source discovery is built from so the two can't drift.
+func ServedKinds(group, version string) []string {
+	var res []apiResource
+
+	defs := registeredResources()
+
+	switch {
+	case group == "" && version == apiVersionV1:
+		res = coreResourcesFrom(defs)
+	case group == apiGroupApps && version == apiVersionV1:
+		res = appsResourcesFrom(defs)
+	case group == apiGroupPolicy && version == apiVersionV1:
+		res = policyResources()
+	default:
+		res = registryAPIResourcesFrom(defs, group, version)
+	}
+
+	seen := map[string]bool{}
+	kinds := make([]string, 0, len(res))
+
+	for _, r := range res {
+		// Skip subresources (name contains '/', e.g. deployments/scale): they
+		// share their parent's Kind and aren't separately validated.
+		if strings.Contains(r.Name, "/") || seen[r.Kind] {
+			continue
+		}
+
+		seen[r.Kind] = true
+
+		kinds = append(kinds, r.Kind)
+	}
+
+	return kinds
 }
 
 // compareKubeVersions orders API versions by Kubernetes priority, highest
@@ -330,7 +390,7 @@ func namespaceVerbs() []string {
 }
 
 // coreResources (method) reads the live registry so CRD core-group kinds (rare,
-// but allowed) surface. coreResourcesFrom is the pure form OpenAPI uses.
+// but allowed) surface. coreResourcesFrom is the pure form ServedKinds uses.
 func (s *ClusterState) coreResources() []apiResource {
 	return coreResourcesFrom(s.reg.allDefs())
 }

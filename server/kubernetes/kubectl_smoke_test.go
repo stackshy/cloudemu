@@ -4,7 +4,7 @@
 // part of the normal `go test ./...` gate: it needs a real kubectl binary
 // on PATH and is meant to be run explicitly:
 //
-//	go test -tags kubectl ./providers/kubernetes/... -run TestKubectlSmoke -v
+//	go test -tags kubectl ./server/kubernetes/... -run TestKubectlSmoke -v
 //
 // CI runs it in the other Real-user leg (step "kubectl and oc") with
 // CLOUDEMU_REQUIRE_TOOLS=kubectl,oc, so a missing kubectl fails the leg
@@ -36,14 +36,15 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func TestKubectlSmoke(t *testing.T) {
 	kubectlPath := servetest.RequireTool(t, "kubectl")
 
-	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	api := k8s.NewAPIServer()
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -144,8 +145,8 @@ func runKubectl(t *testing.T, kubectlPath, kubeconfig string, args ...string) {
 func TestKubectlServerSideApply(t *testing.T) {
 	kubectlPath := servetest.RequireTool(t, "kubectl")
 
-	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	api := k8s.NewAPIServer()
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 

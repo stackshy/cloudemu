@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // ocBinary returns the path to a real `oc` CLI to exercise: OC_BIN, else a
@@ -51,7 +52,7 @@ func TestOpenShift_OcLoginE2E(t *testing.T) {
 		t.Fatalf("serving TLS config: %v", err)
 	}
 
-	ts := httptest.NewUnstartedServer(api)
+	ts := httptest.NewUnstartedServer(k8sserver.New(api))
 	ts.TLS = tlsCfg
 	ts.StartTLS()
 	t.Cleanup(ts.Close)

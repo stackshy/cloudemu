@@ -1275,7 +1275,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other GCP path. Registered before the GCS fallback.
 	if d.K8sAPI != nil {
-		hs = append(hs, d.K8sAPI)
+		hs = append(hs, kubeserver.New(d.K8sAPI))
 	}
 
 	if d.Storage != nil {

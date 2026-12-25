@@ -1,0 +1,1 @@
+providers/kubernetes -> server/wire/k8sstatus	debt	F3	WS3-K5	36

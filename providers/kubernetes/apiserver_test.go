@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func TestAPIServer_RegisterAndLookup(t *testing.T) {
@@ -42,7 +44,7 @@ func TestAPIServer_RegisterAndLookup(t *testing.T) {
 
 func TestAPIServer_UnknownClusterReturns404(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 
 	t.Cleanup(ts.Close)
 
@@ -57,7 +59,7 @@ func TestAPIServer_UnknownClusterReturns404(t *testing.T) {
 func TestNamespace_CreateGetListDelete(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 
 	t.Cleanup(ts.Close)
 
@@ -134,7 +136,7 @@ func TestNamespace_CreateGetListDelete(t *testing.T) {
 func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 
 	t.Cleanup(ts.Close)
 
@@ -265,4 +267,101 @@ func decodeConfigMap(t *testing.T, body io.ReadCloser) corev1.ConfigMap {
 	}
 
 	return cm
+}
+
+func TestAPIServer_SetGetBaseURL(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+
+	if api.BaseURL() != "" {
+		t.Fatalf("default BaseURL: got %q, want empty", api.BaseURL())
+	}
+
+	api.SetBaseURL("http://example.test")
+
+	if got := api.BaseURL(); got != "http://example.test" {
+		t.Fatalf("after SetBaseURL: got %q", got)
+	}
+}
+
+// assertRVGreater asserts that a resourceVersion advanced: both parse as
+// integers and got > prev. The data plane uses one cluster-wide monotonic
+// resourceVersion counter, so an object's RV after a write is a fresh, larger
+// value (not a per-object "1"->"2"), and a later list's RV is >= every item's.
+func assertRVGreater(t *testing.T, got, prev string) {
+	t.Helper()
+
+	g, err := strconv.Atoi(got)
+	if err != nil {
+		t.Fatalf("resourceVersion %q is not an integer: %v", got, err)
+	}
+
+	p, err := strconv.Atoi(prev)
+	if err != nil {
+		t.Fatalf("prior resourceVersion %q is not an integer: %v", prev, err)
+	}
+
+	if g <= p {
+		t.Fatalf("resourceVersion did not advance: got %d, prev %d", g, p)
+	}
+}
+
+// newFixture spins up an APIServer with one registered cluster and returns
+// the test URL prefix for that cluster.
+func newFixture(t *testing.T) (string, func()) {
+	t.Helper()
+
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	ts := httptest.NewServer(k8sserver.New(api))
+	api.SetBaseURL(ts.URL)
+
+	return ts.URL + "/k8s/" + uid, ts.Close
+}
+
+// do issues a request and returns the response; fails the test on transport
+// error.
+func do(t *testing.T, method, url string, body []byte) *http.Response {
+	t.Helper()
+
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+
+	req, err := http.NewRequest(method, url, reader)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+
+	return resp
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	return b
+}
+
+func mustDecode(t *testing.T, body io.ReadCloser, v any) {
+	t.Helper()
+
+	defer body.Close()
+
+	if err := json.NewDecoder(body).Decode(v); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
 }

@@ -12,6 +12,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const nodeZoneRegion = "us-central1"
@@ -37,7 +38,7 @@ func newNodeMock(t *testing.T) (*Mock, *kubernetes.APIServer) {
 	t.Helper()
 
 	api := kubernetes.NewAPIServer()
-	srv := httptest.NewServer(api)
+	srv := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(srv.Close)
 	api.SetBaseURL(srv.URL)
 

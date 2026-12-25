@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 )
 
@@ -23,7 +24,7 @@ import (
 // kubeconfig reaches a live OpenShift data plane) -> delete.
 func TestOCMHandler_RosaLifecycle(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	dp := httptest.NewServer(api)
+	dp := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(dp.Close)
 	api.SetBaseURL(dp.URL)
 

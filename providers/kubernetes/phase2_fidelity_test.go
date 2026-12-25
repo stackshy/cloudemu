@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // newFixtureWithClock is newFixture with a caller-supplied clock wired in
@@ -22,7 +23,7 @@ func newFixtureWithClock(t *testing.T, clock config.Clock) (string, func()) {
 	api := kubernetes.NewAPIServer()
 	api.SetClock(clock)
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	api.SetBaseURL(ts.URL)
 
 	return ts.URL + "/k8s/" + uid, ts.Close

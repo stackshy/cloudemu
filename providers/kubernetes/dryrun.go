@@ -8,6 +8,8 @@ import (
 	metav1validation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // dryRunQueryValue is the value kubectl / client-go send for a server-side
@@ -56,5 +58,5 @@ func validWriteDryRun(w http.ResponseWriter, r *http.Request) bool {
 func writeInvalidOptions(w http.ResponseWriter, kind string, errs field.ErrorList) {
 	status := apierrors.NewInvalid(schema.GroupKind{Group: metav1.GroupName, Kind: kind}, "", errs).ErrStatus
 	status.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}
-	writeJSON(w, http.StatusUnprocessableEntity, &status)
+	k8sstatus.WriteJSON(w, http.StatusUnprocessableEntity, &status)
 }

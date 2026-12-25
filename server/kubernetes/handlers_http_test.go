@@ -1,6 +1,6 @@
-// External HTTP-level tests covering the error paths and uncovered verbs
-// for Namespace and ConfigMap handlers. Complements apiserver_test.go (the
-// happy paths) so per-handler coverage clears 90%.
+// HTTP-level tests of the data-plane front (cluster routing, Matches) and of
+// the error paths and verbs of the Namespace and ConfigMap handlers, through
+// the server the cloud servers and the Kubernetes listener mount.
 
 package kubernetes_test
 
@@ -16,7 +16,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // assertRVGreater asserts that a resourceVersion advanced: both parse as
@@ -46,30 +47,16 @@ func assertRVGreater(t *testing.T, got, prev string) {
 func newFixture(t *testing.T) (string, func()) {
 	t.Helper()
 
-	api := kubernetes.NewAPIServer()
+	api := k8s.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	api.SetBaseURL(ts.URL)
 
 	return ts.URL + "/k8s/" + uid, ts.Close
 }
 
-func TestAPIServer_SetGetBaseURL(t *testing.T) {
-	api := kubernetes.NewAPIServer()
-
-	if api.BaseURL() != "" {
-		t.Fatalf("default BaseURL: got %q, want empty", api.BaseURL())
-	}
-
-	api.SetBaseURL("http://example.test")
-
-	if got := api.BaseURL(); got != "http://example.test" {
-		t.Fatalf("after SetBaseURL: got %q", got)
-	}
-}
-
-func TestAPIServer_Matches(t *testing.T) {
-	api := kubernetes.NewAPIServer()
+func TestHandler_Matches(t *testing.T) {
+	h := k8sserver.New(k8s.NewAPIServer())
 
 	cases := map[string]bool{
 		"/k8s/abc/api/v1/pods": true,
@@ -81,15 +68,15 @@ func TestAPIServer_Matches(t *testing.T) {
 
 	for path, want := range cases {
 		req := httptest.NewRequest(http.MethodGet, "http://x"+path, nil)
-		if got := api.Matches(req); got != want {
+		if got := h.Matches(req); got != want {
 			t.Fatalf("Matches(%q) = %v, want %v", path, got, want)
 		}
 	}
 }
 
 func TestServeHTTP_RootK8sPathReturns404(t *testing.T) {
-	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	api := k8s.NewAPIServer()
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	resp := do(t, http.MethodGet, ts.URL+"/k8s/", nil)

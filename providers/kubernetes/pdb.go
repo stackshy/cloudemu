@@ -7,6 +7,8 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // apiGroupPolicy is the API group PodDisruptionBudget lives under:
@@ -24,14 +26,14 @@ const apiGroupPolicy = "policy"
 // realistic chart still cannot be installed.
 func (s *ClusterState) servePDBs(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != apiGroupPolicy || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: poddisruptionbudgets are only served at /apis/policy/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudgets are only served at /apis/policy/v1")
 
 		return
 	}
 
 	if route.Namespace == "" {
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: poddisruptionbudgets cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: poddisruptionbudgets cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -42,7 +44,7 @@ func (s *ClusterState) servePDBs(w http.ResponseWriter, r *http.Request, route *
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -63,7 +65,7 @@ func (s *ClusterState) servePDBCollection(w http.ResponseWriter, r *http.Request
 	case http.MethodPost:
 		s.createPDB(w, r, route)
 	default:
-		writeMethodNotAllowed(w, "k8s api: poddisruptionbudgets collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: poddisruptionbudgets collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -76,7 +78,7 @@ func (s *ClusterState) servePDBItem(w http.ResponseWriter, r *http.Request, rout
 	case http.MethodDelete:
 		s.deletePDB(w, r, route)
 	default:
-		writeMethodNotAllowed(w, "k8s api: poddisruptionbudget: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: poddisruptionbudget: method not allowed: "+r.Method)
 	}
 }
 
@@ -89,7 +91,7 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	}
 
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: poddisruptionbudget name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: poddisruptionbudget name is required")
 
 		return
 	}
@@ -104,7 +106,7 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	defer s.mu.Unlock()
 
 	if _, exists := s.pdbs[pdbKey(in.Namespace, in.Name)]; exists {
-		writeAlreadyExists(w, "k8s api: poddisruptionbudget already exists: "+pdbKey(in.Namespace, in.Name))
+		k8sstatus.WriteAlreadyExists(w, "k8s api: poddisruptionbudget already exists: "+pdbKey(in.Namespace, in.Name))
 
 		return
 	}
@@ -118,7 +120,7 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	in.Status = policyv1.PodDisruptionBudgetStatus{ObservedGeneration: 1}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, &in)
+		k8sstatus.WriteJSON(w, http.StatusCreated, &in)
 
 		return
 	}
@@ -126,7 +128,7 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	s.pdbs[pdbKey(in.Namespace, in.Name)] = &in
 	s.observePDB(EventAdded, &in)
 
-	writeJSON(w, http.StatusCreated, &in)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &in)
 }
 
 func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Route) {
@@ -135,7 +137,7 @@ func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Rou
 
 	pdb, ok := s.pdbs[pdbKey(route.Namespace, route.Name)]
 	if !ok {
-		writeNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
+		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
 
 		return
 	}
@@ -161,7 +163,7 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 
 	existing, ok := s.pdbs[key]
 	if !ok {
-		writeNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
+		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
 
 		return
 	}
@@ -179,7 +181,7 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -192,7 +194,7 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 		s.observePDB(EventModified, &in)
 	}
 
-	writeJSON(w, http.StatusOK, &in)
+	k8sstatus.WriteJSON(w, http.StatusOK, &in)
 }
 
 func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *Route) {
@@ -203,7 +205,7 @@ func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *
 
 	pdb, ok := s.pdbs[key]
 	if !ok {
-		writeNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
+		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
 
 		return
 	}
@@ -238,7 +240,7 @@ func (s *ClusterState) observePDB(event string, pdb *policyv1.PodDisruptionBudge
 }
 
 func writePDBDeleted(w http.ResponseWriter) {
-	writeJSON(w, http.StatusOK, &metav1.Status{
+	k8sstatus.WriteJSON(w, http.StatusOK, &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}, Status: metav1.StatusSuccess,
 	})
 }

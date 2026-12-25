@@ -315,7 +315,7 @@ POST - /v1/projects/demo/messages:send body={} -> *fcm.Handler
 GET - /compute/v1/projects/demo/global/backendServices -> *loadbalancer.Handler
 GET - /compute/v1/projects/demo/global/frobs -> *compute.Fallback
 POST - /token Content-Type:application/x-www-form-urlencoded body=grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer -> *oauth.Handler
-GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
+GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 
 # Requests to a real API host (the Host header names the service).
 GET pubsub.googleapis.com /v1/projects/demo/topics -> *pubsub.Handler

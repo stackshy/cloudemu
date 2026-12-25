@@ -13,6 +13,7 @@ import (
 	aroprovider "github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // TestAROHandler_ARMLifecycle drives the ARO control plane over the real ARM
@@ -21,7 +22,7 @@ import (
 func TestAROHandler_ARMLifecycle(t *testing.T) {
 	// Data plane.
 	api := kubernetes.NewAPIServer()
-	dp := httptest.NewServer(api)
+	dp := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(dp.Close)
 	api.SetBaseURL(dp.URL)
 

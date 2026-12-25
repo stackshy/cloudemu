@@ -10,6 +10,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // subresourceEviction is the pods subresource a real apiserver serves at
@@ -23,7 +25,7 @@ const subresourceEviction = "eviction"
 // leaves the Pod in place, mirroring the real apiserver's eviction handler.
 func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, "k8s api: pods/eviction: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: pods/eviction: method not allowed: "+r.Method)
 
 		return
 	}
@@ -35,7 +37,7 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 
 	pod, ok := s.pods[key]
 	if !ok {
-		writeNotFound(w, "k8s api: pod not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+key)
 
 		return
 	}
@@ -47,7 +49,7 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 	// A Pod that no longer counts towards any budget is simply deleted.
 	if !canIgnorePDB(pod) {
 		if status := s.checkPDBAllowsEvictionLocked(namespace, pod, isDryRun(r)); status != nil {
-			writeJSON(w, int(status.Code), status)
+			k8sstatus.WriteJSON(w, int(status.Code), status)
 
 			return
 		}
@@ -58,7 +60,7 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 		s.deletePodRequestLocked(r, pod)
 	}
 
-	writeJSON(w, http.StatusCreated, &metav1.Status{
+	k8sstatus.WriteJSON(w, http.StatusCreated, &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
 		Status:   metav1.StatusSuccess,
 		Code:     http.StatusCreated,

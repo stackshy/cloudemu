@@ -59,7 +59,7 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 GET - /score -> *ai.DataPlaneHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Search/searchServices/n1?api-version=2023-01-01 -> *search.ControlHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/n1?api-version=2023-01-01 -> *virtualmachines.Handler
-GET - /k8s/ -> *kubernetes.APIServer
+GET - /k8s/ -> *kubernetes.Handler
 GET - /providers/Microsoft.ResourceGraph/resources?api-version=2023-01-01 -> *resourcegraph.Handler
 GET - /providers/Microsoft.CostManagement/query -> *costmanagement.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ManagedIdentity/userAssignedIdentities/n1?api-version=2023-01-01 -> *managedidentity.Handler

@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/identity"
 	ocilogging "github.com/stackshy/cloudemu/v2/server/oci/logging"
@@ -191,7 +192,7 @@ func handlers(d Drivers) []server.Handler {
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other OCI path, as on the AWS, Azure and GCP ports.
 	if d.K8sAPI != nil {
-		hs = append(hs, d.K8sAPI)
+		hs = append(hs, k8sserver.New(d.K8sAPI))
 	}
 
 	return hs

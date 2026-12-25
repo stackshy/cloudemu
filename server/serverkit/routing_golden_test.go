@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_golden.txt rows without an expected-after value")
@@ -86,7 +87,7 @@ func seedHTTPAPI(t *testing.T, awsPort http.Handler) string {
 // document type or the media type.
 func k8sAnswer(k8s *kubernetes.APIServer, r *http.Request) string {
 	rec := httptest.NewRecorder()
-	k8s.ServeHTTP(rec, r)
+	k8sserver.New(k8s).ServeHTTP(rec, r)
 
 	what, _, _ := mime.ParseMediaType(rec.Header().Get("Content-Type"))
 

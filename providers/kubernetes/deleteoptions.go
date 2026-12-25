@@ -17,6 +17,8 @@ import (
 	metav1validation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/yaml"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // kindStatus is the kind of an error response body.
@@ -76,7 +78,7 @@ func readDeleteOptions(w http.ResponseWriter, r *http.Request, route *Route) (me
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeBadRequest(w, "k8s api: read body: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: read body: "+err.Error())
 
 		return opts, false
 	}
@@ -93,7 +95,7 @@ func readDeleteOptions(w http.ResponseWriter, r *http.Request, route *Route) (me
 
 	if strings.Contains(r.Header.Get("Content-Type"), "yaml") {
 		if body, err = yaml.ToJSON(body); err != nil {
-			writeBadRequest(w, "k8s api: decode body: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: decode body: "+err.Error())
 
 			return opts, false
 		}
@@ -114,7 +116,7 @@ func readDeleteOptions(w http.ResponseWriter, r *http.Request, route *Route) (me
 	}
 
 	if ev.Name != route.Name {
-		writeBadRequest(w, "name in URL does not match name in Eviction object")
+		k8sstatus.WriteBadRequest(w, "name in URL does not match name in Eviction object")
 
 		return opts, false
 	}
@@ -139,7 +141,7 @@ func queryDeleteOptions(w http.ResponseWriter, q url.Values) (metav1.DeleteOptio
 	if v := q.Get("gracePeriodSeconds"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			writeBadRequest(w, "k8s api: gracePeriodSeconds: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: gracePeriodSeconds: "+err.Error())
 
 			return opts, false
 		}
@@ -150,7 +152,7 @@ func queryDeleteOptions(w http.ResponseWriter, q url.Values) (metav1.DeleteOptio
 	if v := q.Get("orphanDependents"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			writeBadRequest(w, "k8s api: orphanDependents: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "k8s api: orphanDependents: "+err.Error())
 
 			return opts, false
 		}
@@ -191,7 +193,7 @@ func checkPreconditions(w http.ResponseWriter, r *http.Request, kind string, obj
 
 	status := apierrors.NewConflict(gr, obj.GetName(), cause).ErrStatus
 	status.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}
-	writeJSON(w, http.StatusConflict, &status)
+	k8sstatus.WriteJSON(w, http.StatusConflict, &status)
 
 	return false
 }

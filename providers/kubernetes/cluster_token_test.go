@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func TestClusterTokenMintedAtRegister(t *testing.T) {
@@ -80,7 +81,7 @@ func TestOpenShiftOAuthTokenVerifies(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
@@ -113,7 +114,7 @@ func TestHealthEndpoints(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	for _, p := range []string{"/healthz", "/livez", "/readyz", "/readyz/ping"} {
@@ -135,7 +136,7 @@ func TestOpenAPIRootKeepsClusterPrefix(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	resp, body := k8sGet(t, http.MethodGet, ts.URL+"/k8s/"+uid+"/openapi/v3")

@@ -6,6 +6,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // projectRequestPath is the POST-only `oc new-project` verb. A ProjectRequest is
@@ -21,7 +23,7 @@ const projectRequestPath = "/apis/project.openshift.io/v1/projectrequests"
 // registered, so oc decodes it and (Success) proceeds to POST the request. On
 // this unauthenticated backend anyone may request a project.
 func serveProjectRequestList(w http.ResponseWriter) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 		"apiVersion": "v1",
 		"kind":       "Status",
 		"metadata":   map[string]any{},
@@ -50,7 +52,7 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 
 	name := req.Metadata.Name
 	if name == "" {
-		writeBadRequest(w, "openshift: projectrequest metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "openshift: projectrequest metadata.name is required")
 
 		return
 	}
@@ -60,13 +62,13 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 
 	st := s.reg.getStore(apiGroupOSProject, "v1", "projects")
 	if st == nil {
-		writeNotFound(w, "openshift: project store unavailable")
+		k8sstatus.WriteNotFound(w, "openshift: project store unavailable")
 
 		return
 	}
 
 	if _, exists := st.items[objKey("", name)]; exists {
-		writeAlreadyExists(w, "openshift: project already exists: "+name)
+		k8sstatus.WriteAlreadyExists(w, "openshift: project already exists: "+name)
 
 		return
 	}
@@ -80,7 +82,7 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 	st.items[objKey("", name)] = proj
 	st.watch.publish(EventAdded, "", *proj.DeepCopy())
 
-	writeJSON(w, http.StatusCreated, proj)
+	k8sstatus.WriteJSON(w, http.StatusCreated, proj)
 }
 
 // ensureNamespaceLocked creates the namespace (and its default ServiceAccount)

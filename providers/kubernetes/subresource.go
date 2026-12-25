@@ -8,6 +8,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveSubresource dispatches subresource requests for the typed handlers
@@ -34,7 +36,7 @@ func (s *ClusterState) serveSubresource(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
-	writeNotFound(w, "k8s api: subresource not implemented: "+route.Resource+"/"+route.Name+"/"+route.Subresource)
+	k8sstatus.WriteNotFound(w, "k8s api: subresource not implemented: "+route.Resource+"/"+route.Name+"/"+route.Subresource)
 }
 
 func (s *ClusterState) deploymentScale(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -43,14 +45,14 @@ func (s *ClusterState) deploymentScale(w http.ResponseWriter, r *http.Request, n
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+deploymentKey(namespace, name))
+		k8sstatus.WriteNotFound(w, "k8s api: deployment not found: "+deploymentKey(namespace, name))
 
 		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, deploymentScaleObject(dep))
+		k8sstatus.WriteJSON(w, http.StatusOK, deploymentScaleObject(dep))
 	case http.MethodPut, http.MethodPatch:
 		replicas, done := s.readScaleReplicas(w, r, dep)
 		if done {
@@ -60,7 +62,7 @@ func (s *ClusterState) deploymentScale(w http.ResponseWriter, r *http.Request, n
 		if isDryRun(r) {
 			out := dep.DeepCopy()
 			out.Spec.Replicas = &replicas
-			writeJSON(w, http.StatusOK, deploymentScaleObject(out))
+			k8sstatus.WriteJSON(w, http.StatusOK, deploymentScaleObject(out))
 
 			return
 		}
@@ -69,9 +71,9 @@ func (s *ClusterState) deploymentScale(w http.ResponseWriter, r *http.Request, n
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.reconcileDeploymentLocked(dep)
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, deploymentScaleObject(dep))
+		k8sstatus.WriteJSON(w, http.StatusOK, deploymentScaleObject(dep))
 	default:
-		writeMethodNotAllowed(w, "k8s api: deployments/scale: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: deployments/scale: method not allowed: "+r.Method)
 	}
 }
 
@@ -81,14 +83,14 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+deploymentKey(namespace, name))
+		k8sstatus.WriteNotFound(w, "k8s api: deployment not found: "+deploymentKey(namespace, name))
 
 		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, dep.DeepCopy())
 	case http.MethodPut:
 		var in appsv1.Deployment
 		if !readJSON(w, r, &in) {
@@ -102,7 +104,7 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 		if isDryRun(r) {
 			dep = dep.DeepCopy()
 			dep.Status = in.Status
-			writeJSON(w, http.StatusOK, dep)
+			k8sstatus.WriteJSON(w, http.StatusOK, dep)
 
 			return
 		}
@@ -110,7 +112,7 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 		dep.Status = in.Status
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, dep.DeepCopy())
 	case http.MethodPatch:
 		patched, pok := applyJSONPatch(w, r, dep)
 		if !pok {
@@ -120,7 +122,7 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 		if isDryRun(r) {
 			dep = dep.DeepCopy()
 			dep.Status = patched.Status
-			writeJSON(w, http.StatusOK, dep)
+			k8sstatus.WriteJSON(w, http.StatusOK, dep)
 
 			return
 		}
@@ -128,9 +130,9 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 		dep.Status = patched.Status
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, dep.DeepCopy())
 	default:
-		writeMethodNotAllowed(w, "k8s api: deployments/status: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: deployments/status: method not allowed: "+r.Method)
 	}
 }
 
@@ -174,14 +176,14 @@ func (*ClusterState) readScaleReplicas(w http.ResponseWriter, r *http.Request, d
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeBadRequest(w, "k8s api: read scale patch: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: read scale patch: "+err.Error())
 
 		return 0, true
 	}
 
 	cur, err := json.Marshal(deploymentScaleObject(dep))
 	if err != nil {
-		writeBadRequest(w, "k8s api: marshal scale: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: marshal scale: "+err.Error())
 
 		return 0, true
 	}
@@ -196,7 +198,7 @@ func (*ClusterState) readScaleReplicas(w http.ResponseWriter, r *http.Request, d
 
 	var scale autoscalingv1.Scale
 	if err := json.Unmarshal(merged, &scale); err != nil {
-		writeBadRequest(w, "k8s api: decode patched scale: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "k8s api: decode patched scale: "+err.Error())
 
 		return 0, true
 	}

@@ -10,6 +10,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // reconcileBuild drives a Build to completion the way the emulator drives a Job:
@@ -103,14 +105,14 @@ func (s *ClusterState) serveBuildInstantiate(w http.ResponseWriter, namespace, b
 	buildStore := s.reg.getStore(apiGroupOSBuild, "v1", "builds")
 
 	if bcStore == nil || buildStore == nil {
-		writeNotFound(w, "openshift: build stores unavailable")
+		k8sstatus.WriteNotFound(w, "openshift: build stores unavailable")
 
 		return
 	}
 
 	bc, ok := bcStore.items[objKey(namespace, bcName)]
 	if !ok {
-		writeNotFound(w, "openshift: buildconfig not found: "+objKey(namespace, bcName))
+		k8sstatus.WriteNotFound(w, "openshift: buildconfig not found: "+objKey(namespace, bcName))
 
 		return
 	}
@@ -142,7 +144,7 @@ func (s *ClusterState) serveBuildInstantiate(w http.ResponseWriter, namespace, b
 
 	buildStore.watch.publish(EventAdded, namespace, *build.DeepCopy())
 
-	writeJSON(w, http.StatusCreated, build)
+	k8sstatus.WriteJSON(w, http.StatusCreated, build)
 }
 
 // newBuildFromConfig builds a Build object seeded from a BuildConfig's spec,

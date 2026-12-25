@@ -13,6 +13,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func TestOCM_CreateGetListDelete(t *testing.T) {
@@ -173,7 +174,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 // runs on AWS in the cluster's own region.
 func TestOCM_ClusterReportsAWSPlatform(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -216,7 +217,7 @@ func TestOCM_ClusterReportsAWSPlatform(t *testing.T) {
 // describe and oc get clusterversion agree.
 func TestOCM_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 

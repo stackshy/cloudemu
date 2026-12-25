@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/remotecommand"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // execStreamIdleTimeout bounds an idle synthetic exec/attach session so a stuck
@@ -28,7 +29,7 @@ const execStreamIdleTimeout = 30 * time.Second
 // client gets a clean typed Status rather than a hijack panic or a raw 501.
 func serveExecAttach(w http.ResponseWriter, r *http.Request, route *Route) {
 	if !wsstream.IsWebSocketRequest(r) {
-		writeStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest,
+		k8sstatus.WriteStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest,
 			"k8s api: pods/"+route.Subresource+
 				" requires a WebSocket streaming upgrade (v5.channel.k8s.io); the SPDY protocol is not supported")
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const tableAccept = "application/json;as=Table;v=v1;g=meta.k8s.io"
@@ -42,7 +43,7 @@ func newProgressionFixture(t *testing.T) (progressionFixture, func()) {
 	api.SetLifecycleProgression(true)
 
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	api.SetBaseURL(ts.URL)
 
 	return progressionFixture{base: ts.URL + "/k8s/" + uid, state: state, clock: fc}, ts.Close

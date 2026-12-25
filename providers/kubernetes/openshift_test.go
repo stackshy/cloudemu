@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -21,7 +22,7 @@ func openshiftBase(t *testing.T) string {
 
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	return ts.URL + "/k8s/" + uid
@@ -133,7 +134,7 @@ func TestOpenShift_IdentitySingletonsSeeded(t *testing.T) {
 func TestKubernetes_FlavorHidesOpenShiftGroups(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster() // FlavorKubernetes
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	base := ts.URL + "/k8s/" + uid
@@ -1455,7 +1456,7 @@ func TestOpenShift_ProjectsBackedByNamespaces(t *testing.T) {
 func TestOpenShift_PlainKubernetesHasNoProjects(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	if got := projectStatus(t, ts.URL+"/k8s/"+uid, "default"); got != http.StatusNotFound {
@@ -1589,7 +1590,7 @@ func getInfrastructure(t *testing.T, base string) (platform, specType, awsRegion
 // cloud it runs on in config.openshift.io Infrastructure, not "None".
 func TestOpenShift_SetInfrastructurePlatform(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)

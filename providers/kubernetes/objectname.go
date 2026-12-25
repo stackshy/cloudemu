@@ -3,6 +3,8 @@ package kubernetes
 import (
 	"fmt"
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // The apiserver's own wording for a body whose identity doesn't match the
@@ -16,13 +18,13 @@ const msgNamespaceMismatch = "the namespace of the provided object does not matc
 // the URL) skips that check.
 func rejectURLMismatch(w http.ResponseWriter, bodyName, bodyNamespace, urlName, urlNamespace string) bool {
 	if urlName != "" && bodyName != "" && bodyName != urlName {
-		writeBadRequest(w, fmt.Sprintf("the name of the object (%s) does not match the name on the URL (%s)", bodyName, urlName))
+		k8sstatus.WriteBadRequest(w, fmt.Sprintf("the name of the object (%s) does not match the name on the URL (%s)", bodyName, urlName))
 
 		return true
 	}
 
 	if urlNamespace != "" && bodyNamespace != "" && bodyNamespace != urlNamespace {
-		writeBadRequest(w, msgNamespaceMismatch)
+		k8sstatus.WriteBadRequest(w, msgNamespaceMismatch)
 
 		return true
 	}
@@ -35,7 +37,7 @@ func rejectURLMismatch(w http.ResponseWriter, bodyName, bodyNamespace, urlName, 
 // namespace must match.
 func rejectUpdateMismatch(w http.ResponseWriter, bodyName, bodyNamespace, urlName, urlNamespace string) bool {
 	if bodyName != urlName {
-		writeBadRequest(w, fmt.Sprintf("the name of the object (%s) does not match the name on the URL (%s)", bodyName, urlName))
+		k8sstatus.WriteBadRequest(w, fmt.Sprintf("the name of the object (%s) does not match the name on the URL (%s)", bodyName, urlName))
 
 		return true
 	}

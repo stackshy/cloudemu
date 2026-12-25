@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -36,7 +37,7 @@ func nodesFixture(t *testing.T, m *Mock) string {
 	t.Helper()
 
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 	m.SetK8sAPI(api)
@@ -346,7 +347,7 @@ func TestNodegroupNodesSurviveSnapshotRestore(t *testing.T) {
 	requireNoError(t, m2.Restore(ctx, eksSnap))
 	requireNoError(t, api2.Restore(ctx, k8sSnap))
 
-	ts := httptest.NewServer(api2)
+	ts := httptest.NewServer(k8sserver.New(api2))
 	defer ts.Close()
 
 	base := ts.URL + "/k8s/" + m2.k8sUIDs["c1"]

@@ -15,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const evictNode = "cloudemu-node-1"
@@ -36,7 +37,7 @@ func newEvictFixture(t *testing.T, progression bool) *evictFixture {
 	api.SetLifecycleProgression(progression)
 
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 

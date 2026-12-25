@@ -9,6 +9,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // rejectNewFinalizers answers 422, as the apiserver does, to an update or patch
@@ -36,7 +38,7 @@ func rejectNewFinalizers(w http.ResponseWriter, group, kind string, cur, next me
 		"no new finalizers can be added if the object is being deleted, found new finalizers %#v", added))}
 	status := apierrors.NewInvalid(schema.GroupKind{Group: group, Kind: kind}, cur.GetName(), errs).ErrStatus
 	status.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}
-	writeJSON(w, http.StatusUnprocessableEntity, &status)
+	k8sstatus.WriteJSON(w, http.StatusUnprocessableEntity, &status)
 
 	return true
 }

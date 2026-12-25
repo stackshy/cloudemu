@@ -8,6 +8,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // clusterIPNone is the sentinel value a client sets on a headless Service;
@@ -23,14 +25,14 @@ const clusterIPNone = "None"
 //nolint:dupl // see comment above.
 func (s *ClusterState) serveServices(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: services are only served at /api/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: services are only served at /api/v1")
 
 		return
 	}
 
 	if route.Namespace == "" {
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: services cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: services cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -47,7 +49,7 @@ func (s *ClusterState) serveServices(w http.ResponseWriter, r *http.Request, rou
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -74,7 +76,7 @@ func (s *ClusterState) serveServiceCollection(w http.ResponseWriter, r *http.Req
 	case http.MethodPost:
 		s.createService(w, r, namespace)
 	default:
-		writeMethodNotAllowed(w, "k8s api: services collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: services collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -94,7 +96,7 @@ func (s *ClusterState) serveServiceItem(w http.ResponseWriter, r *http.Request, 
 	case http.MethodDelete:
 		s.deleteService(w, r, namespace, name)
 	default:
-		writeMethodNotAllowed(w, "k8s api: service item: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: service item: method not allowed: "+r.Method)
 	}
 }
 
@@ -114,7 +116,7 @@ func (s *ClusterState) createService(w http.ResponseWriter, r *http.Request, nam
 // Endpoints). The caller holds s.mu. Shared by POST create and apply-create.
 func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Service) {
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: service: metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: service: metadata.name is required")
 
 		return
 	}
@@ -128,7 +130,7 @@ func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Reques
 	key := serviceKey(namespace, in.Name)
 
 	if _, ok := s.services[key]; ok {
-		writeAlreadyExists(w, "k8s api: service already exists: "+key)
+		k8sstatus.WriteAlreadyExists(w, "k8s api: service already exists: "+key)
 
 		return
 	}
@@ -153,7 +155,7 @@ func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Reques
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, in)
+		k8sstatus.WriteJSON(w, http.StatusCreated, in)
 
 		return
 	}
@@ -170,7 +172,7 @@ func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Reques
 	s.wEndpoints.publish(EventAdded, namespace, *ep.DeepCopy())
 	s.reconcileServiceEndpointsLocked(&svc)
 
-	writeJSON(w, http.StatusCreated, &svc)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &svc)
 }
 
 func (s *ClusterState) listServices(w http.ResponseWriter, r *http.Request, namespace string) {
@@ -230,7 +232,7 @@ func (s *ClusterState) getService(w http.ResponseWriter, r *http.Request, namesp
 
 	svc, ok := s.services[serviceKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: service not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+namespace+"/"+name)
 
 		return
 	}
@@ -257,7 +259,7 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 
 	cur, ok := s.services[key]
 	if !ok {
-		writeNotFound(w, "k8s api: service not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+key)
 
 		return
 	}
@@ -286,7 +288,7 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -300,7 +302,8 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 		s.services[key] = &svc
 		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
 	}
-	writeJSON(w, http.StatusOK, &svc)
+
+	k8sstatus.WriteJSON(w, http.StatusOK, &svc)
 }
 
 func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -325,7 +328,7 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 			return
 		}
 
-		writeNotFound(w, "k8s api: service not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+key)
 
 		return
 	}
@@ -350,7 +353,7 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -360,14 +363,14 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.services, key)
 		s.wServices.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
 
 	s.services[key] = patched
 	s.wServices.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	k8sstatus.WriteJSON(w, http.StatusOK, patched)
 }
 
 func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -378,7 +381,7 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 
 	svc, ok := s.services[key]
 	if !ok {
-		writeNotFound(w, "k8s api: service not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+key)
 
 		return
 	}
@@ -388,7 +391,7 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, svc.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, svc.DeepCopy())
 
 		return
 	}
@@ -400,7 +403,7 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 	if s.markForDeletion(&svc.ObjectMeta) {
 		svc.ResourceVersion = s.nextClusterRVLocked()
 		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
-		writeJSON(w, http.StatusOK, svc.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, svc.DeepCopy())
 
 		return
 	}
@@ -415,7 +418,7 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 		s.wEndpoints.publish(EventDeleted, namespace, *ep.DeepCopy())
 	}
 
-	writeJSON(w, http.StatusOK, svc.DeepCopy())
+	k8sstatus.WriteJSON(w, http.StatusOK, svc.DeepCopy())
 }
 
 func serviceKey(namespace, name string) string {

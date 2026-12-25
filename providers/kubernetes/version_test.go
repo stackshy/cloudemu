@@ -19,7 +19,7 @@ func getServerVersion(t *testing.T, api *APIServer, uid string) version.Info {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
+	clusterHandler(api).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /version: status %d: %s", rec.Code, rec.Body.String())
@@ -247,7 +247,7 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	api := NewAPIServer()
 
-	srv := httptest.NewServer(api)
+	srv := httptest.NewServer(clusterHandler(api))
 	defer srv.Close()
 
 	uid, _ := api.RegisterCluster()

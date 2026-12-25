@@ -740,7 +740,7 @@ type builtProvider struct {
 // Kubernetes authenticate stage under EnforceAuth.
 func (a *App) k8sHandler(k8s *kubernetes.APIServer, verifiers *kubeserver.Verifiers) http.Handler {
 	if !a.cfg.EnforceAuth {
-		return k8s
+		return kubeserver.New(k8s)
 	}
 
 	return kubeserver.NewGate(k8s, a.adminToken, verifiers).Server()

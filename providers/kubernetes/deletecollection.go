@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Query parameters that page or stream a list.
@@ -73,7 +75,7 @@ func (s *ClusterState) deleteCollection(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if err := json.Unmarshal(list.body.Bytes(), &items); err != nil {
-		writeStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
+		k8sstatus.WriteStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
 			"k8s api: decode collection: "+err.Error())
 
 		return

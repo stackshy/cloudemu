@@ -28,7 +28,7 @@ providers/gcp/gcs/softdelete.go	debt	F3	WS3-10
 providers/gcp/gcs/validation.go	debt	F3	WS3-10
 providers/gcp/monitoring/incidentdelivery.go	debt	F3	WS1-P10
 providers/kubernetes/admission.go	debt	F3	WS1-P10
-providers/kubernetes/apiserver.go	debt	F3	WS3-K1..K5
+providers/kubernetes/apiserver.go	debt	F3	WS1-P10
 providers/kubernetes/configmap.go	debt	F3	WS3-K1..K5
 providers/kubernetes/deletecollection.go	debt	F3	WS3-K1..K5
 providers/kubernetes/deleteoptions.go	debt	F3	WS3-K1..K5
@@ -43,7 +43,6 @@ providers/kubernetes/limitrange.go	debt	F3	WS3-K1..K5
 providers/kubernetes/metrics.go	debt	F3	WS3-K1..K5
 providers/kubernetes/namespace.go	debt	F3	WS3-K1..K5
 providers/kubernetes/objectname.go	debt	F3	WS3-K1..K5
-providers/kubernetes/openapi.go	debt	F3	WS3-K1..K5
 providers/kubernetes/openshift.go	debt	F3	WS3-K1..K5
 providers/kubernetes/openshift_authz.go	debt	F3	WS3-K1..K5
 providers/kubernetes/openshift_build.go	debt	F3	WS3-K1..K5
@@ -71,5 +70,4 @@ providers/kubernetes/state.go	debt	F3	WS1-P10
 providers/kubernetes/subresource.go	debt	F3	WS3-K1..K5
 providers/kubernetes/table.go	debt	F3	WS3-K1..K5
 providers/kubernetes/watch.go	debt	F3	WS3-K1..K5
-providers/kubernetes/wire.go	debt	F3	WS3-K1..K5
 providers/oci/objectstorage/par.go	debt	F3	WS3-10

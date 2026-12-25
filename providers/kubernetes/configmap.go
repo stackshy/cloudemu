@@ -8,6 +8,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveConfigMaps dispatches /api/v1/{namespaces/{ns}/configmaps|configmaps}
@@ -19,7 +21,7 @@ import (
 //nolint:dupl // see comment above.
 func (s *ClusterState) serveConfigMaps(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: configmaps are only served at /api/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: configmaps are only served at /api/v1")
 
 		return
 	}
@@ -27,7 +29,7 @@ func (s *ClusterState) serveConfigMaps(w http.ResponseWriter, r *http.Request, r
 	if route.Namespace == "" {
 		// All-namespaces collection: only GET is meaningful.
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: configmaps cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: configmaps cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -44,7 +46,7 @@ func (s *ClusterState) serveConfigMaps(w http.ResponseWriter, r *http.Request, r
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -71,7 +73,7 @@ func (s *ClusterState) serveConfigMapCollection(w http.ResponseWriter, r *http.R
 	case http.MethodPost:
 		s.createConfigMap(w, r, namespace)
 	default:
-		writeMethodNotAllowed(w, "k8s api: configmaps collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: configmaps collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -91,7 +93,7 @@ func (s *ClusterState) serveConfigMapItem(w http.ResponseWriter, r *http.Request
 	case http.MethodDelete:
 		s.deleteConfigMap(w, r, namespace, name)
 	default:
-		writeMethodNotAllowed(w, "k8s api: configmap item: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: configmap item: method not allowed: "+r.Method)
 	}
 }
 
@@ -113,7 +115,7 @@ func (s *ClusterState) createConfigMap(w http.ResponseWriter, r *http.Request, n
 // Apply managedFields entry.
 func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.ConfigMap) {
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: configmap: metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: configmap: metadata.name is required")
 
 		return
 	}
@@ -128,7 +130,7 @@ func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Requ
 	key := configMapKey(namespace, in.Name)
 
 	if _, ok := s.configMaps[key]; ok {
-		writeAlreadyExists(w, "k8s api: configmap already exists: "+key)
+		k8sstatus.WriteAlreadyExists(w, "k8s api: configmap already exists: "+key)
 
 		return
 	}
@@ -137,7 +139,7 @@ func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Requ
 	in.TypeMeta = metav1.TypeMeta{Kind: "ConfigMap", APIVersion: "v1"}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, in)
+		k8sstatus.WriteJSON(w, http.StatusCreated, in)
 
 		return
 	}
@@ -145,7 +147,7 @@ func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Requ
 	cm := *in
 	s.configMaps[key] = &cm
 	s.wConfigMaps.publish(EventAdded, namespace, *cm.DeepCopy())
-	writeJSON(w, http.StatusCreated, &cm)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &cm)
 }
 
 func (s *ClusterState) listConfigMaps(w http.ResponseWriter, r *http.Request, namespace string) {
@@ -207,7 +209,7 @@ func (s *ClusterState) getConfigMap(w http.ResponseWriter, r *http.Request, name
 
 	cm, ok := s.configMaps[configMapKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: configmap not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+namespace+"/"+name)
 
 		return
 	}
@@ -234,7 +236,7 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	cur, ok := s.configMaps[key]
 	if !ok {
-		writeNotFound(w, "k8s api: configmap not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+key)
 
 		return
 	}
@@ -251,7 +253,7 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -264,7 +266,8 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 		s.configMaps[key] = &cm
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
 	}
-	writeJSON(w, http.StatusOK, &cm)
+
+	k8sstatus.WriteJSON(w, http.StatusOK, &cm)
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
@@ -293,7 +296,7 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 			return
 		}
 
-		writeNotFound(w, "k8s api: configmap not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+key)
 
 		return
 	}
@@ -315,7 +318,7 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -325,14 +328,14 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.configMaps, key)
 		s.wConfigMaps.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
 
 	s.configMaps[key] = patched
 	s.wConfigMaps.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	k8sstatus.WriteJSON(w, http.StatusOK, patched)
 }
 
 func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -343,7 +346,7 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	cm, ok := s.configMaps[key]
 	if !ok {
-		writeNotFound(w, "k8s api: configmap not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+key)
 
 		return
 	}
@@ -353,7 +356,7 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, cm.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, cm.DeepCopy())
 
 		return
 	}
@@ -365,14 +368,14 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 	if s.markForDeletion(&cm.ObjectMeta) {
 		cm.ResourceVersion = s.nextClusterRVLocked()
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
-		writeJSON(w, http.StatusOK, cm.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, cm.DeepCopy())
 
 		return
 	}
 
 	delete(s.configMaps, key)
 	s.wConfigMaps.publish(EventDeleted, namespace, *cm.DeepCopy())
-	writeJSON(w, http.StatusOK, cm.DeepCopy())
+	k8sstatus.WriteJSON(w, http.StatusOK, cm.DeepCopy())
 }
 
 func (s *ClusterState) namespaceExists(name string) bool {

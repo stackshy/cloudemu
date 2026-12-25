@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // `oc process` server-side: POST a Template to
@@ -43,7 +45,7 @@ func processedTemplateTarget(path string) (namespace string, ok bool) {
 func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Request) {
 	var tmpl map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&tmpl); err != nil {
-		writeBadRequest(w, "openshift: processedtemplate: invalid body: "+err.Error())
+		k8sstatus.WriteBadRequest(w, "openshift: processedtemplate: invalid body: "+err.Error())
 
 		return
 	}
@@ -58,7 +60,7 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 	if objs, ok := tmpl["objects"].([]any); ok {
 		substituted, err := substituteTemplateObjects(objs, values)
 		if err != nil {
-			writeBadRequest(w, "openshift: processedtemplate: "+err.Error())
+			k8sstatus.WriteBadRequest(w, "openshift: processedtemplate: "+err.Error())
 
 			return
 		}
@@ -71,7 +73,7 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 	tmpl["apiVersion"] = apiGroupOSTemplate + "/v1"
 	tmpl["kind"] = "Template"
 
-	writeJSON(w, http.StatusOK, tmpl)
+	k8sstatus.WriteJSON(w, http.StatusOK, tmpl)
 }
 
 // resolveTemplateParameters fills each parameter's value in place (using the
@@ -151,7 +153,7 @@ func writeMissingParameter(w http.ResponseWriter, tmpl map[string]any, missing [
 	}
 
 	message := "Template.template.openshift.io " + strconv.Quote(name) + " is invalid: " + detail
-	writeInvalid(w, "Template", name, message, causes)
+	k8sstatus.WriteInvalid(w, "Template", name, message, causes)
 }
 
 // templateRefRe matches a whole-string ${{PARAM}} reference.

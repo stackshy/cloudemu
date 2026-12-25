@@ -1,10 +1,11 @@
-// Package kubernetes is the authenticate stage of the shared Kubernetes data
-// plane. Under --enforce-auth a request to a cluster must carry a bearer token
-// that cluster accepts: the token of the kubeconfig its control plane issued,
-// a token its OpenShift OAuth server minted, a token the cloud that created it
-// verifies (registered per distribution as that cloud's adapter), or the admin
-// token. Health endpoints stay open.
 package kubernetes
+
+// The authenticate stage of the shared Kubernetes data plane. Under
+// --enforce-auth a request to a cluster must carry a bearer token that cluster
+// accepts: the token of the kubeconfig its control plane issued, a token its
+// OpenShift OAuth server minted, a token the cloud that created it verifies
+// (registered per distribution as that cloud's adapter), or the admin token.
+// Health endpoints stay open.
 
 import (
 	"crypto/subtle"
@@ -21,9 +22,6 @@ import (
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 )
-
-// clusterPrefix roots every cluster's API: /k8s/<uid>/...
-const clusterPrefix = "/k8s/"
 
 // Verifier is a cloud's adapter: it reports whether token is a credential the
 // cloud issued for cluster, such as the presigned STS URL `aws eks get-token`
@@ -69,9 +67,10 @@ func NewGate(api *k8s.APIServer, adminToken string, verifiers *Verifiers) *Gate 
 // Server returns the data plane behind the stage, for the Kubernetes listener.
 // Paths outside /k8s/ reach the data plane too, which answers them itself.
 func (g *Gate) Server() *server.Server {
-	srv := server.MustNew(server.Gates{Cloud: "kubernetes"}, g.api)
+	h := New(g.api)
+	srv := server.MustNew(server.Gates{Cloud: "kubernetes"}, h)
 	srv.SetPreDispatch(g.Authenticate)
-	srv.SetNotImplemented(g.api.ServeHTTP)
+	srv.SetNotImplemented(h.ServeHTTP)
 
 	return srv
 }
@@ -90,7 +89,7 @@ func (g *Gate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Reque
 	}
 
 	uid, rest, ok := clusterPath(r.URL.Path)
-	if !ok {
+	if !ok || uid == "" || !strings.HasPrefix(r.URL.Path, k8s.PathPrefix) {
 		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
 		return r, false
 	}
@@ -229,21 +228,6 @@ func publicPath(method, rest string, cluster k8s.ClusterCredentials) bool {
 	}
 
 	return cluster.Flavor == k8s.FlavorOpenShift && k8s.IsOpenShiftOAuthPath(rest)
-}
-
-// clusterPath splits /k8s/<uid>/<rest> into the cluster uid and the rest.
-func clusterPath(p string) (uid, rest string, ok bool) {
-	tail, found := strings.CutPrefix(p, clusterPrefix)
-	if !found {
-		return "", "", false
-	}
-
-	uid, rest, found = strings.Cut(tail, "/")
-	if !found || uid == "" {
-		return "", "", false
-	}
-
-	return uid, "/" + rest, true
 }
 
 // bearerToken returns the token of an "Authorization: Bearer <token>" header.

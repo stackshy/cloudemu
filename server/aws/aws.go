@@ -94,6 +94,7 @@ import (
 	transfersrv "github.com/stackshy/cloudemu/v2/server/aws/transfer"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
 	wafv2srv "github.com/stackshy/cloudemu/v2/server/aws/wafv2"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/acm/driver"
@@ -1387,9 +1388,10 @@ func handlers(d Drivers) ([]server.Handler, authzSets) {
 
 	if d.K8sAPI != nil {
 		// The Kubernetes data plane is governed by Kubernetes RBAC, not IAM.
-		hs = append(hs, d.K8sAPI)
+		k8sHandler := k8sserver.New(d.K8sAPI)
+		hs = append(hs, k8sHandler)
 
-		authnOnly[d.K8sAPI] = true
+		authnOnly[k8sHandler] = true
 	}
 
 	// Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone, its own

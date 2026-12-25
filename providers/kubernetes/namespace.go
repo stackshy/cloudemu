@@ -8,13 +8,15 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveNamespaces dispatches /api/v1/namespaces[/name] requests. Namespaces
 // are cluster-scoped, so route.Namespace is always empty here.
 func (s *ClusterState) serveNamespaces(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: namespaces are only served at /api/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: namespaces are only served at /api/v1")
 
 		return
 	}
@@ -41,7 +43,7 @@ func (s *ClusterState) serveNamespaceCollection(w http.ResponseWriter, r *http.R
 	case http.MethodPost:
 		s.createNamespace(w, r)
 	default:
-		writeMethodNotAllowed(w, "k8s api: namespaces collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: namespaces collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -56,7 +58,7 @@ func (s *ClusterState) serveNamespaceItem(w http.ResponseWriter, r *http.Request
 	case http.MethodDelete:
 		s.deleteNamespace(w, r, name)
 	default:
-		writeMethodNotAllowed(w, "k8s api: namespace item: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: namespace item: method not allowed: "+r.Method)
 	}
 }
 
@@ -82,7 +84,7 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: namespace: metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: namespace: metadata.name is required")
 
 		return
 	}
@@ -91,7 +93,7 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	if _, ok := s.namespaces[in.Name]; ok {
-		writeAlreadyExists(w, "k8s api: namespace already exists: "+in.Name)
+		k8sstatus.WriteAlreadyExists(w, "k8s api: namespace already exists: "+in.Name)
 
 		return
 	}
@@ -101,7 +103,7 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 	ns.Annotations = in.Annotations
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, ns)
+		k8sstatus.WriteJSON(w, http.StatusCreated, ns)
 
 		return
 	}
@@ -117,7 +119,7 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 	s.wServiceAccounts.publish(EventAdded, in.Name, *sa.DeepCopy())
 	s.syncProjectLocked(in.Name)
 
-	writeJSON(w, http.StatusCreated, ns)
+	k8sstatus.WriteJSON(w, http.StatusCreated, ns)
 }
 
 func (s *ClusterState) listNamespaces(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +158,7 @@ func (s *ClusterState) getNamespace(w http.ResponseWriter, r *http.Request, name
 
 	ns, ok := s.namespaces[name]
 	if !ok {
-		writeNotFound(w, "k8s api: namespace not found: "+name)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
 
 		return
 	}
@@ -180,7 +182,7 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 
 	cur, ok := s.namespaces[name]
 	if !ok {
-		writeNotFound(w, "k8s api: namespace not found: "+name)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
 
 		return
 	}
@@ -202,7 +204,7 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -210,14 +212,14 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 	// Last finalizer removed on a Terminating namespace → complete the delete.
 	if finalizersDrained(&in.ObjectMeta) {
 		s.deleteNamespaceLocked(&in)
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
 
 	s.namespaces[name] = &in
 	s.wNamespaces.publish(EventModified, "", *in.DeepCopy())
-	writeJSON(w, http.StatusOK, &in)
+	k8sstatus.WriteJSON(w, http.StatusOK, &in)
 }
 
 func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, name string) {
@@ -226,7 +228,7 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 
 	cur, ok := s.namespaces[name]
 	if !ok {
-		writeNotFound(w, "k8s api: namespace not found: "+name)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
 
 		return
 	}
@@ -254,7 +256,7 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -263,14 +265,14 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 	// the delete (patch inherits cur's deletionTimestamp).
 	if finalizersDrained(&patched.ObjectMeta) {
 		s.deleteNamespaceLocked(patched)
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
 
 	s.namespaces[name] = patched
 	s.wNamespaces.publish(EventModified, "", *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	k8sstatus.WriteJSON(w, http.StatusOK, patched)
 }
 
 func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, name string) {
@@ -279,7 +281,7 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 
 	ns, ok := s.namespaces[name]
 	if !ok {
-		writeNotFound(w, "k8s api: namespace not found: "+name)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
 
 		return
 	}
@@ -289,7 +291,7 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, ns.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, ns.DeepCopy())
 
 		return
 	}
@@ -299,13 +301,13 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 	if s.markForDeletion(&ns.ObjectMeta) {
 		ns.ResourceVersion = s.nextClusterRVLocked()
 		s.wNamespaces.publish(EventModified, "", *ns.DeepCopy())
-		writeJSON(w, http.StatusOK, ns.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, ns.DeepCopy())
 
 		return
 	}
 
 	s.deleteNamespaceLocked(ns)
-	writeJSON(w, http.StatusOK, ns.DeepCopy())
+	k8sstatus.WriteJSON(w, http.StatusOK, ns.DeepCopy())
 }
 
 // deleteNamespaceLocked removes a namespace and cascades to every namespaced

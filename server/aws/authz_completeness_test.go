@@ -50,7 +50,7 @@ func TestEveryHandlerDeclaresAuthorization(t *testing.T) {
 
 		switch {
 		case sets.authnOnly[h]:
-			if name != "*kubernetes.APIServer" {
+			if name != "*kubernetes.Handler" {
 				t.Errorf("%s is authn-only; only the Kubernetes data plane may be", name)
 			}
 		case !servicePrefix.MatchString(svc):
@@ -101,7 +101,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*healthlake.Handler": "healthlake", "*apprunner.Handler": "apprunner", "*globalaccelerator.Handler": "globalaccelerator",
 		"*costexplorer.Handler": "ce", "*servicequotas.Handler": "servicequotas", "*emr.Handler": "elasticmapreduce",
 		// Kubernetes RBAC, not IAM.
-		"*kubernetes.APIServer": "",
+		"*kubernetes.Handler": "",
 	}
 
 	srv, hs, sets := fullServer(t)

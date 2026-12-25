@@ -1069,7 +1069,7 @@ jobs:
           CLOUDEMU_REQUIRE_TOOLS: kubectl,oc
         run: |
           set -o pipefail
-          go test -count=1 -json -tags kubectl -timeout 10m -run '^(TestKubectl.*|TestOpenShift_OcLoginE2E)$' ./providers/kubernetes | tee "$RUNNER_TEMP/kubectl.json" > /dev/null
+          go test -count=1 -json -tags kubectl -timeout 10m -run '^(TestKubectl.*|TestOpenShift_OcLoginE2E)$' ./providers/kubernetes ./server/kubernetes | tee "$RUNNER_TEMP/kubectl.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-kubectl/$CLOUDEMU_LEG" "$RUNNER_TEMP/kubectl.json"
       # The leg's Terraform fixtures on the image; the other leg runs the
       # Kubernetes and the OCI fixtures.

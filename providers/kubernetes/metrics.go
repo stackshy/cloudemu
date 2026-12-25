@@ -7,6 +7,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // metrics.k8s.io is an aggregated API in real Kubernetes (served by the
@@ -36,7 +38,7 @@ const (
 // resource usage to sample in an in-memory emulator.
 func (s *ClusterState) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, "k8s api: metrics.k8s.io: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: metrics.k8s.io: method not allowed: "+r.Method)
 
 		return
 	}
@@ -57,7 +59,7 @@ func (s *ClusterState) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeNotFound(w, "k8s api: metrics.k8s.io: unrecognized path "+r.URL.Path)
+	k8sstatus.WriteNotFound(w, "k8s api: metrics.k8s.io: unrecognized path "+r.URL.Path)
 }
 
 // serveMetricsTopLevel handles every shape except the namespaced Pod metrics
@@ -67,7 +69,7 @@ func (s *ClusterState) serveMetrics(w http.ResponseWriter, r *http.Request) {
 func (s *ClusterState) serveMetricsTopLevel(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	switch {
 	case len(parts) == 0:
-		writeJSON(w, http.StatusOK, metricsAPIResourceList())
+		k8sstatus.WriteJSON(w, http.StatusOK, metricsAPIResourceList())
 	case len(parts) == 1 && parts[0] == metricsResourcePods:
 		s.servePodMetricsList(w, r, "")
 	case len(parts) == 1 && parts[0] == metricsResourceNodes:
@@ -131,7 +133,7 @@ func metricsAPIResourceList() map[string]any {
 func (s *ClusterState) servePodMetricsList(w http.ResponseWriter, r *http.Request, namespace string) {
 	sel, err := s.parseSelection(r)
 	if err != nil {
-		writeBadRequest(w, err.Error())
+		k8sstatus.WriteBadRequest(w, err.Error())
 
 		return
 	}
@@ -140,7 +142,7 @@ func (s *ClusterState) servePodMetricsList(w http.ResponseWriter, r *http.Reques
 	items := s.collectPodMetricsLocked(namespace, s.now(), sel)
 	s.mu.RUnlock()
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 		"apiVersion": metricsAPIVersion,
 		"kind":       "PodMetricsList",
 		"items":      items,
@@ -158,12 +160,12 @@ func (s *ClusterState) servePodMetricsItem(w http.ResponseWriter, namespace, nam
 	s.mu.RUnlock()
 
 	if !ok {
-		writeNotFound(w, "k8s api: pod not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+namespace+"/"+name)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, obj)
+	k8sstatus.WriteJSON(w, http.StatusOK, obj)
 }
 
 // collectPodMetricsLocked returns PodMetrics for every live Pod in namespace
@@ -214,7 +216,7 @@ func podMetricsObject(pod *corev1.Pod, now metav1.Time) map[string]any {
 func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter, r *http.Request) {
 	sel, err := s.parseSelection(r)
 	if err != nil {
-		writeBadRequest(w, err.Error())
+		k8sstatus.WriteBadRequest(w, err.Error())
 
 		return
 	}
@@ -232,7 +234,7 @@ func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter, r *http.Reque
 	}
 	s.mu.RUnlock()
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 		"apiVersion": metricsAPIVersion,
 		"kind":       "NodeMetricsList",
 		"items":      items,
@@ -256,12 +258,12 @@ func (s *ClusterState) serveNodeMetricsItem(w http.ResponseWriter, name string) 
 	s.mu.RUnlock()
 
 	if !found {
-		writeNotFound(w, "k8s api: node not found: "+name)
+		k8sstatus.WriteNotFound(w, "k8s api: node not found: "+name)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, nodeMetricsObject(name, now))
+	k8sstatus.WriteJSON(w, http.StatusOK, nodeMetricsObject(name, now))
 }
 
 // nodeMetricsObject synthesizes fixed usage for one synthetic Node.

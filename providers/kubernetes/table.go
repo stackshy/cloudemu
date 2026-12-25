@@ -10,13 +10,15 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/duration"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // This file is the writeList/writeObject seam (#871 server-side Table printing +
 // #872 list-level resourceVersion). Every list handler funnels its response
 // through writeList and every single-object GET through writeObject, so both the
 // list resourceVersion stamp and Accept-driven Table conversion live in one
-// place. writeJSON stays the raw encoder for structurally-different payloads
+// place. k8sstatus.WriteJSON stays the raw encoder for structurally-different payloads
 // (scale/status subresources, SubjectAccessReview, discovery, metrics) that must
 // NOT be table-projected.
 
@@ -115,7 +117,7 @@ func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Reque
 	}
 
 	if !wantsTable(r) {
-		writeJSON(w, http.StatusOK, list)
+		k8sstatus.WriteJSON(w, http.StatusOK, list)
 
 		return
 	}
@@ -123,7 +125,7 @@ func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Reque
 	ul, err := asUnstructuredList(list)
 	if err != nil {
 		// Never 500 a `kubectl get`: fall back to the plain list encoding.
-		writeJSON(w, http.StatusOK, list)
+		k8sstatus.WriteJSON(w, http.StatusOK, list)
 
 		return
 	}
@@ -149,7 +151,7 @@ func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Reque
 		table.Rows = append(table.Rows, s.tableRow(item, proj, mode))
 	}
 
-	writeJSON(w, http.StatusOK, table)
+	k8sstatus.WriteJSON(w, http.StatusOK, table)
 }
 
 // writeObject renders a single object, as a one-row Table when the client asks
@@ -160,14 +162,14 @@ func (s *ClusterState) writeObject(w http.ResponseWriter, r *http.Request, obj a
 
 func (s *ClusterState) writeObjectWithColumns(w http.ResponseWriter, r *http.Request, obj any, override *tableProjector) {
 	if !wantsTable(r) {
-		writeJSON(w, http.StatusOK, obj)
+		k8sstatus.WriteJSON(w, http.StatusOK, obj)
 
 		return
 	}
 
 	u, err := asUnstructured(obj)
 	if err != nil {
-		writeJSON(w, http.StatusOK, obj)
+		k8sstatus.WriteJSON(w, http.StatusOK, obj)
 
 		return
 	}
@@ -181,7 +183,7 @@ func (s *ClusterState) writeObjectWithColumns(w http.ResponseWriter, r *http.Req
 		Rows:              []metav1.TableRow{s.tableRow(u, proj, includeObjectMode(r))},
 	}
 
-	writeJSON(w, http.StatusOK, table)
+	k8sstatus.WriteJSON(w, http.StatusOK, table)
 }
 
 // tableRow builds one Table row: the projected cells plus the embedded object

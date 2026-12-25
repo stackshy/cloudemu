@@ -41,7 +41,7 @@ func TestWatch_OverflowEmits410Gone(t *testing.T) {
 func TestWatch_LabelSelectorFiltersStream(t *testing.T) {
 	api := NewAPIServer()
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(clusterHandler(api))
 	ts.Config.SetKeepAlivesEnabled(false)
 	api.SetBaseURL(ts.URL)
 

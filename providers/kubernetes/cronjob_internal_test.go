@@ -24,7 +24,7 @@ func TestTickCronJobs_MaterializesJob(t *testing.T) {
 	// TickCronJobs self-gates on progression (opt-in time-driven firing).
 	api.SetLifecycleProgression(true)
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(clusterHandler(api))
 
 	defer ts.Close()
 

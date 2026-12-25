@@ -18,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const admissionDenyMessage = "pods are not allowed in this test cluster"
@@ -108,7 +109,7 @@ func TestAdmission_ValidatingWebhookDeniesCreate(t *testing.T) {
 
 	uid, _ := api.RegisterCluster()
 
-	server := httptest.NewServer(api)
+	server := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(server.Close)
 
 	base := server.URL + "/k8s/" + uid
@@ -148,7 +149,7 @@ func TestAdmission_DisabledByDefaultSkipsWebhook(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
 
-	server := httptest.NewServer(api)
+	server := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(server.Close)
 
 	base := server.URL + "/k8s/" + uid

@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // ClusterState is the in-memory backing store for one Kubernetes cluster's
@@ -232,7 +233,7 @@ func newClusterState(
 		flavor:               flavor,
 		lifecycleProgression: lifecycleProgression,
 		nodeCount:            nodeCount,
-		serverVersion:        defaultServerVersion(),
+		serverVersion:        DefaultServerVersion(),
 		namespaces:           make(map[string]*corev1.Namespace),
 		configMaps:           make(map[string]*corev1.ConfigMap),
 		pods:                 make(map[string]*corev1.Pod),
@@ -370,9 +371,13 @@ func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 
 // ServeHTTP dispatches a Kubernetes REST request into the per-resource
 // handlers. The request's URL has already been stripped of the /k8s/<uid>
-// prefix by APIServer.ServeHTTP, so r.URL.Path here starts with /api/v1/...
+// prefix by server/kubernetes, so r.URL.Path here starts with /api/v1/...
 // or /apis/<group>/<version>/...
 func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A scheduled version switch that has come due applies before the request
+	// reads, so the seeded nodes report the new version too.
+	s.settleVersion()
+
 	if serveHealth(w, r) {
 		return
 	}
@@ -421,7 +426,7 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	route := parseRoute(r.URL.Path)
 	if route == nil {
-		writeNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
+		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
 
 		return
 	}
@@ -490,6 +495,6 @@ func (s *ClusterState) dispatchResource(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 
-		writeNotFound(w, "k8s api: resource not implemented: "+route.Resource)
+		k8sstatus.WriteNotFound(w, "k8s api: resource not implemented: "+route.Resource)
 	}
 }

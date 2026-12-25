@@ -8,6 +8,8 @@ import (
 	"strconv"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // keySeparator joins namespace and name into the sort key every list path
@@ -88,7 +90,7 @@ func resumeIndex[T any](items []T, lastKey string) int {
 func listPage[T any](s *ClusterState, items []T, w http.ResponseWriter, r *http.Request) (page []T, cont string, ok bool) {
 	sel, err := s.parseSelection(r)
 	if err != nil {
-		writeBadRequest(w, err.Error())
+		k8sstatus.WriteBadRequest(w, err.Error())
 
 		return nil, "", false
 	}
@@ -114,7 +116,7 @@ func listPage[T any](s *ClusterState, items []T, w http.ResponseWriter, r *http.
 	if raw := r.URL.Query().Get("continue"); raw != "" {
 		tok, err := decodePageToken(raw)
 		if err != nil {
-			writeStatus(w, http.StatusGone, metav1.StatusReasonExpired,
+			k8sstatus.WriteStatus(w, http.StatusGone, metav1.StatusReasonExpired,
 				"k8s api: continue token is expired or malformed: "+err.Error())
 
 			return nil, "", false

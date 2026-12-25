@@ -9,6 +9,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // OpenShift OAuth server — the surface `oc login` drives.
@@ -49,10 +51,23 @@ func isWhoamiPath(path string) bool {
 	return path == "/apis/user.openshift.io/v1/users/~"
 }
 
+// ServeOAuth answers the OpenShift OAuth server (oc login) of an OpenShift
+// cluster and reports whether it did. The path is already stripped of the
+// /k8s/<uid> prefix. absBase is the cluster's absolute URL
+// (scheme://host/k8s/<uid>): the OAuth metadata must advertise absolute
+// endpoints, so the HTTP front computes it from the live request. It writes
+// nothing and returns false for any other cluster or path.
+func (s *ClusterState) ServeOAuth(w http.ResponseWriter, r *http.Request, absBase string) bool {
+	if s.flavor != FlavorOpenShift || !IsOpenShiftOAuthPath(r.URL.Path) {
+		return false
+	}
+
+	s.serveOAuth(w, r, absBase)
+
+	return true
+}
+
 // serveOAuth dispatches the OAuth discovery / authorize / token endpoints.
-// absBase is the cluster's absolute URL (scheme://host/k8s/<uid>) — the OAuth
-// metadata must advertise absolute endpoints, so the caller (APIServer.ServeHTTP)
-// computes it from the live request before the /k8s/<uid> prefix is stripped.
 func (s *ClusterState) serveOAuth(w http.ResponseWriter, r *http.Request, absBase string) {
 	switch r.URL.Path {
 	case oauthWellKnownPath:
@@ -62,14 +77,14 @@ func (s *ClusterState) serveOAuth(w http.ResponseWriter, r *http.Request, absBas
 	case oauthTokenPath:
 		s.serveOAuthToken(w, r)
 	default:
-		writeNotFound(w, "openshift oauth: unrecognized path "+r.URL.Path)
+		k8sstatus.WriteNotFound(w, "openshift oauth: unrecognized path "+r.URL.Path)
 	}
 }
 
 // serveOAuthMetadata answers RFC 8414 authorization-server metadata, matching
 // the shape captured from a live OCP cluster.
 func serveOAuthMetadata(w http.ResponseWriter, absBase string) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 		"issuer":                 absBase,
 		"authorization_endpoint": absBase + oauthAuthorizePath,
 		"token_endpoint":         absBase + oauthTokenPath,
@@ -91,7 +106,7 @@ func (s *ClusterState) serveOAuthAuthorize(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		// Challenge — oc retries the request with Authorization: Basic.
 		w.Header().Set("WWW-Authenticate", `Basic realm="openshift"`)
-		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized,
+		k8sstatus.WriteStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized,
 			"openshift oauth: authentication required")
 
 		return
@@ -106,7 +121,7 @@ func (s *ClusterState) serveOAuthAuthorize(w http.ResponseWriter, r *http.Reques
 	// cluster's implicit endpoint; the value emitted is always server-constructed.
 	target, valid := allowedRedirectTarget(absBase, q.Get("redirect_uri"))
 	if !valid {
-		writeBadRequest(w, "openshift oauth: redirect_uri does not match the cluster OAuth endpoint")
+		k8sstatus.WriteBadRequest(w, "openshift oauth: redirect_uri does not match the cluster OAuth endpoint")
 
 		return
 	}
@@ -182,7 +197,7 @@ func (s *ClusterState) serveOAuthToken(w http.ResponseWriter, r *http.Request) {
 	// ParseForm buffers it (same bound as the authorization reviews).
 	r.Body = http.MaxBytesReader(w, r.Body, maxOAuthBodyBytes)
 	if err := r.ParseForm(); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		k8sstatus.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"error":             "invalid_request",
 			"error_description": "malformed or oversized token request body",
 		})
@@ -199,13 +214,13 @@ func (s *ClusterState) serveOAuthToken(w http.ResponseWriter, r *http.Request) {
 		// server never issued is invalid_grant, as in real OAuth.
 		switch {
 		case code == "":
-			writeJSON(w, http.StatusBadRequest, map[string]any{
+			k8sstatus.WriteJSON(w, http.StatusBadRequest, map[string]any{
 				"error": "invalid_request", "error_description": "the code parameter is required",
 			})
 
 			return
 		case s.userForToken(code) == "":
-			writeJSON(w, http.StatusBadRequest, map[string]any{
+			k8sstatus.WriteJSON(w, http.StatusBadRequest, map[string]any{
 				"error": "invalid_grant", "error_description": "the authorization code is invalid or expired",
 			})
 
@@ -217,7 +232,7 @@ func (s *ClusterState) serveOAuthToken(w http.ResponseWriter, r *http.Request) {
 		token = s.mintOAuthToken(oauthDefaultUser)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
 		"access_token": token,
 		"token_type":   "Bearer",
 		"expires_in":   86400,
@@ -249,12 +264,12 @@ func (s *ClusterState) serveWhoami(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 
 	if stored != nil {
-		writeJSON(w, http.StatusOK, stored.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, stored.DeepCopy())
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, newUserObject(user))
+	k8sstatus.WriteJSON(w, http.StatusOK, newUserObject(user))
 }
 
 // userForRequest resolves the username for a request from its bearer token, or

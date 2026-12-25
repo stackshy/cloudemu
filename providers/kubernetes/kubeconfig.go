@@ -18,7 +18,7 @@ import (
 // token is the cluster's bearer token (APIServer.ClusterToken), which the
 // data plane requires under --enforce-auth.
 func RenderKubeconfig(apiServerBase, uid, clusterName, token string) []byte {
-	server := apiServerBase + pathPrefix + uid
+	server := apiServerBase + PathPrefix + uid
 
 	// Advertise the real shared CA the data plane is served with (matching EKS
 	// and GKE). Over a plain-HTTP base URL client-go ignores it; over the

@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func newPoolFixture(t *testing.T) (*kubernetes.APIServer, *kubernetes.ClusterState, string, func()) {
@@ -24,7 +25,7 @@ func newPoolFixture(t *testing.T) (*kubernetes.APIServer, *kubernetes.ClusterSta
 
 	api := kubernetes.NewAPIServer()
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	api.SetBaseURL(ts.URL)
 
 	return api, state, ts.URL + "/k8s/" + uid, ts.Close
@@ -455,7 +456,7 @@ func TestNodePool_SnapshotKeepsManagedState(t *testing.T) {
 		t.Fatalf("restore: %v", err)
 	}
 
-	ts := httptest.NewServer(restored)
+	ts := httptest.NewServer(k8sserver.New(restored))
 	defer ts.Close()
 
 	uid := strings.TrimPrefix(base[strings.Index(base, "/k8s/"):], "/k8s/")

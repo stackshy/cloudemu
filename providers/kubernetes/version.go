@@ -121,8 +121,9 @@ func goVersionFor(minor string) string {
 	return runtime.Version()
 }
 
-// defaultServerVersion is the /version of a cluster with no cloud parent.
-func defaultServerVersion() version.Info {
+// DefaultServerVersion is the /version of a cluster with no cloud parent. The
+// OpenAPI documents report it when the path names no cluster.
+func DefaultServerVersion() version.Info {
 	info, _ := serverVersionFor(DistributionUpstream, defaultKubernetesVersion)
 
 	return info

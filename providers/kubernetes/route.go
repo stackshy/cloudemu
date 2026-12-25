@@ -65,7 +65,7 @@ func ParseRoute(path string) (Route, bool) {
 
 // parseRoute splits a Kubernetes REST path into its semantic pieces. The
 // path is what r.URL.Path looks like after the /k8s/<uid> prefix has been
-// stripped by APIServer.ServeHTTP. Returns nil if the path doesn't match a
+// stripped by server/kubernetes. Returns nil if the path doesn't match a
 // known Kubernetes URL shape.
 //
 // Supported shapes:

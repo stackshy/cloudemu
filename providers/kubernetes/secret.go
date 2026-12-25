@@ -7,6 +7,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveSecrets dispatches /api/v1/{namespaces/{ns}/secrets|secrets} requests.
@@ -17,14 +19,14 @@ import (
 //nolint:dupl // see comment above.
 func (s *ClusterState) serveSecrets(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: secrets are only served at /api/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: secrets are only served at /api/v1")
 
 		return
 	}
 
 	if route.Namespace == "" {
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: secrets cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: secrets cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -41,7 +43,7 @@ func (s *ClusterState) serveSecrets(w http.ResponseWriter, r *http.Request, rout
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -68,7 +70,7 @@ func (s *ClusterState) serveSecretCollection(w http.ResponseWriter, r *http.Requ
 	case http.MethodPost:
 		s.createSecret(w, r, namespace)
 	default:
-		writeMethodNotAllowed(w, "k8s api: secrets collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: secrets collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -88,7 +90,7 @@ func (s *ClusterState) serveSecretItem(w http.ResponseWriter, r *http.Request, n
 	case http.MethodDelete:
 		s.deleteSecret(w, r, namespace, name)
 	default:
-		writeMethodNotAllowed(w, "k8s api: secret item: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: secret item: method not allowed: "+r.Method)
 	}
 }
 
@@ -108,7 +110,7 @@ func (s *ClusterState) createSecret(w http.ResponseWriter, r *http.Request, name
 // POST create path and server-side apply-create.
 func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Secret) {
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: secret: metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: secret: metadata.name is required")
 
 		return
 	}
@@ -124,7 +126,7 @@ func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request
 	key := secretKey(namespace, in.Name)
 
 	if _, ok := s.secrets[key]; ok {
-		writeAlreadyExists(w, "k8s api: secret already exists: "+key)
+		k8sstatus.WriteAlreadyExists(w, "k8s api: secret already exists: "+key)
 
 		return
 	}
@@ -137,7 +139,7 @@ func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, in)
+		k8sstatus.WriteJSON(w, http.StatusCreated, in)
 
 		return
 	}
@@ -145,7 +147,7 @@ func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request
 	sec := *in
 	s.secrets[key] = &sec
 	s.wSecrets.publish(EventAdded, namespace, *sec.DeepCopy())
-	writeJSON(w, http.StatusCreated, &sec)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &sec)
 }
 
 func (s *ClusterState) listSecrets(w http.ResponseWriter, r *http.Request, namespace string) {
@@ -205,7 +207,7 @@ func (s *ClusterState) getSecret(w http.ResponseWriter, r *http.Request, namespa
 
 	sec, ok := s.secrets[secretKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: secret not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: secret not found: "+namespace+"/"+name)
 
 		return
 	}
@@ -234,7 +236,7 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 
 	cur, ok := s.secrets[key]
 	if !ok {
-		writeNotFound(w, "k8s api: secret not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: secret not found: "+key)
 
 		return
 	}
@@ -255,7 +257,7 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -268,7 +270,8 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 		s.secrets[key] = &sec
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
 	}
-	writeJSON(w, http.StatusOK, &sec)
+
+	k8sstatus.WriteJSON(w, http.StatusOK, &sec)
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
@@ -297,7 +300,7 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 			return
 		}
 
-		writeNotFound(w, "k8s api: secret not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: secret not found: "+key)
 
 		return
 	}
@@ -319,7 +322,7 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -329,14 +332,14 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.secrets, key)
 		s.wSecrets.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
 
 	s.secrets[key] = patched
 	s.wSecrets.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	k8sstatus.WriteJSON(w, http.StatusOK, patched)
 }
 
 func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -347,7 +350,7 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 
 	sec, ok := s.secrets[key]
 	if !ok {
-		writeNotFound(w, "k8s api: secret not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: secret not found: "+key)
 
 		return
 	}
@@ -357,7 +360,7 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, sec.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, sec.DeepCopy())
 
 		return
 	}
@@ -369,14 +372,14 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 	if s.markForDeletion(&sec.ObjectMeta) {
 		sec.ResourceVersion = s.nextClusterRVLocked()
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
-		writeJSON(w, http.StatusOK, sec.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, sec.DeepCopy())
 
 		return
 	}
 
 	delete(s.secrets, key)
 	s.wSecrets.publish(EventDeleted, namespace, *sec.DeepCopy())
-	writeJSON(w, http.StatusOK, sec.DeepCopy())
+	k8sstatus.WriteJSON(w, http.StatusOK, sec.DeepCopy())
 }
 
 func secretKey(namespace, name string) string {

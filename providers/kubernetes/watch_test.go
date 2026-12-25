@@ -269,7 +269,7 @@ func TestWatchHandlersOverHTTP(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			api := NewAPIServer()
 			uid, _ := api.RegisterCluster()
-			ts := httptest.NewServer(api)
+			ts := httptest.NewServer(clusterHandler(api))
 			ts.Config.SetKeepAlivesEnabled(false)
 			api.SetBaseURL(ts.URL)
 

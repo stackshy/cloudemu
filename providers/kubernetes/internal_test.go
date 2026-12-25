@@ -1,6 +1,6 @@
 // Internal tests for unexported helpers: route parsing, JSON-merge-patch
-// semantics, resource-version bumping, and the wire-level status helpers
-// that don't get hit by the external HTTP tests.
+// semantics and resource-version bumping that don't get hit by the external
+// HTTP tests.
 
 package kubernetes
 
@@ -20,6 +20,25 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
+
+// clusterHandler serves /k8s/<uid>/... the way server/kubernetes does once
+// it has found the cluster: the cluster sees the path without the prefix.
+// Tests in this package cannot import server/kubernetes, which imports it.
+func clusterHandler(api *APIServer) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uid, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, PathPrefix), "/")
+
+		state := api.Lookup(uid)
+		if state == nil {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		r.URL.Path = "/" + rest
+		state.ServeHTTP(w, r)
+	})
+}
 
 func TestParseRoute(t *testing.T) {
 	tests := []struct {
@@ -239,62 +258,6 @@ func TestApplyJSONPatch_BadContentType(t *testing.T) {
 	}
 }
 
-func TestWriteHelpers_StatusShapes(t *testing.T) {
-	tests := []struct {
-		name string
-		fn   func() (int, string)
-	}{
-		{
-			"AlreadyExists",
-			func() (int, string) {
-				w := httptest.NewRecorder()
-				writeAlreadyExists(w, "msg")
-
-				return w.Code, w.Body.String()
-			},
-		},
-		{
-			"BadRequest",
-			func() (int, string) {
-				w := httptest.NewRecorder()
-				writeBadRequest(w, "msg")
-
-				return w.Code, w.Body.String()
-			},
-		},
-		{
-			"MethodNotAllowed",
-			func() (int, string) {
-				w := httptest.NewRecorder()
-				writeMethodNotAllowed(w, "msg")
-
-				return w.Code, w.Body.String()
-			},
-		},
-	}
-
-	wantCode := map[string]int{"AlreadyExists": 409, "BadRequest": 400, "MethodNotAllowed": 405}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			code, body := tt.fn()
-
-			if code != wantCode[tt.name] {
-				t.Fatalf("status code: got %d, want %d", code, wantCode[tt.name])
-			}
-
-			var decoded map[string]any
-			if err := json.Unmarshal([]byte(body), &decoded); err != nil {
-				t.Fatalf("body not JSON: %v", err)
-			}
-
-			if decoded["kind"] != "Status" || decoded["status"] != "Failure" {
-				t.Fatalf("body missing Status envelope: %s", body)
-			}
-		})
-	}
-}
-
 // TestStartBuildPublishesBuildConfigUpdate: `oc start-build` bumps the
 // BuildConfig's status.lastVersion, so a watcher on buildconfigs must see a
 // MODIFIED event (it already sees the new Build's ADDED).
@@ -302,7 +265,7 @@ func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 	api := NewAPIServer()
 	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(clusterHandler(api))
 	t.Cleanup(ts.Close)
 
 	base := ts.URL + "/k8s/" + uid + "/apis/build.openshift.io/v1/namespaces/default"

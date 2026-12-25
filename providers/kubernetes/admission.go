@@ -16,6 +16,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Operation values sent on the AdmissionRequest: the two this server ever
@@ -404,7 +406,7 @@ func (s *ClusterState) admit(w http.ResponseWriter, op string, gvr metav1.GroupV
 
 	mutated, denied := s.runAdmission(op, gvr, u)
 	if denied != nil {
-		writeStatus(w, int(denied.Code), denied.Reason, denied.Message)
+		k8sstatus.WriteStatus(w, int(denied.Code), denied.Reason, denied.Message)
 
 		return true
 	}

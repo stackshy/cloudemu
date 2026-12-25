@@ -8,6 +8,8 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // apiGroupApps is the API group Deployments (and other workload controllers)
@@ -33,14 +35,14 @@ const kindPod = "Pod"
 // route group check is different from the core/v1 handlers.
 func (s *ClusterState) serveDeployments(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != apiGroupApps || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: deployments are only served at /apis/apps/v1")
+		k8sstatus.WriteNotFound(w, "k8s api: deployments are only served at /apis/apps/v1")
 
 		return
 	}
 
 	if route.Namespace == "" {
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: deployments cluster-wide: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: deployments cluster-wide: method not allowed: "+r.Method)
 
 			return
 		}
@@ -57,7 +59,7 @@ func (s *ClusterState) serveDeployments(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
+		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
 
 		return
 	}
@@ -84,7 +86,7 @@ func (s *ClusterState) serveDeploymentCollection(w http.ResponseWriter, r *http.
 	case http.MethodPost:
 		s.createDeployment(w, r, namespace)
 	default:
-		writeMethodNotAllowed(w, "k8s api: deployments collection: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: deployments collection: method not allowed: "+r.Method)
 	}
 }
 
@@ -104,7 +106,7 @@ func (s *ClusterState) serveDeploymentItem(w http.ResponseWriter, r *http.Reques
 	case http.MethodDelete:
 		s.deleteDeployment(w, r, namespace, name)
 	default:
-		writeMethodNotAllowed(w, "k8s api: deployment item: method not allowed: "+r.Method)
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: deployment item: method not allowed: "+r.Method)
 	}
 }
 
@@ -124,7 +126,7 @@ func (s *ClusterState) createDeployment(w http.ResponseWriter, r *http.Request, 
 // holds s.mu. Shared by the POST create path and server-side apply-create.
 func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Request, namespace string, in *appsv1.Deployment) {
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: deployment: metadata.name is required")
+		k8sstatus.WriteBadRequest(w, "k8s api: deployment: metadata.name is required")
 
 		return
 	}
@@ -138,7 +140,7 @@ func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Req
 	key := deploymentKey(namespace, in.Name)
 
 	if _, ok := s.deployments[key]; ok {
-		writeAlreadyExists(w, "k8s api: deployment already exists: "+key)
+		k8sstatus.WriteAlreadyExists(w, "k8s api: deployment already exists: "+key)
 
 		return
 	}
@@ -152,7 +154,7 @@ func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Req
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, in)
+		k8sstatus.WriteJSON(w, http.StatusCreated, in)
 
 		return
 	}
@@ -163,7 +165,7 @@ func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Req
 	// endpoints so the deployment is actually "up", not just stored.
 	s.reconcileDeploymentLocked(&dep)
 	s.wDeployments.publish(EventAdded, namespace, *dep.DeepCopy())
-	writeJSON(w, http.StatusCreated, &dep)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &dep)
 }
 
 func (s *ClusterState) listDeployments(w http.ResponseWriter, r *http.Request, namespace string) {
@@ -223,7 +225,7 @@ func (s *ClusterState) getDeployment(w http.ResponseWriter, r *http.Request, nam
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+namespace+"/"+name)
+		k8sstatus.WriteNotFound(w, "k8s api: deployment not found: "+namespace+"/"+name)
 
 		return
 	}
@@ -250,7 +252,7 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 
 	cur, ok := s.deployments[key]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: deployment not found: "+key)
 
 		return
 	}
@@ -268,7 +270,7 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
 		return
 	}
@@ -283,7 +285,8 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 		s.reconcileDeploymentLocked(&dep)
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
 	}
-	writeJSON(w, http.StatusOK, &dep)
+
+	k8sstatus.WriteJSON(w, http.StatusOK, &dep)
 }
 
 func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -308,7 +311,7 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 			return
 		}
 
-		writeNotFound(w, "k8s api: deployment not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: deployment not found: "+key)
 
 		return
 	}
@@ -331,7 +334,7 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -342,7 +345,7 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 		delete(s.deployments, key)
 		s.collectGarbageLocked(patched.UID)
 		s.wDeployments.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
+		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
 		return
 	}
@@ -350,7 +353,7 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 	s.deployments[key] = patched
 	s.reconcileDeploymentLocked(patched)
 	s.wDeployments.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	k8sstatus.WriteJSON(w, http.StatusOK, patched)
 }
 
 // generationFor advances metadata.generation only when the spec actually
@@ -372,7 +375,7 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	dep, ok := s.deployments[key]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+key)
+		k8sstatus.WriteNotFound(w, "k8s api: deployment not found: "+key)
 
 		return
 	}
@@ -382,7 +385,7 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, dep.DeepCopy())
 
 		return
 	}
@@ -394,7 +397,7 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 	if s.markForDeletion(&dep.ObjectMeta) {
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
+		k8sstatus.WriteJSON(w, http.StatusOK, dep.DeepCopy())
 
 		return
 	}
@@ -403,7 +406,7 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 	// Cascade: garbage-collect the Pods this Deployment owns.
 	s.collectGarbageLocked(dep.UID)
 	s.wDeployments.publish(EventDeleted, namespace, *dep.DeepCopy())
-	writeJSON(w, http.StatusOK, dep.DeepCopy())
+	k8sstatus.WriteJSON(w, http.StatusOK, dep.DeepCopy())
 }
 
 func deploymentKey(namespace, name string) string {

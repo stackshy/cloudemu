@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // serveWatch is the shared body of every typed watch handler: subscribe and
@@ -27,7 +28,7 @@ func serveWatch[T any](
 ) {
 	sel, err := s.parseSelection(r)
 	if err != nil {
-		writeBadRequest(w, err.Error())
+		k8sstatus.WriteBadRequest(w, err.Error())
 
 		return
 	}
@@ -505,7 +506,7 @@ func streamWatch[T any](
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
+		k8sstatus.WriteStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
 			"k8s api: watch requires a flushable ResponseWriter")
 
 		return

@@ -23,6 +23,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // apiGroupAuthorization is the API group SubjectAccessReview is served
@@ -60,7 +62,7 @@ func (s *ClusterState) serveSubjectAccessReview(w http.ResponseWriter, r *http.R
 	sar.TypeMeta = metav1.TypeMeta{Kind: "SubjectAccessReview", APIVersion: apiGroupAuthorization + "/v1"}
 	sar.Status = authorizationv1.SubjectAccessReviewStatus{Allowed: allowed, Reason: reason}
 
-	writeJSON(w, http.StatusCreated, &sar)
+	k8sstatus.WriteJSON(w, http.StatusCreated, &sar)
 }
 
 // checkAccess evaluates a SubjectAccessReviewSpec's resourceAttributes
