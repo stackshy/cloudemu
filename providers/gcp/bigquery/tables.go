@@ -46,6 +46,10 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "table %s:%s.%s already exists", project, datasetID, tbl.TableID)
 	}
 
+	if stored.ExpirationTime.IsZero() && entry.info.DefaultTableExpirationMs > 0 {
+		stored.ExpirationTime = time.UnixMilli(now.UnixMilli() + entry.info.DefaultTableExpirationMs).UTC()
+	}
+
 	entry.tables[tbl.TableID] = stored
 
 	return cloneTable(stored), nil

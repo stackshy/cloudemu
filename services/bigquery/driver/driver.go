@@ -64,7 +64,8 @@ type Dataset struct {
 	FriendlyName string
 	Description  string
 	// DefaultTableExpirationMs is the default table lifetime in milliseconds;
-	// 0 means unset (BigQuery has no valid 0 expiration).
+	// 0 means unset (BigQuery has no valid 0 expiration). A table inserted
+	// without an ExpirationTime expires that long after its creation.
 	DefaultTableExpirationMs int64
 	Location                 string
 	Labels                   map[string]string

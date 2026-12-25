@@ -9,6 +9,7 @@ import (
 	"testing"
 )
 
+// mustDo issues a request that must answer 200 and returns the decoded body.
 func mustDo(t *testing.T, ts *httptest.Server, method, path, body string) map[string]any {
 	t.Helper()
 
@@ -20,6 +21,8 @@ func mustDo(t *testing.T, ts *httptest.Server, method, path, body string) map[st
 	return out
 }
 
+// wantError issues a request that must fail with status, reason and canonical
+// code, and returns the error message.
 func wantError(t *testing.T, ts *httptest.Server, method, path, body string, status int, reason, code string) string {
 	t.Helper()
 
@@ -58,6 +61,8 @@ func wantLabels(t *testing.T, res map[string]any, want map[string]any) {
 	}
 }
 
+// TestLabelNullRemovesLabel covers the documented way to delete labels: a null
+// value removes one key, a null labels object removes them all.
 func TestLabelNullRemovesLabel(t *testing.T) {
 	ts := newServer(t)
 	labels := `"labels":{"env":"dev","team":"core"}`
@@ -83,6 +88,8 @@ func TestLabelNullRemovesLabel(t *testing.T) {
 	}
 }
 
+// TestDeleteNonEmptyDatasetResourceInUse covers the documented resourceInUse
+// error: HTTP 400, not 409.
 func TestDeleteNonEmptyDatasetResourceInUse(t *testing.T) {
 	ts := newServer(t)
 	path := datasetsPath() + "/ds1"
@@ -102,6 +109,7 @@ func TestDeleteNonEmptyDatasetResourceInUse(t *testing.T) {
 	}
 }
 
+// TestDatasetLocationImmutable covers PATCH and PUT of another location.
 func TestDatasetLocationImmutable(t *testing.T) {
 	ts := newServer(t)
 	path := datasetsPath() + "/ds1"
@@ -126,6 +134,8 @@ func TestDatasetLocationImmutable(t *testing.T) {
 	}
 }
 
+// TestDatasetDefaultAccess covers the access list of a dataset created
+// without one.
 func TestDatasetDefaultAccess(t *testing.T) {
 	ts := newServer(t)
 
@@ -145,6 +155,39 @@ func TestDatasetDefaultAccess(t *testing.T) {
 		`{"datasetReference":{"datasetId":"ds2"},"access":[{"role":"OWNER","userByEmail":"a@example.com"}]}`)
 	if got, _ := ds["access"].([]any); len(got) != 1 {
 		t.Fatalf("explicit access = %v, want it unchanged", ds["access"])
+	}
+}
+
+// TestTableInheritsDefaultExpiration covers the expirationTime a new table
+// takes from its dataset's defaultTableExpirationMs.
+func TestTableInheritsDefaultExpiration(t *testing.T) {
+	ts := newServer(t)
+	tables := datasetsPath() + "/ds1/tables"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(),
+		`{"datasetReference":{"datasetId":"ds1"},"defaultTableExpirationMs":"7200000"}`)
+
+	tbl := mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"t1"}}`)
+	created, _ := strconv.ParseInt(tbl["creationTime"].(string), 10, 64)
+
+	if want := strconv.FormatInt(created+7200000, 10); tbl["expirationTime"] != want {
+		t.Fatalf("expirationTime = %v, want %s", tbl["expirationTime"], want)
+	}
+
+	tbl = mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"t2"},"expirationTime":"4102444800000"}`)
+	if tbl["expirationTime"] != "4102444800000" {
+		t.Fatalf("explicit expirationTime = %v, want it unchanged", tbl["expirationTime"])
+	}
+
+	// Clearing the default affects only tables created afterwards.
+	mustDo(t, ts, http.MethodPatch, datasetsPath()+"/ds1", `{"defaultTableExpirationMs":"0"}`)
+
+	if tbl = mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"t3"}}`); tbl["expirationTime"] != nil {
+		t.Fatalf("expirationTime = %v, want none", tbl["expirationTime"])
+	}
+
+	if tbl = mustDo(t, ts, http.MethodGet, tables+"/t1", ""); tbl["expirationTime"] == nil {
+		t.Fatal("clearing the default removed the expiration of an existing table")
 	}
 }
 
@@ -172,6 +215,7 @@ func invalidTableFields() []invalidCase {
 	}
 }
 
+// nestedRecords returns a schema field list with a column under depth RECORDs.
 func nestedRecords(depth int) string {
 	return strings.Repeat(`[{"name":"r","type":"RECORD","fields":`, depth) +
 		`[{"name":"x","type":"STRING"}]` + strings.Repeat(`}]`, depth)
@@ -205,6 +249,7 @@ func wantInvalid(t *testing.T, ts *httptest.Server, method, path, body, want str
 	}
 }
 
+// TestInvalidDatasetRejected sends every invalid field on insert, PATCH and PUT.
 func TestInvalidDatasetRejected(t *testing.T) {
 	ts := newServer(t)
 	path := datasetsPath() + "/ds1"
@@ -244,6 +289,7 @@ func TestInvalidDatasetRejected(t *testing.T) {
 	}
 }
 
+// TestInvalidTableRejected sends every invalid field on insert, PATCH and PUT.
 func TestInvalidTableRejected(t *testing.T) {
 	ts := newServer(t)
 	tables := datasetsPath() + "/ds1/tables"
@@ -284,6 +330,8 @@ func TestInvalidTableRejected(t *testing.T) {
 	}
 }
 
+// TestDocumentedFormsAccepted sends the less common forms Google's reference
+// allows, so validation does not reject them.
 func TestDocumentedFormsAccepted(t *testing.T) {
 	ts := newServer(t)
 
