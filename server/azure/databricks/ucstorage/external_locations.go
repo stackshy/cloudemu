@@ -7,13 +7,13 @@ import (
 
 // externalLocation is the in-memory state for a single external location.
 type externalLocation struct {
-	name           string
-	url            string
-	credentialName string
-	comment        string
-	readOnly       bool
-	createdAt      int64
-	updatedAt      int64
+	Name           string
+	URL            string
+	CredentialName string
+	Comment        string
+	ReadOnly       bool
+	CreatedAt      int64
+	UpdatedAt      int64
 }
 
 type externalLocationView struct {
@@ -49,14 +49,14 @@ type listExternalLocationsResponse struct {
 
 func (e *externalLocation) view() externalLocationView {
 	return externalLocationView{
-		Name:           e.name,
-		URL:            e.url,
-		CredentialName: e.credentialName,
-		Comment:        e.comment,
-		ReadOnly:       e.readOnly,
+		Name:           e.Name,
+		URL:            e.URL,
+		CredentialName: e.CredentialName,
+		Comment:        e.Comment,
+		ReadOnly:       e.ReadOnly,
 		MetastoreID:    stubMetastoreID,
-		CreatedAt:      e.createdAt,
-		UpdatedAt:      e.updatedAt,
+		CreatedAt:      e.CreatedAt,
+		UpdatedAt:      e.UpdatedAt,
 	}
 }
 
@@ -120,13 +120,13 @@ func (h *Handler) createExternalLocation(w http.ResponseWriter, r *http.Request)
 	}
 
 	e := &externalLocation{
-		name:           in.Name,
-		url:            in.URL,
-		credentialName: in.CredentialName,
-		comment:        in.Comment,
-		readOnly:       in.ReadOnly,
-		createdAt:      now,
-		updatedAt:      now,
+		Name:           in.Name,
+		URL:            in.URL,
+		CredentialName: in.CredentialName,
+		Comment:        in.Comment,
+		ReadOnly:       in.ReadOnly,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 	h.extLocs[in.Name] = e
 
@@ -164,33 +164,33 @@ func externalLocationUpdateSpec(h *Handler) updateSpec[updateExternalLocationReq
 		kind:  "external location",
 		store: h.extLocs,
 		apply: applyExternalLocationUpdate,
-		setAt: func(e *externalLocation, t int64) { e.updatedAt = t },
+		setAt: func(e *externalLocation, t int64) { e.UpdatedAt = t },
 		view:  func(e *externalLocation) any { return e.view() },
 	}
 }
 
 func applyExternalLocationUpdate(e *externalLocation, in *updateExternalLocationRequest) string {
 	if in.URL != "" {
-		e.url = in.URL
+		e.URL = in.URL
 	}
 
 	if in.CredentialName != "" {
-		e.credentialName = in.CredentialName
+		e.CredentialName = in.CredentialName
 	}
 
 	if in.Comment != "" {
-		e.comment = in.Comment
+		e.Comment = in.Comment
 	}
 
 	if in.ReadOnly != nil {
-		e.readOnly = *in.ReadOnly
+		e.ReadOnly = *in.ReadOnly
 	}
 
 	if in.NewName != "" {
-		e.name = in.NewName
+		e.Name = in.NewName
 	}
 
-	return e.name
+	return e.Name
 }
 
 func (h *Handler) deleteExternalLocation(w http.ResponseWriter, name string) {

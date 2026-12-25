@@ -3,10 +3,10 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	acmprov "github.com/stackshy/cloudemu/v2/providers/gcp/accesscontextmanager"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
@@ -17,6 +17,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/bigtable"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/binaryauthorization"
 	certmanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/certificatemanager"
+	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
+	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddeploy"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
@@ -35,6 +37,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/datastream"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/fcm"
+	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/firestore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
@@ -56,6 +59,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/secretmanager"
 	securesourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/servicedirectory"
+	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	spannerprov "github.com/stackshy/cloudemu/v2/providers/gcp/spanner"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
@@ -143,6 +147,12 @@ type Provider struct {
 	GKEBackup            *gkebackupprov.Mock
 	GKEHub               *gkehubprov.Mock
 	DataFusion           *datafusionprov.Mock
+	Filestore            *filestoreprov.Mock
+	CloudBilling         *cloudbillingprov.Mock
+	ServiceNetworking    *servicenetworkingprov.Mock
+	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
+	// the other services through ResourceDiscovery.
+	CloudAsset *cloudassetprov.Mock
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
 	ResourceIAM *resourceiam.Mock
@@ -226,6 +236,10 @@ func New(opts ...config.Option) *Provider {
 		GKEBackup:            gkebackupprov.New(o),
 		GKEHub:               gkehubprov.New(o),
 		DataFusion:           datafusionprov.New(o),
+		Filestore:            filestoreprov.New(o),
+		CloudBilling:         cloudbillingprov.New(),
+		ServiceNetworking:    servicenetworkingprov.New(),
+		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
 		ResourceManager:      resourcemanagerprov.New(),
 		ProjectID:            o.ProjectID,
@@ -234,6 +248,7 @@ func New(opts ...config.Option) *Provider {
 		EnforceAuth:          o.EnforceAuth,
 	}
 	p.ResourceManager.SetClock(o.Clock)
+	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring)
 	p.GCS.SetMonitoring(p.CloudMonitoring)
 	p.Firestore.SetMonitoring(p.CloudMonitoring)
@@ -301,25 +316,13 @@ func (p *Provider) Tickables() []config.Tickable {
 	return []config.Tickable{p.CloudMonitoring, p.PubSub}
 }
 
-// Close tears down any real engines wired into the provider via
-// config.With<X>Engine, stopping the Docker containers or subprocesses they
-// own. It is a no-op when no engine is wired (the in-memory default), and is
-// safe to call more than once, since engine Close is idempotent.
+// Close stops the background work of every service (found by
+// lifecycle.Discover, like the snapshot services) and then tears down any real
+// engines wired in via config.With<X>Engine. A reset, a restore and shutdown
+// call it on the provider they replace, so no delivery, drain or session of
+// the old state keeps running. It is safe to call more than once.
 func (p *Provider) Close() error {
-	var errs []error
-
-	// Pub/Sub delivers to Eventarc triggers in the background.
-	if err := p.PubSub.Close(); err != nil {
-		errs = append(errs, err)
-	}
-
-	for _, c := range p.engineClosers {
-		if err := c.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
+	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
 // SnapshotServices returns the provider's services that support identity-

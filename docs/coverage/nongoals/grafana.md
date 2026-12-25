@@ -1,0 +1,8 @@
+- No Grafana server runs, so nothing answers at a workspace's `endpoint` and nothing checks an API key or service account token. A key is returned once, by the create call, and is never stored: it is not in any list or snapshot. `lastUsedAt` is never set and service accounts are never disabled (AWS does that in the console).
+- API keys are refused in workspaces on Grafana 12 or later, which includes new workspaces that do not ask for a version, and upgrading to 12.4 drops the existing ones. AWS documents that API keys are removed in version 12 but not the error; the emulator answers `ValidationException`.
+- Versions are 9.4, 10.4, 12.4 and 13.2, with 13.2 the default. An upgrade goes to the next version only, which is how AWS announces each in-place upgrade.
+- `UpdatePermissions` checks the format of an IAM Identity Center id, not that the user or group exists. A user or group holds one role per workspace: adding a role replaces it, and revoking a role it does not hold does nothing, so `errors` is always empty.
+- A Grafana Labs token is stored with the license but not verified or required. Free trials are refused because AWS no longer offers them. `DisassociateLicense` for a license the workspace does not have answers `ValidationException`, which AWS does not document.
+- The fixed quota of 100 API keys, 100 service accounts and 100 service account tokens per workspace is enforced. The adjustable quota on workspaces per Region and the request-rate quotas are not.
+- `status` is `ACTIVE` immediately. With `--async-settle` a workspace passes through `CREATING`, `UPDATING`, `UPGRADING`, `VERSION_UPDATING` and `DELETING`, and refuses changes meanwhile. The failure statuses never occur.
+- `kmsKeyId` and `ipAddressType` are ignored.

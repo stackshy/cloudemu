@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	assetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -51,26 +52,17 @@ type Handler struct {
 	engine    *resourcediscovery.Engine
 	projectID string
 
-	mu         sync.RWMutex
-	feeds      map[string]*feed          // keyed by full feed name (projects/X/feeds/Y)
-	operations map[string]map[string]any // keyed by op name; caches completed export results
-}
+	feeds *assetprov.Mock // the provider's feeds
 
-type feed struct {
-	Name        string            `json:"name"`
-	AssetNames  []string          `json:"assetNames,omitempty"`
-	AssetTypes  []string          `json:"assetTypes,omitempty"`
-	ContentType string            `json:"contentType,omitempty"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	FeedOutput  map[string]any    `json:"feedOutputConfig,omitempty"`
-	Condition   map[string]any    `json:"condition,omitempty"`
+	mu         sync.RWMutex
+	operations map[string]map[string]any // keyed by op name; caches completed export results
 }
 
 // New returns a Cloud Asset handler backed by engine. projectID is used
 // for feed-name validation and asset scoping; if empty, the engine's own
 // AccountID (which holds the GCP project ID for GCP engines) is used so
 // callers don't have to repeat it.
-func New(engine *resourcediscovery.Engine, projectID string) *Handler {
+func New(engine *resourcediscovery.Engine, feeds *assetprov.Mock, projectID string) *Handler {
 	if projectID == "" && engine != nil {
 		projectID = engine.AccountID()
 	}
@@ -78,7 +70,7 @@ func New(engine *resourcediscovery.Engine, projectID string) *Handler {
 	return &Handler{
 		engine:     engine,
 		projectID:  projectID,
-		feeds:      make(map[string]*feed),
+		feeds:      feeds,
 		operations: make(map[string]map[string]any),
 	}
 }
@@ -573,32 +565,24 @@ func (h *Handler) createFeed(w http.ResponseWriter, r *http.Request, parent stri
 	feedBody, _ := body["feed"].(map[string]any)
 	name := parent + "/feeds/" + feedID
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	f := feedFromBody(feedBody)
+	f.Name = name
 
-	if _, exists := h.feeds[name]; exists {
+	created, err := h.feeds.CreateFeed(f)
+	if err != nil {
 		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "feed already exists: "+name)
 		return
 	}
 
-	f := feedFromBody(feedBody)
-	f.Name = name
-	h.feeds[name] = f
-
-	writeJSON(w, http.StatusOK, feedToWire(f))
+	writeJSON(w, http.StatusOK, feedToWire(created))
 }
 
 func (h *Handler) listFeeds(w http.ResponseWriter, _ *http.Request, parent string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	feeds := h.feeds.ListFeeds(parent)
 
-	prefix := parent + "/feeds/"
-	out := make([]map[string]any, 0)
-
-	for name, f := range h.feeds {
-		if strings.HasPrefix(name, prefix) {
-			out = append(out, feedToWire(f))
-		}
+	out := make([]map[string]any, 0, len(feeds))
+	for _, f := range feeds {
+		out = append(out, feedToWire(f))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"feeds": out})
@@ -621,11 +605,8 @@ func (h *Handler) serveFeedItem(w http.ResponseWriter, r *http.Request, name str
 }
 
 func (h *Handler) getFeed(w http.ResponseWriter, name string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	f, ok := h.feeds[name]
-	if !ok {
+	f, err := h.feeds.GetFeed(name)
+	if err != nil {
 		writeNotFound(w, name)
 		return
 	}
@@ -641,29 +622,21 @@ func (h *Handler) patchFeed(w http.ResponseWriter, r *http.Request, name string)
 	// right fields.
 	feedBody, _ := body["feed"].(map[string]any)
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	f, ok := h.feeds[name]
-	if !ok {
+	f, err := h.feeds.UpdateFeed(name, func(f *assetprov.Feed) { mergeFeed(f, feedBody) })
+	if err != nil {
 		writeNotFound(w, name)
 		return
 	}
 
-	mergeFeed(f, feedBody)
 	writeJSON(w, http.StatusOK, feedToWire(f))
 }
 
 func (h *Handler) deleteFeed(w http.ResponseWriter, name string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.feeds[name]; !ok {
+	if err := h.feeds.DeleteFeed(name); err != nil {
 		writeNotFound(w, name)
 		return
 	}
 
-	delete(h.feeds, name)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
@@ -898,8 +871,8 @@ func labelsOrEmpty(t map[string]string) map[string]string {
 	return t
 }
 
-func feedFromBody(body map[string]any) *feed {
-	f := &feed{}
+func feedFromBody(body map[string]any) *assetprov.Feed {
+	f := &assetprov.Feed{}
 	if body == nil {
 		return f
 	}
@@ -909,7 +882,7 @@ func feedFromBody(body map[string]any) *feed {
 	return f
 }
 
-func mergeFeed(f *feed, body map[string]any) {
+func mergeFeed(f *assetprov.Feed, body map[string]any) {
 	if v, ok := body["assetNames"].([]any); ok {
 		f.AssetNames = toStringSlice(v)
 	}
@@ -959,7 +932,7 @@ func toStringMap(in map[string]any) map[string]string {
 	return out
 }
 
-func feedToWire(f *feed) map[string]any {
+func feedToWire(f *assetprov.Feed) map[string]any {
 	out := map[string]any{
 		"name": f.Name,
 	}

@@ -33,7 +33,7 @@ func TestSnapshotRoundTripSESV2(t *testing.T) {
 	}
 
 	// Mutate account state so its restore is observable.
-	if err := src.PutAccountDetails(ctx, "", "", true); err != nil {
+	if err := src.PutAccountDetails(ctx, details(true)); err != nil {
 		t.Fatalf("put account details: %v", err)
 	}
 
@@ -65,7 +65,7 @@ func TestSnapshotRoundTripSESV2(t *testing.T) {
 
 	// Mutex-guarded account state survived.
 	acct, err := dst.GetAccount(ctx)
-	if err != nil || !acct.ProductionAccessEnabled {
+	if err != nil || !acct.ProductionAccessEnabled || acct.Details == nil || acct.Details.WebsiteURL != "https://example.com" {
 		t.Fatalf("restored account = %+v, err %v", acct, err)
 	}
 }

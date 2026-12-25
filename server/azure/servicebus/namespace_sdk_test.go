@@ -67,17 +67,17 @@ func TestSDKNamespaceTagsAndScopedListing(t *testing.T) {
 	c := newNamespacesClient(t, ts)
 	ctx := context.Background()
 
-	createNS(t, c, "rg-a", "ns-a", map[string]*string{"env": to.Ptr("prod")})
-	createNS(t, c, "rg-a", "ns-a2", nil)
-	createNS(t, c, "rg-b", "ns-b", nil)
+	createNS(t, c, "rg-a", "sbns-alpha", map[string]*string{"env": to.Ptr("prod")})
+	createNS(t, c, "rg-a", "sbns-alpha2", nil)
+	createNS(t, c, "rg-b", "sbns-beta", nil)
 
 	// Tags survive create → Get.
-	got, err := c.Get(ctx, "rg-a", "ns-a", nil)
+	got, err := c.Get(ctx, "rg-a", "sbns-alpha", nil)
 	if err != nil {
-		t.Fatalf("Get ns-a: %v", err)
+		t.Fatalf("Get sbns-alpha: %v", err)
 	}
 	if got.Tags["env"] == nil || *got.Tags["env"] != "prod" {
-		t.Fatalf("ns-a tags = %v, want env=prod", got.Tags)
+		t.Fatalf("sbns-alpha tags = %v, want env=prod", got.Tags)
 	}
 
 	// ListByResourceGroup is scoped to its resource group.
@@ -101,33 +101,33 @@ func TestSDKNamespaceTagsAndScopedListing(t *testing.T) {
 		t.Fatalf("rg-a list = %v, want its own 2 namespaces", gotA)
 	}
 	gotB := listRG("rg-b")
-	if len(gotB) != 1 || gotB[0] != "ns-b" {
+	if len(gotB) != 1 || gotB[0] != "sbns-beta" {
 		t.Fatalf("rg-b list = %v, want [ns-b]", gotB)
 	}
 
 	// Get from the wrong resource group must 404: ns-a lives in rg-a.
-	if _, err := c.Get(ctx, "rg-b", "ns-a", nil); err == nil {
-		t.Fatal("Get ns-a via rg-b returned nil error, want NotFound")
+	if _, err := c.Get(ctx, "rg-b", "sbns-alpha", nil); err == nil {
+		t.Fatal("Get sbns-alpha via rg-b returned nil error, want NotFound")
 	}
 
 	// Delete from the wrong resource group must not remove the namespace.
-	wrongDel, err := c.BeginDelete(ctx, "rg-b", "ns-a", nil)
+	wrongDel, err := c.BeginDelete(ctx, "rg-b", "sbns-alpha", nil)
 	if err == nil {
 		_, _ = wrongDel.PollUntilDone(ctx, nil)
 	}
-	if _, err := c.Get(ctx, "rg-a", "ns-a", nil); err != nil {
+	if _, err := c.Get(ctx, "rg-a", "sbns-alpha", nil); err != nil {
 		t.Fatalf("ns-a should survive a wrong-group delete, but Get failed: %v", err)
 	}
 
 	// A deleted namespace disappears from Get.
-	delPoller, err := c.BeginDelete(ctx, "rg-b", "ns-b", nil)
+	delPoller, err := c.BeginDelete(ctx, "rg-b", "sbns-beta", nil)
 	if err != nil {
 		t.Fatalf("BeginDelete ns-b: %v", err)
 	}
 	if _, err := delPoller.PollUntilDone(ctx, nil); err != nil {
 		t.Fatalf("Delete ns-b: %v", err)
 	}
-	if _, err := c.Get(ctx, "rg-b", "ns-b", nil); err == nil {
+	if _, err := c.Get(ctx, "rg-b", "sbns-beta", nil); err == nil {
 		t.Fatal("Get after delete returned nil error, want NotFound")
 	}
 }

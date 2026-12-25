@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestMatchesLeaveBodyIntact sends a body larger than any Matches peek limit

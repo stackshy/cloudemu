@@ -10,7 +10,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [APIGateway](./apigateway.md) | `apigateway` | 58 |
 | [APIGatewayV2](./apigatewayv2.md) | `apigatewayv2` | 34 |
 | [APS](./aps.md) | `aps` | 21 |
-| [AppFlow](./appflow.md) | `appflow` | 15 |
+| [AppFlow](./appflow.md) | `appflow` | 24 |
 | [AppRunner](./apprunner.md) | `apprunner` | 27 |
 | [AppSync](./appsync.md) | `appsync` | 49 |
 | [Athena](./athena.md) | `athena` | 38 |
@@ -41,7 +41,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [FIS](./fis.md) | `fis` | 12 |
 | [GlobalAccelerator](./globalaccelerator.md) | `globalaccelerator` | 20 |
 | [Glue](./glue.md) | `glue` | 299 |
-| [Grafana](./grafana.md) | `grafana` | 12 |
+| [Grafana](./grafana.md) | `grafana` | 25 |
 | [GuardDuty](./guardduty.md) | `guardduty` | 87 |
 | [HealthLake](./healthlake.md) | `healthlake` | 7 |
 | [IAM](./iam.md) | `iam` | 40 |
@@ -60,7 +60,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [OpenSearch](./opensearch.md) | `opensearch` | 96 |
 | [RDS](./rds.md) | (provider-native) | 21 |
 | [Redshift](./redshift.md) | `relationaldb` | 21 |
-| [Resourceexplorer2](./resourceexplorer2.md) | (provider-native) | 17 |
+| [ResourceExplorer](./resourceexplorer.md) | (provider-native) | 17 |
 | [Resourcegroupstaggingapi](./resourcegroupstaggingapi.md) | (provider-native) | 5 |
 | [Route53](./route53.md) | `dns` | 16 |
 | [Route53Resolver](./route53resolver.md) | `route53resolver` | 72 |

@@ -14,6 +14,10 @@ func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[strin
 		return err
 	}
 
+	if err := validateTags(tags); err != nil {
+		return err
+	}
+
 	return m.updateWorkspaceTags(id, resourceArn, func(t map[string]string) {
 		for k, v := range tags {
 			t[k] = v
@@ -42,7 +46,10 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceArn string) (map[s
 		return nil, err
 	}
 
-	w, ok := m.workspaces.Get(id)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	w, ok := m.lookup(id)
 	if !ok {
 		return nil, notFound(id)
 	}
@@ -58,38 +65,48 @@ const arnFields = 6
 // the form arn:aws:grafana:{region}:{acct}:/workspaces/{id}.
 func workspaceIDFromARN(resourceArn string) (string, error) {
 	if !strings.Contains(resourceArn, arnMarker) {
-		return "", validation("invalid resource ARN: %q", resourceArn)
+		return "", validation("resourceArn", "invalid resource ARN: %q", resourceArn)
 	}
 
 	// The resource part is the sixth colon-separated field; it carries a leading
 	// slash and contains no further colon, so a SplitN of arnFields isolates it.
 	parts := strings.SplitN(resourceArn, ":", arnFields)
 	if len(parts) < arnFields {
-		return "", validation("invalid resource ARN: %q", resourceArn)
+		return "", validation("resourceArn", "invalid resource ARN: %q", resourceArn)
 	}
 
 	resource := strings.TrimPrefix(parts[arnFields-1], "/")
 
 	const wsPrefix = "workspaces/"
 	if !strings.HasPrefix(resource, wsPrefix) {
-		return "", validation("invalid resource ARN: %q", resourceArn)
+		return "", validation("resourceArn", "invalid resource ARN: %q", resourceArn)
 	}
 
 	id := strings.TrimPrefix(resource, wsPrefix)
 	if id == "" {
-		return "", validation("invalid resource ARN: %q", resourceArn)
+		return "", validation("resourceArn", "invalid resource ARN: %q", resourceArn)
 	}
 
 	return id, nil
 }
 
 func (m *Mock) updateWorkspaceTags(id, arn string, mutate func(map[string]string)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.gone(id) {
+		return notFound(arn)
+	}
+
 	ok := m.workspaces.Update(id, func(w driver.Workspace) driver.Workspace {
-		if w.Tags == nil {
-			w.Tags = map[string]string{}
+		// Change a copy: a snapshot taken earlier may still hold the old map.
+		tags := copyTags(w.Tags)
+		if tags == nil {
+			tags = map[string]string{}
 		}
 
-		mutate(w.Tags)
+		mutate(tags)
+		w.Tags = tags
 
 		return w
 	})

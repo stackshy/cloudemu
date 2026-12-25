@@ -63,6 +63,9 @@ type Handler struct {
 	// namespaces is the optional Event Grid namespace (v2) capability of bus
 	// (the Azure eventgrid.Mock provides it).
 	namespaces namespaceBackend
+	// background is the optional background-publish capability of bus (the
+	// Azure eventgrid.Mock provides it), used for resource events.
+	background backgroundPublisher
 
 	mu           sync.RWMutex
 	systemTopics map[string]*systemTopicRecord
@@ -114,6 +117,10 @@ func New(b ebdriver.EventBus) *Handler {
 
 	if nb, ok := b.(namespaceBackend); ok {
 		h.namespaces = nb
+	}
+
+	if bp, ok := b.(backgroundPublisher); ok {
+		h.background = bp
 	}
 
 	return h

@@ -32,7 +32,8 @@ var (
 	errSnapName       = errors.New("snapshot name must be 1-64 chars of [A-Za-z0-9._-], excluding the reserved dot and double-dot")
 	errSnapExists     = errors.New("snapshot already exists (pass --force to overwrite)")
 	errSnapNotFound   = errors.New("snapshot not found")
-	errSnapNoEndpoint = errors.New("no plain-HTTP endpoint available (start the aws or gcp provider)")
+	errSnapNoEndpoint = errors.New("no listener to reach the control plane: run aws, gcp or oci, " +
+		"or azure with --azure-cert-file (cloudemu start sets it)")
 	errSnapAdminOff   = errors.New("the server's control plane is disabled (started with --admin=false)")
 	errSnapDaemonDown = errors.New("cloudemu is not running (snapshot save/load need a running server)")
 	errSnapServer     = errors.New("snapshot request failed")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatchlogs/filterpattern"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -87,6 +88,8 @@ type Mock struct {
 	// Sessions are ephemeral and never persisted.
 	liveTails  map[string]*liveTail
 	liveTailMu sync.Mutex
+	// sessions runs the Live Tail session goroutines; Close ends them.
+	sessions *lifecycle.Group
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -122,6 +125,7 @@ func New(opts *config.Options) *Mock {
 
 		accountPolicies: map[string]*accountPolicy{},
 		liveTails:       map[string]*liveTail{},
+		sessions:        lifecycle.NewGroup(),
 	}
 }
 

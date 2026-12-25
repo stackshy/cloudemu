@@ -4,7 +4,6 @@ package notificationhubs
 import (
 	"context"
 	"fmt"
-	"maps"
 	"strings"
 	"sync"
 
@@ -29,6 +28,7 @@ type publishedMessage struct {
 }
 
 type topicData struct {
+	// info is guarded by Mock.mu, messages by mu.
 	info          driver.TopicInfo
 	subscriptions *memstore.Store[driver.SubscriptionInfo]
 	messages      []publishedMessage
@@ -37,6 +37,9 @@ type topicData struct {
 
 // Mock is an in-memory mock implementation of Azure Notification Hubs.
 type Mock struct {
+	// mu guards the topic lifecycle: which topics exist and every topicData.info.
+	// It also makes read-modify-write updates of the Azure stores atomic.
+	mu         sync.RWMutex
 	topics     *memstore.Store[*topicData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -88,61 +91,123 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
-// CreateTopic creates a new notification hub.
+// CreateTopic creates a notification hub namespace, or a hub when the name is
+// "{namespace}/{hub}". A hub needs its namespace to exist in the same scope,
+// and a namespace name belongs to one resource group across the estate.
 func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := m.checkParentLocked(&cfg); err != nil {
+		return nil, err
+	}
+
+	if td, ok := m.getTopic(cfg.Name); ok {
+		if !inScope(td.info.Scope, cfg.Scope) {
+			return nil, nameTaken(cfg.Name)
+		}
+
+		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
+	}
+
+	td := &topicData{
+		info: driver.TopicInfo{
+			ID:          idgen.GenerateID("topic-"),
+			Name:        cfg.Name,
+			Scope:       cfg.Scope,
+			ResourceID:  m.resourceID(&cfg),
+			DisplayName: cfg.DisplayName,
+			Tags:        cloneTags(cfg.Tags),
+			Region:      cfg.Region,
+		},
+		subscriptions: memstore.New[driver.SubscriptionInfo](),
+	}
+
+	m.topics.Set(topicKey(cfg.Name), td)
+	m.seedDefaultRules(cfg.Name)
+
+	return td.snapshotInfo(), nil
+}
+
+// checkParentLocked rejects a hub whose namespace does not exist in its scope.
+func (m *Mock) checkParentLocked(cfg *driver.TopicConfig) error {
+	namespace, _, isHub := strings.Cut(cfg.Name, hubSep)
+	if !isHub {
+		return nil
+	}
+
+	if ns, ok := m.getTopic(namespace); ok && inScope(ns.info.Scope, cfg.Scope) {
+		return nil
+	}
+
+	return errors.Newf(errors.NotFound,
+		"Can not perform requested operation on nested resource. Parent resource '%s' not found.", namespace)
+}
+
+func (m *Mock) resourceID(cfg *driver.TopicConfig) string {
 	rg := cfg.Scope.ResourceGroup
 	if rg == "" {
 		rg = "rg-default"
 	}
+
 	sub := cfg.Scope.Subscription
 	if sub == "" {
 		sub = m.opts.AccountID
 	}
-	resourceID := idgen.AzureID(sub, rg, "Microsoft.NotificationHubs", "namespaces/default/notificationHubs", cfg.Name)
 
-	if m.topics.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
+	namespace, hub, isHub := strings.Cut(cfg.Name, hubSep)
+
+	id := idgen.AzureID(sub, rg, "Microsoft.NotificationHubs", "namespaces", namespace)
+	if isHub {
+		id += "/notificationHubs/" + hub
 	}
 
-	tags := make(map[string]string, len(cfg.Tags))
-	for k, v := range cfg.Tags {
-		tags[k] = v
-	}
-
-	info := driver.TopicInfo{
-		ID:                idgen.GenerateID("topic-"),
-		Name:              cfg.Name,
-		Scope:             cfg.Scope,
-		ResourceID:        resourceID,
-		DisplayName:       cfg.DisplayName,
-		SubscriptionCount: 0,
-		Tags:              tags,
-		Region:            cfg.Region,
-	}
-
-	td := &topicData{
-		info:          info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
-	}
-
-	m.topics.Set(cfg.Name, td)
-
-	result := info
-
-	return &result, nil
+	return id
 }
 
-// DeleteTopic deletes a notification hub by name.
+// DeleteTopic deletes a hub, or a namespace with every hub under it, along
+// with their authorization rules, PNS credentials and device registrations.
 func (m *Mock) DeleteTopic(_ context.Context, id string) error {
-	if !m.topics.Delete(id) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, ok := m.getTopic(id); !ok {
 		return errors.Newf(errors.NotFound, "topic %q not found", id)
 	}
 
+	m.dropLocked(topicKey(id))
+
 	return nil
+}
+
+// dropLocked removes the topic stored under key, any hub nested under it, and
+// the Azure-only state they own. The caller holds the write lock.
+func (m *Mock) dropLocked(key string) {
+	hubs := key + hubSep
+
+	owned := func(k string) bool {
+		resource, _, _ := strings.Cut(k, sasCompositeSep)
+
+		return resource == key || strings.HasPrefix(resource, hubs)
+	}
+
+	deleteWhere(m.topics, owned)
+	deleteWhere(m.nsMeta, owned)
+	deleteWhere(m.pnsCreds, owned)
+	deleteWhere(m.sasRules, owned)
+	deleteWhere(m.registrations, owned)
+}
+
+func deleteWhere[V any](s *memstore.Store[V], match func(string) bool) {
+	for _, k := range s.Keys() {
+		if match(k) {
+			s.Delete(k)
+		}
+	}
 }
 
 // PurgeResourceGroup deletes every namespace and hub created in
@@ -150,26 +215,12 @@ func (m *Mock) DeleteTopic(_ context.Context, id string) error {
 // rules, PNS credentials and device registrations. It backs the ARM
 // resource-group delete cascade; an unscoped topic is never selected.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	for name, td := range m.topics.All() {
-		if !td.info.Scope.InResourceGroup(subscription, resourceGroup) {
-			continue
-		}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-		m.topics.Delete(name)
-		m.nsMeta.Delete(name)
-		m.pnsCreds.Delete(name)
-
-		prefix := name + sasCompositeSep
-		for _, k := range m.sasRules.Keys() {
-			if strings.HasPrefix(k, prefix) {
-				m.sasRules.Delete(k)
-			}
-		}
-
-		for _, k := range m.registrations.Keys() {
-			if strings.HasPrefix(k, prefix) {
-				m.registrations.Delete(k)
-			}
+	for key, td := range m.topics.All() {
+		if td.info.Scope.InResourceGroup(subscription, resourceGroup) {
+			m.dropLocked(key)
 		}
 	}
 
@@ -178,69 +229,78 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup
 
 // GetTopic retrieves information about a notification hub.
 func (m *Mock) GetTopic(_ context.Context, id string) (*driver.TopicInfo, error) {
-	td, ok := m.topics.Get(id)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	td, ok := m.getTopic(id)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", id)
 	}
 
-	result := td.info
-	result.SubscriptionCount = td.subscriptions.Len()
-
-	return &result, nil
+	return td.snapshotInfo(), nil
 }
 
 // ListTopics lists all notification hubs visible under the given scope filter.
 func (m *Mock) ListTopics(_ context.Context, filter scope.Scope) ([]driver.TopicInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	all := m.topics.SortedValues()
 
 	topics := make([]driver.TopicInfo, 0, len(all))
 
 	for _, td := range all {
-		if !td.info.Scope.Matches(filter) {
-			continue
+		if inScope(td.info.Scope, filter) {
+			topics = append(topics, *td.snapshotInfo())
 		}
-
-		info := td.info
-		info.SubscriptionCount = td.subscriptions.Len()
-		topics = append(topics, info)
 	}
 
 	return topics, nil
 }
 
-// UpdateTopic replaces the mutable fields of an existing topic, using ARM
-// CreateOrUpdate-on-existing semantics (display name and tags come from the
-// request; identity is preserved).
+// UpdateTopic replaces the mutable fields of an existing topic: a nil Tags map
+// or an empty DisplayName keeps the stored value. The scope and the region are
+// fixed at create time, as in ARM, so a config naming another resource group is
+// AlreadyExists and one naming another region is FailedPrecondition.
 func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
-	td, ok := m.topics.Get(cfg.Name)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	td, ok := m.getTopic(cfg.Name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
+	}
+
+	if !inScope(td.info.Scope, cfg.Scope) {
+		return nil, nameTaken(cfg.Name)
+	}
+
+	if err := checkRegion(&td.info, cfg.Region); err != nil {
+		return nil, err
 	}
 
 	if cfg.DisplayName != "" {
 		td.info.DisplayName = cfg.DisplayName
 	}
+
 	if cfg.Tags != nil {
-		td.info.Tags = maps.Clone(cfg.Tags)
+		td.info.Tags = cloneTags(cfg.Tags)
 	}
-	if !cfg.Scope.IsZero() {
+
+	if td.info.Scope.IsZero() {
 		td.info.Scope = cfg.Scope
 	}
-	if cfg.Region != "" {
+
+	if td.info.Region == "" {
 		td.info.Region = cfg.Region
 	}
 
-	m.topics.Set(cfg.Name, td)
-
-	result := td.info
-	result.SubscriptionCount = td.subscriptions.Len()
-
-	return &result, nil
+	return td.snapshotInfo(), nil
 }
 
 // Subscribe creates a subscription to a notification hub.
 func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
-	td, ok := m.topics.Get(cfg.TopicID)
+	td, ok := m.getTopic(cfg.TopicID)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.TopicID)
 	}
@@ -254,7 +314,7 @@ func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*dri
 	}
 
 	subID := idgen.GenerateID("sub-")
-	resourceID := fmt.Sprintf("%s/subscriptions/%s", td.info.ResourceID, subID)
+	resourceID := fmt.Sprintf("%s/subscriptions/%s", m.topicResourceID(td), subID)
 
 	sub := driver.SubscriptionInfo{
 		ID:       resourceID,
@@ -286,7 +346,7 @@ func (m *Mock) Unsubscribe(_ context.Context, subscriptionID string) error {
 
 // ListSubscriptions lists all subscriptions for a notification hub.
 func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.SubscriptionInfo, error) {
-	td, ok := m.topics.Get(topicID)
+	td, ok := m.getTopic(topicID)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", topicID)
 	}
@@ -303,7 +363,7 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 
 // Publish publishes a message to a notification hub.
 func (m *Mock) Publish(_ context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
-	td, ok := m.topics.Get(input.TopicID)
+	td, ok := m.getTopic(input.TopicID)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
 	}

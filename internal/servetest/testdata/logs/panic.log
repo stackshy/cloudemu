@@ -1,0 +1,5 @@
+2026/12/25 10:00:00 persist: saved state to /tmp/x/state.json
+panic: assignment to entry in nil map
+
+goroutine 42 [running]:
+github.com/stackshy/cloudemu/v2/providers/aws/s3.(*Mock).PutObject(...)

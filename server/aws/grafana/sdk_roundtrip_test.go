@@ -101,8 +101,8 @@ func assertComputedPresent(t *testing.T, w *gtypes.WorkspaceDescription, id stri
 		t.Fatalf("endpoint = %q, want %q", aws.ToString(w.Endpoint), wantEndpoint)
 	}
 
-	if aws.ToString(w.GrafanaVersion) != "9.4" {
-		t.Fatalf("grafanaVersion = %q, want default 9.4", aws.ToString(w.GrafanaVersion))
+	if aws.ToString(w.GrafanaVersion) != "13.2" {
+		t.Fatalf("grafanaVersion = %q, want default 13.2", aws.ToString(w.GrafanaVersion))
 	}
 
 	if w.Created == nil || w.Modified == nil {
@@ -167,7 +167,10 @@ func TestSDKUpdateStability(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(t)
 
-	create, err := c.CreateWorkspace(ctx, createInput("upd-ws"))
+	in := createInput("upd-ws")
+	in.GrafanaVersion = aws.String("9.4")
+
+	create, err := c.CreateWorkspace(ctx, in)
 	if err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)
 	}

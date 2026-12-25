@@ -15,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -52,7 +53,7 @@ func newFunctionsClient(t *testing.T, sess *compat.AzureSession) *armappservice.
 		},
 	}
 
-	factory, err := armappservice.NewClientFactory(fnSubID, compat.FakeAzureCred(), opts)
+	factory, err := armappservice.NewClientFactory(fnSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

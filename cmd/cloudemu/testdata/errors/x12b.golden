@@ -1,0 +1,10 @@
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "topic \"x12b\" already exists",
+    "status": "ALREADY_EXISTS"
+  }
+}

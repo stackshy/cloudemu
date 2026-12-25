@@ -4,8 +4,9 @@
 // never calls it, so the wiring silently no-ops at runtime instead of failing
 // to compile.
 //
-// For each of cloudemu.NewAWS() / NewAzure() / NewGCP() this file:
-//  1. Reflects over every exported *Provider field to discover the
+// For each of cloudemu.NewAWS() / NewAzure() / NewGCP() / NewOCI() this file:
+//  1. Reflects over every exported *Provider field (a mock pointer, or a
+//     driver interface holding one, as OCI's fields are) to discover the
 //     cross-service-wiring-shaped Set<X> methods the underlying service mock
 //     exposes — a method named Set<Something> that takes exactly one
 //     interface-typed parameter (SetMonitoring(mondriver.Monitoring),
@@ -52,7 +53,7 @@
 // "N/A" above means the mock exposes no Set<X> injector for that path today
 // (so this test has nothing to require there), not that real Azure/GCP lack
 // the capability — it is a statement about mock coverage, not the real
-// clouds. Where a provider does expose an injector, TestWiringParity_*
+// clouds. Where a provider does expose an injector, TestGuardWiringParity*
 // enforces New() actually wires it.
 package providers_test
 
@@ -70,6 +71,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	"github.com/stackshy/cloudemu/v2/providers/oci"
 )
 
 // setXPattern matches the cross-service-wiring method-name shape: Set
@@ -168,6 +170,9 @@ var gcpExemptions = []exemption{
 	},
 }
 
+// ociExemptions lists OCI's deliberate non-wirings: none today.
+var ociExemptions []exemption
+
 // exposedInjectors returns, sorted, the names of v's methods shaped like a
 // cross-service-wiring injector: Set<X> taking exactly one interface-typed
 // parameter. v must be the reflect.Value of an exported *Provider field.
@@ -207,15 +212,22 @@ func parseWiredSetters(t *testing.T, path string) map[fieldMethod]bool {
 	}
 
 	funcs := map[string]*ast.FuncDecl{}
+	methods := map[string]*ast.FuncDecl{} // methods on *Provider, e.g. OCI's p.wireMonitoring()
 
 	var newFn *ast.FuncDecl
 
 	for _, decl := range file.Decls {
-		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv == nil {
+		fd, ok := decl.(*ast.FuncDecl)
+
+		switch {
+		case !ok:
+		case fd.Recv == nil:
 			funcs[fd.Name.Name] = fd
 			if fd.Name.Name == "New" {
 				newFn = fd
 			}
+		case len(fd.Recv.List) == 1 && isProviderPtr(fd.Recv.List[0].Type):
+			methods[fd.Name.Name] = fd
 		}
 	}
 
@@ -234,16 +246,16 @@ func parseWiredSetters(t *testing.T, path string) map[fieldMethod]bool {
 	// another same-file assembly helper). foundAssembly guards against a total
 	// parse/structure failure: at least one reachable function must actually build
 	// or receive a *Provider.
-	visited := map[string]bool{}
+	visited := map[*ast.FuncDecl]bool{}
 	foundAssembly := false
 
 	var walk func(fn *ast.FuncDecl)
 	walk = func(fn *ast.FuncDecl) {
-		if fn == nil || fn.Body == nil || visited[fn.Name.Name] {
+		if fn == nil || fn.Body == nil || visited[fn] {
 			return
 		}
 
-		visited[fn.Name.Name] = true
+		visited[fn] = true
 
 		bases, sawProvider := providerBaseVars(fn, funcs)
 		if sawProvider {
@@ -258,8 +270,13 @@ func parseWiredSetters(t *testing.T, path string) map[fieldMethod]bool {
 				return true
 			}
 
-			if id, ok := call.Fun.(*ast.Ident); ok {
-				walk(funcs[id.Name])
+			switch f := call.Fun.(type) {
+			case *ast.Ident:
+				walk(funcs[f.Name])
+			case *ast.SelectorExpr:
+				if x, ok := f.X.(*ast.Ident); ok && bases[x.Name] {
+					walk(methods[f.Sel.Name])
+				}
 			}
 
 			return true
@@ -282,6 +299,15 @@ func parseWiredSetters(t *testing.T, path string) map[fieldMethod]bool {
 // as the accepted receivers for `<base>.<Field>.Set<X>()` wiring calls.
 func providerBaseVars(fn *ast.FuncDecl, funcs map[string]*ast.FuncDecl) (bases map[string]bool, sawProvider bool) {
 	bases = map[string]bool{}
+
+	if fn.Recv != nil {
+		for _, r := range fn.Recv.List {
+			for _, nm := range r.Names {
+				bases[nm.Name] = true
+				sawProvider = true
+			}
+		}
+	}
 
 	if fn.Type.Params != nil {
 		for _, p := range fn.Type.Params.List {
@@ -368,33 +394,76 @@ func isProviderPtr(t ast.Expr) bool {
 }
 
 // scanBody records every `<base>.<Field>.Set<Method>()` wiring call in body
-// whose base identifier is one of the accepted provider variable names.
+// whose base identifier is one of the accepted provider variable names. It
+// also follows local aliases of provider fields, the shapes OCI's factory
+// uses: `c, ok := p.Compute.(*Mock)` then `c.SetNetworking(...)`, and a range
+// over `[]any{p.A, p.B}` whose value is asserted to an interface and called.
 func scanBody(body *ast.BlockStmt, bases map[string]bool, wired map[fieldMethod]bool) {
+	aliases := map[string][]string{}
+
 	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if id, ok := n.Lhs[0].(*ast.Ident); ok && len(n.Rhs) == 1 {
+				if fields := aliasFields(n.Rhs[0], bases, aliases); len(fields) > 0 {
+					aliases[id.Name] = fields
+				}
+			}
+		case *ast.RangeStmt:
+			id, ok := n.Value.(*ast.Ident)
+			lit, isLit := n.X.(*ast.CompositeLit)
 
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !strings.HasPrefix(sel.Sel.Name, "Set") {
-			return true
-		}
+			if ok && isLit {
+				var fields []string
+				for _, e := range lit.Elts {
+					fields = append(fields, aliasFields(e, bases, aliases)...)
+				}
 
-		inner, ok := sel.X.(*ast.SelectorExpr)
-		if !ok {
-			return true
+				aliases[id.Name] = fields
+			}
+		case *ast.CallExpr:
+			recordSetCall(n, bases, aliases, wired)
 		}
-
-		base, ok := inner.X.(*ast.Ident)
-		if !ok || !bases[base.Name] {
-			return true
-		}
-
-		wired[fieldMethod{field: inner.Sel.Name, method: sel.Sel.Name}] = true
 
 		return true
 	})
+}
+
+func recordSetCall(call *ast.CallExpr, bases map[string]bool, aliases map[string][]string, wired map[fieldMethod]bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !strings.HasPrefix(sel.Sel.Name, "Set") {
+		return
+	}
+
+	switch x := sel.X.(type) {
+	case *ast.SelectorExpr:
+		if base, ok := x.X.(*ast.Ident); ok && bases[base.Name] {
+			wired[fieldMethod{field: x.Sel.Name, method: sel.Sel.Name}] = true
+		}
+	case *ast.Ident:
+		for _, f := range aliases[x.Name] {
+			wired[fieldMethod{field: f, method: sel.Sel.Name}] = true
+		}
+	}
+}
+
+// aliasFields returns the provider fields e stands for: `<base>.<Field>`, a
+// type assertion of it, or a local alias.
+func aliasFields(e ast.Expr, bases map[string]bool, aliases map[string][]string) []string {
+	switch x := e.(type) {
+	case *ast.TypeAssertExpr:
+		return aliasFields(x.X, bases, aliases)
+	case *ast.ParenExpr:
+		return aliasFields(x.X, bases, aliases)
+	case *ast.SelectorExpr:
+		if base, ok := x.X.(*ast.Ident); ok && bases[base.Name] {
+			return []string{x.Sel.Name}
+		}
+	case *ast.Ident:
+		return aliases[x.Name]
+	}
+
+	return nil
 }
 
 // thisDir returns the directory containing this test file, so the New()
@@ -432,11 +501,17 @@ func checkWiringParity(t *testing.T, providerPtr any, newFile string, exemptions
 
 	for i := range pt.NumField() {
 		sf := pt.Field(i)
-		if !sf.IsExported() || sf.Type.Kind() != reflect.Ptr {
+		fv := v.Field(i)
+
+		switch {
+		case !sf.IsExported():
+			continue
+		case sf.Type.Kind() == reflect.Ptr:
+		case sf.Type.Kind() == reflect.Interface && !fv.IsNil() && fv.Elem().Kind() == reflect.Ptr:
+			fv = fv.Elem() // a driver interface holding the mock, as in OCI's Provider
+		default:
 			continue
 		}
-
-		fv := v.Field(i)
 
 		for _, method := range exposedInjectors(fv) {
 			key := fieldMethod{field: sf.Name, method: method}
@@ -473,14 +548,18 @@ func checkWiringParity(t *testing.T, providerPtr any, newFile string, exemptions
 	}
 }
 
-func TestWiringParity_AWS(t *testing.T) {
+func TestGuardWiringParityAWS(t *testing.T) {
 	checkWiringParity(t, aws.New(), filepath.Join("aws", "aws.go"), awsExemptions)
 }
 
-func TestWiringParity_Azure(t *testing.T) {
+func TestGuardWiringParityAzure(t *testing.T) {
 	checkWiringParity(t, azure.New(), filepath.Join("azure", "azure.go"), azureExemptions)
 }
 
-func TestWiringParity_GCP(t *testing.T) {
+func TestGuardWiringParityGCP(t *testing.T) {
 	checkWiringParity(t, gcp.New(), filepath.Join("gcp", "gcp.go"), gcpExemptions)
+}
+
+func TestGuardWiringParityOCI(t *testing.T) {
+	checkWiringParity(t, oci.New(), filepath.Join("oci", "oci.go"), ociExemptions)
 }

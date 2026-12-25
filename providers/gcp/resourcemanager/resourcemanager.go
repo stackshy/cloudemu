@@ -141,6 +141,21 @@ func (m *Mock) Get(id string) *Project {
 	return copyProject(m.lookup(id))
 }
 
+// IDForNumber returns the ID of a stored project with the given project number.
+// Implicit projects are not stored and are not matched here.
+func (m *Mock) IDForNumber(number string) (string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	for _, p := range m.st.Projects {
+		if p.Number == number {
+			return p.ID, true
+		}
+	}
+
+	return "", false
+}
+
 // Create registers a new ACTIVE project. The id stays reserved after deletion.
 func (m *Mock) Create(in *Project) (*Project, error) {
 	m.mu.Lock()
