@@ -1,14 +1,10 @@
 package kubernetes
 
 import (
-	"net/http"
 	"sort"
-	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // metrics.k8s.io is an aggregated API in real Kubernetes (served by the
@@ -32,87 +28,69 @@ const (
 	nodeMetricMemUsage   = "128Mi"
 )
 
-// serveMetrics answers every /apis/metrics.k8s.io/v1beta1/... request: the
-// group-version's own APIResourceList, and the pods/nodes metrics endpoints
-// kubectl top reads. Values are fixed synthetic constants: there is no real
-// resource usage to sample in an in-memory emulator.
-func (s *ClusterState) serveMetrics(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: metrics.k8s.io: method not allowed: "+r.Method)
-
-		return
+// doMetrics answers the pods and nodes metrics kubectl top reads. Values are
+// fixed synthetic constants: there is no real resource usage to sample in an
+// in-memory emulator. The group-version's own APIResourceList is discovery.
+func (s *ClusterState) doMetrics(req *Request) (*Result, error) {
+	if !req.reads() {
+		return nil, methodNotAllowed("k8s api: metrics.k8s.io: method not allowed: " + req.method())
 	}
 
-	parts := splitPath(strings.TrimPrefix(r.URL.Path, metricsAPIPrefix))
-
-	if s.serveMetricsTopLevel(w, r, parts) {
-		return
+	if answer := s.metricsAnswer(req); answer != nil {
+		return answer()
 	}
 
-	if namespace, name, ok := parseNamespacedPodMetricsPath(parts); ok {
-		if name == "" {
-			s.servePodMetricsList(w, r, namespace)
-		} else {
-			s.servePodMetricsItem(w, namespace, name)
-		}
-
-		return
-	}
-
-	k8sstatus.WriteNotFound(w, "k8s api: metrics.k8s.io: unrecognized path "+r.URL.Path)
+	return nil, notFound("k8s api: metrics.k8s.io: unrecognized path " + metricsPath(req))
 }
 
-// serveMetricsTopLevel handles every shape except the namespaced Pod metrics
-// paths: the group-version discovery document, the all-namespaces Pod
-// metrics list, and the single synthetic Node's metrics (list or item).
-// Reports whether it served parts.
-func (s *ClusterState) serveMetricsTopLevel(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	switch {
-	case len(parts) == 0:
-		k8sstatus.WriteJSON(w, http.StatusOK, metricsAPIResourceList())
-	case len(parts) == 1 && parts[0] == metricsResourcePods:
-		s.servePodMetricsList(w, r, "")
-	case len(parts) == 1 && parts[0] == metricsResourceNodes:
-		s.serveNodeMetricsList(w, r)
-	case len(parts) == 2 && parts[0] == metricsResourceNodes:
-		s.serveNodeMetricsItem(w, parts[1])
-	default:
-		return false
+// metricsAnswer is the answer to a metrics path of a known shape: pods,
+// nodes, nodes/{name}, namespaces/{ns}/pods and namespaces/{ns}/pods/{name}.
+// It is nil for any other shape.
+func (s *ClusterState) metricsAnswer(req *Request) func() (*Result, error) {
+	if req.Subresource != "" {
+		return nil
 	}
 
-	return true
+	switch req.Resource {
+	case metricsResourceNodes:
+		if req.Namespace != "" {
+			return nil
+		}
+
+		if req.Name == "" {
+			return func() (*Result, error) { return s.nodeMetricsList(req) }
+		}
+
+		return func() (*Result, error) { return s.nodeMetricsItem(req.Name) }
+	case metricsResourcePods:
+		if req.Name == "" {
+			return func() (*Result, error) { return s.podMetricsList(req, req.Namespace) }
+		}
+
+		if req.Namespace == "" {
+			return nil
+		}
+
+		return func() (*Result, error) { return s.podMetricsItem(req.Namespace, req.Name) }
+	default:
+		return nil
+	}
 }
 
-// metricsPathSegsPodList and metricsPathSegsPodItem are the segment counts of
-// "namespaces/{ns}/pods" and "namespaces/{ns}/pods/{name}" respectively.
-const (
-	metricsPathSegsPodList = 3
-	metricsPathSegsPodItem = 4
-)
-
-// parseNamespacedPodMetricsPath matches the "namespaces/{ns}/pods" and
-// "namespaces/{ns}/pods/{name}" path shapes. name is "" for the list form.
-func parseNamespacedPodMetricsPath(parts []string) (namespace, name string, ok bool) {
-	if len(parts) == 0 || parts[0] != namespacesSegment {
-		return "", "", false
+// metricsPath is the URL path of a metrics request, for the message naming it.
+func metricsPath(req *Request) string {
+	path := metricsAPIPrefix
+	if req.Namespace != "" {
+		path += "/" + namespacesSegment + "/" + req.Namespace
 	}
 
-	switch len(parts) {
-	case metricsPathSegsPodList:
-		if parts[2] != metricsResourcePods {
-			return "", "", false
+	for _, seg := range []string{req.Resource, req.Name, req.Subresource} {
+		if seg != "" {
+			path += "/" + seg
 		}
-
-		return parts[1], "", true
-	case metricsPathSegsPodItem:
-		if parts[2] != metricsResourcePods {
-			return "", "", false
-		}
-
-		return parts[1], parts[3], true
-	default:
-		return "", "", false
 	}
+
+	return path
 }
 
 // metricsAPIResourceList answers GET /apis/metrics.k8s.io/v1beta1: the
@@ -130,26 +108,24 @@ func metricsAPIResourceList() map[string]any {
 	}
 }
 
-func (s *ClusterState) servePodMetricsList(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, err := s.parseSelection(r)
+func (s *ClusterState) podMetricsList(req *Request, namespace string) (*Result, error) {
+	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, err.Error())
-
-		return
+		return nil, badRequest(err.Error())
 	}
 
 	s.mu.RLock()
 	items := s.collectPodMetricsLocked(namespace, s.now(), sel)
 	s.mu.RUnlock()
 
-	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
+	return &Result{Object: map[string]any{
 		"apiVersion": metricsAPIVersion,
 		"kind":       "PodMetricsList",
 		"items":      items,
-	})
+	}}, nil
 }
 
-func (s *ClusterState) servePodMetricsItem(w http.ResponseWriter, namespace, name string) {
+func (s *ClusterState) podMetricsItem(namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	pod, ok := s.pods[podKey(namespace, name)]
 
@@ -160,12 +136,10 @@ func (s *ClusterState) servePodMetricsItem(w http.ResponseWriter, namespace, nam
 	s.mu.RUnlock()
 
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+namespace+"/"+name)
-
-		return
+		return nil, notFound("k8s api: pod not found: " + namespace + "/" + name)
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, obj)
+	return &Result{Object: obj}, nil
 }
 
 // collectPodMetricsLocked returns PodMetrics for every live Pod in namespace
@@ -213,12 +187,10 @@ func podMetricsObject(pod *corev1.Pod, now metav1.Time) map[string]any {
 	}
 }
 
-func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter, r *http.Request) {
-	sel, err := s.parseSelection(r)
+func (s *ClusterState) nodeMetricsList(req *Request) (*Result, error) {
+	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
 	if err != nil {
-		k8sstatus.WriteBadRequest(w, err.Error())
-
-		return
+		return nil, badRequest(err.Error())
 	}
 
 	s.mu.RLock()
@@ -234,14 +206,14 @@ func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter, r *http.Reque
 	}
 	s.mu.RUnlock()
 
-	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
+	return &Result{Object: map[string]any{
 		"apiVersion": metricsAPIVersion,
 		"kind":       "NodeMetricsList",
 		"items":      items,
-	})
+	}}, nil
 }
 
-func (s *ClusterState) serveNodeMetricsItem(w http.ResponseWriter, name string) {
+func (s *ClusterState) nodeMetricsItem(name string) (*Result, error) {
 	s.mu.RLock()
 	now := s.now()
 
@@ -258,12 +230,10 @@ func (s *ClusterState) serveNodeMetricsItem(w http.ResponseWriter, name string) 
 	s.mu.RUnlock()
 
 	if !found {
-		k8sstatus.WriteNotFound(w, "k8s api: node not found: "+name)
-
-		return
+		return nil, notFound("k8s api: node not found: " + name)
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, nodeMetricsObject(name, now))
+	return &Result{Object: nodeMetricsObject(name, now)}, nil
 }
 
 // nodeMetricsObject synthesizes fixed usage for one synthetic Node.

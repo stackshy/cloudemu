@@ -3,7 +3,6 @@ package kubernetes
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -155,14 +154,6 @@ type selection struct {
 	labels labels.Selector
 	fields fields.Selector
 	known  map[string]selectableField
-}
-
-// parseSelection parses the request's selectors with the apiserver's own
-// parsers. The error text is what a real apiserver puts in its 400 response.
-func (s *ClusterState) parseSelection(r *http.Request) (selection, error) {
-	q := r.URL.Query()
-
-	return s.selectionFor(q.Get("labelSelector"), q.Get("fieldSelector"), parseRoute(r.URL.Path))
 }
 
 // selectionFor parses a label and a field selector for the kind at route

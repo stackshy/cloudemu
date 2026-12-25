@@ -2,127 +2,47 @@ package kubernetes
 
 import (
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // clusterIPNone is the sentinel value a client sets on a headless Service;
 // real apiserver leaves the ClusterIP empty in that case.
 const clusterIPNone = "None"
 
-// serveServices dispatches /api/v1/{namespaces/{ns}/services|services}
-// requests.
-//
-// Per-resource files share the dispatch shape on purpose; each resource keeps
-// its quirks (Service ClusterIP, Secret StringData merge) close to its type.
-//
-//nolint:dupl // see comment above.
-func (s *ClusterState) serveServices(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		k8sstatus.WriteNotFound(w, "k8s api: services are only served at /api/v1")
-
-		return
-	}
-
-	if route.Namespace == "" {
-		if r.Method != http.MethodGet {
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: services cluster-wide: method not allowed: "+r.Method)
-
-			return
-		}
-
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchServices(w, r, "")
-
-			return
-		}
-
-		s.listServicesAllNamespaces(w, r)
-
-		return
-	}
-
-	if !s.namespaceExists(route.Namespace) {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
-	}
-
-	if route.Name == "" {
-		s.serveServiceCollection(w, r, route.Namespace)
-
-		return
-	}
-
-	s.serveServiceItem(w, r, route.Namespace, route.Name)
+// doServices serves /api/v1/{namespaces/{ns}/services|services}.
+func (s *ClusterState) doServices(req *Request) (*Result, error) {
+	return s.doNamespaced(req, &namespacedKind{
+		plural: resourceServices, item: "service item",
+		list: s.listServices, create: s.createService, get: s.getService,
+		update: s.updateService, patch: s.patchService, del: s.deleteService,
+	})
 }
 
-func (s *ClusterState) serveServiceCollection(w http.ResponseWriter, r *http.Request, namespace string) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchServices(w, r, namespace)
-
-			return
-		}
-
-		s.listServices(w, r, namespace)
-	case http.MethodPost:
-		s.createService(w, r, namespace)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: services collection: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) watchServices(w http.ResponseWriter, r *http.Request, namespace string) {
-	serveWatch(s, w, r, s.wServices, namespace, "v1", "Service",
-		func() []corev1.Service { return s.collectServicesLocked(namespace) })
-}
-
-func (s *ClusterState) serveServiceItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getService(w, r, namespace, name)
-	case http.MethodPut:
-		s.updateService(w, r, namespace, name)
-	case http.MethodPatch:
-		s.patchService(w, r, namespace, name)
-	case http.MethodDelete:
-		s.deleteService(w, r, namespace, name)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: service item: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) createService(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) createService(req *Request, namespace string) (*Result, error) {
 	var in corev1.Service
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.createServiceLocked(w, r, namespace, &in)
+	return s.createServiceLocked(req, namespace, &in)
 }
 
 // createServiceLocked persists a new Service (ClusterIP allocation + paired
 // Endpoints). The caller holds s.mu. Shared by POST create and apply-create.
-func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Service) {
+func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *corev1.Service) (*Result, error) {
 	if in.Name == "" {
-		k8sstatus.WriteBadRequest(w, "k8s api: service: metadata.name is required")
-
-		return
+		return nil, badRequest("k8s api: service: metadata.name is required")
 	}
 
-	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
-		return
+	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
+		return nil, err
 	}
 
 	in.Namespace = namespace
@@ -130,12 +50,10 @@ func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Reques
 	key := serviceKey(namespace, in.Name)
 
 	if _, ok := s.services[key]; ok {
-		k8sstatus.WriteAlreadyExists(w, "k8s api: service already exists: "+key)
-
-		return
+		return nil, alreadyExists("k8s api: service already exists: " + key)
 	}
 
-	s.stamp(&in.ObjectMeta, r)
+	s.stamp(&in.ObjectMeta, req)
 	in.TypeMeta = metav1.TypeMeta{Kind: "Service", APIVersion: "v1"}
 
 	if in.Spec.Type == "" {
@@ -154,10 +72,8 @@ func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Reques
 		in.Spec.ClusterIPs = []string{in.Spec.ClusterIP}
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusCreated, in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	svc := *in
@@ -172,39 +88,23 @@ func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Reques
 	s.wEndpoints.publish(EventAdded, namespace, *ep.DeepCopy())
 	s.reconcileServiceEndpointsLocked(&svc)
 
-	k8sstatus.WriteJSON(w, http.StatusCreated, &svc)
+	return &Result{Object: svc.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) listServices(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) listServices(req *Request, namespace string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s, s.collectServicesLocked(namespace), w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, s.collectServicesLocked(namespace), req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &corev1.ServiceList{
+	return s.typedList(&corev1.ServiceList{
 		TypeMeta: metav1.TypeMeta{Kind: "ServiceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
-}
-
-func (s *ClusterState) listServicesAllNamespaces(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	items, cont, ok := listPage(s, s.collectServicesLocked(""), w, r)
-	if !ok {
-		return
-	}
-
-	s.writeList(w, r, &corev1.ServiceList{
-		TypeMeta: metav1.TypeMeta{Kind: "ServiceList", APIVersion: "v1"},
-		ListMeta: metav1.ListMeta{Continue: cont},
-		Items:    items,
-	})
+	}, req), nil
 }
 
 func (s *ClusterState) collectServicesLocked(namespace string) []corev1.Service {
@@ -226,30 +126,28 @@ func (s *ClusterState) collectServicesLocked(namespace string) []corev1.Service 
 	return items
 }
 
-func (s *ClusterState) getService(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) getService(req *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	svc, ok := s.services[serviceKey(namespace, name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+namespace+"/"+name)
-
-		return
+		return nil, notFound("k8s api: service not found: " + namespace + "/" + name)
 	}
 
-	s.writeObject(w, r, svc.DeepCopy())
+	return s.typedObject(svc.DeepCopy(), req), nil
 }
 
-func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) updateService(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.Service
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	// The body must carry exactly the URL's name, and a set namespace must
 	// match (upstream checkName).
-	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	key := serviceKey(namespace, name)
@@ -259,15 +157,13 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 
 	cur, ok := s.services[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+key)
-
-		return
+		return nil, notFound("k8s api: service not found: " + key)
 	}
 
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = cur.TypeMeta
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
@@ -283,14 +179,12 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 		in.Spec.Type = cur.Spec.Type
 	}
 
-	if rejectNewFinalizers(w, "", "Service", cur, &in) {
-		return
+	if err := newFinalizersError("", "Service", cur, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	svc := in
@@ -303,10 +197,10 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, &svc)
+	return &Result{Object: svc.DeepCopy()}, nil
 }
 
-func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) patchService(req *Request, namespace, name string) (*Result, error) {
 	key := serviceKey(namespace, name)
 
 	s.mu.Lock()
@@ -315,47 +209,42 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	cur, ok := s.services[key]
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
-		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+		if req.PatchType == contentTypeApplyPatch {
+			in, err := applyTypedObject(s, req, apiVersionV1,
 				&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
-			if !aok {
-				return
+			if err != nil {
+				return nil, err
 			}
 
 			in.Name = name
-			s.createServiceLocked(w, r, namespace, in)
 
-			return
+			return s.createServiceLocked(req, namespace, in)
 		}
 
-		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+key)
-
-		return
+		return nil, notFound("k8s api: service not found: " + key)
 	}
 
-	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
-	if !ok {
-		return
+	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(patched.Name, patched.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
-	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.ResourceVersion = s.rvForLocked(req)
 	// Same ClusterIP-immutable rule as updateService.
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
 
-	if rejectNewFinalizers(w, "", "Service", cur, patched) {
-		return
+	if err := newFinalizersError("", "Service", cur, patched); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	// A patch that drops the last finalizer from a Terminating object completes
@@ -363,17 +252,17 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.services, key)
 		s.wServices.publish(EventDeleted, namespace, *patched.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
-		return
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	s.services[key] = patched
 	s.wServices.publish(EventModified, namespace, *patched.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, patched)
+
+	return &Result{Object: patched.DeepCopy()}, nil
 }
 
-func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) deleteService(req *Request, namespace, name string) (*Result, error) {
 	key := serviceKey(namespace, name)
 
 	s.mu.Lock()
@@ -381,31 +270,26 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 
 	svc, ok := s.services[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: service not found: "+key)
-
-		return
+		return nil, notFound("k8s api: service not found: " + key)
 	}
 
-	if !checkPreconditions(w, r, "Service", svc) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "Service", svc); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, svc.DeepCopy())
-
-		return
+	if req.dryRun() {
+		return &Result{Object: svc.DeepCopy()}, nil
 	}
 
 	// Finalizer-gated deletion: a Service with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
-	s.applyPropagationLocked(r, "", "Service", svc)
+	s.propagateLocked(&req.Options.Delete, "", "Service", svc)
 
 	if s.markForDeletion(&svc.ObjectMeta) {
 		svc.ResourceVersion = s.nextClusterRVLocked()
 		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, svc.DeepCopy())
 
-		return
+		return &Result{Object: svc.DeepCopy()}, nil
 	}
 
 	delete(s.services, key)
@@ -418,7 +302,7 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 		s.wEndpoints.publish(EventDeleted, namespace, *ep.DeepCopy())
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, svc.DeepCopy())
+	return &Result{Object: svc.DeepCopy()}, nil
 }
 
 func serviceKey(namespace, name string) string {

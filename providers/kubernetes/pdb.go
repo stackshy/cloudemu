@@ -1,21 +1,21 @@
 package kubernetes
 
 import (
-	"net/http"
 	"sort"
 
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // apiGroupPolicy is the API group PodDisruptionBudget lives under:
 // /apis/policy/v1/...
 const apiGroupPolicy = "policy"
 
-// servePDBs dispatches /apis/policy/v1/.../poddisruptionbudgets.
+// pdbSingular is the singular resource name of a PodDisruptionBudget.
+const pdbSingular = "poddisruptionbudget"
+
+// doPDBs serves /apis/policy/v1/.../poddisruptionbudgets.
 //
 // PDBs are here because real Helm charts create them as a matter of course:
 // a chart that renders a Deployment and a Service almost always renders a PDB
@@ -24,94 +24,39 @@ const apiGroupPolicy = "policy"
 // before any of the workload resources the emulator DOES support are reached.
 // Supporting the workload kinds but not the PDB that ships with them means a
 // realistic chart still cannot be installed.
-func (s *ClusterState) servePDBs(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != apiGroupPolicy || route.APIVersion != apiVersionV1 {
-		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudgets are only served at /apis/policy/v1")
-
-		return
-	}
-
-	if route.Namespace == "" {
-		if r.Method != http.MethodGet {
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: poddisruptionbudgets cluster-wide: method not allowed: "+r.Method)
-
-			return
-		}
-
-		s.listPDBs(w, r, "")
-
-		return
-	}
-
-	if !s.namespaceExists(route.Namespace) {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
-	}
-
-	if route.Name == "" {
-		s.servePDBCollection(w, r, route)
-
-		return
-	}
-
-	s.servePDBItem(w, r, route)
-}
-
-func (s *ClusterState) servePDBCollection(w http.ResponseWriter, r *http.Request, route *Route) {
-	switch r.Method {
-	case http.MethodGet:
-		s.listPDBs(w, r, route.Namespace)
-	case http.MethodPost:
-		s.createPDB(w, r, route)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: poddisruptionbudgets collection: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) servePDBItem(w http.ResponseWriter, r *http.Request, route *Route) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getPDB(w, r, route)
-	case http.MethodPut:
-		s.replacePDB(w, r, route)
-	case http.MethodDelete:
-		s.deletePDB(w, r, route)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: poddisruptionbudget: method not allowed: "+r.Method)
-	}
+func (s *ClusterState) doPDBs(req *Request) (*Result, error) {
+	return s.doNamespaced(req, &namespacedKind{
+		group: apiGroupPolicy, plural: resourcePDBs, item: pdbSingular,
+		list: s.listPDBs, create: s.createPDB, get: s.getPDB, update: s.replacePDB, del: s.deletePDB,
+	})
 }
 
 func pdbKey(namespace, name string) string { return namespace + "/" + name }
 
-func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *Route) {
+func (s *ClusterState) createPDB(req *Request, namespace string) (*Result, error) {
 	var in policyv1.PodDisruptionBudget
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	if in.Name == "" {
-		k8sstatus.WriteBadRequest(w, "k8s api: poddisruptionbudget name is required")
-
-		return
+		return nil, badRequest("k8s api: poddisruptionbudget name is required")
 	}
 
-	if rejectURLMismatch(w, "", in.Namespace, "", route.Namespace) {
-		return
+	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
+		return nil, err
 	}
 
-	in.Namespace = route.Namespace
+	in.Namespace = namespace
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, exists := s.pdbs[pdbKey(in.Namespace, in.Name)]; exists {
-		k8sstatus.WriteAlreadyExists(w, "k8s api: poddisruptionbudget already exists: "+pdbKey(in.Namespace, in.Name))
-
-		return
+		return nil, alreadyExists("k8s api: poddisruptionbudget already exists: " + pdbKey(in.Namespace, in.Name))
 	}
 
-	s.stamp(&in.ObjectMeta, r)
+	s.stamp(&in.ObjectMeta, req)
 	in.TypeMeta = metav1.TypeMeta{Kind: "PodDisruptionBudget", APIVersion: "policy/v1"}
 
 	// Real PDB status is computed by the disruption controller from live pods.
@@ -119,71 +64,64 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	// inventing eviction semantics the emulator cannot honor.
 	in.Status = policyv1.PodDisruptionBudgetStatus{ObservedGeneration: 1}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusCreated, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	s.pdbs[pdbKey(in.Namespace, in.Name)] = &in
 	s.observePDB(EventAdded, &in)
 
-	k8sstatus.WriteJSON(w, http.StatusCreated, &in)
+	return &Result{Object: in.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Route) {
+func (s *ClusterState) getPDB(req *Request, namespace, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pdb, ok := s.pdbs[pdbKey(route.Namespace, route.Name)]
+	pdb, ok := s.pdbs[pdbKey(namespace, name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
-
-		return
+		return nil, notFound("k8s api: poddisruptionbudget not found: " + name)
 	}
 
 	s.refreshPDBStatusLocked(pdb)
-	s.writeObject(w, r, pdb)
+
+	return s.typedObject(pdb.DeepCopy(), req), nil
 }
 
-func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route *Route) {
+func (s *ClusterState) replacePDB(req *Request, namespace, name string) (*Result, error) {
 	var in policyv1.PodDisruptionBudget
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
-	if rejectUpdateMismatch(w, in.Name, in.Namespace, route.Name, route.Namespace) {
-		return
+	if err := updateMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := pdbKey(route.Namespace, route.Name)
+	key := pdbKey(namespace, name)
 
 	existing, ok := s.pdbs[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
-
-		return
+		return nil, notFound("k8s api: poddisruptionbudget not found: " + name)
 	}
 
-	in.Namespace, in.Name = route.Namespace, route.Name
+	in.Namespace, in.Name = namespace, name
 	in.CreationTimestamp = existing.CreationTimestamp
 	in.UID = existing.UID
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = metav1.TypeMeta{Kind: "PodDisruptionBudget", APIVersion: "policy/v1"}
 	in.Status = existing.Status
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = existing.DeletionTimestamp, existing.DeletionGracePeriodSeconds
 
-	if rejectNewFinalizers(w, apiGroupPolicy, "PodDisruptionBudget", existing, &in) {
-		return
+	if err := newFinalizersError(apiGroupPolicy, "PodDisruptionBudget", existing, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	if finalizersDrained(&in.ObjectMeta) {
@@ -194,33 +132,29 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 		s.observePDB(EventModified, &in)
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, &in)
+	return &Result{Object: in.DeepCopy()}, nil
 }
 
-func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *Route) {
+func (s *ClusterState) deletePDB(req *Request, namespace, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := pdbKey(route.Namespace, route.Name)
+	key := pdbKey(namespace, name)
 
 	pdb, ok := s.pdbs[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
-
-		return
+		return nil, notFound("k8s api: poddisruptionbudget not found: " + name)
 	}
 
-	if !checkPreconditions(w, r, "PodDisruptionBudget", pdb) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "PodDisruptionBudget", pdb); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writePDBDeleted(w)
-
-		return
+	if req.dryRun() {
+		return pdbDeleted(), nil
 	}
 
-	s.applyPropagationLocked(r, apiGroupPolicy, "PodDisruptionBudget", pdb)
+	s.propagateLocked(&req.Options.Delete, apiGroupPolicy, "PodDisruptionBudget", pdb)
 
 	if !s.markForDeletion(&pdb.ObjectMeta) {
 		delete(s.pdbs, key)
@@ -229,7 +163,7 @@ func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *
 		pdb.ResourceVersion = s.nextClusterRVLocked()
 	}
 
-	writePDBDeleted(w)
+	return pdbDeleted(), nil
 }
 
 // observePDB tells the garbage collector of a change: PDBs have no watch.
@@ -239,14 +173,15 @@ func (s *ClusterState) observePDB(event string, pdb *policyv1.PodDisruptionBudge
 	}, pdb)
 }
 
-func writePDBDeleted(w http.ResponseWriter) {
-	k8sstatus.WriteJSON(w, http.StatusOK, &metav1.Status{
+// pdbDeleted is the Status a PDB delete answers.
+func pdbDeleted() *Result {
+	return &Result{Object: &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}, Status: metav1.StatusSuccess,
-	})
+	}}
 }
 
 // listPDBs lists one namespace, or every namespace when namespace is "".
-func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) listPDBs(req *Request, namespace string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -255,7 +190,7 @@ func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespac
 	for _, pdb := range s.pdbs {
 		if namespace == "" || pdb.Namespace == namespace {
 			s.refreshPDBStatusLocked(pdb)
-			items = append(items, *pdb)
+			items = append(items, *pdb.DeepCopy())
 		}
 	}
 
@@ -267,14 +202,14 @@ func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespac
 		return items[i].Name < items[j].Name
 	})
 
-	items, cont, ok := listPage(s, items, w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, items, req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &policyv1.PodDisruptionBudgetList{
+	return s.typedList(&policyv1.PodDisruptionBudgetList{
 		TypeMeta: metav1.TypeMeta{APIVersion: "policy/v1", Kind: "PodDisruptionBudgetList"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
+	}, req), nil
 }

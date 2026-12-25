@@ -1,128 +1,47 @@
 package kubernetes
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// serveConfigMaps dispatches /api/v1/{namespaces/{ns}/configmaps|configmaps}
-// requests.
-//
-// Per-resource files share the dispatch shape on purpose; each resource keeps
-// its quirks (Service ClusterIP, Secret StringData merge) close to its type.
-//
-//nolint:dupl // see comment above.
-func (s *ClusterState) serveConfigMaps(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		k8sstatus.WriteNotFound(w, "k8s api: configmaps are only served at /api/v1")
-
-		return
-	}
-
-	if route.Namespace == "" {
-		// All-namespaces collection: only GET is meaningful.
-		if r.Method != http.MethodGet {
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: configmaps cluster-wide: method not allowed: "+r.Method)
-
-			return
-		}
-
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchConfigMaps(w, r, "")
-
-			return
-		}
-
-		s.listConfigMapsAllNamespaces(w, r)
-
-		return
-	}
-
-	if !s.namespaceExists(route.Namespace) {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
-	}
-
-	if route.Name == "" {
-		s.serveConfigMapCollection(w, r, route.Namespace)
-
-		return
-	}
-
-	s.serveConfigMapItem(w, r, route.Namespace, route.Name)
+// doConfigMaps serves /api/v1/{namespaces/{ns}/configmaps|configmaps}.
+func (s *ClusterState) doConfigMaps(req *Request) (*Result, error) {
+	return s.doNamespaced(req, &namespacedKind{
+		plural: resourceConfigMaps, item: "configmap item",
+		list: s.listConfigMaps, create: s.createConfigMap, get: s.getConfigMap,
+		update: s.updateConfigMap, patch: s.patchConfigMap, del: s.deleteConfigMap,
+	})
 }
 
-func (s *ClusterState) serveConfigMapCollection(w http.ResponseWriter, r *http.Request, namespace string) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchConfigMaps(w, r, namespace)
-
-			return
-		}
-
-		s.listConfigMaps(w, r, namespace)
-	case http.MethodPost:
-		s.createConfigMap(w, r, namespace)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: configmaps collection: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) watchConfigMaps(w http.ResponseWriter, r *http.Request, namespace string) {
-	serveWatch(s, w, r, s.wConfigMaps, namespace, "v1", "ConfigMap",
-		func() []corev1.ConfigMap { return s.collectConfigMapsLocked(namespace) })
-}
-
-func (s *ClusterState) serveConfigMapItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getConfigMap(w, r, namespace, name)
-	case http.MethodPut:
-		s.updateConfigMap(w, r, namespace, name)
-	case http.MethodPatch:
-		s.patchConfigMap(w, r, namespace, name)
-	case http.MethodDelete:
-		s.deleteConfigMap(w, r, namespace, name)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: configmap item: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) createConfigMap(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) createConfigMap(req *Request, namespace string) (*Result, error) {
 	var in corev1.ConfigMap
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.createConfigMapLocked(w, r, namespace, &in)
+	return s.createConfigMapLocked(req, namespace, &in)
 }
 
 // createConfigMapLocked persists a new ConfigMap. The caller holds s.mu. It is
 // shared by the POST create path and server-side apply-create (an apply to a
 // name that doesn't exist yet), which passes an object already carrying its
 // Apply managedFields entry.
-func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.ConfigMap) {
+func (s *ClusterState) createConfigMapLocked(req *Request, namespace string, in *corev1.ConfigMap) (*Result, error) {
 	if in.Name == "" {
-		k8sstatus.WriteBadRequest(w, "k8s api: configmap: metadata.name is required")
-
-		return
+		return nil, badRequest("k8s api: configmap: metadata.name is required")
 	}
 
 	// A body namespace must match the URL (upstream rest.BeforeCreate).
-	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
-		return
+	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
+		return nil, err
 	}
 
 	in.Namespace = namespace
@@ -130,56 +49,37 @@ func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Requ
 	key := configMapKey(namespace, in.Name)
 
 	if _, ok := s.configMaps[key]; ok {
-		k8sstatus.WriteAlreadyExists(w, "k8s api: configmap already exists: "+key)
-
-		return
+		return nil, alreadyExists("k8s api: configmap already exists: " + key)
 	}
 
-	s.stamp(&in.ObjectMeta, r)
+	s.stamp(&in.ObjectMeta, req)
 	in.TypeMeta = metav1.TypeMeta{Kind: "ConfigMap", APIVersion: "v1"}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusCreated, in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	cm := *in
 	s.configMaps[key] = &cm
 	s.wConfigMaps.publish(EventAdded, namespace, *cm.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusCreated, &cm)
+
+	return &Result{Object: cm.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) listConfigMaps(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) listConfigMaps(req *Request, namespace string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s, s.collectConfigMapsLocked(namespace), w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, s.collectConfigMapsLocked(namespace), req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &corev1.ConfigMapList{
+	return s.typedList(&corev1.ConfigMapList{
 		TypeMeta: metav1.TypeMeta{Kind: "ConfigMapList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
-}
-
-func (s *ClusterState) listConfigMapsAllNamespaces(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	items, cont, ok := listPage(s, s.collectConfigMapsLocked(""), w, r)
-	if !ok {
-		return
-	}
-
-	s.writeList(w, r, &corev1.ConfigMapList{
-		TypeMeta: metav1.TypeMeta{Kind: "ConfigMapList", APIVersion: "v1"},
-		ListMeta: metav1.ListMeta{Continue: cont},
-		Items:    items,
-	})
+	}, req), nil
 }
 
 func (s *ClusterState) collectConfigMapsLocked(namespace string) []corev1.ConfigMap {
@@ -203,30 +103,28 @@ func (s *ClusterState) collectConfigMapsLocked(namespace string) []corev1.Config
 	return items
 }
 
-func (s *ClusterState) getConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) getConfigMap(req *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	cm, ok := s.configMaps[configMapKey(namespace, name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+namespace+"/"+name)
-
-		return
+		return nil, notFound("k8s api: configmap not found: " + namespace + "/" + name)
 	}
 
-	s.writeObject(w, r, cm.DeepCopy())
+	return s.typedObject(cm.DeepCopy(), req), nil
 }
 
-func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) updateConfigMap(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.ConfigMap
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	// The body must carry exactly the URL's name, and a set namespace must
 	// match (upstream checkName).
-	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	key := configMapKey(namespace, name)
@@ -236,26 +134,22 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	cur, ok := s.configMaps[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+key)
-
-		return
+		return nil, notFound("k8s api: configmap not found: " + key)
 	}
 
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = cur.TypeMeta
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
-	if rejectNewFinalizers(w, "", "ConfigMap", cur, &in) {
-		return
+	if err := newFinalizersError("", "ConfigMap", cur, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	cm := in
@@ -267,14 +161,14 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
 	}
 
-	k8sstatus.WriteJSON(w, http.StatusOK, &cm)
+	return &Result{Object: cm.DeepCopy()}, nil
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
 // runtime type-switch and obscure the resource-specific store access.
 //
 //nolint:dupl // see comment above.
-func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) patchConfigMap(req *Request, namespace, name string) (*Result, error) {
 	key := configMapKey(namespace, name)
 
 	s.mu.Lock()
@@ -283,44 +177,39 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	cur, ok := s.configMaps[key]
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
-		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+		if req.PatchType == contentTypeApplyPatch {
+			in, err := applyTypedObject(s, req, apiVersionV1,
 				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
-			if !aok {
-				return
+			if err != nil {
+				return nil, err
 			}
 
 			in.Name = name
-			s.createConfigMapLocked(w, r, namespace, in)
 
-			return
+			return s.createConfigMapLocked(req, namespace, in)
 		}
 
-		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+key)
-
-		return
+		return nil, notFound("k8s api: configmap not found: " + key)
 	}
 
-	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
-	if !ok {
-		return
+	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(patched.Name, patched.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
-	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.ResourceVersion = s.rvForLocked(req)
 
-	if rejectNewFinalizers(w, "", "ConfigMap", cur, patched) {
-		return
+	if err := newFinalizersError("", "ConfigMap", cur, patched); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	// A patch that drops the last finalizer from a Terminating object completes
@@ -328,17 +217,21 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.configMaps, key)
 		s.wConfigMaps.publish(EventDeleted, namespace, *patched.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
-		return
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	s.configMaps[key] = patched
 	s.wConfigMaps.publish(EventModified, namespace, *patched.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, patched)
+
+	return &Result{Object: patched.DeepCopy()}, nil
 }
 
-func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
+// Delete flow is identical across namespaced resources; sharing would force a
+// runtime type-switch and obscure the resource-specific store access.
+//
+//nolint:dupl // see comment above.
+func (s *ClusterState) deleteConfigMap(req *Request, namespace, name string) (*Result, error) {
 	key := configMapKey(namespace, name)
 
 	s.mu.Lock()
@@ -346,36 +239,32 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	cm, ok := s.configMaps[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: configmap not found: "+key)
-
-		return
+		return nil, notFound("k8s api: configmap not found: " + key)
 	}
 
-	if !checkPreconditions(w, r, "ConfigMap", cm) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "ConfigMap", cm); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, cm.DeepCopy())
-
-		return
+	if req.dryRun() {
+		return &Result{Object: cm.DeepCopy()}, nil
 	}
 
 	// Finalizer-gated deletion: a ConfigMap with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
-	s.applyPropagationLocked(r, "", "ConfigMap", cm)
+	s.propagateLocked(&req.Options.Delete, "", "ConfigMap", cm)
 
 	if s.markForDeletion(&cm.ObjectMeta) {
 		cm.ResourceVersion = s.nextClusterRVLocked()
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, cm.DeepCopy())
 
-		return
+		return &Result{Object: cm.DeepCopy()}, nil
 	}
 
 	delete(s.configMaps, key)
 	s.wConfigMaps.publish(EventDeleted, namespace, *cm.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, cm.DeepCopy())
+
+	return &Result{Object: cm.DeepCopy()}, nil
 }
 
 func (s *ClusterState) namespaceExists(name string) bool {
@@ -395,8 +284,8 @@ func configMapKey(namespace, name string) string {
 // UID, creationTimestamp (from the cluster clock), resourceVersion. The
 // resourceVersion is peeked (not consumed) for a server dry-run so the create
 // echo has no side effect on the cluster counter.
-func (s *ClusterState) stamp(om *metav1.ObjectMeta, r *http.Request) {
+func (s *ClusterState) stamp(om *metav1.ObjectMeta, req *Request) {
 	om.UID = types.UID(newUID())
 	om.CreationTimestamp = s.now()
-	om.ResourceVersion = s.rvForRequestLocked(r)
+	om.ResourceVersion = s.rvForLocked(req)
 }

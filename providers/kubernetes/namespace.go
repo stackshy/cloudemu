@@ -1,70 +1,44 @@
 package kubernetes
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// serveNamespaces dispatches /api/v1/namespaces[/name] requests. Namespaces
-// are cluster-scoped, so route.Namespace is always empty here.
-func (s *ClusterState) serveNamespaces(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		k8sstatus.WriteNotFound(w, "k8s api: namespaces are only served at /api/v1")
-
-		return
+// doNamespaces serves /api/v1/namespaces[/name]. Namespaces are
+// cluster-scoped, so the request's namespace is ignored.
+func (s *ClusterState) doNamespaces(req *Request) (*Result, error) {
+	if req.Group != "" || req.Version != apiVersionV1 {
+		return nil, notFound("k8s api: namespaces are only served at /api/v1")
 	}
 
-	if route.Name == "" {
-		s.serveNamespaceCollection(w, r)
-
-		return
-	}
-
-	s.serveNamespaceItem(w, r, route.Name)
-}
-
-func (s *ClusterState) serveNamespaceCollection(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchNamespaces(w, r)
-
-			return
+	if req.Name == "" {
+		switch req.Verb {
+		case VerbGet, VerbList:
+			return s.listNamespaces(req)
+		case VerbCreate:
+			return s.createNamespace(req)
+		default:
+			return nil, methodNotAllowed("k8s api: namespaces collection: method not allowed: " + req.method())
 		}
-
-		s.listNamespaces(w, r)
-	case http.MethodPost:
-		s.createNamespace(w, r)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: namespaces collection: method not allowed: "+r.Method)
 	}
-}
 
-func (s *ClusterState) serveNamespaceItem(w http.ResponseWriter, r *http.Request, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getNamespace(w, r, name)
-	case http.MethodPut:
-		s.updateNamespace(w, r, name)
-	case http.MethodPatch:
-		s.patchNamespace(w, r, name)
-	case http.MethodDelete:
-		s.deleteNamespace(w, r, name)
+	switch req.Verb {
+	case VerbGet, VerbList:
+		return s.getNamespace(req, req.Name)
+	case VerbUpdate:
+		return s.updateNamespace(req, req.Name)
+	case VerbPatch:
+		return s.patchNamespace(req, req.Name)
+	case VerbDelete:
+		return s.deleteNamespace(req, req.Name)
 	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: namespace item: method not allowed: "+r.Method)
+		return nil, methodNotAllowed("k8s api: namespace item: method not allowed: " + req.method())
 	}
-}
-
-func (s *ClusterState) watchNamespaces(w http.ResponseWriter, r *http.Request) {
-	serveWatch(s, w, r, s.wNamespaces, "", "v1", "Namespace",
-		s.collectNamespacesLocked)
 }
 
 // collectNamespacesLocked snapshots all namespaces. Callers hold s.mu.
@@ -77,35 +51,29 @@ func (s *ClusterState) collectNamespacesLocked() []corev1.Namespace {
 	return items
 }
 
-func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
+func (s *ClusterState) createNamespace(req *Request) (*Result, error) {
 	var in corev1.Namespace
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	if in.Name == "" {
-		k8sstatus.WriteBadRequest(w, "k8s api: namespace: metadata.name is required")
-
-		return
+		return nil, badRequest("k8s api: namespace: metadata.name is required")
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, ok := s.namespaces[in.Name]; ok {
-		k8sstatus.WriteAlreadyExists(w, "k8s api: namespace already exists: "+in.Name)
-
-		return
+		return nil, alreadyExists("k8s api: namespace already exists: " + in.Name)
 	}
 
 	ns := s.newNamespaceObject(in.Name)
 	ns.Labels = in.Labels
 	ns.Annotations = in.Annotations
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusCreated, ns)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: ns.DeepCopy(), Created: true}, nil
 	}
 
 	s.namespaces[in.Name] = ns
@@ -119,10 +87,10 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 	s.wServiceAccounts.publish(EventAdded, in.Name, *sa.DeepCopy())
 	s.syncProjectLocked(in.Name)
 
-	k8sstatus.WriteJSON(w, http.StatusCreated, ns)
+	return &Result{Object: ns.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) listNamespaces(w http.ResponseWriter, r *http.Request) {
+func (s *ClusterState) listNamespaces(req *Request) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -140,41 +108,39 @@ func (s *ClusterState) listNamespaces(w http.ResponseWriter, r *http.Request) {
 		items = append(items, *s.namespaces[n].DeepCopy())
 	}
 
-	items, cont, ok := listPage(s, items, w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, items, req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &corev1.NamespaceList{
+	return s.typedList(&corev1.NamespaceList{
 		TypeMeta: metav1.TypeMeta{Kind: "NamespaceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
+	}, req), nil
 }
 
-func (s *ClusterState) getNamespace(w http.ResponseWriter, r *http.Request, name string) {
+func (s *ClusterState) getNamespace(req *Request, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	ns, ok := s.namespaces[name]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
-
-		return
+		return nil, notFound("k8s api: namespace not found: " + name)
 	}
 
-	s.writeObject(w, r, ns.DeepCopy())
+	return s.typedObject(ns.DeepCopy(), req), nil
 }
 
-func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, name string) {
+func (s *ClusterState) updateNamespace(req *Request, name string) (*Result, error) {
 	var in corev1.Namespace
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	// The body must carry exactly the URL's name (upstream checkName).
-	if rejectUpdateMismatch(w, in.Name, "", name, "") {
-		return
+	if err := updateMismatch(in.Name, "", name, ""); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
@@ -182,14 +148,12 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 
 	cur, ok := s.namespaces[name]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
-
-		return
+		return nil, notFound("k8s api: namespace not found: " + name)
 	}
 
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = cur.TypeMeta
 	// deletionTimestamp is server-owned: carry it forward so a finalizer-removing
 	// PUT can't resurrect a Terminating namespace.
@@ -199,51 +163,47 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 		in.Status.Phase = corev1.NamespaceActive
 	}
 
-	if rejectNewFinalizers(w, "", "Namespace", cur, &in) {
-		return
+	if err := newFinalizersError("", "Namespace", cur, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	// Last finalizer removed on a Terminating namespace → complete the delete.
 	if finalizersDrained(&in.ObjectMeta) {
 		s.deleteNamespaceLocked(&in)
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
-		return
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	s.namespaces[name] = &in
 	s.wNamespaces.publish(EventModified, "", *in.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, &in)
+
+	return &Result{Object: in.DeepCopy()}, nil
 }
 
-func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, name string) {
+func (s *ClusterState) patchNamespace(req *Request, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	cur, ok := s.namespaces[name]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
-
-		return
+		return nil, notFound("k8s api: namespace not found: " + name)
 	}
 
-	patched, ok := applyJSONPatch(w, r, cur)
-	if !ok {
-		return
+	patched, err := patchTyped(req, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.Name, "", name, "") {
-		return
+	if err := updateMismatch(patched.Name, "", name, ""); err != nil {
+		return nil, err
 	}
 
-	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.ResourceVersion = s.rvForLocked(req)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating namespace, so carry it (and uid/creation)
 	// forward, mirroring updateNamespace.
@@ -251,49 +211,43 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 	patched.UID = cur.UID
 	patched.CreationTimestamp = cur.CreationTimestamp
 
-	if rejectNewFinalizers(w, "", "Namespace", cur, patched) {
-		return
+	if err := newFinalizersError("", "Namespace", cur, patched); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	// A patch removing the last finalizer from a Terminating namespace completes
 	// the delete (patch inherits cur's deletionTimestamp).
 	if finalizersDrained(&patched.ObjectMeta) {
 		s.deleteNamespaceLocked(patched)
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
-		return
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	s.namespaces[name] = patched
 	s.wNamespaces.publish(EventModified, "", *patched.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, patched)
+
+	return &Result{Object: patched.DeepCopy()}, nil
 }
 
-func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, name string) {
+func (s *ClusterState) deleteNamespace(req *Request, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	ns, ok := s.namespaces[name]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+name)
-
-		return
+		return nil, notFound("k8s api: namespace not found: " + name)
 	}
 
-	if !checkPreconditions(w, r, kindNamespace, ns) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, kindNamespace, ns); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, ns.DeepCopy())
-
-		return
+	if req.dryRun() {
+		return &Result{Object: ns.DeepCopy()}, nil
 	}
 
 	// Finalizer-gated deletion: a namespace with finalizers goes Terminating and
@@ -301,13 +255,13 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 	if s.markForDeletion(&ns.ObjectMeta) {
 		ns.ResourceVersion = s.nextClusterRVLocked()
 		s.wNamespaces.publish(EventModified, "", *ns.DeepCopy())
-		k8sstatus.WriteJSON(w, http.StatusOK, ns.DeepCopy())
 
-		return
+		return &Result{Object: ns.DeepCopy()}, nil
 	}
 
 	s.deleteNamespaceLocked(ns)
-	k8sstatus.WriteJSON(w, http.StatusOK, ns.DeepCopy())
+
+	return &Result{Object: ns.DeepCopy()}, nil
 }
 
 // deleteNamespaceLocked removes a namespace and cascades to every namespaced

@@ -1,8 +1,6 @@
 package kubernetes
 
 import (
-	"context"
-	"net/http"
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,15 +37,8 @@ func propagationFor(opts *metav1.DeleteOptions, group, kind string, finalizers [
 	}
 }
 
-// applyPropagationLocked prepares obj for deletion under the request's policy.
-// It runs before the finalizer check, which then keeps a Foreground owner.
-// Callers hold s.mu.
-func (s *ClusterState) applyPropagationLocked(r *http.Request, group, kind string, obj metav1.Object) {
-	opts := deleteOptionsFrom(r)
-	s.propagateLocked(&opts, group, kind, obj)
-}
-
-// propagateLocked is applyPropagationLocked for the engine's DeleteOptions.
+// propagateLocked prepares obj for deletion under the request's policy. It
+// runs before the finalizer check, which then keeps a Foreground owner.
 // Callers hold s.mu.
 func (s *ClusterState) propagateLocked(opts *metav1.DeleteOptions, group, kind string, obj metav1.Object) {
 	policy := propagationFor(opts, group, kind, obj.GetFinalizers())
@@ -304,24 +295,13 @@ func (s *ClusterState) finishForeground() bool {
 // name in the meantime is left alone.
 func (s *ClusterState) deleteReleasedOwner(owner *releasedOwner) {
 	background := metav1.DeletePropagationBackground
-	opts := metav1.DeleteOptions{PropagationPolicy: &background, Preconditions: &metav1.Preconditions{UID: &owner.uid}}
+	route := &owner.route
 
-	if st := s.reg.lookup(&owner.route); st != nil && s.typedHandler(owner.route.Resource) == nil {
-		route := &owner.route
-		_, _ = s.doRegistry(st, &Request{
-			Verb: VerbDelete, Group: route.APIGroup, Version: route.APIVersion, Resource: route.Resource,
-			Namespace: route.Namespace, Name: route.Name, Options: Options{Delete: opts},
-		})
-
-		return
-	}
-
-	ctx := WithDeleteOptions(context.Background(), &opts, nil)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "/", http.NoBody)
-	if err != nil {
-		return
-	}
-
-	s.dispatchInternal(req, &owner.route)
+	_, _ = s.doResource(&Request{
+		Verb: VerbDelete, Group: route.APIGroup, Version: route.APIVersion, Resource: route.Resource,
+		Namespace: route.Namespace, Name: route.Name,
+		Options: Options{Delete: metav1.DeleteOptions{
+			PropagationPolicy: &background, Preconditions: &metav1.Preconditions{UID: &owner.uid},
+		}},
+	})
 }

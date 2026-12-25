@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 	"time"
 
@@ -10,17 +9,14 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/duration"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// This file is the writeList/writeObject seam (#871 server-side Table printing +
-// #872 list-level resourceVersion). Every list handler funnels its response
-// through writeList and every single-object GET through writeObject, so both the
-// list resourceVersion stamp and Accept-driven Table conversion live in one
-// place. k8sstatus.WriteJSON stays the raw encoder for structurally-different payloads
-// (scale/status subresources, SubjectAccessReview, discovery, metrics) that must
-// NOT be table-projected.
+// This file is the Table seam (#871 server-side Table printing + #872
+// list-level resourceVersion). Every list answer goes through listAsTable and
+// every single-object GET through objectAsTable, so Accept-driven Table
+// conversion lives in one place. Structurally different payloads
+// (scale/status subresources, SubjectAccessReview, discovery, metrics) are
+// never table-projected.
 
 // tableProjector renders one kind into `kubectl get` columns. Registry-backed
 // kinds hang one off resourceDef.tableColumns (declared next to the kind); the
@@ -40,8 +36,8 @@ type tableProjector struct {
 }
 
 // resourceVersionSetter is satisfied by every typed *…List (via the embedded
-// metav1.ListMeta) and by *unstructured.UnstructuredList, so writeList can stamp
-// the list-level resourceVersion uniformly.
+// metav1.ListMeta) and by *unstructured.UnstructuredList, so typedList can
+// stamp the list-level resourceVersion uniformly.
 type resourceVersionSetter interface {
 	SetResourceVersion(string)
 }
@@ -54,13 +50,9 @@ const (
 	includeObjectNone     = "None"
 )
 
-// wantsTable reports whether the request's Accept header asks for a
-// meta.k8s.io Table (`Accept: application/json;as=Table;v=v1;g=meta.k8s.io`),
-// which kubectl sends for `kubectl get`.
-func wantsTable(r *http.Request) bool {
-	return wantsTableMedia(r.Header.Get("Accept"))
-}
-
+// wantsTableMedia reports whether an Accept header asks for a meta.k8s.io
+// Table (`Accept: application/json;as=Table;v=v1;g=meta.k8s.io`), which
+// kubectl sends for `kubectl get`.
 func wantsTableMedia(accept string) bool {
 	for _, media := range strings.Split(accept, ",") {
 		if !strings.Contains(media, "as=Table") {
@@ -75,13 +67,9 @@ func wantsTableMedia(accept string) bool {
 	return false
 }
 
-// includeObjectMode is the TableOptions.IncludeObject the client asked for. It
-// may ride the Accept header params or the query string; default is Object (the
-// full object embedded in each row), matching apiserver defaulting.
-func includeObjectMode(r *http.Request) string {
-	return includeObjectModeOf(r.URL.Query().Get("includeObject"), r.Header.Get("Accept"))
-}
-
+// includeObjectModeOf is the TableOptions.IncludeObject the client asked for.
+// It may ride the Accept header params or the query string; default is Object
+// (the full object embedded in each row), matching apiserver defaulting.
 func includeObjectModeOf(query, accept string) string {
 	if query != "" {
 		return query
@@ -107,30 +95,6 @@ func acceptParam(media, key string) string {
 	}
 
 	return ""
-}
-
-// writeList stamps the list-level resourceVersion and renders the list, as a
-// Table when the client's Accept asks for one, else as the plain typed/unstructured
-// list. Callers hold s.mu (read lock), so clusterRVLocked reads a consistent RV.
-func (s *ClusterState) writeList(w http.ResponseWriter, r *http.Request, list any) {
-	s.writeListWithColumns(w, r, list, nil)
-}
-
-// writeListWithColumns is writeList with an explicit Table projector, supplied by
-// registry-backed kinds (resourceDef.tableColumns). A nil override falls back to
-// the typed-kind switch, then to the NAME/AGE generic table.
-func (s *ClusterState) writeListWithColumns(w http.ResponseWriter, r *http.Request, list any, override *tableProjector) {
-	if rv, ok := list.(resourceVersionSetter); ok {
-		rv.SetResourceVersion(s.clusterRVLocked())
-	}
-
-	if !wantsTable(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, list)
-
-		return
-	}
-
-	k8sstatus.WriteJSON(w, http.StatusOK, s.listTable(list, override, includeObjectMode(r)))
 }
 
 // listAsTable is the list, or its Table when the options ask for one.
@@ -170,22 +134,6 @@ func (s *ClusterState) listTable(list any, override *tableProjector, mode string
 	}
 
 	return table
-}
-
-// writeObject renders a single object, as a one-row Table when the client asks
-// for one, else as the plain object. Used by the GET-item handlers.
-func (s *ClusterState) writeObject(w http.ResponseWriter, r *http.Request, obj any) {
-	s.writeObjectWithColumns(w, r, obj, nil)
-}
-
-func (s *ClusterState) writeObjectWithColumns(w http.ResponseWriter, r *http.Request, obj any, override *tableProjector) {
-	if !wantsTable(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, obj)
-
-		return
-	}
-
-	k8sstatus.WriteJSON(w, http.StatusOK, s.objectTable(obj, override, includeObjectMode(r)))
 }
 
 // objectAsTable is the object, or its one-row Table when the options ask

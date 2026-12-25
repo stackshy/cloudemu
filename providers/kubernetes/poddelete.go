@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"net/http"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -18,13 +17,13 @@ import (
 
 // deletePodRequestLocked applies an API delete or eviction of pod with the
 // request's DeleteOptions. Callers hold s.mu.
-func (s *ClusterState) deletePodRequestLocked(r *http.Request, pod *corev1.Pod) {
-	s.applyPropagationLocked(r, "", kindPod, pod)
+func (s *ClusterState) deletePodRequestLocked(opts *metav1.DeleteOptions, pod *corev1.Pod) {
+	s.propagateLocked(opts, "", kindPod, pod)
 
 	// The controller replaces a Pod as soon as it is gone or terminating.
 	defer s.syncPodOwnerLocked(pod)
 
-	requested := deleteOptionsFrom(r).GracePeriodSeconds
+	requested := opts.GracePeriodSeconds
 	if requested == nil {
 		if !pendingDeletion(pod) {
 			s.deletePodLocked(pod)

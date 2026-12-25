@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"io"
 	"net/http"
 	"strings"
 
@@ -11,18 +12,16 @@ import (
 // subresourceEviction is the Pod subresource whose body carries DeleteOptions.
 const subresourceEviction = "eviction"
 
-// serveCluster answers a request on one cluster. The generic verbs on
-// registry-backed kinds go to the engine through APIServer.Do; the paths that
-// have not moved yet go through the cluster's own HTTP front.
+// serveCluster answers a request on one cluster. Resource requests go to the
+// engine through APIServer.Do; discovery, watches, the exec and attach
+// streams and OpenShift's RPC endpoints go through the cluster's own HTTP
+// front.
 func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, uid string, state *k8s.ClusterState) {
 	route, resource := k8s.ParseRoute(r.URL.Path)
 
 	del := &deleteOptions{}
 	if resource && (r.Method == http.MethodDelete || route.Subresource == subresourceEviction) {
-		// The cluster answers a parse error where the apiserver checks its
-		// options, so it travels with the request.
 		del.opts, del.err = readDeleteOptions(r, &route)
-		r = r.WithContext(k8s.WithDeleteOptions(r.Context(), &del.opts, del.err))
 		r.Body = http.NoBody
 	}
 
@@ -40,6 +39,22 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, uid strin
 	res, err := h.api.Do(r.Context(), uid, req)
 	if err != nil {
 		k8sstatus.WriteError(w, err)
+
+		return
+	}
+
+	writeResult(w, res)
+}
+
+// writeResult writes an engine answer: JSON, or plain text for a pod log.
+func writeResult(w http.ResponseWriter, res *k8s.Result) {
+	if text, ok := res.Object.(string); ok {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		// The answer is text/plain (not HTML), so echoing path-derived names in
+		// it carries no XSS risk.
+		//nolint:gosec // G705: text/plain log echo, not an HTML sink.
+		_, _ = io.WriteString(w, text)
 
 		return
 	}
@@ -65,7 +80,9 @@ func newRequest(r *http.Request, route *k8s.Route, del *deleteOptions) (k8s.Requ
 		Options:     queryOptions(r),
 	}
 
-	req.Options.Delete = del.opts
+	// The engine answers a parse error of the options where the apiserver
+	// checks them, so it travels with the request.
+	req.Options.Delete, req.Options.DeleteInvalid = del.opts, del.err
 
 	if err := readBody(r, &req); err != nil {
 		return k8s.Request{}, err

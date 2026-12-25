@@ -1,10 +1,7 @@
 package kubernetes
 
 import (
-	"bytes"
-	"encoding/json"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -345,18 +342,6 @@ func (s *ClusterState) peekClusterRVLocked() string {
 	return strconv.FormatUint(s.rv+1, 10)
 }
 
-// rvForRequestLocked returns the resourceVersion a typed create/update/patch
-// should stamp on its object. A real write advances the cluster counter; a
-// server dry-run must be side-effect-free, so it peeks the would-be value
-// without consuming it. Callers hold s.mu.
-func (s *ClusterState) rvForRequestLocked(r *http.Request) string {
-	if isDryRun(r) {
-		return s.peekClusterRVLocked()
-	}
-
-	return s.nextClusterRVLocked()
-}
-
 // clusterRVLocked returns the current cluster resourceVersion (the highest one
 // handed out so far), stamped as the list-level resourceVersion of every list
 // response. It is >= every item's resourceVersion. Callers hold s.mu.
@@ -373,11 +358,11 @@ func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 }
 
 // Serve answers a Kubernetes REST request on the paths that have not moved
-// to the engine. It returns false, having written nothing, when r is a
-// generic verb on a registry-backed kind, which the caller sends to
-// APIServer.Do. The request's URL has already been stripped of the
-// /k8s/<uid> prefix by server/kubernetes, so r.URL.Path here starts with
-// /api/v1/... or /apis/<group>/<version>/...
+// to the engine: OpenShift's RPC endpoints, discovery, watches and the exec
+// and attach streams. It returns false, having written nothing, for the rest,
+// which the caller sends to APIServer.Do. The request's URL has already been
+// stripped of the /k8s/<uid> prefix by server/kubernetes, so r.URL.Path here
+// starts with /api/v1/... or /apis/<group>/<version>/...
 func (s *ClusterState) Serve(w http.ResponseWriter, r *http.Request) bool {
 	// A scheduled version switch that has come due applies before the request
 	// reads, so the seeded nodes report the new version too.
@@ -406,128 +391,30 @@ func (s *ClusterState) Serve(w http.ResponseWriter, r *http.Request) bool {
 		defer s.settle()
 	}
 
-	if s.serveNonResource(w, r) {
-		return true
-	}
-
-	route := parseRoute(r.URL.Path)
-	if route == nil {
-		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
-
-		return true
-	}
-
-	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
-		var ok bool
-		if r, ok = withDeleteOptions(w, r); !ok {
-			return true
-		}
-	}
-
-	return s.serveRoute(w, r, route)
-}
-
-// serveNonResource answers the paths that are no resource: discovery,
-// metrics and SubjectAccessReview.
-func (s *ClusterState) serveNonResource(w http.ResponseWriter, r *http.Request) bool {
 	// Discovery first: /api, /apis and the group-version lists are not
 	// resource paths and parseRoute cannot represent them.
 	if s.serveDiscovery(w, r) {
 		return true
 	}
 
-	// metrics.k8s.io is an aggregated API, not a registry-backed kind: it has
-	// no persisted objects, so it can't go through parseRoute and the registry.
-	if strings.HasPrefix(r.URL.Path, metricsAPIPrefix) {
-		s.serveMetrics(w, r)
+	route := parseRoute(r.URL.Path)
+	if route == nil {
+		if strings.HasPrefix(r.URL.Path, metricsAPIPrefix) {
+			s.serveMetricsPath(w, r)
+
+			return true
+		}
+
+		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
 
 		return true
 	}
 
-	// SubjectAccessReview is a POST-only, non-persisted "review" API: it has
-	// no registry store and no Route shape (parseRoute assumes a resource
-	// collection/item), so it's dispatched here before route parsing.
-	if r.Method == http.MethodPost && r.URL.Path == pathSubjectAccessReviews {
-		s.serveSubjectAccessReview(w, r)
-
-		return true
-	}
-
-	return false
-}
-
-// serveRoute serves a resource path. Subresources (/status, /scale, …) are
-// handled separately so the object handlers never mis-parse them as a write
-// against the parent. Registry-backed kinds go to the engine, except a watch.
-func (s *ClusterState) serveRoute(w http.ResponseWriter, r *http.Request, route *Route) bool {
 	if route.Subresource != "" {
-		if s.reg.lookup(route) != nil {
-			return false
-		}
-
-		s.serveSubresource(w, r, route)
-
-		return true
+		return s.serveExecRoute(w, r, route)
 	}
 
-	st := s.reg.lookup(route)
-	if s.typedHandler(route.Resource) != nil {
-		st = nil
-	}
-
-	if s.isDeleteCollection(r, route) {
-		if st != nil {
-			return false
-		}
-
-		s.deleteCollection(w, r, route)
-
-		return true
-	}
-
-	if st == nil {
-		s.dispatchResource(w, r, route)
-
-		return true
-	}
-
-	if r.Method == http.MethodGet && route.Name == "" && r.URL.Query().Get(queryWatch) == watchQueryValue {
-		s.serveRegistryWatch(w, r, st, route.Namespace)
-
-		return true
-	}
-
-	return false
-}
-
-// withDeleteOptions answers the error the server's parse of the request's
-// DeleteOptions gave, or 422 for invalid ones. A dryRun stated in the body is
-// copied to the query, where isDryRun reads it.
-func withDeleteOptions(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	opts, err := deleteOptionsOf(r.Context())
-	if err == nil {
-		err = validateDeleteOptions(&opts)
-	}
-
-	if err != nil {
-		k8sstatus.WriteError(w, err)
-
-		return nil, false
-	}
-
-	if slices.Contains(opts.DryRun, metav1.DryRunAll) {
-		u := *r.URL
-		q := u.Query()
-		q.Set(queryDryRun, dryRunQueryValue)
-		u.RawQuery = q.Encode()
-
-		out := r.WithContext(r.Context())
-		out.URL = &u
-
-		return out, true
-	}
-
-	return r, true
+	return s.serveWatchRoute(w, r, route)
 }
 
 // validWriteDryRun answers 422 to a write whose dryRun is not "All".
@@ -540,150 +427,4 @@ func validWriteDryRun(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	return true
-}
-
-// dispatchResource routes an object (non-subresource) request to the typed
-// handler for its resource.
-func (s *ClusterState) dispatchResource(w http.ResponseWriter, r *http.Request, route *Route) {
-	if serve := s.typedHandler(route.Resource); serve != nil {
-		serve(w, r, route)
-
-		return
-	}
-
-	k8sstatus.WriteNotFound(w, "k8s api: resource not implemented: "+route.Resource)
-}
-
-// typedHandler is the hand-written handler of a typed resource, whatever its
-// group, or nil for the rest.
-func (s *ClusterState) typedHandler(resource string) func(http.ResponseWriter, *http.Request, *Route) {
-	switch resource {
-	case namespacesSegment:
-		return s.serveNamespaces
-	case "configmaps":
-		return s.serveConfigMaps
-	case resourcePods:
-		return s.servePods
-	case "secrets":
-		return s.serveSecrets
-	case "serviceaccounts":
-		return s.serveServiceAccounts
-	case "services":
-		return s.serveServices
-	case resourceDeployments:
-		return s.serveDeployments
-	case "poddisruptionbudgets":
-		return s.servePDBs
-	case resourceEndpoints:
-		return s.serveEndpoints
-	default:
-		return nil
-	}
-}
-
-// bufferedResponse captures the response of an internally dispatched request.
-type bufferedResponse struct {
-	header http.Header
-	status int
-	body   bytes.Buffer
-}
-
-func newBufferedResponse() *bufferedResponse {
-	return &bufferedResponse{header: http.Header{}, status: http.StatusOK}
-}
-
-func (b *bufferedResponse) Header() http.Header         { return b.header }
-func (b *bufferedResponse) WriteHeader(status int)      { b.status = status }
-func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
-
-func (b *bufferedResponse) replay(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(b.status)
-	_, _ = w.Write(b.body.Bytes())
-}
-
-// isDeleteCollection reports whether r is a deletecollection served here: only
-// within one namespace for a namespaced kind, never for namespaces (the
-// apiserver has none), and not for Endpoints, which this emulator keeps
-// read-only because its controller owns them.
-func (s *ClusterState) isDeleteCollection(r *http.Request, route *Route) bool {
-	if r.Method != http.MethodDelete || route.Name != "" || route.Resource == namespacesSegment || route.Resource == resourceEndpoints {
-		return false
-	}
-
-	if route.Namespace != "" {
-		return true
-	}
-
-	st := s.reg.lookup(route)
-
-	return st != nil && !st.def.namespaced
-}
-
-// deleteCollection lists the objects of a typed kind the selectors match and
-// deletes each one through the kind's own delete handler, so finalizers,
-// cascades and watch events behave as they do for a single delete. Each
-// delete receives the request's DeleteOptions. It answers with the list.
-func (s *ClusterState) deleteCollection(w http.ResponseWriter, r *http.Request, route *Route) {
-	list := s.dispatchInternal(internalRequest(r, http.MethodGet), route)
-	if list.status != http.StatusOK {
-		list.replay(w)
-
-		return
-	}
-
-	var items struct {
-		Items []struct {
-			Metadata metav1.ObjectMeta `json:"metadata"`
-		} `json:"items"`
-	}
-
-	if err := json.Unmarshal(list.body.Bytes(), &items); err != nil {
-		k8sstatus.WriteStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
-			"k8s api: decode collection: "+err.Error())
-
-		return
-	}
-
-	for i := range items.Items {
-		target := *route
-		target.Name = items.Items[i].Metadata.Name
-
-		// NotFound means an earlier delete in this loop already cascaded to it.
-		res := s.dispatchInternal(internalRequest(r, http.MethodDelete), &target)
-		if res.status >= http.StatusBadRequest && res.status != http.StatusNotFound {
-			res.replay(w)
-
-			return
-		}
-	}
-
-	list.replay(w)
-}
-
-func (s *ClusterState) dispatchInternal(req *http.Request, route *Route) *bufferedResponse {
-	res := newBufferedResponse()
-	s.dispatchResource(res, req, route)
-
-	return res
-}
-
-// internalRequest derives one JSON list or delete from a deletecollection
-// request. It keeps r's selectors and delete options (query and context) but
-// not its paging, so the whole collection is deleted.
-func internalRequest(r *http.Request, method string) *http.Request {
-	req := r.Clone(r.Context())
-	req.Method = method
-	req.Body = http.NoBody
-	req.ContentLength = 0
-	req.Header.Set("Accept", contentTypeJSON)
-
-	q := req.URL.Query()
-	for _, param := range []string{queryWatch, queryLimit, queryContinue} {
-		q.Del(param)
-	}
-
-	req.URL.RawQuery = q.Encode()
-
-	return req
 }

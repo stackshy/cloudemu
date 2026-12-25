@@ -2,8 +2,11 @@ package kubernetes
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	authorizationv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -114,5 +117,71 @@ func TestDoDryRunCreatePersistsNothing(t *testing.T) {
 
 	if _, err := api.Do(ctx, uid, roleRequest(VerbGet, "ghost", "")); !cerrors.IsNotFound(err) {
 		t.Fatalf("dry-run create stored the object: %v", err)
+	}
+}
+
+// The typed kinds answer through Do: objects, lists, subresources, metrics
+// and SubjectAccessReview, with no HTTP request.
+func TestDoTypedKinds(t *testing.T) {
+	api := NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	ctx := context.Background()
+
+	pod := Request{
+		Verb: VerbCreate, Version: apiVersionV1, Resource: resourcePods, Namespace: "default",
+		Body: []byte(`{"metadata":{"name":"web"},"spec":{"containers":[{"name":"app","image":"nginx"}]}}`),
+	}
+
+	res, err := api.Do(ctx, uid, pod)
+	if err != nil || !res.Created {
+		t.Fatalf("create pod: %v", err)
+	}
+
+	if created, _ := res.Object.(*corev1.Pod); created == nil || created.UID == "" {
+		t.Fatalf("created pod: %+v", res.Object)
+	}
+
+	pod.Verb, pod.Body = VerbList, nil
+
+	res, err = api.Do(ctx, uid, pod)
+	if list, _ := res.Object.(*corev1.PodList); err != nil || list == nil || len(list.Items) != 1 || list.ResourceVersion == "" {
+		t.Fatalf("list pods: %v, %+v", err, res)
+	}
+
+	pod.Verb, pod.Name, pod.Subresource = VerbGet, "web", subresourcePodLog
+
+	res, err = api.Do(ctx, uid, pod)
+	if text, _ := res.Object.(string); err != nil || !strings.Contains(text, `container "app"`) {
+		t.Fatalf("pod log: %v, %+v", err, res)
+	}
+
+	pod.Subresource = subresourcePodPortForward
+	if _, err = api.Do(ctx, uid, pod); cerrors.GetCode(err) != cerrors.Unimplemented {
+		t.Fatalf("portforward: %v", err)
+	}
+
+	pod.Verb, pod.Subresource = VerbCreate, subresourceEviction
+
+	res, err = api.Do(ctx, uid, pod)
+	if err != nil || !res.Created {
+		t.Fatalf("evict: %v", err)
+	}
+
+	pod.Verb, pod.Subresource = VerbGet, ""
+	if _, err = api.Do(ctx, uid, pod); !cerrors.IsNotFound(err) {
+		t.Fatalf("get evicted pod: %v", err)
+	}
+
+	res, err = api.Do(ctx, uid, Request{Verb: VerbList, Group: apiGroupMetrics, Version: apiVersionMetrics, Resource: "nodes"})
+	if m, _ := res.Object.(map[string]any); err != nil || m["kind"] != "NodeMetricsList" {
+		t.Fatalf("node metrics: %v, %+v", err, res)
+	}
+
+	res, err = api.Do(ctx, uid, Request{
+		Verb: VerbCreate, Group: apiGroupAuthorization, Version: apiVersionV1, Resource: resourceSubjectAccessReviews,
+		Body: []byte(`{"spec":{"user":"nobody","resourceAttributes":{"verb":"get","resource":"pods"}}}`),
+	})
+	if sar, _ := res.Object.(*authorizationv1.SubjectAccessReview); err != nil || !res.Created || sar == nil || sar.Status.Allowed {
+		t.Fatalf("subjectaccessreview: %v, %+v", err, res)
 	}
 }

@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"context"
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -13,34 +12,10 @@ import (
 // kindStatus is the kind of an error response body.
 const kindStatus = "Status"
 
-type deleteOptionsKey struct{}
-
-// deleteOptionsValue is what WithDeleteOptions stores: the options, or the
-// error parsing them gave.
-type deleteOptionsValue struct {
-	opts metav1.DeleteOptions
-	err  error
-}
-
 // preconditionError is the cause the apiserver puts in a precondition conflict.
 type preconditionError string
 
 func (e preconditionError) Error() string { return string(e) }
-
-// WithDeleteOptions returns ctx carrying the DeleteOptions of a delete,
-// deletecollection or eviction, or the error parsing them gave. The cluster's
-// HTTP paths read them from the request context and answer the error where
-// the apiserver checks its options.
-func WithDeleteOptions(ctx context.Context, opts *metav1.DeleteOptions, err error) context.Context {
-	return context.WithValue(ctx, deleteOptionsKey{}, deleteOptionsValue{opts: *opts, err: err})
-}
-
-// deleteOptionsOf returns what WithDeleteOptions stored on ctx.
-func deleteOptionsOf(ctx context.Context) (metav1.DeleteOptions, error) {
-	v, _ := ctx.Value(deleteOptionsKey{}).(deleteOptionsValue)
-
-	return v.opts, v.err
-}
 
 // validateDeleteOptions answers 422, as the apiserver does, to invalid
 // DeleteOptions.

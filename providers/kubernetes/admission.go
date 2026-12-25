@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // Operation values sent on the AdmissionRequest: the two this server ever
@@ -388,24 +387,13 @@ func buildAdmissionReview(op string, gvr metav1.GroupVersionResource, obj *unstr
 	}
 }
 
-// admit is the call-site entry point: it runs the admission chain (a no-op
-// when admission is disabled, the default) and, on a denial, writes the
-// Status response itself and reports handled=true so the caller aborts the
-// write without persisting anything. obj is any pointer accepted by
-// runtime.DefaultUnstructuredConverter (a typed *corev1.Pod/*appsv1.Deployment,
-// or a *unstructured.Unstructured for the registry path) and is mutated in
-// place when a mutating webhook returned a patch. Callers hold s.mu.
-func (s *ClusterState) admit(w http.ResponseWriter, op string, gvr metav1.GroupVersionResource, obj any) bool {
-	err := s.admission(op, gvr, obj)
-	if err != nil {
-		k8sstatus.WriteError(w, err)
-	}
-
-	return err != nil
-}
-
-// admission is admit for the engine: it answers the webhook's denial as an
-// error that carries the Status, so it is written with the webhook's own code.
+// admission runs the admission chain (a no-op when admission is disabled, the
+// default). It answers a webhook's denial as an error that carries the
+// Status, so it is written with the webhook's own code. obj is any pointer
+// accepted by runtime.DefaultUnstructuredConverter (a typed *corev1.Pod or
+// *appsv1.Deployment, or a *unstructured.Unstructured for the registry path)
+// and is mutated in place when a mutating webhook returned a patch. Callers
+// hold s.mu.
 func (s *ClusterState) admission(op string, gvr metav1.GroupVersionResource, obj any) error {
 	if !s.admissionEnabled {
 		return nil

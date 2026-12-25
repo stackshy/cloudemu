@@ -1,116 +1,66 @@
 package kubernetes
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// serveEndpoints dispatches /api/v1/{namespaces/{ns}/endpoints|endpoints}
-// requests.
+// doEndpoints serves /api/v1/{namespaces/{ns}/endpoints|endpoints}.
 //
 // Endpoints are read-only from the SDK consumer's perspective in Wave 2:
 // real apiserver lets you Create/Update them too, but the in-memory store
 // auto-creates one per Service and tears it down on Service delete. We
 // expose only Get / List / Watch so client-go Reflectors work.
-func (s *ClusterState) serveEndpoints(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		k8sstatus.WriteNotFound(w, "k8s api: endpoints are only served at /api/v1")
-
-		return
+func (s *ClusterState) doEndpoints(req *Request) (*Result, error) {
+	if req.Group != "" || req.Version != apiVersionV1 {
+		return nil, notFound("k8s api: endpoints are only served at /api/v1")
 	}
 
-	if route.Namespace == "" {
-		if r.Method != http.MethodGet {
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: endpoints cluster-wide: method not allowed: "+r.Method)
-
-			return
+	if req.Namespace == "" {
+		if !req.reads() {
+			return nil, methodNotAllowed("k8s api: endpoints cluster-wide: method not allowed: " + req.method())
 		}
 
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchEndpoints(w, r, "")
+		return s.listEndpoints(req, "")
+	}
 
-			return
+	if !s.namespaceExists(req.Namespace) {
+		return nil, notFound("k8s api: namespace not found: " + req.Namespace)
+	}
+
+	if req.Name == "" {
+		if !req.reads() {
+			return nil, methodNotAllowed("k8s api: endpoints collection is read-only in Wave 2: " + req.method())
 		}
 
-		s.listEndpointsAllNamespaces(w, r)
-
-		return
+		return s.listEndpoints(req, req.Namespace)
 	}
 
-	if !s.namespaceExists(route.Namespace) {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
+	if !req.reads() {
+		return nil, methodNotAllowed("k8s api: endpoints are read-only in Wave 2: " + req.method())
 	}
 
-	if route.Name == "" {
-		s.serveEndpointsCollection(w, r, route.Namespace)
-
-		return
-	}
-
-	if r.Method != http.MethodGet {
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: endpoints are read-only in Wave 2: "+r.Method)
-
-		return
-	}
-
-	s.getEndpoints(w, r, route.Namespace, route.Name)
+	return s.getEndpoints(req, req.Namespace, req.Name)
 }
 
-func (s *ClusterState) serveEndpointsCollection(w http.ResponseWriter, r *http.Request, namespace string) {
-	if r.Method != http.MethodGet {
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: endpoints collection is read-only in Wave 2: "+r.Method)
-
-		return
-	}
-
-	if r.URL.Query().Get("watch") == watchQueryValue {
-		s.watchEndpoints(w, r, namespace)
-
-		return
-	}
-
-	s.listEndpoints(w, r, namespace)
-}
-
-func (s *ClusterState) listEndpoints(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) listEndpoints(req *Request, namespace string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s, s.collectEndpointsLocked(namespace), w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, s.collectEndpointsLocked(namespace), req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &corev1.EndpointsList{
+	return s.typedList(&corev1.EndpointsList{
 		TypeMeta: metav1.TypeMeta{Kind: "EndpointsList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
-}
-
-func (s *ClusterState) listEndpointsAllNamespaces(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	items, cont, ok := listPage(s, s.collectEndpointsLocked(""), w, r)
-	if !ok {
-		return
-	}
-
-	s.writeList(w, r, &corev1.EndpointsList{
-		TypeMeta: metav1.TypeMeta{Kind: "EndpointsList", APIVersion: "v1"},
-		ListMeta: metav1.ListMeta{Continue: cont},
-		Items:    items,
-	})
+	}, req), nil
 }
 
 func (s *ClusterState) collectEndpointsLocked(namespace string) []corev1.Endpoints {
@@ -132,23 +82,16 @@ func (s *ClusterState) collectEndpointsLocked(namespace string) []corev1.Endpoin
 	return items
 }
 
-func (s *ClusterState) getEndpoints(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) getEndpoints(req *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	ep, ok := s.endpoints[endpointsKey(namespace, name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: endpoints not found: "+namespace+"/"+name)
-
-		return
+		return nil, notFound("k8s api: endpoints not found: " + namespace + "/" + name)
 	}
 
-	s.writeObject(w, r, ep.DeepCopy())
-}
-
-func (s *ClusterState) watchEndpoints(w http.ResponseWriter, r *http.Request, namespace string) {
-	serveWatch(s, w, r, s.wEndpoints, namespace, "v1", "Endpoints",
-		func() []corev1.Endpoints { return s.collectEndpointsLocked(namespace) })
+	return s.typedObject(ep.DeepCopy(), req), nil
 }
 
 func endpointsKey(namespace, name string) string {

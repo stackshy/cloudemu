@@ -20,6 +20,30 @@ import (
 // client can't hold the hijacked connection open forever.
 const execStreamIdleTimeout = 30 * time.Second
 
+// serveExecRoute answers pods/exec and pods/attach, whose streams need the
+// connection. Any other subresource is left to the engine, and so is a
+// delete, whose options the engine checks first.
+func (s *ClusterState) serveExecRoute(w http.ResponseWriter, r *http.Request, route *Route) bool {
+	if r.Method == http.MethodDelete || route.APIGroup != "" || route.Resource != resourcePods ||
+		(route.Subresource != subresourcePodExec && route.Subresource != subresourcePodAttach) {
+		return false
+	}
+
+	s.mu.RLock()
+	_, ok := s.pods[podKey(route.Namespace, route.Name)]
+	s.mu.RUnlock()
+
+	if !ok {
+		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+podKey(route.Namespace, route.Name))
+
+		return true
+	}
+
+	serveExecAttach(w, r, route)
+
+	return true
+}
+
 // serveExecAttach handles pods/exec and pods/attach. cloudemu has no container
 // runtime, so the session is a deterministic fake: it completes the WebSocket
 // upgrade, writes a self-describing banner (and, for exec, echoes the command)
@@ -29,14 +53,19 @@ const execStreamIdleTimeout = 30 * time.Second
 // client gets a clean typed Status rather than a hijack panic or a raw 501.
 func serveExecAttach(w http.ResponseWriter, r *http.Request, route *Route) {
 	if !wsstream.IsWebSocketRequest(r) {
-		k8sstatus.WriteStatus(w, http.StatusBadRequest, metav1.StatusReasonBadRequest,
-			"k8s api: pods/"+route.Subresource+
-				" requires a WebSocket streaming upgrade (v5.channel.k8s.io); the SPDY protocol is not supported")
+		k8sstatus.WriteBadRequest(w, execNeedsWebSocket(route.Subresource))
 
 		return
 	}
 
 	runSyntheticExecSession(w, r, route)
+}
+
+// execNeedsWebSocket is the message of an exec or attach that is no WebSocket
+// upgrade.
+func execNeedsWebSocket(subresource string) string {
+	return "k8s api: pods/" + subresource +
+		" requires a WebSocket streaming upgrade (v5.channel.k8s.io); the SPDY protocol is not supported"
 }
 
 // execChannelProtocols builds the remotecommand channel protocol map: stdin=0,

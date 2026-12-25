@@ -22,7 +22,7 @@ import (
 // therefore not a nicety: it is what makes the working data plane reachable by
 // real tooling.
 //
-// The advertised set is deliberately derived from what ClusterState.ServeHTTP
+// The advertised set is deliberately derived from what the engine
 // actually dispatches, so discovery can never promise a resource the emulator
 // does not serve. A tool that trusts discovery and then 404s is worse than one
 // that cannot start.
@@ -90,6 +90,24 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 	}
 
 	return false
+}
+
+// serveMetricsPath answers a metrics.k8s.io path that names no resource: the
+// group-version's own APIResourceList, or a 404 for a path of no known shape.
+func (*ClusterState) serveMetricsPath(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		k8sstatus.WriteMethodNotAllowed(w, "k8s api: metrics.k8s.io: method not allowed: "+r.Method)
+
+		return
+	}
+
+	if len(splitPath(strings.TrimPrefix(r.URL.Path, metricsAPIPrefix))) == 0 {
+		k8sstatus.WriteJSON(w, http.StatusOK, metricsAPIResourceList())
+
+		return
+	}
+
+	k8sstatus.WriteNotFound(w, "k8s api: metrics.k8s.io: unrecognized path "+r.URL.Path)
 }
 
 // groupVersion pairs an API group with every version this server serves it at,
@@ -410,7 +428,7 @@ func coreResourcesFrom(defs []*resourceDef) []apiResource {
 		apiResource{"serviceaccounts", "serviceaccount", "ServiceAccount", true, rwVerbs(), []string{"sa"}},
 		apiResource{"services", "service", "Service", true, rwVerbs(), []string{"svc"}},
 		// Endpoints are managed by the emulator (auto-created per Service and torn
-		// down with it), so only the read verbs serveEndpoints implements are
+		// down with it), so only the read verbs doEndpoints implements are
 		// advertised: promising create/update/delete would have kubectl and
 		// client-go issue writes that 405.
 		apiResource{"endpoints", "endpoints", "Endpoints", true, []string{"get", "list", "watch"}, []string{"ep"}},
@@ -487,7 +505,7 @@ func policyResources() []apiResource {
 	// both failures land in the caller, far from the discovery document that
 	// promised them.
 	return []apiResource{
-		{"poddisruptionbudgets", "poddisruptionbudget", "PodDisruptionBudget", true,
+		{resourcePDBs, pdbSingular, kindPDB, true,
 			strings.Fields("get list create update delete deletecollection"), []string{"pdb"}},
 	}
 }

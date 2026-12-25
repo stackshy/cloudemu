@@ -36,6 +36,7 @@ func queryOptions(r *http.Request) k8s.Options {
 		Continue:      q.Get("continue"),
 		Accept:        r.Header.Get("Accept"),
 		IncludeObject: q.Get("includeObject"),
+		Container:     q.Get("container"),
 	}
 }
 

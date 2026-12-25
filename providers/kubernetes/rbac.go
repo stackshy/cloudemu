@@ -16,24 +16,25 @@ package kubernetes
 // allow/no-opinion, not allow/deny.
 
 import (
-	"net/http"
 	"slices"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // apiGroupAuthorization is the API group SubjectAccessReview is served
 // under. It has no persisted store (registeredResources() doesn't list it),
-// so it isn't a registry group; it's dispatched directly in ServeHTTP.
+// so it isn't a registry group; the engine answers it before the resources.
 const apiGroupAuthorization = "authorization.k8s.io"
 
-// pathSubjectAccessReviews is the one path this file answers.
-const pathSubjectAccessReviews = "/apis/authorization.k8s.io/v1/subjectaccessreviews"
+// resourceSubjectAccessReviews is the one resource this file answers, of kind
+// kindSubjectAccessReview.
+const (
+	resourceSubjectAccessReviews = "subjectaccessreviews"
+	kindSubjectAccessReview      = "SubjectAccessReview"
+)
 
 // wildcardAll is the RBAC "matches anything" sentinel for verbs, apiGroups,
 // and resources (rbacv1.VerbAll / APIGroupAll / ResourceAll all equal "*").
@@ -44,25 +45,31 @@ const wildcardAll = "*"
 // discovery.go's groupVersionDiscovery.
 func authorizationResources() []apiResource {
 	return []apiResource{
-		{"subjectaccessreviews", "subjectaccessreview", "SubjectAccessReview", false, []string{"create"}, nil},
+		{resourceSubjectAccessReviews, "subjectaccessreview", kindSubjectAccessReview, false, []string{"create"}, nil},
 	}
 }
 
-// serveSubjectAccessReview decodes a SubjectAccessReview, evaluates it
-// against the stored RBAC objects, and echoes it back with status.allowed
-// filled in.
-func (s *ClusterState) serveSubjectAccessReview(w http.ResponseWriter, r *http.Request) {
+// subjectAccessReview reports a create of a SubjectAccessReview: a POST to
+// /apis/authorization.k8s.io/v1/subjectaccessreviews.
+func (r *Request) subjectAccessReview() bool {
+	return r.Verb == VerbCreate && r.Group == apiGroupAuthorization && r.Version == apiVersionV1 &&
+		r.Resource == resourceSubjectAccessReviews && r.Namespace == "" && r.Name == "" && r.Subresource == ""
+}
+
+// doSubjectAccessReview decodes a SubjectAccessReview, evaluates it against
+// the stored RBAC objects, and echoes it back with status.allowed filled in.
+func (s *ClusterState) doSubjectAccessReview(req *Request) (*Result, error) {
 	var sar authorizationv1.SubjectAccessReview
-	if !readJSON(w, r, &sar) {
-		return
+	if err := DecodeObject(req.Body, &sar); err != nil {
+		return nil, err
 	}
 
 	allowed, reason := s.checkAccess(&sar.Spec)
 
-	sar.TypeMeta = metav1.TypeMeta{Kind: "SubjectAccessReview", APIVersion: apiGroupAuthorization + "/v1"}
+	sar.TypeMeta = metav1.TypeMeta{Kind: kindSubjectAccessReview, APIVersion: apiGroupAuthorization + "/v1"}
 	sar.Status = authorizationv1.SubjectAccessReviewStatus{Allowed: allowed, Reason: reason}
 
-	k8sstatus.WriteJSON(w, http.StatusCreated, &sar)
+	return &Result{Object: &sar, Created: true}, nil
 }
 
 // checkAccess evaluates a SubjectAccessReviewSpec's resourceAttributes

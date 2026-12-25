@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,12 +18,15 @@ import (
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // clusterHandler serves /k8s/<uid>/... the way server/kubernetes does once
 // it has found the cluster: the cluster sees the path without the prefix.
-// The generic registry verbs go to the engine, so tests call Do for them.
+// Resource requests go to the engine, so tests call Do for them.
 // Tests in this package cannot import server/kubernetes, which imports it.
 func clusterHandler(api *APIServer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -208,8 +210,8 @@ func TestMergePatch_BadJSONReturnsError(t *testing.T) {
 	}
 }
 
-// brokenReader always errors on Read; used to drive applyJSONPatch's
-// io.ReadAll failure branch.
+// brokenReader always errors on Read; used to drive readJSON's io.ReadAll
+// failure branch.
 type brokenReader struct{}
 
 func (*brokenReader) Read([]byte) (int, error) {
@@ -217,21 +219,6 @@ func (*brokenReader) Read([]byte) (int, error) {
 }
 
 func (*brokenReader) Close() error { return nil }
-
-func TestApplyJSONPatch_BodyReadError(t *testing.T) {
-	req := httptest.NewRequest("PATCH", "/", &brokenReader{})
-	req.Header.Set("Content-Type", "application/merge-patch+json")
-	w := httptest.NewRecorder()
-
-	cur := &corev1.ConfigMap{}
-	if _, ok := applyJSONPatch(w, req, cur); ok {
-		t.Fatal("expected !ok on broken body")
-	}
-
-	if w.Code != 400 {
-		t.Fatalf("status: got %d, want 400", w.Code)
-	}
-}
 
 func TestReadJSON_BodyReadError(t *testing.T) {
 	req := httptest.NewRequest("POST", "/", &brokenReader{})
@@ -247,18 +234,12 @@ func TestReadJSON_BodyReadError(t *testing.T) {
 	}
 }
 
-func TestApplyJSONPatch_BadContentType(t *testing.T) {
-	req := httptest.NewRequest("PATCH", "/", io.NopCloser(io.LimitReader(nil, 0)))
-	req.Header.Set("Content-Type", "application/xml")
-	w := httptest.NewRecorder()
+func TestPatchTyped_BadContentType(t *testing.T) {
+	req := &Request{Verb: VerbPatch, PatchType: "application/xml", Body: []byte(`{}`)}
 
-	cur := &corev1.ConfigMap{}
-	if _, ok := applyJSONPatch(w, req, cur); ok {
-		t.Fatal("expected !ok on bad content-type")
-	}
-
-	if w.Code != 400 {
-		t.Fatalf("status: got %d, want 400", w.Code)
+	_, err := patchTyped(req, &corev1.ConfigMap{})
+	if cerrors.ReasonOf(err) != string(metav1.StatusReasonBadRequest) {
+		t.Fatalf("bad content-type: got %v, want a BadRequest", err)
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -53,6 +55,135 @@ func serveWatch[T any](
 		table:       newWatchTable(s, r, kind, nil),
 		expired:     expired,
 	})
+}
+
+// serveWatchRoute streams a watch on a collection: a typed kind through its
+// broadcaster, a registry-backed kind through its store's. A watch the kind's
+// handler would refuse (wrong group or version, missing namespace) is left to
+// the engine, which answers the error, and so is any other request.
+func (s *ClusterState) serveWatchRoute(w http.ResponseWriter, r *http.Request, route *Route) bool {
+	if r.Method != http.MethodGet || r.URL.Query().Get(queryWatch) != watchQueryValue {
+		return false
+	}
+
+	if s.typedDo(route.Resource) != nil {
+		return s.serveTypedWatch(w, r, route)
+	}
+
+	st := s.reg.lookup(route)
+	if st == nil || route.Name != "" {
+		return false
+	}
+
+	s.serveRegistryWatch(w, r, st, route.Namespace)
+
+	return true
+}
+
+// serveTypedWatch streams a watch on a typed kind through its broadcaster.
+func (s *ClusterState) serveTypedWatch(w http.ResponseWriter, r *http.Request, route *Route) bool {
+	group, watch := s.typedWatch(route.Resource)
+	if watch == nil || route.APIGroup != group || route.APIVersion != apiVersionV1 {
+		return false
+	}
+
+	namespace, ok := s.typedWatchNamespace(route)
+	if !ok {
+		return false
+	}
+
+	watch(w, r, namespace)
+
+	return true
+}
+
+// typedWatchNamespace is the namespace a typed watch covers, "" for all. It
+// is not ok when the kind's handler would answer the request otherwise.
+func (s *ClusterState) typedWatchNamespace(route *Route) (string, bool) {
+	switch {
+	case route.Resource == namespacesSegment:
+		// Namespaces are cluster-scoped: a namespace in their path is ignored,
+		// and a name makes the request a get.
+		return "", route.Name == ""
+	case route.Namespace == "":
+		// A cluster-wide request lists, whatever name it carries.
+		return "", true
+	default:
+		return route.Namespace, route.Name == "" && s.namespaceExists(route.Namespace)
+	}
+}
+
+// typedWatch is the group and watch of a typed kind, or a nil watch for a
+// kind with none.
+func (s *ClusterState) typedWatch(resource string) (group string, watch func(http.ResponseWriter, *http.Request, string)) {
+	switch resource {
+	case namespacesSegment:
+		return "", s.watchNamespaces
+	case resourceConfigMaps:
+		return "", s.watchConfigMaps
+	case resourcePods:
+		return "", s.watchPods
+	case resourceSecrets:
+		return "", s.watchSecrets
+	case resourceServiceAccounts:
+		return "", s.watchServiceAccounts
+	case resourceServices:
+		return "", s.watchServices
+	case resourceDeployments:
+		return apiGroupApps, s.watchDeployments
+	case resourceEndpoints:
+		return "", s.watchEndpoints
+	default:
+		return "", nil
+	}
+}
+
+func (s *ClusterState) watchNamespaces(w http.ResponseWriter, r *http.Request, _ string) {
+	serveWatch(s, w, r, s.wNamespaces, "", "v1", "Namespace",
+		s.collectNamespacesLocked)
+}
+
+func (s *ClusterState) watchConfigMaps(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wConfigMaps, namespace, "v1", "ConfigMap",
+		func() []corev1.ConfigMap { return s.collectConfigMapsLocked(namespace) })
+}
+
+func (s *ClusterState) watchSecrets(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wSecrets, namespace, "v1", "Secret",
+		func() []corev1.Secret { return s.collectSecretsLocked(namespace) })
+}
+
+func (s *ClusterState) watchServices(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wServices, namespace, "v1", "Service",
+		func() []corev1.Service { return s.collectServicesLocked(namespace) })
+}
+
+func (s *ClusterState) watchServiceAccounts(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wServiceAccounts, namespace, "v1", "ServiceAccount",
+		func() []corev1.ServiceAccount { return s.collectServiceAccountsLocked(namespace) })
+}
+
+func (s *ClusterState) watchDeployments(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wDeployments, namespace, apiVersionAppsV1, "Deployment",
+		func() []appsv1.Deployment { return s.collectDeploymentsLocked(namespace) })
+}
+
+func (s *ClusterState) watchPods(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wPods, namespace, "v1", "Pod",
+		func() []corev1.Pod { return s.collectPodsLocked(namespace) })
+}
+
+func (s *ClusterState) watchEndpoints(w http.ResponseWriter, r *http.Request, namespace string) {
+	serveWatch(s, w, r, s.wEndpoints, namespace, "v1", "Endpoints",
+		func() []corev1.Endpoints { return s.collectEndpointsLocked(namespace) })
+}
+
+// parseSelection parses a watch's selectors with the apiserver's own
+// parsers. The error text is what a real apiserver puts in its 400 response.
+func (s *ClusterState) parseSelection(r *http.Request) (selection, error) {
+	q := r.URL.Query()
+
+	return s.selectionFor(q.Get("labelSelector"), q.Get("fieldSelector"), parseRoute(r.URL.Path))
 }
 
 // watchContext bounds a watch by its timeoutSeconds parameter, which client-go
@@ -141,6 +272,16 @@ type watchTable struct {
 	proj        *tableProjector
 	mode        string
 	sentHeaders bool
+}
+
+// wantsTable reports whether a watch asks for Table rows.
+func wantsTable(r *http.Request) bool {
+	return wantsTableMedia(r.Header.Get("Accept"))
+}
+
+// includeObjectMode is the TableOptions.IncludeObject a watch asked for.
+func includeObjectMode(r *http.Request) string {
+	return includeObjectModeOf(r.URL.Query().Get("includeObject"), r.Header.Get("Accept"))
 }
 
 // newWatchTable returns the Table presenter for a watch request, or nil when

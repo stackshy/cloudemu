@@ -42,8 +42,11 @@ type Options struct {
 	// UserAgent names the manager of an update that states no FieldManager,
 	// as the apiserver derives it from the client binary.
 	UserAgent string
-	// Delete holds the DeleteOptions of a delete or deletecollection.
-	Delete        metav1.DeleteOptions
+	// Delete holds the DeleteOptions of a delete, deletecollection or eviction.
+	Delete metav1.DeleteOptions
+	// DeleteInvalid is set when the server could not read the DeleteOptions.
+	// The engine answers it where the apiserver checks a delete's options.
+	DeleteInvalid error
 	LabelSelector string
 	FieldSelector string
 	Limit         int
@@ -52,10 +55,13 @@ type Options struct {
 	// the Table until the presentation moves to the server.
 	Accept        string
 	IncludeObject string
+	// Container names the container of a pods/log request.
+	Container string
 }
 
 // Result is the answer to a request: a typed object, an unstructured object
-// or list, a Table or a Scale. Created marks a new object.
+// or list, a Table, a Scale, a Status, or a string for a plain-text answer
+// such as a container log. Created marks a new object.
 type Result struct {
 	Object  any
 	Created bool
@@ -81,9 +87,8 @@ func (a *APIServer) Do(_ context.Context, cluster string, req Request) (*Result,
 	return s.do(&req)
 }
 
-// do serves the generic registry verbs. Deletions whose grace period ran
-// out, or whose dependents are gone, complete before the request reads and
-// after it writes.
+// do serves a request. Deletions whose grace period ran out, or whose
+// dependents are gone, complete before the request reads and after it writes.
 func (s *ClusterState) do(req *Request) (*Result, error) {
 	s.settleVersion()
 
@@ -97,18 +102,60 @@ func (s *ClusterState) do(req *Request) (*Result, error) {
 		defer s.settle()
 	}
 
-	st := s.reg.getStore(req.Group, req.Version, req.Resource)
-	if st == nil {
-		return nil, notFound("k8s api: resource not implemented: " + req.Resource)
+	// metrics.k8s.io and SubjectAccessReview store nothing: they are answered
+	// before the resource checks, as the aggregated and review APIs are.
+	if req.Group == apiGroupMetrics && req.Version == apiVersionMetrics {
+		return s.doMetrics(req)
 	}
 
-	if req.Verb == VerbDelete || req.Verb == VerbDeleteCollection {
+	if req.subjectAccessReview() {
+		return s.doSubjectAccessReview(req)
+	}
+
+	if req.deletes() {
+		if req.Options.DeleteInvalid != nil {
+			return nil, req.Options.DeleteInvalid
+		}
+
 		if err := validateDeleteOptions(&req.Options.Delete); err != nil {
 			return nil, err
 		}
 	}
 
-	return s.doRegistry(st, req)
+	return s.doResource(req)
+}
+
+// doResource serves a request on a resource or one of its subresources: a
+// typed kind through its own handler, a registry-backed kind through the
+// generic one.
+func (s *ClusterState) doResource(req *Request) (*Result, error) {
+	if req.Subresource != "" {
+		if st := s.reg.getStore(req.Group, req.Version, req.Resource); st != nil {
+			return s.doRegistry(st, req)
+		}
+
+		return s.doTypedSubresource(req)
+	}
+
+	if do := s.typedDo(req.Resource); do != nil {
+		if req.typedDeleteCollection() {
+			return deleteTypedCollection(do, req)
+		}
+
+		return do(req)
+	}
+
+	if st := s.reg.getStore(req.Group, req.Version, req.Resource); st != nil {
+		return s.doRegistry(st, req)
+	}
+
+	return nil, notFound("k8s api: resource not implemented: " + req.Resource)
+}
+
+// deletes reports whether the request carries DeleteOptions: a delete, a
+// deletecollection or an eviction.
+func (r *Request) deletes() bool {
+	return r.Verb == VerbDelete || r.Verb == VerbDeleteCollection || r.Subresource == subresourceEviction
 }
 
 // route is the request's resource path.
@@ -142,6 +189,13 @@ func (r *Request) method() string {
 		return strings.ToUpper(r.Verb)
 	}
 }
+
+// Codes of the Status objects the engine builds itself.
+const (
+	statusCreated       int32 = 201
+	statusForbidden     int32 = 403
+	statusInternalError int32 = 500
+)
 
 // statusError is the engine error for an apiserver Status.
 func statusError(st *metav1.Status) error {

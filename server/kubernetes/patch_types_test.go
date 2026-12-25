@@ -3,8 +3,14 @@ package kubernetes_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // kubectl uses strategic-merge-patch for `set`/`edit`/`label` and json-patch
@@ -183,4 +189,25 @@ func readAll(t *testing.T, resp *http.Response) ([]byte, error) {
 	_, err := buf.ReadFrom(resp.Body)
 
 	return buf.Bytes(), err
+}
+
+// brokenBody always errors on Read.
+type brokenBody struct{}
+
+func (brokenBody) Read([]byte) (int, error) { return 0, errors.New("simulated body read failure") }
+
+// A patch whose body cannot be read answers 400 before the patch is applied.
+func TestTypedPatch_BodyReadError(t *testing.T) {
+	api := k8s.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	req := httptest.NewRequest(http.MethodPatch, "/k8s/"+uid+"/api/v1/namespaces/default/configmaps/cm", brokenBody{})
+	req.Header.Set("Content-Type", "application/merge-patch+json")
+
+	rec := httptest.NewRecorder()
+	k8sserver.New(api).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "k8s api: read body") {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
 }

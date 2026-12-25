@@ -2,14 +2,13 @@ package kubernetes
 
 import (
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // causeTypeFieldValueForbidden mirrors the field.ErrorTypeForbidden cause the
@@ -18,112 +17,36 @@ import (
 // so it is spelled here to match the wire.
 const causeTypeFieldValueForbidden metav1.CauseType = "FieldValueForbidden"
 
-// servePods dispatches /api/v1/{namespaces/{ns}/pods|pods} requests.
-//
-// Per-resource files share the dispatch shape on purpose; each resource keeps
-// its quirks (Service ClusterIP, Secret StringData merge) close to its type.
-//
-//nolint:dupl // per-resource dispatch shape; see comment above.
-func (s *ClusterState) servePods(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		k8sstatus.WriteNotFound(w, "k8s api: pods are only served at /api/v1")
-
-		return
-	}
-
-	if route.Namespace == "" {
-		if r.Method != http.MethodGet {
-			k8sstatus.WriteMethodNotAllowed(w, "k8s api: pods cluster-wide: method not allowed: "+r.Method)
-
-			return
-		}
-
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchPods(w, r, "")
-
-			return
-		}
-
-		s.listPodsAllNamespaces(w, r)
-
-		return
-	}
-
-	if !s.namespaceExists(route.Namespace) {
-		k8sstatus.WriteNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
-	}
-
-	if route.Name == "" {
-		s.servePodCollection(w, r, route.Namespace)
-
-		return
-	}
-
-	s.servePodItem(w, r, route.Namespace, route.Name)
+// doPods serves /api/v1/{namespaces/{ns}/pods|pods}.
+func (s *ClusterState) doPods(req *Request) (*Result, error) {
+	return s.doNamespaced(req, &namespacedKind{
+		plural: resourcePods, item: "pod item",
+		list: s.listPods, create: s.createPod, get: s.getPod,
+		update: s.updatePod, patch: s.patchPod, del: s.deletePod,
+	})
 }
 
-func (s *ClusterState) servePodCollection(w http.ResponseWriter, r *http.Request, namespace string) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchPods(w, r, namespace)
-
-			return
-		}
-
-		s.listPods(w, r, namespace)
-	case http.MethodPost:
-		s.createPod(w, r, namespace)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: pods collection: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) watchPods(w http.ResponseWriter, r *http.Request, namespace string) {
-	serveWatch(s, w, r, s.wPods, namespace, "v1", "Pod",
-		func() []corev1.Pod { return s.collectPodsLocked(namespace) })
-}
-
-func (s *ClusterState) servePodItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getPod(w, r, namespace, name)
-	case http.MethodPut:
-		s.updatePod(w, r, namespace, name)
-	case http.MethodPatch:
-		s.patchPod(w, r, namespace, name)
-	case http.MethodDelete:
-		s.deletePod(w, r, namespace, name)
-	default:
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: pod item: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) createPod(req *Request, namespace string) (*Result, error) {
 	var in corev1.Pod
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.createPodLocked(w, r, namespace, &in)
+	return s.createPodLocked(req, namespace, &in)
 }
 
 // createPodLocked runs the shared Pod create path for POST and for a
 // server-side apply to a Pod that does not exist yet. Callers hold s.mu.
-func (s *ClusterState) createPodLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Pod) {
+func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev1.Pod) (*Result, error) {
 	if in.Name == "" {
-		k8sstatus.WriteBadRequest(w, "k8s api: pod: metadata.name is required")
-
-		return
+		return nil, badRequest("k8s api: pod: metadata.name is required")
 	}
 
-	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
-		return
+	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
+		return nil, err
 	}
 
 	in.Namespace = namespace
@@ -131,48 +54,38 @@ func (s *ClusterState) createPodLocked(w http.ResponseWriter, r *http.Request, n
 	key := podKey(namespace, in.Name)
 
 	if _, ok := s.pods[key]; ok {
-		k8sstatus.WriteAlreadyExists(w, "k8s api: pod already exists: "+key)
-
-		return
+		return nil, alreadyExists("k8s api: pod already exists: " + key)
 	}
 
 	// LimitRange defaulting/validation runs before dry-run so the echoed object
 	// reflects applied defaults.
 	if status := s.applyLimitRange(namespace, in); status != nil {
-		k8sstatus.WriteJSON(w, int(status.Code), status)
-
-		return
+		return nil, statusError(status)
 	}
 
-	s.stamp(&in.ObjectMeta, r)
+	s.stamp(&in.ObjectMeta, req)
 	in.TypeMeta = metav1.TypeMeta{Kind: kindPod, APIVersion: "v1"}
 
 	// Admission webhooks (opt-in) validate/mutate before dry-run echoes or the
 	// object is persisted.
-	if handled := s.admit(w, opCreate, gvrPods(), in); handled {
-		return
+	if err := s.admission(opCreate, gvrPods(), in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
+	if req.dryRun() {
 		// A dry-run must still report the 403 a real create would when the
 		// namespace is at its Pod quota: check (without reserving) before echo.
 		if status := s.checkQuotaLocked(namespace, "Pod", resourcePods); status != nil {
-			k8sstatus.WriteJSON(w, int(status.Code), status)
-
-			return
+			return nil, statusError(status)
 		}
 
-		k8sstatus.WriteJSON(w, http.StatusCreated, in)
-
-		return
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	// Quota is checked AND reserved only on a real (non-dry-run) create, so a
 	// dry-run never consumes quota.
 	if status := s.checkAndReserveQuota(namespace, "Pod", resourcePods); status != nil {
-		k8sstatus.WriteJSON(w, int(status.Code), status)
-
-		return
+		return nil, statusError(status)
 	}
 
 	pod := *in
@@ -184,7 +97,8 @@ func (s *ClusterState) createPodLocked(w http.ResponseWriter, r *http.Request, n
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
 	s.processNoExecuteLocked()
-	k8sstatus.WriteJSON(w, http.StatusCreated, &pod)
+
+	return &Result{Object: pod.DeepCopy(), Created: true}, nil
 }
 
 // materializeNewPodLocked drives a freshly-created Pod to its initial state.
@@ -203,40 +117,22 @@ func (s *ClusterState) materializeNewPodLocked(pod *corev1.Pod) {
 	}
 }
 
-func (s *ClusterState) listPods(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) listPods(req *Request, namespace string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	items := s.collectPodsLocked(namespace)
 
-	items, cont, ok := listPage(s, items, w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, items, req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &corev1.PodList{
+	return s.typedList(&corev1.PodList{
 		TypeMeta: metav1.TypeMeta{Kind: "PodList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
-}
-
-func (s *ClusterState) listPodsAllNamespaces(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	items := s.collectPodsLocked("")
-
-	items, cont, ok := listPage(s, items, w, r)
-	if !ok {
-		return
-	}
-
-	s.writeList(w, r, &corev1.PodList{
-		TypeMeta: metav1.TypeMeta{Kind: "PodList", APIVersion: "v1"},
-		ListMeta: metav1.ListMeta{Continue: cont},
-		Items:    items,
-	})
+	}, req), nil
 }
 
 func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
@@ -258,30 +154,28 @@ func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
 	return items
 }
 
-func (s *ClusterState) getPod(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) getPod(req *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	pod, ok := s.pods[podKey(namespace, name)]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+namespace+"/"+name)
-
-		return
+		return nil, notFound("k8s api: pod not found: " + namespace + "/" + name)
 	}
 
-	s.writeObject(w, r, pod.DeepCopy())
+	return s.typedObject(pod.DeepCopy(), req), nil
 }
 
-func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) updatePod(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.Pod
-	if !readJSON(w, r, &in) {
-		return
+	if err := DecodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	// The body must carry exactly the URL's name, and a set namespace must
 	// match (upstream checkName).
-	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	key := podKey(namespace, name)
@@ -291,35 +185,31 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 
 	cur, ok := s.pods[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+key)
-
-		return
+		return nil, notFound("k8s api: pod not found: " + key)
 	}
 
-	if enforcePodNodeNameImmutable(w, cur, &in) {
-		return
+	if err := enforcePodNodeNameImmutable(cur, &in); err != nil {
+		return nil, err
 	}
 
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = cur.TypeMeta
 	// deletionTimestamp is server-owned, so preserve it across a PUT.
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
-	in.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
+	in.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateManager(&req.Options),
 		ownedLeaves(objectMap(&in)), apiVersionV1, s.now())
 
-	if rejectNewFinalizers(w, "", "Pod", cur, &in) {
-		return
+	if err := newFinalizersError("", "Pod", cur, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	// Last finalizer removed on a Terminating Pod → complete the delete.
@@ -329,9 +219,8 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *in.DeepCopy())
 		s.syncPodOwnerLocked(&in)
-		k8sstatus.WriteJSON(w, http.StatusOK, &in)
 
-		return
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	pod := in
@@ -345,83 +234,65 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 	// Labels may have changed to (no longer) match a Service selector.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventModified, namespace, *pod.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, &pod)
+
+	return &Result{Object: pod.DeepCopy()}, nil
 }
 
 // enforcePodNodeNameImmutable applies kubernetes spec.nodeName immutability on a
 // Pod replace. An empty incoming nodeName carries the stored binding forward (a
 // spec-only PUT must not unschedule an already-bound Pod); a non-empty change to
-// a bound Pod is rejected with 422 Invalid, matching the real apiserver. Returns
-// true when it wrote a rejection and the caller must stop.
-func enforcePodNodeNameImmutable(w http.ResponseWriter, cur, in *corev1.Pod) bool {
+// a bound Pod is rejected with 422 Invalid, matching the real apiserver.
+func enforcePodNodeNameImmutable(cur, in *corev1.Pod) error {
 	if cur.Spec.NodeName == "" || in.Spec.NodeName == cur.Spec.NodeName {
-		return false
+		return nil
 	}
 
 	if in.Spec.NodeName == "" {
 		in.Spec.NodeName = cur.Spec.NodeName
 
-		return false
+		return nil
 	}
 
-	k8sstatus.WriteInvalid(w, kindPod, in.Name,
+	return invalid(kindPod, in.Name,
 		fmt.Sprintf("Pod %q is invalid: spec.nodeName: Forbidden: field is immutable", in.Name),
-		[]metav1.StatusCause{{
+		[]Cause{{
 			Type:    causeTypeFieldValueForbidden,
 			Message: "field is immutable",
 			Field:   "spec.nodeName",
 		}})
-
-	return true
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
 // runtime type-switch and obscure the resource-specific store access.
-func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) patchPod(req *Request, namespace, name string) (*Result, error) {
 	key := podKey(namespace, name)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	isApply := r.Header.Get("Content-Type") == contentTypeApplyPatch
+	isApply := req.PatchType == contentTypeApplyPatch
 
 	cur, ok := s.pods[key]
 	if !ok {
-		// Server-side apply to a missing object creates it (upstream SSA).
-		if isApply {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
-				&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
-			if !aok {
-				return
-			}
-
-			in.Name = name
-			s.createPodLocked(w, r, namespace, in)
-
-			return
-		}
-
-		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+key)
-
-		return
+		return s.patchMissingPodLocked(req, namespace, name)
 	}
 
-	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
-	if !ok {
-		return
+	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(patched.Name, patched.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	// spec.nodeName is immutable once bound, for patches as for PUT.
-	if enforcePodNodeNameImmutable(w, cur, patched) {
-		return
+	if err := enforcePodNodeNameImmutable(cur, patched); err != nil {
+		return nil, err
 	}
 
-	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.ResourceVersion = s.rvForLocked(req)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating Pod, so carry it (and uid/creation) forward,
 	// mirroring updatePod.
@@ -432,18 +303,16 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	// the fields it changed. An apply-patch already carries the managedFields the
 	// SSA engine computed (its Apply entry), so leave those as they are.
 	if !isApply {
-		patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
+		patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateManager(&req.Options),
 			changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
 	}
 
-	if rejectNewFinalizers(w, "", "Pod", cur, patched) {
-		return
+	if err := newFinalizersError("", "Pod", cur, patched); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	// A patch removing the last finalizer from a Terminating Pod completes the
@@ -454,19 +323,38 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *patched.DeepCopy())
 		s.syncPodOwnerLocked(patched)
-		k8sstatus.WriteJSON(w, http.StatusOK, patched)
 
-		return
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	s.pods[key] = patched
 	// A patch may have changed labels that match a Service selector.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventModified, namespace, *patched.DeepCopy())
-	k8sstatus.WriteJSON(w, http.StatusOK, patched)
+
+	return &Result{Object: patched.DeepCopy()}, nil
 }
 
-func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespace, name string) {
+// patchMissingPodLocked answers a patch of a Pod that does not exist: a
+// server-side apply creates it, as upstream SSA does, and any other patch is
+// a 404. Callers hold s.mu.
+func (s *ClusterState) patchMissingPodLocked(req *Request, namespace, name string) (*Result, error) {
+	if req.PatchType != contentTypeApplyPatch {
+		return nil, notFound("k8s api: pod not found: " + podKey(namespace, name))
+	}
+
+	in, err := applyTypedObject(s, req, apiVersionV1,
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
+	if err != nil {
+		return nil, err
+	}
+
+	in.Name = name
+
+	return s.createPodLocked(req, namespace, in)
+}
+
+func (s *ClusterState) deletePod(req *Request, namespace, name string) (*Result, error) {
 	key := podKey(namespace, name)
 
 	s.mu.Lock()
@@ -474,23 +362,20 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 
 	pod, ok := s.pods[key]
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+key)
-
-		return
+		return nil, notFound("k8s api: pod not found: " + key)
 	}
 
-	if !checkPreconditions(w, r, "Pod", pod) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "Pod", pod); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		k8sstatus.WriteJSON(w, http.StatusOK, pod.DeepCopy())
-
-		return
+	if req.dryRun() {
+		return &Result{Object: pod.DeepCopy()}, nil
 	}
 
-	s.deletePodRequestLocked(r, pod)
-	k8sstatus.WriteJSON(w, http.StatusOK, pod.DeepCopy())
+	s.deletePodRequestLocked(&req.Options.Delete, pod)
+
+	return &Result{Object: pod.DeepCopy()}, nil
 }
 
 // deletePodLocked is the one Pod deletion path shared by the API delete and the
@@ -528,16 +413,17 @@ func podKey(namespace, name string) string {
 	return namespace + "/" + name
 }
 
-// servePodSubresource serves the pod subresources kubectl reaches for. `log`
+// doPodSubresource serves the pod subresources kubectl reaches for. `log`
 // returns synthetic container output (there are no real containers, but a
 // clean 200 with a deterministic line keeps `kubectl logs` and log-scraping
-// clients working). `exec`/`attach` complete a WebSocket upgrade and run a
-// deterministic synthetic session (`kubectl exec` no longer 501s). `portforward`
-// still returns a typed 501 Status (deferred) so client-go surfaces a clear
-// error rather than a raw connection failure.
-func (s *ClusterState) servePodSubresource(w http.ResponseWriter, r *http.Request, route *Route) {
+// clients working). `eviction` deletes the Pod within its disruption budget.
+// The streaming ones need a connection upgrade: serve answers exec and attach
+// with a synthetic session, and portforward gets a typed 501 Status
+// (deferred) so client-go surfaces a clear error rather than a raw
+// connection failure.
+func (s *ClusterState) doPodSubresource(req *Request) (*Result, error) {
 	s.mu.RLock()
-	pod, ok := s.pods[podKey(route.Namespace, route.Name)]
+	pod, ok := s.pods[podKey(req.Namespace, req.Name)]
 
 	var container string
 	if ok {
@@ -546,54 +432,45 @@ func (s *ClusterState) servePodSubresource(w http.ResponseWriter, r *http.Reques
 	s.mu.RUnlock()
 
 	if !ok {
-		k8sstatus.WriteNotFound(w, "k8s api: pod not found: "+podKey(route.Namespace, route.Name))
-
-		return
+		return nil, notFound("k8s api: pod not found: " + podKey(req.Namespace, req.Name))
 	}
 
-	switch route.Subresource {
+	switch req.Subresource {
 	case subresourcePodLog:
-		servePodLog(w, r, route, container)
+		return podLog(req, container)
 	case subresourcePodExec, subresourcePodAttach:
-		serveExecAttach(w, r, route)
+		// The streams are served on the connection; a request that reaches the
+		// engine is no WebSocket upgrade.
+		return nil, badRequest(execNeedsWebSocket(req.Subresource))
 	case subresourcePodPortForward:
-		writeStreamingUnsupported(w, route)
+		return nil, cerrors.NewReason(cerrors.Unimplemented, reasonNotImplemented,
+			"k8s api: pods/"+req.Subresource+" requires a streaming connection upgrade cloudemu does not implement")
 	case subresourceEviction:
-		s.evictPod(w, r, route.Namespace, route.Name)
+		return s.evictPod(req)
 	default:
-		k8sstatus.WriteNotFound(w, "k8s api: subresource not implemented: pods/"+route.Name+"/"+route.Subresource)
+		return nil, notFound("k8s api: subresource not implemented: pods/" + req.Name + "/" + req.Subresource)
 	}
 }
 
-// servePodLog writes a deterministic synthetic log line for the requested
-// container. Streaming query params (follow, tail, previous) are accepted and
-// ignored; the response is a single flush, which kubectl handles fine.
-func servePodLog(w http.ResponseWriter, r *http.Request, route *Route, defaultContainer string) {
-	if r.Method != http.MethodGet {
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: pods/log: method not allowed: "+r.Method)
+// reasonNotImplemented is the Status reason of a subresource cloudemu does not
+// serve.
+const reasonNotImplemented = "NotImplemented"
 
-		return
+// podLog answers a deterministic synthetic log line for the requested
+// container. Streaming options (follow, tail, previous) are accepted and
+// ignored; the answer is a single flush, which kubectl handles fine.
+func podLog(req *Request, defaultContainer string) (*Result, error) {
+	if !req.reads() {
+		return nil, methodNotAllowed("k8s api: pods/log: method not allowed: " + req.method())
 	}
 
-	container := r.URL.Query().Get("container")
+	container := req.Options.Container
 	if container == "" {
 		container = defaultContainer
 	}
 
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	// Response is text/plain (not HTML) and the identifiers are path-derived, so
-	// reflecting them carries no XSS risk.
-	//nolint:gosec // G705: text/plain log echo, not an HTML sink.
-	_, _ = fmt.Fprintf(w, "cloudemu: synthetic log stream for pod %s/%s container %q\n",
-		route.Namespace, route.Name, container)
-}
-
-// writeStreamingUnsupported returns a typed 501 for pods/portforward, whose
-// streaming upgrade cloudemu does not yet implement (deferred).
-func writeStreamingUnsupported(w http.ResponseWriter, route *Route) {
-	k8sstatus.WriteStatus(w, http.StatusNotImplemented, metav1.StatusReason("NotImplemented"),
-		"k8s api: pods/"+route.Subresource+" requires a streaming connection upgrade cloudemu does not implement")
+	return &Result{Object: fmt.Sprintf("cloudemu: synthetic log stream for pod %s/%s container %q\n",
+		req.Namespace, req.Name, container)}, nil
 }
 
 func firstContainerName(pod *corev1.Pod) string {
