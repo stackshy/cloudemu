@@ -21,12 +21,16 @@ var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_g
 const goldenSub = "/subscriptions/00000000-0000-0000-0000-000000000000"
 
 // goldenAssemble builds the Azure server the way serve does, with the shared
-// Kubernetes data plane.
-func goldenAssemble() (*server.Server, http.Handler) {
+// Kubernetes data plane, and returns the handler New returns with the
+// dispatcher inside it.
+func goldenAssemble(t *testing.T) (*server.Server, http.Handler) {
+	t.Helper()
+
 	d := DriversFrom(cloudemu.NewAzure())
 	d.K8sAPI = kubernetes.NewAPIServer()
+	h := New(d)
 
-	return assemble(d)
+	return dispatcherOf(t, h), h
 }
 
 // TestRoutingGolden pins which handler type the Azure dispatcher picks for each
@@ -36,9 +40,9 @@ func goldenAssemble() (*server.Server, http.Handler) {
 // one answered, read from the seeded marker in the answer (account or
 // default) or its status.
 func TestRoutingGolden(t *testing.T) {
-	empty, _ := goldenAssemble()
+	empty, _ := goldenAssemble(t)
 
-	storageSrv, storage := goldenAssemble()
+	storageSrv, storage := goldenAssemble(t)
 	seedSameNameStorage(t, storage)
 
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {

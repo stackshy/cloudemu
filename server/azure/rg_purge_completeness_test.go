@@ -124,7 +124,14 @@ func driversWithEverything(t *testing.T) Drivers {
 func assembledServer(t *testing.T, d Drivers) *server.Server {
 	t.Helper()
 
-	oh, ok := New(d).(*overlayHandler)
+	return dispatcherOf(t, New(d))
+}
+
+// dispatcherOf returns the dispatcher inside a handler New returned.
+func dispatcherOf(t *testing.T, h http.Handler) *server.Server {
+	t.Helper()
+
+	oh, ok := h.(*overlayHandler)
 	if !ok {
 		t.Fatal("New no longer returns the overlay handler")
 	}
