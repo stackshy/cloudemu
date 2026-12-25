@@ -1862,6 +1862,18 @@ func collectAllVersions(bkt *bucketMeta) []*gcsObject {
 // SetBucketAttrsGCS records the bucket's location and default storage class;
 // empty values leave the current value unchanged.
 func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageClass string) error {
+	// Real GCS normalizes and returns bucket locations in upper case
+	// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
+	location = strings.ToUpper(location)
+
+	if err := validateLocation(location); err != nil {
+		return err
+	}
+
+	if err := validateStorageClass(storageClass); err != nil {
+		return err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1871,9 +1883,7 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 	defer bkt.mu.Unlock()
 
 	if location != "" {
-		// Real GCS normalizes and returns bucket locations in upper case
-		// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
-		bkt.location = strings.ToUpper(location)
+		bkt.location = location
 	}
 
 	if storageClass != "" {

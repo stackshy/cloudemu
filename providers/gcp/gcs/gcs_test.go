@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -1093,4 +1094,37 @@ func TestMultipartUploadKeyBinding(t *testing.T) {
 	obj, err := m.GetObject(ctx, "bind", "valid.txt")
 	require.NoError(t, err)
 	require.Equal(t, []byte("data"), obj.Data)
+}
+
+// TestSetBucketAttrsValidation covers the location and storage class checks for
+// callers of the Go API.
+func TestSetBucketAttrsValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	requireNoError(t, m.CreateBucket(ctx, "attrs"))
+
+	for _, location := range []string{
+		"US", "eu", "Asia", "NAM4", "eur8", "ASIA1", "us-central1", "EUROPE-WEST12", "ME-CENTRAL2", // fixed codes
+		"AU", "CA", "DE", "IN", "IT", // configurable dual-regions
+		"us-central1-a", "US-CENTRAL1-AI1A", // zones
+	} {
+		requireNoError(t, m.SetBucketAttrsGCS(ctx, "attrs", location, ""))
+
+		attrs, err := m.BucketAttrsGCS(ctx, "attrs")
+		requireNoError(t, err)
+		assertEqual(t, strings.ToUpper(location), attrs.Location)
+	}
+
+	for _, bad := range [][2]string{
+		{"MARS-1", ""}, {"US-EAST9", ""}, {"mars-1-a", ""}, {"us-central1-", ""}, {"us-central1-a-b", ""}, {"US ", ""},
+		{"EU", "FAKE_CLASS"},
+	} {
+		if err := m.SetBucketAttrsGCS(ctx, "attrs", bad[0], bad[1]); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("location %q class %q: got %v, want InvalidArgument", bad[0], bad[1], err)
+		}
+	}
+
+	attrs, err := m.BucketAttrsGCS(ctx, "attrs")
+	requireNoError(t, err)
+	assertEqual(t, "US-CENTRAL1-AI1A", attrs.Location)
 }

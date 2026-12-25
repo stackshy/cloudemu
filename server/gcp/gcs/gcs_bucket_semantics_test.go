@@ -335,3 +335,52 @@ func TestBucketLocationType(t *testing.T) {
 		}
 	}
 }
+
+// TestBucketLocationAndStorageClassValidation checks that an unknown location or
+// storage class is rejected and leaves no partial state behind.
+func TestBucketLocationAndStorageClassValidation(t *testing.T) {
+	g := newRawGCS(t)
+
+	const (
+		insert = "/storage/v1/b?project=p"
+		path   = "/storage/v1/b/attrs"
+	)
+
+	for bad, fields := range map[string]string{
+		"FAKE_CLASS": `"storageClass":"FAKE_CLASS"`,
+		"MARS-1":     `"location":"MARS-1"`,
+		"US-EAST9":   `"location":"US-EAST9"`,
+	} {
+		status, _, resp := g.do(http.MethodPost, insert, `{"name":"attrs",`+fields+`}`)
+		if status != http.StatusBadRequest || !strings.Contains(resp, `"reason":"invalid"`) || !strings.Contains(resp, "'"+bad+"'") {
+			t.Errorf("insert %s: got %d %s, want 400 invalid naming the value", bad, status, resp)
+		}
+
+		if status, _, _ = g.do(http.MethodGet, path, ""); status != http.StatusNotFound {
+			t.Errorf("insert %s left the bucket behind: %d", bad, status)
+		}
+	}
+
+	if status, _, resp := g.do(http.MethodPost, insert,
+		`{"name":"attrs","location":"europe-west12","storageClass":"COLDLINE"}`); status != http.StatusOK {
+		t.Fatalf("valid insert: %d %s", status, resp)
+	}
+
+	for _, method := range []string{http.MethodPatch, http.MethodPut} {
+		status, _, resp := g.do(method, path, `{"storageClass":"FAKE_CLASS","labels":{"a":"b"}}`)
+		if status != http.StatusBadRequest || !strings.Contains(resp, "'FAKE_CLASS'") {
+			t.Errorf("%s: got %d %s, want 400 naming the class", method, status, resp)
+		}
+	}
+
+	_, _, resp := g.do(http.MethodGet, path, "")
+	if !strings.Contains(resp, `"storageClass":"COLDLINE"`) || !strings.Contains(resp, `"location":"EUROPE-WEST12"`) ||
+		strings.Contains(resp, `"labels"`) {
+		t.Errorf("a rejected update changed the bucket: %s", resp)
+	}
+
+	if status, _, resp := g.do(http.MethodPatch, path, `{"storageClass":"NEARLINE"}`); status != http.StatusOK ||
+		!strings.Contains(resp, `"storageClass":"NEARLINE"`) {
+		t.Errorf("valid class update: %d %s", status, resp)
+	}
+}

@@ -58,6 +58,60 @@ func validateStorageClass(class string) error {
 	}
 }
 
+// ValidateStorageClassGCS checks the default storage class of a bucket request
+// before any of the request is applied.
+func (*Mock) ValidateStorageClassGCS(class string) error {
+	return validateStorageClass(class)
+}
+
+// zoneSuffixPattern is what follows the region in a zone code: "-A", or "-AI1A"
+// for an AI zone.
+var zoneSuffixPattern = regexp.MustCompile(`-(?:AI[0-9]+)?[A-Z]$`)
+
+// validateLocation checks a bucket's upper case location code; empty selects
+// the default. The codes are those of
+// https://cloud.google.com/storage/docs/locations.
+func validateLocation(code string) error {
+	if code == "" || isMultiRegionCode(code) || isRegionCode(zoneSuffixPattern.ReplaceAllString(code, "")) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "The specified location constraint is not valid: '%s'", code)
+}
+
+// isMultiRegionCode reports whether code names a multi-region, a predefined
+// dual-region or the area of a configurable dual-region.
+func isMultiRegionCode(code string) bool {
+	switch code {
+	case "ASIA", "EU", "US",
+		"ASIA1", "EUR4", "EUR5", "EUR7", "EUR8", "NAM4",
+		"AU", "CA", "DE", "IN", "IT":
+		return true
+	default:
+		return false
+	}
+}
+
+func isRegionCode(code string) bool {
+	switch code {
+	case "AFRICA-SOUTH1",
+		"ASIA-EAST1", "ASIA-EAST2", "ASIA-NORTHEAST1", "ASIA-NORTHEAST2", "ASIA-NORTHEAST3",
+		"ASIA-SOUTH1", "ASIA-SOUTH2", "ASIA-SOUTHEAST1", "ASIA-SOUTHEAST2", "ASIA-SOUTHEAST3",
+		"AUSTRALIA-SOUTHEAST1", "AUSTRALIA-SOUTHEAST2",
+		"EUROPE-CENTRAL2", "EUROPE-NORTH1", "EUROPE-NORTH2", "EUROPE-SOUTHWEST1",
+		"EUROPE-WEST1", "EUROPE-WEST2", "EUROPE-WEST3", "EUROPE-WEST4", "EUROPE-WEST6",
+		"EUROPE-WEST8", "EUROPE-WEST9", "EUROPE-WEST10", "EUROPE-WEST12",
+		"ME-CENTRAL1", "ME-CENTRAL2", "ME-WEST1",
+		"NORTHAMERICA-NORTHEAST1", "NORTHAMERICA-NORTHEAST2", "NORTHAMERICA-SOUTH1",
+		"SOUTHAMERICA-EAST1", "SOUTHAMERICA-WEST1",
+		"US-CENTRAL1", "US-EAST1", "US-EAST4", "US-EAST5", "US-SOUTH1",
+		"US-WEST1", "US-WEST2", "US-WEST3", "US-WEST4":
+		return true
+	default:
+		return false
+	}
+}
+
 const (
 	// maxObjectNameBytes is the longest object name, in UTF-8 bytes.
 	maxObjectNameBytes = 1024

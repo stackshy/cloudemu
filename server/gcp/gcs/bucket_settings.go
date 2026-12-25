@@ -74,6 +74,12 @@ func (h *Handler) withBucketSettings(ctx context.Context, name string, res *buck
 func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) error {
 	ctx := r.Context()
 
+	if h.ext != nil {
+		if err := h.ext.SetBucketAttrsGCS(ctx, body.Name, body.Location, body.StorageClass); err != nil {
+			return err
+		}
+	}
+
 	if len(body.Labels) > 0 {
 		if err := h.bucket.PutBucketTagging(ctx, body.Name, body.Labels); err != nil {
 			return err

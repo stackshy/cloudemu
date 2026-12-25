@@ -508,10 +508,6 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		_ = h.bucket.SetBucketVersioning(r.Context(), body.Name, body.Versioning.Enabled)
 	}
 
-	if h.ext != nil {
-		_ = h.ext.SetBucketAttrsGCS(r.Context(), body.Name, body.Location, body.StorageClass)
-	}
-
 	if body.Lifecycle != nil {
 		_ = h.putLifecycle(r.Context(), body.Name, body.Lifecycle)
 	}
@@ -520,7 +516,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		_ = h.putCORS(r.Context(), body.Name, body.Cors)
 	}
 
-	// A rejected label, setting or ACL (bad value, bad predefinedAcl, any ACL on
+	// A rejected location, storage class, label, setting or ACL (bad value, bad predefinedAcl, any ACL on
 	// a UBLA bucket) fails the whole insert, so the half-created bucket is removed.
 	if err := h.applyCreateSettings(r, &body); err != nil {
 		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
@@ -793,7 +789,8 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 }
 
 // checkBucketUpdate evaluates the preconditions of a bucket update and rejects
-// bad encryption settings before any part of the update is applied.
+// a bad storage class or bad encryption settings before any part of the update
+// is applied.
 func (h *Handler) checkBucketUpdate(r *http.Request, name string, body *bucketResource) error {
 	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
 		return err
@@ -801,6 +798,10 @@ func (h *Handler) checkBucketUpdate(r *http.Request, name string, body *bucketRe
 
 	if h.settings == nil {
 		return nil
+	}
+
+	if err := h.settings.ValidateStorageClassGCS(body.StorageClass); err != nil {
+		return err
 	}
 
 	return h.settings.ValidateEncryptionGCS(body.Encryption)
