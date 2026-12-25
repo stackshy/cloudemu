@@ -67,7 +67,7 @@ func NewGate(api *k8s.APIServer, adminToken string, verifiers *Verifiers) *Gate 
 // Server returns the data plane behind the stage, for the Kubernetes listener.
 // Paths outside /k8s/ reach the data plane too, which answers them itself.
 func (g *Gate) Server() *server.Server {
-	h := New(g.api)
+	h := NewListener(g.api)
 	srv := server.MustNew(server.Gates{Cloud: "kubernetes"}, h)
 	srv.SetPreDispatch(g.Authenticate)
 	srv.SetNotImplemented(h.ServeHTTP)

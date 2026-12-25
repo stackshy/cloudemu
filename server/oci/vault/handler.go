@@ -54,6 +54,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -216,6 +217,30 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// Routes declares the Vault collections and crypto endpoints under /20180608
+// and the secret bundles under /20190301, up to maxPathSegments deep.
+func (*Handler) Routes() []server.Route {
+	const nested = "/{a?}/{b?}/{c?}/{d?}/{e?}"
+
+	collections := []string{
+		segVaults, segKeys, segSecrets,
+		segEncrypt, segDecrypt, segGenerate, segSign, segVerify, segExportKey,
+	}
+
+	routes := make([]server.Route, 0, len(collections)+1)
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "vault",
+			Match:   server.Match{Template: "/" + apiVersionManagement + "/" + c + nested},
+		})
+	}
+
+	return append(routes, server.Route{
+		Service: "secrets",
+		Match:   server.Match{Template: "/" + apiVersionBundles + "/" + segSecretBundles + nested},
+	})
 }
 
 // ServeHTTP routes on API version, then on collection.

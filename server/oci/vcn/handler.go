@@ -44,6 +44,7 @@ import (
 	"strings"
 
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -212,6 +213,27 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// Routes declares the networking collections under /20160918, each with its
+// items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	collections := []string{
+		segVCNs, segSubnets, segNSGs, segSecurityLists, segRouteTables,
+		segInternetGateways, segNATGateways, segServiceGateways,
+		segDHCPOptions, segVNICs, segPrivateIPs, segPublicIPs, segLPGs,
+		segDRGs, segDRGAttachments, segRemotePeerings,
+	}
+
+	routes := make([]server.Route, 0, len(collections))
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "core",
+			Match:   server.Match{Template: "/" + apiVersion + "/" + c + "/{id?}/{sub?}/{action?}"},
+		})
+	}
+
+	return routes
 }
 
 // ServeHTTP routes on collection, then on path shape and method.

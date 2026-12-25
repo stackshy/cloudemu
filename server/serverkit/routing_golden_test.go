@@ -107,3 +107,37 @@ func k8sAnswer(k8s *kubernetes.APIServer, r *http.Request) string {
 
 	return "kubernetes:" + strconv.Itoa(rec.Code) + ":" + what
 }
+
+// TestDeclaredRoutesMatchGolden resolves the [k8s] golden rows with a router
+// built from the routes the Kubernetes listener declares: every row must
+// reach its handler. server/aws resolves the [aws] rows the same way, since
+// only that package can list the AWS port's handlers.
+func TestDeclaredRoutesMatchGolden(t *testing.T) {
+	k8s := kubernetes.NewAPIServer()
+	uid, _ := k8s.RegisterCluster()
+
+	listener := k8sserver.NewListener(k8s)
+
+	k8sRouter, err := server.NewRouter([]server.Handler{listener})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range rows {
+		row := rows[i]
+		if row.Section != "k8s" {
+			continue
+		}
+
+		row.Target = strings.ReplaceAll(row.Target, "{uid}", uid)
+
+		if _, _, h := k8sRouter.Resolve(row.Request()); h != listener {
+			t.Errorf("%s: declared winner %T, want the Kubernetes listener", row.Name(), h)
+		}
+	}
+}

@@ -1,0 +1,309 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+// Route declares one family of requests a Handler serves. A route matches a
+// request when every key it sets matches; a key left empty matches anything.
+// The keys a route sets also pick its tier in the router (see NewRouter).
+type Route struct {
+	// Service names the API the route belongs to: the AWS signing name, the
+	// ARM namespace, the Google API, the OCI service, "kubernetes" or "ocm".
+	Service string
+	Match   Match
+	// Owns is a predicate over the request alone, never over stored state. On a
+	// route with no Match key it is the route's only test; on a route with keys
+	// it narrows them, for a shape a template cannot spell.
+	Owns func(*http.Request) bool
+	// Catchall routes are consulted after every other route. They need Owns.
+	Catchall bool
+}
+
+// Match holds the request keys a route matches on.
+type Match struct {
+	// Hosts are exact hosts or "*.suffix" wildcards, compared without the
+	// port and case-insensitively.
+	Hosts []string
+	// SigningName is the service of the request's AWS SigV4 credential scope,
+	// from the Authorization header or a presigned query.
+	SigningName string
+	// TargetPrefix is a prefix of the X-Amz-Target header.
+	TargetPrefix string
+	// QueryVersion is the Version parameter of an AWS query request, read
+	// from r.Form when it is parsed and from the URL query otherwise.
+	QueryVersion string
+	// PathPrefix is a plain string prefix of the URL path.
+	PathPrefix string
+	// Template is a path pattern. Literal segments match themselves, {name}
+	// matches one non-empty segment, a trailing {name?} matches zero or one,
+	// and ** matches any number of segments. Leading and trailing slashes of
+	// the request path are ignored.
+	Template string
+	// ARM is the innermost /providers/{namespace}/{type} pair of an Azure
+	// Resource Manager path.
+	ARM *ARMType
+	// Methods are the HTTP methods the route serves; empty serves every method.
+	Methods []string
+	// Query lists URL query parameters the request must carry. An empty value
+	// asks only that the parameter is present.
+	Query map[string]string
+}
+
+// ARMType is a resource provider namespace and resource type. An empty Type
+// matches every type of the namespace. Both compare case-insensitively, as
+// ARM does.
+type ARMType struct {
+	Namespace string
+	Type      string
+}
+
+// RouteDeclarer is a Handler that declares the requests it serves. The router
+// is built from these routes.
+type RouteDeclarer interface {
+	Routes() []Route
+}
+
+// segKind is the kind of one template segment.
+type segKind uint8
+
+const (
+	segLiteral  segKind = iota // matches itself
+	segVar                     // {name}: one non-empty segment
+	segOptional                // {name?}: zero or one non-empty segment, trailing only
+	segRest                    // **: any number of segments
+)
+
+type templateSeg struct {
+	kind segKind
+	lit  string
+}
+
+// template is a parsed Match.Template.
+type template []templateSeg
+
+func parseTemplate(s string) (template, error) {
+	if !strings.HasPrefix(s, "/") {
+		return nil, fmt.Errorf("%w: template %q does not start with /", ErrBadRoute, s)
+	}
+
+	t := template{}
+	trimmed := strings.Trim(s, "/")
+
+	if trimmed == "" {
+		return t, nil
+	}
+
+	for _, part := range strings.Split(trimmed, "/") {
+		seg, err := parseTemplateSeg(s, part)
+		if err != nil {
+			return nil, err
+		}
+
+		t = append(t, seg)
+	}
+
+	return t, t.check(s)
+}
+
+// check rejects a fixed segment after an optional one, and a template that
+// mixes optional segments and **.
+func (t template) check(s string) error {
+	var optional, rest bool
+
+	for _, seg := range t {
+		if optional && seg.kind != segOptional {
+			return fmt.Errorf("%w: template %q has a segment after an optional one", ErrBadRoute, s)
+		}
+
+		optional = optional || seg.kind == segOptional
+		rest = rest || seg.kind == segRest
+	}
+
+	if optional && rest {
+		return fmt.Errorf("%w: template %q mixes optional segments and **", ErrBadRoute, s)
+	}
+
+	return nil
+}
+
+func parseTemplateSeg(tmpl, part string) (templateSeg, error) {
+	switch {
+	case part == "**":
+		return templateSeg{kind: segRest}, nil
+	case strings.HasPrefix(part, "{") && strings.HasSuffix(part, "?}") && len(part) > len("{?}"):
+		return templateSeg{kind: segOptional}, nil
+	case strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") && len(part) > len("{}"):
+		return templateSeg{kind: segVar}, nil
+	case part == "" || strings.ContainsAny(part, "{}*?"):
+		return templateSeg{}, fmt.Errorf("%w: template %q has a bad segment %q", ErrBadRoute, tmpl, part)
+	default:
+		return templateSeg{kind: segLiteral, lit: part}, nil
+	}
+}
+
+// match reports whether the path segments segs fit t.
+func (t template) match(segs []string) bool {
+	for i, ts := range t {
+		switch ts.kind {
+		case segRest:
+			return t[i+1:].matchAfterRest(segs)
+		case segOptional:
+			// Every segment left in t is optional.
+			return len(segs) <= len(t)-i && !slices.Contains(segs, "")
+		case segVar, segLiteral:
+			if !ts.fits(segs) {
+				return false
+			}
+		}
+
+		segs = segs[1:]
+	}
+
+	return len(segs) == 0
+}
+
+// matchAfterRest reports whether t fits segs once ** has taken any number
+// of leading segments.
+func (t template) matchAfterRest(segs []string) bool {
+	for skip := 0; skip <= len(segs); skip++ {
+		if t.match(segs[skip:]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// fits reports whether a variable or literal segment takes the first of segs.
+func (ts templateSeg) fits(segs []string) bool {
+	if len(segs) == 0 || segs[0] == "" {
+		return false
+	}
+
+	return ts.kind == segVar || segs[0] == ts.lit
+}
+
+// splitPath returns the segments of a URL path without its leading and
+// trailing slashes.
+func splitPath(p string) []string {
+	p = strings.Trim(p, "/")
+	if p == "" {
+		return nil
+	}
+
+	return strings.Split(p, "/")
+}
+
+// rank orders the routes of one tier, most specific first. Each field is
+// compared in turn, larger first.
+type rank [rankFields]int
+
+const (
+	rankHost    = iota // exact host over wildcard; longer over shorter
+	rankTarget         // longer X-Amz-Target prefix
+	rankSigning        // a signing name is set
+	rankVersion        // a query version is set
+	rankARM            // namespace and type over namespace alone
+	rankLiteral        // longer literal path start
+	rankExact          // fixed path over {var} over {var?} over ** or a prefix
+	rankQuery          // more query parameters
+	rankMethods        // methods are listed
+	rankOwns           // Owns narrows the keys
+	rankFields
+)
+
+// exactHost puts any exact host ahead of every wildcard.
+const exactHost = 1 << 16
+
+func rankOf(e *entry) rank {
+	m := &e.route.Match
+
+	var rk rank
+
+	for _, h := range m.Hosts {
+		score := len(h)
+		if !strings.HasPrefix(h, "*") {
+			score += exactHost
+		}
+
+		rk[rankHost] = max(rk[rankHost], score)
+	}
+
+	rk[rankTarget] = len(m.TargetPrefix)
+	rk[rankSigning] = boolRank(m.SigningName != "")
+	rk[rankVersion] = boolRank(m.QueryVersion != "")
+
+	if m.ARM != nil {
+		rk[rankARM] = 1 + boolRank(m.ARM.Type != "")
+	}
+
+	rk[rankLiteral], rk[rankExact] = pathRank(e)
+	rk[rankQuery] = len(m.Query)
+	rk[rankMethods] = boolRank(len(m.Methods) > 0)
+	rk[rankOwns] = boolRank(e.route.Owns != nil)
+
+	return rk
+}
+
+// Path exactness, best first.
+const (
+	exactNone = iota // a prefix, **, or no path key
+	exactOptional
+	exactVar
+	exactFixed
+)
+
+// pathRank returns the length of the literal start of the route's path key
+// and how exact the key is.
+func pathRank(e *entry) (literal, exact int) {
+	if !e.hasTmpl {
+		return len(e.route.Match.PathPrefix), exactNone
+	}
+
+	exact = exactFixed
+	counting := true
+
+	for _, ts := range e.tmpl {
+		switch ts.kind {
+		case segLiteral:
+			if counting {
+				literal += len(ts.lit) + 1
+			}
+
+			continue
+		case segVar:
+			exact = min(exact, exactVar)
+		case segOptional:
+			exact = min(exact, exactOptional)
+		case segRest:
+			exact = exactNone
+		}
+
+		counting = false
+	}
+
+	return literal, exact
+}
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+// before reports whether rk sorts ahead of other.
+func (rk *rank) before(other *rank) bool {
+	for i := range rk {
+		if rk[i] != other[i] {
+			return rk[i] > other[i]
+		}
+	}
+
+	return false
+}

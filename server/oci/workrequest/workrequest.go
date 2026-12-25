@@ -22,6 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
@@ -162,6 +163,31 @@ func (*Handler) Matches(r *http.Request) bool {
 	_, _, ok := parse(r.URL.Path)
 
 	return ok
+}
+
+// routeService is the OCI service the work request routes belong to.
+const routeService = "workrequests"
+
+// Routes declares the work request polls: GET on /workRequests[/{id}[/{sub}]],
+// bare or under a date-style API version.
+func (*Handler) Routes() []server.Route {
+	get := []string{http.MethodGet}
+
+	return []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + segment + "/{id?}/{sub?}", Methods: get}},
+		{
+			Service: routeService,
+			Match:   server.Match{Template: "/{version}/" + segment + "/{id?}/{sub?}", Methods: get},
+			Owns:    versioned,
+		},
+	}
+}
+
+// versioned reports whether the path starts with a date-style API version.
+func versioned(r *http.Request) bool {
+	version, _, _ := strings.Cut(strings.Trim(r.URL.Path, "/"), "/")
+
+	return isAPIVersion(version)
 }
 
 // ServeHTTP answers a single work request, its sub-collections, or a list.

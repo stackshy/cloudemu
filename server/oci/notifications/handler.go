@@ -38,6 +38,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -166,6 +167,18 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return rt.Collection == segTopics || rt.Collection == segSubscriptions
 }
+
+// Routes declares the two ONS collections under /20181201, each with its
+// items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTopics + "/{id?}/{sub?}/{action?}"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segSubscriptions + "/{id?}/{sub?}/{action?}"}},
+	}
+}
+
+// routeService is the OCI service the notification routes belong to.
+const routeService = "ons"
 
 // ServeHTTP routes on collection, then on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -50,6 +50,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -214,6 +215,28 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 }
+
+// Routes declares the six identity collections, each item and its actions,
+// and the Quotas API.
+func (*Handler) Routes() []server.Route {
+	collections := []string{segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments}
+
+	routes := make([]server.Route, 0, 1+2*len(collections))
+	routes = append(routes, server.Route{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}})
+
+	for _, c := range collections {
+		base := pathPrefix + c
+		routes = append(routes,
+			server.Route{Service: routeService, Match: server.Match{Template: base + "/{id?}"}},
+			server.Route{Service: routeService, Match: server.Match{Template: base + "/{id}/" + segActions + "/{action}"}},
+		)
+	}
+
+	return routes
+}
+
+// routeService is the OCI service the identity routes belong to.
+const routeService = "identity"
 
 // ServeHTTP routes by collection, then by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

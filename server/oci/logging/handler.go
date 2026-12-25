@@ -40,6 +40,7 @@ import (
 	"strings"
 
 	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -190,6 +191,28 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 }
+
+// Routes declares the three Logging surfaces: the control plane collections,
+// the ingestion plane's logs and the search endpoint.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 5) //nolint:mnd // three control collections, ingestion and search
+
+	for _, c := range []string{segLogGroups, segUnifiedAgent, segSavedSearches} {
+		routes = append(routes, server.Route{
+			Service: "logging",
+			Match:   server.Match{Template: "/" + versionControl + "/" + c + nestedSegments},
+		})
+	}
+
+	return append(routes,
+		server.Route{Service: "loggingingestion", Match: server.Match{Template: "/" + versionIngestion + "/" + segLogs + nestedSegments}},
+		server.Route{Service: "loggingsearch", Match: server.Match{Template: "/" + versionSearch + "/" + segSearch}},
+	)
+}
+
+// nestedSegments are the segments a Logging path may carry after its
+// collection, up to maxPathSegments in all.
+const nestedSegments = "/{id?}/{sub?}/{subID?}/{subActions?}/{subAction?}"
 
 // ServeHTTP routes on the API surface the path names, then on path shape and
 // method.

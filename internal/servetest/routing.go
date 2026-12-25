@@ -450,3 +450,26 @@ func readCatchAlls() (map[string]bool, error) {
 
 	return out, nil
 }
+
+const (
+	// NoHandler is how a winner func names a request no handler claims: the
+	// %T of a nil handler.
+	NoHandler = "<nil>"
+	// UnknownRoute is the expected-after value of a row no declared route
+	// claims; the router answers it with the cloud's not-implemented error.
+	UnknownRoute = "not-implemented"
+)
+
+// DeclaredWinner is what a router built from the declared routes must pick
+// for the row: its expected-after route when it has one, with UnknownRoute
+// read as no handler, and its golden winner otherwise.
+func (r *RoutingRow) DeclaredWinner() string {
+	switch r.ExpectedAfter {
+	case "":
+		return r.Winner
+	case UnknownRoute:
+		return NoHandler
+	default:
+		return r.ExpectedAfter
+	}
+}

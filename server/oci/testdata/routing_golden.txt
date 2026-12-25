@@ -72,3 +72,173 @@ GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 # not-implemented route.
 GET - /20160918/frobs -> <nil> expected-after not-implemented
 GET - /frob/v1/x -> <nil> expected-after not-implemented
+
+# Shapes from each handler's Matches test, so the declared routes keep the
+# same edges: other API versions, too many segments, other collections.
+
+# From the work requests Matches test.
+GET - /20160918/workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
+GET - /20180222/workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
+GET - /20160918/workRequests/abc/errors -> *workrequest.Handler
+GET - /20160918/workRequests/a/b/c -> <nil>
+GET - /workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
+GET - /n/ns/b/tfb/o/workRequests/x -> *objectstorage.Handler
+GET - /n/ns/b/workRequests -> *objectstorage.Handler
+GET - /p/tok/n/ns/b/tfb/o/workRequests -> *objectstorage.Handler
+GET - /v1/workRequests/abc -> <nil>
+GET - /20160918/vcns/workRequests -> *vcn.Handler
+
+# From the identity Matches test.
+GET - /20160918/users/ocid1.user.oc1..aaa -> *identity.Handler
+GET - /20160918/userGroupMemberships -> *identity.Handler
+GET - /20160918/dynamicGroups -> *identity.Handler
+GET - /20160918/dynamicGroups/ocid1.dynamicgroup.oc1..aaa -> *identity.Handler
+GET - /20160918/compartments -> *identity.Handler
+GET - /20160918/policies/ -> *identity.Handler
+GET - /20181201/users -> <nil>
+GET - /n/tenancy/b/bucket/o/key -> *objectstorage.Handler
+GET - / -> <nil>
+GET - /20160918/users/ocid1.user.oc1..aaa/groups -> <nil>
+GET - /20160918/ -> <nil>
+GET - /20160918/compartments/ocid1.compartment.oc1..aaa/actions/moveCompartment -> *identity.Handler
+GET - /20181025/quotas/ocid1.quota.oc1..aaa -> *identity.Handler
+GET - /20181025/limits -> <nil>
+GET - /20160918/users/ocid1.user.oc1..aaa/actions/reset -> *identity.Handler
+
+# From the monitoring Matches test.
+POST - /20180401/metrics/actions/listMetrics -> *monitoring.Handler
+GET - /20180401/alarms/ocid1.alarm.oc1.iad.aaaa -> *monitoring.Handler
+GET - /20180401/alarms/ocid1.alarm.oc1.iad.aaaa/history -> *monitoring.Handler
+GET - /20180401/alarms/status -> *monitoring.Handler
+GET - /20180401/workRequests -> *workrequest.Handler
+GET - /20160918/alarms -> <nil>
+GET - /20180401 -> <nil>
+
+# From the logging Matches test.
+POST - /20200531/logGroups -> *logging.Handler
+GET - /20200531/logGroups?compartmentId=c -> *logging.Handler
+GET - /20200531/logGroups/ocid1.loggroup.oc1.iad.a -> *logging.Handler
+GET - /20200531/logGroups/g/logs -> *logging.Handler
+GET - /20200531/logGroups/g/logs/l -> *logging.Handler
+POST - /20200531/logGroups/g/actions/changeCompartment -> *logging.Handler
+GET - /20200531/unifiedAgentConfigurations -> *logging.Handler
+GET - /20200531/logSavedSearches -> *logging.Handler
+POST - /20200831/logs/ocid1.log.oc1.iad.a/actions/push -> *logging.Handler
+GET - /20200531/logs -> <nil>
+POST - /20200831/logGroups -> <nil>
+POST - /20200831/search -> <nil>
+GET - /20190909/logGroups -> <nil>
+POST - /20190909/logs/a/actions/push -> <nil>
+POST - /20200531/search -> <nil>
+POST - /20190909/search/abc -> <nil>
+GET - /20200531/workRequests/abc -> *workrequest.Handler
+GET - /20200531 -> <nil>
+GET - /19990101/logGroups -> <nil>
+GET - /20200531/logGroups/g/logs/l/actions/changeLogGroup/extra -> <nil>
+GET - /20200531//logGroups -> <nil>
+
+# From the Object Storage Matches test.
+GET - /n/axaxnpcrorw5 -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/b -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/b/photos -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/b/photos/o/dir/a.jpg -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/b/photos/u/big -> *objectstorage.Handler
+GET - /p/tok/n/axaxnpcrorw5/b/photos/o/a.jpg -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/b/photos/retentionRules -> *objectstorage.Handler
+GET - /n/axaxnpcrorw5/pe -> *objectstorage.Handler
+GET - /20160918/subnets/ocid1.subnet.oc1.iad.a -> *vcn.Handler
+GET - /20180401/metrics -> *monitoring.Handler
+GET - /namespaces -> <nil>
+GET - /nodes/n -> <nil>
+GET - /p/tok/o/a.jpg -> <nil>
+GET - /n/axaxnpcrorw5/vcns -> <nil>
+
+# From the networking Matches test.
+GET - /20160918/vcns/ocid1.vcn.oc1.iad.a -> *vcn.Handler
+POST - /20160918/vcns/ocid1.vcn.oc1.iad.a/actions/changeCompartment -> *vcn.Handler
+POST - /20160918/subnets -> *vcn.Handler
+GET - /20160918/networkSecurityGroups/ocid1.networksecuritygroup.oc1.iad.a/securityRules -> *vcn.Handler
+GET - /20160918/securityLists -> *vcn.Handler
+GET - /20160918/routeTables -> *vcn.Handler
+GET - /20160918/internetGateways -> *vcn.Handler
+GET - /20160918/natGateways -> *vcn.Handler
+GET - /20160918/serviceGateways -> *vcn.Handler
+GET - /20160918/dhcps -> *vcn.Handler
+GET - /20160918/vnics/ocid1.vnic.oc1.iad.a -> *vcn.Handler
+GET - /20160918/privateIps -> *vcn.Handler
+GET - /20160918/publicIps -> *vcn.Handler
+GET - /20160918/localPeeringGateways -> *vcn.Handler
+POST - /20160918/localPeeringGateways/ocid1.localpeeringgateway.oc1.iad.a/actions/connect -> *vcn.Handler
+GET - /20160918/remotePeeringConnections -> *vcn.Handler
+GET - /20160918/vnicAttachments -> *compute.Handler
+GET - /20180828/vcns -> <nil>
+GET - /n/tenancy/b/bucket/o/object -> *objectstorage.Handler
+GET - /20160918 -> <nil>
+GET - /20160918/vcns/a/b/c/d -> <nil>
+
+# From the compute Matches test.
+GET - /20160918/instances/ocid1.instance.oc1.iad.a -> *compute.Handler
+GET - /20160918/volumeAttachments -> *compute.Handler
+GET - /20160918/bootVolumes -> *compute.Handler
+GET - /20160918/bootVolumeAttachments -> *compute.Handler
+GET - /20160918/volumeBackups -> *compute.Handler
+GET - /20160918/bootVolumeBackups -> *compute.Handler
+GET - /20160918/volumeGroups -> *compute.Handler
+GET - /20160918/instanceConfigurations -> *compute.Handler
+GET - /20160918/instancePools -> *compute.Handler
+GET - /20160918/instancePools/x/instances -> *compute.Handler
+GET - /20160918/dedicatedVmHosts -> *compute.Handler
+GET - /20160918/subnets -> *vcn.Handler
+GET - /20180222/instances -> <nil>
+GET - /20160918/instances/a/b/c/d -> <nil>
+
+# From the notifications Matches test.
+GET - /20181201/topics/ocid1.onstopic.oc1.iad.abc -> *notifications.Handler
+GET - /20181201/topics/ocid1.onstopic.oc1.iad.abc/messages -> *notifications.Handler
+GET - /20181201/topics/ocid1.onstopic.oc1.iad.abc/actions/changeCompartment -> *notifications.Handler
+GET - /20181201/subscriptions/ocid1.onssubscription.oc1.iad.abc -> *notifications.Handler
+GET - /20181201/subscriptions/ocid1.onssubscription.oc1.iad.abc/confirmation -> *notifications.Handler
+GET - /20181201/subscriptions/ocid1.onssubscription.oc1.iad.abc/unsubscription -> *notifications.Handler
+GET - /20180401/topics -> <nil>
+GET - /20181201/alarms -> <nil>
+GET - /20181201 -> <nil>
+GET - /20181201/workRequests/ocid1.workrequest.oc1.iad.abc -> *workrequest.Handler
+GET - /20181201/topics/ocid1.onstopic.oc1.iad.abc/messages/extra/parts -> <nil>
+
+# From the NoSQL Matches test.
+GET - /20190828/tables/users -> *nosql.Handler
+GET - /20190828/tables/users/rows -> *nosql.Handler
+GET - /20190828/tables/users/indexes -> *nosql.Handler
+GET - /20190828/tables/users/indexes/byName -> *nosql.Handler
+GET - /20190828/tables/users/actions/changeCompartment -> *nosql.Handler
+GET - /20190828/query -> *nosql.Handler
+GET - /20190828/query/prepare -> *nosql.Handler
+GET - /20190828/workRequests -> *workrequest.Handler
+GET - /20190828/workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
+GET - /20160918/tables -> <nil>
+GET - /tables -> <nil>
+GET - /20190828/tables/users/indexes/byName/extra -> <nil>
+GET - /20190828/configuration -> <nil>
+
+# From the vault Matches test.
+GET - /20180608/vaults -> *vault.Handler
+GET - /20180608/vaults/ocid1.vault.oc1.iad.a -> *vault.Handler
+GET - /20180608/vaults/ocid1.vault.oc1.iad.a/actions/scheduleDeletion -> *vault.Handler
+GET - /20180608/keys -> *vault.Handler
+GET - /20180608/keys/ocid1.key.oc1.iad.a/keyVersions -> *vault.Handler
+GET - /20180608/secrets/actions/getByName -> *vault.Handler
+GET - /20180608/secrets/ocid1.vaultsecret.oc1.iad.a/versions -> *vault.Handler
+GET - /20180608/secrets/ocid1.vaultsecret.oc1.iad.a/version/2/actions/scheduleDeletion -> *vault.Handler
+GET - /20180608/encrypt -> *vault.Handler
+GET - /20180608/sign -> *vault.Handler
+GET - /20190301/secretbundles/ocid1.vaultsecret.oc1.iad.a -> *vault.Handler
+GET - /20190301/secretbundles/ocid1.vaultsecret.oc1.iad.a/versions -> *vault.Handler
+GET - /20190301/secretbundles/actions/getByName -> *vault.Handler
+GET - /20180608/workRequests -> *workrequest.Handler
+GET - /20180608/workRequests/ocid1.workrequest.oc1.iad.a -> *workrequest.Handler
+GET - /20190301/secrets -> <nil>
+GET - /20190301/vaults -> <nil>
+GET - /20180608/secretbundles -> <nil>
+GET - /20180608 -> <nil>
+GET - /20180608/vaultUsage -> <nil>
+GET - /20180608/secrets/a/version/2/actions/scheduleDeletion/extra -> <nil>

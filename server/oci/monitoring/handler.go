@@ -27,6 +27,7 @@ import (
 	"time"
 
 	monprovider "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -103,6 +104,18 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return ok
 }
+
+// Routes declares /20180401/metrics and /20180401/alarms with everything
+// under them.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceMetrics + "/**"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceAlarms + "/**"}},
+	}
+}
+
+// routeService is the OCI service the monitoring routes belong to.
+const routeService = "monitoring"
 
 // ServeHTTP routes a request to its operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

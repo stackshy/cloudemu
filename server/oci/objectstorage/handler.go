@@ -46,6 +46,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -220,6 +221,29 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return ok
 }
+
+// Routes declares the namespace root, each namespace with its buckets and
+// private endpoints, and the same under a /p/{token} PAR redemption.
+func (*Handler) Routes() []server.Route {
+	roots := []string{"", "/" + segPAR + "/{token}"}
+
+	routes := make([]server.Route, 0, 1+3*len(roots))
+	routes = append(routes, server.Route{Service: routeService, Match: server.Match{Template: "/" + segNamespace}})
+
+	for _, root := range roots {
+		ns := root + "/" + segNamespace + "/{namespace}"
+		routes = append(routes,
+			server.Route{Service: routeService, Match: server.Match{Template: ns}},
+			server.Route{Service: routeService, Match: server.Match{Template: ns + "/" + segBuckets + "/**"}},
+			server.Route{Service: routeService, Match: server.Match{Template: ns + "/" + segPrivateEndpoints + "/**"}},
+		)
+	}
+
+	return routes
+}
+
+// routeService is the OCI service the Object Storage routes belong to.
+const routeService = "objectstorage"
 
 // parsePath splits an Object Storage path. It accepts the namespace root and
 // everything under it, plus a /p/{token}/n/… PAR redemption.

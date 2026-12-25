@@ -47,6 +47,7 @@ import (
 	"strings"
 
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -267,6 +268,27 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// Routes declares the compute and block storage collections under
+// /20160918, each with its items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	collections := []string{
+		segInstances, segShapes, segImages, segVolumes, segVolumeAttachments,
+		segBootVolumes, segBootVolumeAttachments, segVolumeBackups, segBootVolumeBackups,
+		segVolumeGroups, segVNICAttachments, segInstanceConfigs, segInstancePools,
+		segBackupPolicies, segCapacityReservations, segDedicatedVMHosts, segConsoleConnections,
+	}
+
+	routes := make([]server.Route, 0, len(collections))
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "core",
+			Match:   server.Match{Template: "/" + apiVersion + "/" + c + "/{id?}/{sub?}/{action?}"},
+		})
+	}
+
+	return routes
 }
 
 // ServeHTTP routes on collection, then on path shape and method.

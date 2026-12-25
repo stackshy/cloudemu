@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
@@ -20,11 +21,23 @@ import (
 // kubeconfig from any provider reaches the same clusters.
 type Handler struct {
 	api *k8s.APIServer
+	// listener is set for the Kubernetes listener, which also answers the
+	// prefix-less OpenAPI follow-ups.
+	listener bool
 }
 
-// New returns the HTTP front of api.
+// New returns the HTTP front of api for a cloud port, which serves it under
+// /k8s/.
 func New(api *k8s.APIServer) *Handler {
 	return &Handler{api: api}
+}
+
+// NewListener returns the HTTP front of api for the Kubernetes listener. It
+// serves what New serves, the /openapi/ documents kubectl fetches by the
+// server-relative URLs of the v3 discovery document, and a Kubernetes 404
+// Status for every other path.
+func NewListener(api *k8s.APIServer) *Handler {
+	return &Handler{api: api, listener: true}
 }
 
 // Matches reports whether r is rooted under the /k8s/ prefix. The cloud
@@ -32,6 +45,31 @@ func New(api *k8s.APIServer) *Handler {
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, k8s.PathPrefix)
 }
+
+// openAPIPrefix roots the OpenAPI documents on the Kubernetes listener.
+const openAPIPrefix = "/openapi/"
+
+// routeService is the service name of the Kubernetes routes.
+const routeService = "kubernetes"
+
+// Routes declares /k8s/ and, on the Kubernetes listener, /openapi/ and a
+// catch-all: the listener serves nothing else, so any other path gets the
+// Kubernetes 404 Status from this handler.
+func (h *Handler) Routes() []server.Route {
+	routes := []server.Route{{Service: routeService, Match: server.Match{PathPrefix: k8s.PathPrefix}}}
+
+	if h.listener {
+		routes = append(routes,
+			server.Route{Service: routeService, Match: server.Match{PathPrefix: openAPIPrefix}},
+			server.Route{Service: routeService, Catchall: true, Owns: everyPath},
+		)
+	}
+
+	return routes
+}
+
+// everyPath claims every request on the Kubernetes listener.
+func everyPath(*http.Request) bool { return true }
 
 // ServeHTTP peels off /k8s/{uid} and dispatches the rest of the URL into the
 // matching cluster. Unknown UIDs return 404 in the Kubernetes Status shape so

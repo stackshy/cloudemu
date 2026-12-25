@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -183,6 +184,18 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return rt.Collection == segTables || rt.Collection == segQuery
 }
+
+// Routes declares /20190828/tables and /20190828/query with what nests
+// under them; the shared poller keeps /20190828/workRequests.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTables + "/{id?}/{sub?}/{name?}"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segQuery + "/{id?}/{sub?}/{name?}"}},
+	}
+}
+
+// routeService is the OCI service the NoSQL routes belong to.
+const routeService = "nosql"
 
 // ServeHTTP routes on collection, then on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
