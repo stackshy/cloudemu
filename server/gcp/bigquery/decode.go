@@ -102,6 +102,10 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 	labels, removed := labelsFromBody(body)
 	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: labels, LabelsSet: keys["labels"], LabelsRemoved: removed}
 
+	if ref := wd.DatasetReference; ref != nil {
+		patch.Reference = &driver.DatasetReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID}
+	}
+
 	if keys["friendlyName"] {
 		v := wd.FriendlyName
 		patch.FriendlyName = &v

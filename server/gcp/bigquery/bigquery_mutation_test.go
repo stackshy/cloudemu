@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -144,5 +145,179 @@ func TestDatasetDefaultAccess(t *testing.T) {
 		`{"datasetReference":{"datasetId":"ds2"},"access":[{"role":"OWNER","userByEmail":"a@example.com"}]}`)
 	if got, _ := ds["access"].([]any); len(got) != 1 {
 		t.Fatalf("explicit access = %v, want it unchanged", ds["access"])
+	}
+}
+
+// invalidCase is one request body BigQuery rejects; the message must contain want.
+type invalidCase struct{ name, body, want string }
+
+func invalidTableFields() []invalidCase {
+	return []invalidCase{
+		{"field name", `"schema":{"fields":[{"name":"bad!","type":"STRING"}]}`, `"bad!"`},
+		{"field name missing", `"schema":{"fields":[{"type":"STRING"}]}`, "field name"},
+		{"field name too long", `"schema":{"fields":[{"name":"` + strings.Repeat("a", 301) + `","type":"STRING"}]}`, "300"},
+		{"field name reserved prefix", `"schema":{"fields":[{"name":"_PARTITIONTIME","type":"STRING"}]}`, "_PARTITION"},
+		{"field type", `"schema":{"fields":[{"name":"a","type":"NOT_A_TYPE"}]}`, "NOT_A_TYPE"},
+		{"field type missing", `"schema":{"fields":[{"name":"a"}]}`, "type"},
+		{"field mode", `"schema":{"fields":[{"name":"a","type":"STRING","mode":"BAD"}]}`, "BAD"},
+		{"duplicate field", `"schema":{"fields":[{"name":"a","type":"STRING"},{"name":"A","type":"STRING"}]}`, "already exists"},
+		{"record without fields", `"schema":{"fields":[{"name":"r","type":"RECORD"}]}`, "has no schema"},
+		{"nested field type", `"schema":{"fields":[{"name":"r","type":"STRUCT","fields":[{"name":"x","type":"NOPE"}]}]}`, "NOPE"},
+		{"nesting depth", `"schema":{"fields":` + nestedRecords(16) + `}`, "nested too deeply"},
+		{"partition type", `"timePartitioning":{"type":"CENTURY"}`, "CENTURY"},
+		{"partition type missing", `"timePartitioning":{"field":"a"}`, "timePartitioning.type"},
+		{"partition expiration", `"timePartitioning":{"type":"DAY","expirationMs":"-1"}`, "timePartitioning.expirationMs"},
+		{"clustering", `"clustering":{"fields":["a","b","c","d","e"]}`, "clustering"},
+		{"label", `"labels":{"BAD KEY!":"v"}`, "BAD KEY!"},
+	}
+}
+
+func nestedRecords(depth int) string {
+	return strings.Repeat(`[{"name":"r","type":"RECORD","fields":`, depth) +
+		`[{"name":"x","type":"STRING"}]` + strings.Repeat(`}]`, depth)
+}
+
+func invalidDatasetFields() []invalidCase {
+	tooMany := make([]string, 65)
+	for i := range tooMany {
+		tooMany[i] = `"k` + strconv.Itoa(i) + `":""`
+	}
+
+	return []invalidCase{
+		{"expiration negative", `"defaultTableExpirationMs":"-5"`, "-5"},
+		{"expiration under an hour", `"defaultTableExpirationMs":"3599999"`, "3600000"},
+		{"label key", `"labels":{"BAD KEY!":"v"}`, "BAD KEY!"},
+		{"label key empty", `"labels":{"":"v"}`, "label key"},
+		{"label key first character", `"labels":{"1a":"v"}`, "1a"},
+		{"label key too long", `"labels":{"` + strings.Repeat("a", 64) + `":"v"}`, "63"},
+		{"label value", `"labels":{"k":"Upper"}`, "Upper"},
+		{"too many labels", `"labels":{` + strings.Join(tooMany, ",") + `}`, "64"},
+		{"access role", `"access":[{"role":"SUPER","userByEmail":"x@example.com"}]`, "SUPER"},
+	}
+}
+
+func wantInvalid(t *testing.T, ts *httptest.Server, method, path, body, want string) {
+	t.Helper()
+
+	msg := wantError(t, ts, method, path, body, http.StatusBadRequest, "invalid", "INVALID_ARGUMENT")
+	if !strings.Contains(msg, want) {
+		t.Fatalf("message = %q, want it to contain %q", msg, want)
+	}
+}
+
+func TestInvalidDatasetRejected(t *testing.T) {
+	ts := newServer(t)
+	path := datasetsPath() + "/ds1"
+
+	before := mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+
+	for _, tc := range invalidDatasetFields() {
+		t.Run(tc.name, func(t *testing.T) {
+			wantInvalid(t, ts, http.MethodPost, datasetsPath(),
+				`{"datasetReference":{"datasetId":"new"},`+tc.body+`}`, tc.want)
+			wantInvalid(t, ts, http.MethodPatch, path, `{`+tc.body+`}`, tc.want)
+			wantInvalid(t, ts, http.MethodPut, path, `{`+tc.body+`}`, tc.want)
+		})
+	}
+
+	for _, tc := range []invalidCase{
+		{"id", `{"datasetReference":{"datasetId":"bad-name!"}}`, "bad-name!"},
+		{"id dash", `{"datasetReference":{"datasetId":"bad-name"}}`, "bad-name"},
+		{"id too long", `{"datasetReference":{"datasetId":"` + strings.Repeat("a", 1025) + `"}}`, "1024"},
+		{"location", `{"datasetReference":{"datasetId":"new"},"location":"mars-1"}`, "mars-1"},
+		{"project", `{"datasetReference":{"projectId":"wrong","datasetId":"new"}}`, "wrong"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { wantInvalid(t, ts, http.MethodPost, datasetsPath(), tc.body, tc.want) })
+	}
+
+	for _, method := range []string{http.MethodPatch, http.MethodPut} {
+		wantInvalid(t, ts, method, path, `{"datasetReference":{"projectId":"wrong"}}`, "wrong")
+		wantInvalid(t, ts, method, path, `{"datasetReference":{"datasetId":"other"}}`, "other")
+	}
+
+	if after := mustDo(t, ts, http.MethodGet, path, ""); !reflect.DeepEqual(after, before) {
+		t.Fatalf("a rejected request changed the dataset: %v, want %v", after, before)
+	}
+
+	if status, _ := do(t, ts, http.MethodGet, datasetsPath()+"/new", ""); status != http.StatusNotFound {
+		t.Fatalf("a rejected insert stored the dataset: %d", status)
+	}
+}
+
+func TestInvalidTableRejected(t *testing.T) {
+	ts := newServer(t)
+	tables := datasetsPath() + "/ds1/tables"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+	before := mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"t1"}}`)
+
+	for _, tc := range invalidTableFields() {
+		t.Run(tc.name, func(t *testing.T) {
+			wantInvalid(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"new"},`+tc.body+`}`, tc.want)
+			wantInvalid(t, ts, http.MethodPatch, tables+"/t1", `{`+tc.body+`}`, tc.want)
+			wantInvalid(t, ts, http.MethodPut, tables+"/t1", `{`+tc.body+`}`, tc.want)
+		})
+	}
+
+	for _, tc := range []invalidCase{
+		{"id", `{"tableReference":{"tableId":"bad-tbl!"}}`, "bad-tbl!"},
+		{"id too long", `{"tableReference":{"tableId":"` + strings.Repeat("a", 1025) + `"}}`, "1024"},
+		{"type", `{"tableReference":{"tableId":"new"},"type":"HOLOGRAM"}`, "HOLOGRAM"},
+		{"project", `{"tableReference":{"projectId":"wrong","tableId":"new"}}`, "wrong"},
+		{"dataset", `{"tableReference":{"datasetId":"other","tableId":"new"}}`, "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { wantInvalid(t, ts, http.MethodPost, tables, tc.body, tc.want) })
+	}
+
+	for _, method := range []string{http.MethodPatch, http.MethodPut} {
+		wantInvalid(t, ts, method, tables+"/t1", `{"tableReference":{"projectId":"wrong"}}`, "wrong")
+		wantInvalid(t, ts, method, tables+"/t1", `{"tableReference":{"datasetId":"other"}}`, "other")
+		wantInvalid(t, ts, method, tables+"/t1", `{"tableReference":{"tableId":"t9"}}`, "t9")
+	}
+
+	if after := mustDo(t, ts, http.MethodGet, tables+"/t1", ""); !reflect.DeepEqual(after, before) {
+		t.Fatalf("a rejected request changed the table: %v, want %v", after, before)
+	}
+
+	if status, _ := do(t, ts, http.MethodGet, tables+"/new", ""); status != http.StatusNotFound {
+		t.Fatalf("a rejected insert stored the table: %d", status)
+	}
+}
+
+func TestDocumentedFormsAccepted(t *testing.T) {
+	ts := newServer(t)
+
+	for i, body := range []string{
+		`"location":"europe-west12"`,
+		`"location":"aws-us-east-1"`,
+		`"defaultTableExpirationMs":3600000`,
+		`"defaultTableExpirationMs":"0"`,
+		`"labels":{"k":"","ключ":"значение","a-b_1":"1-x_"}`,
+		`"access":[{"role":"roles/bigquery.dataOwner","userByEmail":"a@example.com"},
+			{"role":"projects/p/roles/custom","iamMember":"allUsers"},
+			{"view":{"projectId":"p","datasetId":"d","tableId":"v"}}]`,
+	} {
+		mustDo(t, ts, http.MethodPost, datasetsPath(),
+			`{"datasetReference":{"projectId":"`+wireProject+`","datasetId":"_Ds`+strconv.Itoa(i)+`"},`+body+`}`)
+	}
+
+	tables := datasetsPath() + "/_Ds0/tables"
+	for _, body := range []string{
+		`{"tableReference":{"projectId":"` + wireProject + `","datasetId":"_Ds0","tableId":"Übersicht-2024 final"}}`,
+		`{"tableReference":{"tableId":"flex"},"schema":{"fields":[{"name":"1st col %","type":"INT64"},{"name":"_é","type":"RANGE"}]}}`,
+		`{"tableReference":{"tableId":"deep"},"schema":{"fields":` + nestedRecords(15) + `}}`,
+		`{"tableReference":{"tableId":"mv"},"type":"MATERIALIZED_VIEW"}`,
+		`{"tableReference":{"tableId":"part"},"timePartitioning":{"type":"HOUR"},"clustering":{"fields":["a","b","c","d"]}}`,
+	} {
+		mustDo(t, ts, http.MethodPost, tables, body)
+	}
+
+	// Enum values are read in any case and answered in upper case.
+	tbl := mustDo(t, ts, http.MethodPost, tables,
+		`{"tableReference":{"tableId":"lower"},"schema":{"fields":[{"name":"a","type":"string","mode":"required"}]}}`)
+
+	field, _ := schemaFields(t, tbl)[0].(map[string]any)
+	if field["type"] != "STRING" || field["mode"] != "REQUIRED" {
+		t.Fatalf("field = %v, want STRING REQUIRED", field)
 	}
 }

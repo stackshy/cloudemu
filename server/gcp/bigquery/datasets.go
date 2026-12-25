@@ -138,6 +138,7 @@ func datasetFromWire(wd *wireDataset) *driver.Dataset {
 	}
 
 	if wd.DatasetReference != nil {
+		ds.ProjectID = wd.DatasetReference.ProjectID
 		ds.DatasetID = wd.DatasetReference.DatasetID
 	}
 

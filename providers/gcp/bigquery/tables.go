@@ -3,6 +3,7 @@ package bigquery
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -19,8 +20,8 @@ const (
 
 // InsertTable creates a table under project/datasetID.
 func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *driver.Table) (*driver.Table, error) {
-	if tbl == nil || tbl.TableID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "tableReference.tableId is required")
+	if err := checkNewTable(project, datasetID, tbl); err != nil {
+		return nil, err
 	}
 
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))
@@ -33,6 +34,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
 	stored.Type = tableType(tbl)
+	upperEnums(stored.Schema)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
@@ -126,6 +128,10 @@ func (m *Mock) applyTable(
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
 	}
 
+	if err := checkTablePatch(tbl, patch, replace); err != nil {
+		return nil, err
+	}
+
 	applyTableFields(tbl, patch, replace)
 	tbl.Type = tableType(tbl)
 	tbl.Etag = newEtag()
@@ -151,6 +157,7 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 
 	if patch.SchemaSet {
 		tbl.Schema = cloneFields(patch.Schema)
+		upperEnums(tbl.Schema)
 	} else if replace {
 		tbl.Schema = nil
 	}
@@ -187,6 +194,16 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 		tbl.ExpirationTime = *patch.ExpirationTime
 	} else if replace {
 		tbl.ExpirationTime = time.Time{}
+	}
+}
+
+// upperEnums writes every type and mode of a schema in upper case, the form
+// BigQuery returns whatever case the request used.
+func upperEnums(fields []driver.Field) {
+	for i := range fields {
+		fields[i].Type = strings.ToUpper(fields[i].Type)
+		fields[i].Mode = strings.ToUpper(fields[i].Mode)
+		upperEnums(fields[i].Fields)
 	}
 }
 

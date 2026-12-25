@@ -79,6 +79,9 @@ type Dataset struct {
 // supplies. A nil pointer field was omitted by the caller; patch leaves an
 // omitted field unchanged, update clears it.
 type DatasetPatch struct {
+	// Reference, when set, must name the dataset being changed.
+	Reference *DatasetReference
+
 	FriendlyName             *string
 	Description              *string
 	DefaultTableExpirationMs *int64
@@ -155,6 +158,9 @@ type Table struct {
 
 // TablePatch carries the mutable table fields a patch/update supplies.
 type TablePatch struct {
+	// Reference, when set, must name the table being changed.
+	Reference *TableReference
+
 	FriendlyName     *string
 	Description      *string
 	Schema           []Field

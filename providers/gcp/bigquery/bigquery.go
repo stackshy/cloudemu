@@ -81,14 +81,14 @@ func dsKey(project, datasetID string) string {
 
 // InsertDataset creates a dataset under project.
 func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Dataset) (*driver.Dataset, error) {
-	if ds == nil || ds.DatasetID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "datasetReference.datasetId is required")
+	if err := checkNewDataset(project, ds); err != nil {
+		return nil, err
 	}
 
 	now := m.now()
 	stored := cloneDataset(ds)
 	stored.ProjectID = project
-	stored.Location = firstNonEmpty(ds.Location, defaultLocation)
+	stored.Location = firstNonEmpty(canonicalLocation(ds.Location), defaultLocation)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
@@ -182,7 +182,7 @@ func (m *Mock) applyDataset(
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for dataset %s:%s", project, datasetID)
 	}
 
-	if err := checkLocationUnchanged(&entry.info, patch.Location); err != nil {
+	if err := checkDatasetPatch(&entry.info, patch, replace); err != nil {
 		return nil, err
 	}
 
