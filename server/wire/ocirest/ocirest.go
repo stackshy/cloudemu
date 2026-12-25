@@ -90,7 +90,9 @@ func statusFor(code cerrors.Code) (status int, ociCode string) {
 		return http.StatusNotImplemented, "NotImplemented"
 	case cerrors.Unavailable:
 		return http.StatusServiceUnavailable, "ServiceUnavailable"
-	case cerrors.Internal:
+	case cerrors.Internal, cerrors.Unauthenticated, cerrors.Aborted:
+		// Unauthenticated and Aborted keep the 500 they had before the codes
+		// existed until the OCI error table maps them.
 		return http.StatusInternalServerError, codeInternalServerError
 	default:
 		return http.StatusInternalServerError, codeInternalServerError

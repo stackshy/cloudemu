@@ -39,6 +39,7 @@ import (
 	pubsub "google.golang.org/api/pubsub/v1"
 	"google.golang.org/grpc/status"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -142,8 +143,17 @@ func statusOf(resp *rawResponse) any {
 
 // internalPrefix matches an emulator error prefix leaking into a message: a
 // cerrors code ("NotFound: ...") or a component name ("k8s api: ", "ocm: ").
-var internalPrefix = regexp.MustCompile(`(^|: )(OK|NotFound|AlreadyExists|InvalidArgument|FailedPrecondition|PermissionDenied|` +
-	`Throttled|Internal|Unimplemented|ResourceExhausted|Unavailable|Code\(\d+\)|k8s api|ocm): `)
+var internalPrefix = regexp.MustCompile(`(^|: )(` + codeNamePattern() + `|Code\(\d+\)|k8s api|ocm): `)
+
+// codeNamePattern lists every cerrors code name, so a new code is caught too.
+func codeNamePattern() string {
+	names := []string{cerrors.OK.String()}
+	for _, c := range cerrors.Codes() {
+		names = append(names, c.String())
+	}
+
+	return strings.Join(names, "|")
+}
 
 // capture is a transport that keeps the last response it saw, body included,
 // so a row can compare the bytes behind the SDK's error. It serves as an
