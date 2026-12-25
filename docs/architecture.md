@@ -163,7 +163,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | B4 | open | - | WS1-P19 | Every save rewrites everything; reads save; gRPC writes missed |
 | B5 | open | - | WS1-P16 | Save and restore build everything in memory |
 | B6 | open | - | WS1-P08 | Snapshot names from Go field names |
-| B7 | open | - | W0-05 | Docker image cannot write a /data volume |
+| B7 | fixed | - | W0-05 | Docker image cannot write a /data volume |
 | C1 | open | - | WS2-15 | Polling built four ways |
 | D1 | open | - | WS3-31 | Gates wired differently per cloud; the Kubernetes and OCM listeners have no gates |
 | D2 | open | - | WS3-33 | OCI, gRPC, ECR registry and Azure data planes ignore --enforce-auth |
@@ -206,6 +206,7 @@ Ratchet guards read a file in `internal/archguard/testdata/`. Each line is `path
 | Guard | Rule | File | Added by |
 |---|---|---|---|
 | `TestGuardCLIEnvHasNoRealCloudSettings` | `servetest.CLIEnv` builds a real CLI's environment from scratch: no `AWS_*`, `AZURE_*`, `ARM_*`, `GOOGLE_*`, `OCI_*` or `CLOUDSDK_*` value from the parent, and always a private `CLOUDSDK_CONFIG` | `internal/servetest/servetest_test.go` | W0-03 |
+| `TestGuardDockerfileDataDir` | the runtime stage of the root `Dockerfile` creates `/data` owned by the user the image runs as (the last `USER`, or 65532 for a `distroless/*:nonroot` base with no `USER`) through `COPY --chown` or `install -d -o`, and the file has no `VOLUME` instruction | `internal/archguard/dockerfile_test.go` | W0-05 |
 | `TestGuardDocsNameEveryGuard` | this table lists every `TestGuard<Name>` of the root module and `contrib/terraform` with its file, both ways, sorted; `AGENTS.md` links this document; every ratchet `allow` line has a reason | `internal/archguard/contract_test.go` | W0-03 |
 | `TestGuardKnownIssueIDs` | every `servetest.Gap` literal and every `debt` or `lock` ratchet line names an `open` issue of the table above; every Deferrals row names an issue that exists | `internal/archguard/issue_ids_test.go` | W0-03 |
 | `TestGuardLeanBuildsHaveNoTestSupport` | the lean binary, the root package and `contrib/server` link none of `internal/servetest`, `internal/sdkconfig`, `internal/compat`, `internal/drivertest`, `internal/archguard` | `cmd/cloudemu/lean_deps_test.go` | W0-03 |
@@ -216,7 +217,6 @@ Ratchet guards read a file in `internal/archguard/testdata/`. Each line is `path
 
 Guards that later commits add. This list is not parsed. Each guard moves to the table above in the commit that adds it.
 
-- W0-05: `TestGuardDockerfileDataDir`.
 - W0-06: `TestGuardClock`, `TestGuardGoroutines`, `TestGuardServerImportsDriver`, `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`, `TestGuardOneErrorMapperPerCodec`, `TestGuardHandlersCallNoOtherService`, `TestGuardStructure`, `TestGuardWiringParityAWS`, `TestGuardWiringParityAzure`, `TestGuardWiringParityGCP`, `TestGuardWiringParityOCI`.
 - W0-07: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`, `TestGuardPackageState`, `TestGuardNoWriteThroughGet`, `TestGuardNoServiceCallUnderLock`, `TestGuardDriverMethodsOnlyGrow`, `TestGuardSnapshotKeys`.
 - W0-08: `TestGuardEveryPersistStrategyRestarts`. W0-10: `TestGuardStateRowsCoverSnapshotKeys`. W0-11: `TestGuardEveryListenerEnforcesAuth`. W0-15: `TestGuardEveryFixtureRuns`.
@@ -297,7 +297,7 @@ A row is named `<cloud>/<service>/<resource>`, for example `aws/s3/bucket`. Rows
 A row that fails today because of an open issue carries a gap:
 
 ```go
-Gap: &servetest.Gap{Issues: []string{"B7"}, Symptom: `permission denied|NoSuchBucket`}
+Gap: &servetest.Gap{Issues: []string{"B1"}, Symptom: `<regexp the failure matches today>`}
 ```
 
 - `Symptom` is a regular expression. A failure that matches it logs `known gap <ids>` and passes; any other failure fails the test.

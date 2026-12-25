@@ -53,9 +53,7 @@ func TestPersistDockerVolumeRestart(t *testing.T) {
 
 	inst.Restart(servetest.StopGraceful)
 
-	gap := &servetest.Gap{Issues: []string{"B7"}, Symptom: `permission denied|NoSuchBucket`}
-
-	servetest.Expect(t, gap, "P07", func() error {
+	servetest.Expect(t, nil, "P07", func() error {
 		out, err := awsS3(inst).GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(volumeBucket), Key: aws.String(volumeKey)})
 		if err != nil {
 			return err

@@ -49,6 +49,15 @@ cloudemu serve --persist --state-file ./state.json
 cloudemu serve --persist --state-file ./state.json --persist-metadata-only  # skip object bodies
 ```
 
+In Docker, keep the state file in a named volume at `/data`. The image user owns
+`/data`, so the state survives `docker rm` and the next `docker run` with the
+same volume restores it:
+
+```sh
+docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest \
+  serve --host 0.0.0.0 --persist --state-file /data/state.json
+```
+
 By default the snapshot includes object bodies (an S3 object comes back with
 its contents). `--persist-metadata-only` keeps only the resource structure for a
 smaller file; restored objects then come back as zero-byte keys until re-uploaded.

@@ -51,6 +51,14 @@ from the container works with `kubectl` on the host. To reach it from another
 machine, pass `--advertise-host <name-or-ip>` (it is also added to the serving
 cert's SANs).
 
+To keep state across `docker rm`, put the state file in a named volume at
+`/data`, which the image user owns:
+
+```sh
+docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest \
+  serve --host 0.0.0.0 --persist --state-file /data/state.json
+```
+
 You can also start everything with the example compose file:
 
 ```sh
