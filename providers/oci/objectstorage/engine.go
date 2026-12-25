@@ -19,8 +19,8 @@ func (m *Mock) engineWired() bool { return m.opts.StorageEngine != nil }
 
 // engineRef addresses one object version in the engine. OCI keeps full version
 // chains, so the version id is part of the address the way S3's is.
-func engineRef(bucket, key, version string) config.StorageRef {
-	return config.StorageRef{Bucket: bucket, Key: key, Version: version}
+func (m *Mock) engineRef(bucket, key, version string) config.StorageRef {
+	return config.StorageRef{Namespace: "oci/objectstorage/" + m.namespace, Bucket: bucket, Key: key, Version: version}
 }
 
 // offload hands the bytes of an object about to be stored to the engine and
@@ -30,10 +30,13 @@ func (m *Mock) offload(ctx context.Context, bucket string, obj *objectData) erro
 		return nil
 	}
 
+	ref := m.engineRef(bucket, obj.Name, obj.VersionID)
+
 	err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-		Bucket:      bucket,
-		Key:         obj.Name,
-		Version:     obj.VersionID,
+		Namespace:   ref.Namespace,
+		Bucket:      ref.Bucket,
+		Key:         ref.Key,
+		Version:     ref.Version,
 		Data:        obj.Data,
 		ContentType: obj.ContentType,
 		Metadata:    obj.Metadata,
@@ -80,7 +83,7 @@ func (m *Mock) moveObject(ctx context.Context, from config.StorageRef, bucket st
 
 	obj.Data = nil
 
-	return m.moveBytes(ctx, []engineMove{{from: from, to: engineRef(bucket, obj.Name, obj.VersionID)}})
+	return m.moveBytes(ctx, []engineMove{{from: from, to: m.engineRef(bucket, obj.Name, obj.VersionID)}})
 }
 
 // purge removes the engine bytes at ref. Failures are ignored: an idempotent
@@ -99,7 +102,7 @@ func (m *Mock) purgeDeleted(ctx context.Context, bucket, key, versionID string, 
 		return
 	}
 
-	m.purge(ctx, engineRef(bucket, key, versionID))
+	m.purge(ctx, m.engineRef(bucket, key, versionID))
 }
 
 // engineLoad returns the bytes for a version, preferring the in-memory copy so

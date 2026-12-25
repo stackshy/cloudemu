@@ -272,7 +272,7 @@ func (m *Mock) dropContainer(key string) []config.StorageRef {
 
 	blobs := make([]config.StorageRef, 0, ctr.objects.Len())
 	for blobKey := range ctr.objects.All() {
-		blobs = append(blobs, config.StorageRef{Bucket: key, Key: blobKey})
+		blobs = append(blobs, m.engineRef(key, blobKey))
 	}
 
 	return blobs

@@ -5,6 +5,7 @@ package enginetest
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -278,6 +279,14 @@ type Storage struct {
 	objs map[config.StorageRef]config.StorageObject
 }
 
+// Refs returns the references of the bytes the engine holds, in no set order.
+func (e *Storage) Refs() []config.StorageRef {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return slices.Collect(maps.Keys(e.objs))
+}
+
 //nolint:gocritic // obj is the by-value DTO defined by the StorageEngine contract
 func (e *Storage) Put(_ context.Context, obj config.StorageObject) error {
 	e.r.record("storage.Put")
@@ -290,7 +299,7 @@ func (e *Storage) Put(_ context.Context, obj config.StorageObject) error {
 	}
 
 	obj.Data = slices.Clone(obj.Data)
-	e.objs[config.StorageRef{Bucket: obj.Bucket, Key: obj.Key, Version: obj.Version}] = obj
+	e.objs[config.StorageRef{Namespace: obj.Namespace, Bucket: obj.Bucket, Key: obj.Key, Version: obj.Version}] = obj
 
 	return nil
 }
@@ -333,7 +342,7 @@ func (e *Storage) Copy(_ context.Context, dst, src config.StorageRef) error {
 		return errNotFound
 	}
 
-	obj.Bucket, obj.Key, obj.Version = dst.Bucket, dst.Key, dst.Version
+	obj.Namespace, obj.Bucket, obj.Key, obj.Version = dst.Namespace, dst.Bucket, dst.Key, dst.Version
 	e.objs[dst] = obj
 
 	return nil

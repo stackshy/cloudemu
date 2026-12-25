@@ -119,8 +119,10 @@ func (m *Mock) CommitBlockList(
 	obj.ETag = fmt.Sprintf("%x", sha256.Sum256(data))
 
 	if m.opts.StorageEngine != nil {
+		ref := m.engineRef(container, blob)
+
 		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: container, Key: blob, Data: data, ContentType: contentType, Metadata: obj.Metadata,
+			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: obj.Metadata,
 		}); err != nil {
 			return nil, err
 		}

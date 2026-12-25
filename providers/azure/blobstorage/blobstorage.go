@@ -531,8 +531,10 @@ func (m *Mock) putBlockBlobInternal(
 	}
 
 	if m.opts.StorageEngine != nil {
+		ref := m.engineRef(bucket, key)
+
 		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: bucket, Key: key, Data: data, ContentType: contentType, Metadata: meta,
+			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: meta,
 		}); err != nil {
 			return nil, err
 		}
@@ -603,13 +605,25 @@ func objectInfo(obj *blobObject) driver.ObjectInfo {
 	}
 }
 
+// engineRef addresses the bytes of one blob in the storage engine, under the
+// account the container key names. The subscription is the provider's, not the
+// account's owner, so moving an account keeps its bytes.
+func (m *Mock) engineRef(container, blob string) config.StorageRef {
+	account, name := driver.SplitAzureContainerKey(container)
+	if account == "" {
+		account = AccountName
+	}
+
+	return config.StorageRef{Namespace: "azure/blob/" + m.opts.AccountID + "/" + account, Bucket: name, Key: blob}
+}
+
 // loadObjectData returns the object's bytes: from the wired StorageEngine when
 // one is configured and the in-memory copy was dropped (Data nil), otherwise a
 // copy of the in-memory bytes. Azure has a flat versioning flag with no version
 // history, so the engine reference carries no version.
 func (m *Mock) loadObjectData(ctx context.Context, bucket string, obj *blobObject) ([]byte, error) {
 	if m.opts.StorageEngine != nil && obj.Data == nil {
-		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: obj.Key})
+		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, m.engineRef(bucket, obj.Key))
 		if err != nil {
 			return nil, err
 		}
@@ -659,7 +673,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 
 	// Best-effort byte purge: the in-memory delete already succeeded, so a
 	// backing cleanup failure must not fail an idempotent object delete.
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key})
+	_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key))
 
 	m.emitMetric(bucket, map[string]float64{"Transactions": 1})
 	m.emitBlobDeleted(ctx, obj, bucket)
@@ -854,8 +868,8 @@ func (m *Mock) copyBlobInternal(
 
 	if m.opts.StorageEngine != nil {
 		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			config.StorageRef{Bucket: dstBucket, Key: dstKey},
-			config.StorageRef{Bucket: src.Bucket, Key: src.Key}); err != nil {
+			m.engineRef(dstBucket, dstKey),
+			m.engineRef(src.Bucket, src.Key)); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1117,8 +1131,10 @@ func (m *Mock) CompleteMultipartUpload(
 	}
 
 	if m.opts.StorageEngine != nil {
+		ref := m.engineRef(bucket, key)
+
 		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: bucket, Key: key, Data: data, ContentType: mp.contentType,
+			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: mp.contentType,
 		}); err != nil {
 			return err
 		}

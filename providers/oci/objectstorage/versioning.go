@@ -265,7 +265,7 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, engineRef(bucket, key, versionID), inMemory)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), inMemory)
 	if err != nil {
 		return nil, err
 	}

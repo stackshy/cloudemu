@@ -152,7 +152,7 @@ func TestS3BlobstoreE2E(t *testing.T) {
 	}
 
 	// 6. The proof: read the real backing file directly off disk and compare.
-	onDisk := filepath.Join(eng.Root(), "buckets", bucket, "current", key)
+	onDisk := filepath.Join(eng.Root(), "ns", "aws%2Fs3%2F123456789012", "buckets", bucket, "current", key)
 
 	raw, err := os.ReadFile(onDisk)
 	if err != nil {

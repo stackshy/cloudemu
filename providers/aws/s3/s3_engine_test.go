@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -212,4 +213,37 @@ func TestS3StorageEngineSuspendedDeletePurgesNullBytes(t *testing.T) {
 
 	require.NoError(t, m.DeleteObject(ctx, "b1", "k"))
 	assert.False(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k", Version: "null"}), "suspended delete purges the null bytes")
+}
+
+// TestStorageRefNamespaceNamesTheAccount puts one bucket name in two accounts
+// on one engine: each account keeps its own bytes through a copy and a delete.
+func TestStorageRefNamespaceNamesTheAccount(t *testing.T) {
+	ctx := t.Context()
+	eng := new(enginetest.Recorder).Storage()
+
+	account := func(id string) *Mock {
+		m := New(config.NewOptions(config.WithAccountID(id), config.WithStorageEngine(eng)))
+		require.NoError(t, m.CreateBucket(ctx, "shared"))
+		require.NoError(t, m.PutObject(ctx, "shared", "k", []byte(id), "text/plain", nil))
+		require.NoError(t, m.CopyObject(ctx, "shared", "copy", driver.CopySource{Bucket: "shared", Key: "k"}))
+
+		return m
+	}
+
+	a, b := account("111111111111"), account("222222222222")
+
+	assert.ElementsMatch(t, []config.StorageRef{
+		{Namespace: "aws/s3/111111111111", Bucket: "shared", Key: "k"},
+		{Namespace: "aws/s3/111111111111", Bucket: "shared", Key: "copy"},
+		{Namespace: "aws/s3/222222222222", Bucket: "shared", Key: "k"},
+		{Namespace: "aws/s3/222222222222", Bucket: "shared", Key: "copy"},
+	}, eng.Refs())
+
+	require.NoError(t, b.DeleteObject(ctx, "shared", "k"))
+
+	for _, key := range []string{"k", "copy"} {
+		obj, err := a.GetObject(ctx, "shared", key)
+		require.NoError(t, err)
+		assert.Equal(t, "111111111111", string(obj.Data))
+	}
 }

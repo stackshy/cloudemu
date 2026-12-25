@@ -87,11 +87,11 @@ func (q *expiryQueue) Pop() any {
 // detach returns a copy of obj that stays readable after the storage engine
 // entry for its key is overwritten or removed. Stored bytes are never modified
 // in place, so in-memory data is shared; only engine-held bytes are read back.
-func (m *Mock) detach(ctx context.Context, bucket string, obj *gcsObject) (*gcsObject, error) {
+func (m *Mock) detach(ctx context.Context, bkt *bucketMeta, obj *gcsObject) (*gcsObject, error) {
 	cp := *obj
 
 	if cp.Data == nil && m.opts.StorageEngine != nil {
-		data, err := m.objectBytes(ctx, bucket, obj)
+		data, err := m.objectBytes(ctx, bkt, obj)
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +115,7 @@ func retainsReplaced(bkt *bucketMeta) bool {
 // prepareReplace enforces WORM protection on the live object about to be
 // overwritten. It returns that object when it has to be retained, else nil.
 func (m *Mock) prepareReplace(
-	ctx context.Context, bucket string, bkt *bucketMeta, current *gcsObject, exists bool,
+	ctx context.Context, bkt *bucketMeta, current *gcsObject, exists bool,
 ) (*gcsObject, error) {
 	if !exists {
 		return nil, nil //nolint:nilnil // nothing is being replaced
@@ -129,7 +129,7 @@ func (m *Mock) prepareReplace(
 		return nil, nil //nolint:nilnil // nothing keeps the old generation
 	}
 
-	return m.detach(ctx, bucket, current)
+	return m.detach(ctx, bkt, current)
 }
 
 // retire keeps a replaced generation: noncurrent on a versioned bucket,
@@ -149,7 +149,7 @@ func (m *Mock) retire(bkt *bucketMeta, key string, replaced *gcsObject, now stri
 
 // softDeletePermanent soft-deletes a generation that is being removed for good,
 // reading nothing when the bucket retains nothing.
-func (m *Mock) softDeletePermanent(ctx context.Context, bucket string, bkt *bucketMeta, obj *gcsObject) error {
+func (m *Mock) softDeletePermanent(ctx context.Context, bkt *bucketMeta, obj *gcsObject) error {
 	bkt.mu.Lock()
 	enabled := bkt.softDeleteSeconds > 0
 	bkt.mu.Unlock()
@@ -158,7 +158,7 @@ func (m *Mock) softDeletePermanent(ctx context.Context, bucket string, bkt *buck
 		return nil
 	}
 
-	gone, err := m.detach(ctx, bucket, obj)
+	gone, err := m.detach(ctx, bkt, obj)
 	if err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func (m *Mock) RestoreObjectGCS(
 		return nil, restoreMiss(bkt, key, generation)
 	}
 
-	data, err := m.objectBytes(ctx, bucket, obj)
+	data, err := m.objectBytes(ctx, bkt, obj)
 	if err != nil {
 		return nil, err
 	}

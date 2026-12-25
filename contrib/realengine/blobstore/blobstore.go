@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,8 @@ const (
 var (
 	// errNotFound reports a Get/Copy for an object the store never wrote.
 	errNotFound = errors.New("blobstore: object not found")
-	// errBadRef reports a bucket/key that would escape the store root.
+	// errBadRef reports a reference with a part missing, or a bucket/key that
+	// would escape its namespace.
 	errBadRef = errors.New("blobstore: invalid object reference")
 )
 
@@ -66,7 +68,7 @@ func New(root string) *Store {
 //
 //nolint:gocritic // obj is the by-value DTO defined by the StorageEngine contract
 func (s *Store) Put(_ context.Context, obj config.StorageObject) error {
-	path, err := s.pathFor(config.StorageRef{Bucket: obj.Bucket, Key: obj.Key, Version: obj.Version})
+	path, err := s.pathFor(config.StorageRef{Namespace: obj.Namespace, Bucket: obj.Bucket, Key: obj.Key, Version: obj.Version})
 	if err != nil {
 		return err
 	}
@@ -100,7 +102,9 @@ func (s *Store) Get(_ context.Context, ref config.StorageRef) (config.StorageObj
 		return config.StorageObject{}, err
 	}
 
-	return config.StorageObject{Bucket: ref.Bucket, Key: ref.Key, Version: ref.Version, Data: data}, nil
+	return config.StorageObject{
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Version: ref.Version, Data: data,
+	}, nil
 }
 
 // Delete removes the object's bytes. A missing object is a no-op (idempotent
@@ -128,7 +132,9 @@ func (s *Store) Copy(ctx context.Context, dst, src config.StorageRef) error {
 		return err
 	}
 
-	return s.Put(ctx, config.StorageObject{Bucket: dst.Bucket, Key: dst.Key, Version: dst.Version, Data: obj.Data})
+	return s.Put(ctx, config.StorageObject{
+		Namespace: dst.Namespace, Bucket: dst.Bucket, Key: dst.Key, Version: dst.Version, Data: obj.Data,
+	})
 }
 
 // Close removes the store root when New created it. Safe to call more than once.
@@ -149,28 +155,29 @@ func (s *Store) Close() error {
 // inspect the real files).
 func (s *Store) Root() string { return s.root }
 
-// pathFor maps a bucket/key/version to a real path under the root, rejecting
-// any reference whose cleaned path would escape the root (S3 keys are arbitrary
-// and may contain "..").
+// pathFor maps a reference to a real path under ns/<escaped namespace>,
+// rejecting any reference whose cleaned path would leave that directory (S3
+// keys are arbitrary and may contain ".."), so no cloud or account can reach
+// the bytes of another.
 func (s *Store) pathFor(ref config.StorageRef) (string, error) {
-	if ref.Bucket == "" || ref.Key == "" {
+	if ref.Namespace == "" || ref.Bucket == "" || ref.Key == "" {
 		return "", errBadRef
 	}
+
+	buckets := filepath.Join(s.root, "ns", url.PathEscape(ref.Namespace), "buckets")
 
 	// Namespace current objects and versions separately so a key literally named
 	// like a version can never collide with a versioned object.
 	sub := "current"
-	parts := []string{s.root, "buckets", ref.Bucket, sub, ref.Key}
+	parts := []string{buckets, ref.Bucket, sub, ref.Key}
 
 	if ref.Version != "" {
-		parts = []string{s.root, "buckets", ref.Bucket, "versions", ref.Key, ref.Version}
+		parts = []string{buckets, ref.Bucket, "versions", ref.Key, ref.Version}
 	}
 
 	path := filepath.Join(parts...)
 
-	// Guard against traversal: the cleaned path must stay under the root.
-	root := filepath.Clean(s.root)
-	if path != root && !strings.HasPrefix(path, root+string(os.PathSeparator)) {
+	if !strings.HasPrefix(path, buckets+string(os.PathSeparator)) {
 		return "", fmt.Errorf("%w: %s/%s", errBadRef, ref.Bucket, ref.Key)
 	}
 

@@ -153,7 +153,7 @@ func (m *Mock) renameBucketLocked(bkt *bucketData, newName string) {
 // bucketMovesLocked lists the byte moves that put a bucket's objects under
 // newName and the objects in seeded (name to version id) under that version.
 // Callers hold mu.
-func bucketMovesLocked(bkt *bucketData, newName string, seeded map[string]string) []engineMove {
+func (m *Mock) bucketMovesLocked(bkt *bucketData, newName string, seeded map[string]string) []engineMove {
 	var moves []engineMove
 
 	for _, ref := range engineRefsLocked(bkt) {
@@ -162,7 +162,7 @@ func bucketMovesLocked(bkt *bucketData, newName string, seeded map[string]string
 			version = next
 		}
 
-		mv := engineMove{from: engineRef(bkt.Name, ref.Key, ref.Version), to: engineRef(newName, ref.Key, version)}
+		mv := engineMove{from: m.engineRef(bkt.Name, ref.Key, ref.Version), to: m.engineRef(newName, ref.Key, version)}
 		if mv.from != mv.to {
 			moves = append(moves, mv)
 		}
@@ -362,7 +362,7 @@ func (m *Mock) planBucketChange(
 		newName = *upd.Name
 	}
 
-	return bkt, seeded, bucketMovesLocked(bkt, newName, seeded), nil
+	return bkt, seeded, m.bucketMovesLocked(bkt, newName, seeded), nil
 }
 
 func (m *Mock) commitBucketChange(bkt *bucketData, upd *BucketUpdate, seeded map[string]string) *Bucket {

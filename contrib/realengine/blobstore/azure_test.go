@@ -17,6 +17,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/blobstore"
+	"github.com/stackshy/cloudemu/v2/providers/azure/blobstorage"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -113,7 +114,9 @@ func TestAzureBlobStoreE2E(t *testing.T) {
 
 	// 7. Prove persistence: the copied blob's bytes are a real file on disk
 	// under the engine root, and the deleted original's file is gone.
-	copyPath := filepath.Join(eng.Root(), "buckets", container, "current", copyKey)
+	// The default subscription and the default account name the namespace.
+	dir := filepath.Join(eng.Root(), "ns", "azure%2Fblob%2F123456789012%2F"+blobstorage.AccountName, "buckets", container, "current")
+	copyPath := filepath.Join(dir, copyKey)
 
 	onDisk, err := os.ReadFile(copyPath)
 	if err != nil {
@@ -124,7 +127,7 @@ func TestAzureBlobStoreE2E(t *testing.T) {
 		t.Errorf("on-disk bytes mismatch: got=%q want=%q", onDisk, body)
 	}
 
-	origPath := filepath.Join(eng.Root(), "buckets", container, "current", key)
+	origPath := filepath.Join(dir, key)
 	if _, err := os.Stat(origPath); !os.IsNotExist(err) {
 		t.Errorf("expected deleted blob's engine file to be gone, stat err=%v", err)
 	}

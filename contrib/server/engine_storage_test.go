@@ -62,9 +62,7 @@ func TestStorageRefsDoNotCollideAcrossClouds(t *testing.T) {
 		t.Fatalf("gcs close writer: %v", err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"B1"}, Symptom: "body B, want A"}
-
-	servetest.Expect(t, gap, "s3 keeps its body", func() error {
+	servetest.Expect(t, nil, "s3 keeps its body", func() error {
 		out, err := s3c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 		if err != nil {
 			return err

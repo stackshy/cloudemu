@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -260,4 +261,42 @@ func TestStorageEngineFailureFailsThePut(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, cerrors.Internal, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), "storage engine")
+}
+
+// TestStorageRefNamespaceNamesTheTenancy puts one bucket name in two tenancies
+// on one engine: each keeps its own bytes through a rename and a delete.
+func TestStorageRefNamespaceNamesTheTenancy(t *testing.T) {
+	ctx := t.Context()
+	eng := new(enginetest.Recorder).Storage()
+
+	tenancy := func(ocid string) *objectstorage.Mock {
+		m := objectstorage.New(config.NewOptions(
+			config.WithTenancyOCID(ocid), config.WithCompartmentID(testCompartment), config.WithStorageEngine(eng)))
+		newBucket(t, m, testBucket)
+		require.NoError(t, m.PutObject(ctx, testBucket, "k", []byte(ocid), "text/plain", nil))
+
+		return m
+	}
+
+	const ocidA, ocidB = "ocid1.tenancy.oc1..aaaa", "ocid1.tenancy.oc1..bbbb"
+
+	a, b := tenancy(ocidA), tenancy(ocidB)
+
+	want := func(m *objectstorage.Mock, key string) config.StorageRef {
+		return config.StorageRef{Namespace: "oci/objectstorage/" + m.Namespace(), Bucket: testBucket, Key: key}
+	}
+
+	require.NotEqual(t, a.Namespace(), b.Namespace())
+	assert.ElementsMatch(t, []config.StorageRef{want(a, "k"), want(b, "k")}, eng.Refs())
+
+	_, err := a.RenameObject(ctx, testBucket, "k", "moved")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []config.StorageRef{want(a, "moved"), want(b, "k")}, eng.Refs())
+
+	require.NoError(t, a.DeleteObject(ctx, testBucket, "moved"))
+	assert.ElementsMatch(t, []config.StorageRef{want(b, "k")}, eng.Refs())
+
+	obj, err := b.GetObject(ctx, testBucket, "k")
+	require.NoError(t, err)
+	assert.Equal(t, ocidB, string(obj.Data))
 }

@@ -251,6 +251,7 @@ type StorageEngine interface {
 // StorageObject is an object's bytes plus the metadata a backing may persist
 // alongside them. Version is empty for the current (unversioned) object.
 type StorageObject struct {
+	Namespace   string
 	Bucket      string
 	Key         string
 	Version     string
@@ -259,9 +260,14 @@ type StorageObject struct {
 	Metadata    map[string]string
 }
 
-// StorageRef identifies one object (or object version) in the store.
+// StorageRef identifies one object (or object version) in the store. Namespace
+// names the service and the account that own the bucket (aws/s3/<account>,
+// azure/blob/<subscription>/<account>, gcp/gcs/<project>,
+// oci/objectstorage/<namespace>): one engine serves every cloud, and two of
+// them can hold a bucket of the same name.
 type StorageRef struct {
-	Bucket  string
-	Key     string
-	Version string
+	Namespace string
+	Bucket    string
+	Key       string
+	Version   string
 }

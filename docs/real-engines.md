@@ -23,6 +23,8 @@ docker run --rm -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:engines \
 
 All engines default to `off`. The startup banner prints each engine as `real`, `off`, or `fell-back-to-memory` when a Docker-backed engine is selected but no Docker socket is available; the server still starts in that case. Mount the socket with `-v /var/run/docker.sock:/var/run/docker.sock` for Docker-backed engines. The image includes `python3` and `nodejs`.
 
+`--storage=localfs` keeps each account's objects apart, so an S3 and a GCS bucket of the same name never share a file: `<storage-dir>/ns/<namespace>/buckets/<bucket>/`, where the namespace is `aws/s3/<account>`, `azure/blob/<subscription>/<account>`, `gcp/gcs/<project>` or `oci/objectstorage/<namespace>` with `/` written as `%2F`. A storage directory of a build without namespaces is not read; start with an empty one.
+
 Known issue: `--db=postgres` fails inside the Docker image because Postgres refuses to initialize as root ([#1819](https://github.com/stackshy/cloudemu/issues/1819)).
 
 ## From Go

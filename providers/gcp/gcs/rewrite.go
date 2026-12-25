@@ -31,7 +31,7 @@ func (m *Mock) RewriteObjectGCS(ctx context.Context, req *driver.GCSRewriteReque
 		return res, nil
 	}
 
-	info, err := m.finishRewrite(ctx, src, req)
+	info, err := m.finishRewrite(ctx, srcBkt, src, req)
 	if err != nil {
 		return nil, err
 	}
@@ -85,8 +85,10 @@ func rewriteNeedsData(srcBkt, dstBkt *bucketMeta, src *gcsObject, class string) 
 	return location(srcBkt) != location(dstBkt) || (class != "" && class != src.StorageClass)
 }
 
-func (m *Mock) finishRewrite(ctx context.Context, src *gcsObject, req *driver.GCSRewriteRequest) (*driver.ObjectInfo, error) {
-	data, err := m.objectBytes(ctx, req.SrcBucket, src)
+func (m *Mock) finishRewrite(
+	ctx context.Context, srcBkt *bucketMeta, src *gcsObject, req *driver.GCSRewriteRequest,
+) (*driver.ObjectInfo, error) {
+	data, err := m.objectBytes(ctx, srcBkt, src)
 	if err != nil {
 		return nil, err
 	}

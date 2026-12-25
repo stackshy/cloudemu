@@ -131,7 +131,8 @@ Flags override the environment variable.
 
 `--storage-dir` sets the root directory for `--storage=localfs` (default: a
 temporary directory). With `--persist` it is required: a temporary directory is
-gone after a restart, while the state file still points at its objects.
+gone after a restart, while the state file still points at its objects. The
+layout is in [Real engines](../../docs/real-engines.md).
 
 ### Startup MODE banner & docker-socket degrade
 

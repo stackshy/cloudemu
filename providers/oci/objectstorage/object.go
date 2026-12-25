@@ -169,7 +169,7 @@ func (m *Mock) loadObject(ctx context.Context, bucket, key string) (*driver.Obje
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, engineRef(bucket, key, info.VersionID), inMemory)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, info.VersionID), inMemory)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *obj
 
 	stampVersionLocked(bkt, &moved)
 
-	return bkt, &moved, engineRef(bucket, sourceName, src.VersionID), nil
+	return bkt, &moved, m.engineRef(bucket, sourceName, src.VersionID), nil
 }
 
 // CopyObject copies an object between buckets in this namespace. OCI runs the
@@ -422,7 +422,7 @@ func (m *Mock) planCopy(spec CopySpec) (*bucketData, *objectData, config.Storage
 	}
 	stampVersionLocked(dstBkt, dstObj)
 
-	return dstBkt, dstObj, engineRef(spec.SourceBucket, spec.SourceObject, src.versionID), nil
+	return dstBkt, dstObj, m.engineRef(spec.SourceBucket, spec.SourceObject, src.versionID), nil
 }
 
 // copyDestinationLocked resolves a copy's destination bucket once both sides'

@@ -318,12 +318,19 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 	}})
 }
 
+// engineRef addresses the bytes of one object version in the storage engine.
+func (m *Mock) engineRef(bucket, key, version string) config.StorageRef {
+	return config.StorageRef{Namespace: "aws/s3/" + m.opts.AccountID, Bucket: bucket, Key: key, Version: version}
+}
+
 // engineStore persists an object's bytes to the configured StorageEngine. It is
 // a no-op (nil) when no engine is wired, so the in-memory Data stays the source
 // of truth.
 func (m *Mock) engineStore(ctx context.Context, bucket, key, version, contentType string, data []byte, metadata map[string]string) error {
+	ref := m.engineRef(bucket, key, version)
+
 	return storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-		Bucket: bucket, Key: key, Version: version, Data: data,
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Version: ref.Version, Data: data,
 		ContentType: contentType, Metadata: metadata,
 	})
 }
@@ -818,7 +825,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: bucket, Key: key, Version: obj.VersionID}, obj.Data)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, obj.VersionID), obj.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -876,7 +883,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	// bytes, so it is skipped. Best-effort: the in-memory delete already
 	// succeeded and byte cleanup must not fail an idempotent delete.
 	if !deleteMarker || vid == nullVersionID {
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key, Version: vid})
+		_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key, vid))
 	}
 
 	dims := map[string]string{"BucketName": bucket}
@@ -1052,8 +1059,8 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 
 	if m.opts.StorageEngine != nil {
 		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			config.StorageRef{Bucket: dstBucket, Key: dstKey, Version: dstObj.VersionID},
-			config.StorageRef{Bucket: src.Bucket, Key: src.Key, Version: srcObj.VersionID}); err != nil {
+			m.engineRef(dstBucket, dstKey, dstObj.VersionID),
+			m.engineRef(src.Bucket, src.Key, srcObj.VersionID)); err != nil {
 			return err
 		}
 
@@ -1201,7 +1208,7 @@ func (m *Mock) resolveCopySource(ctx context.Context, src driver.CopySource, ver
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: src.Bucket, Key: src.Key, Version: srcObj.VersionID}, srcObj.Data)
+	data, err := m.engineLoad(ctx, m.engineRef(src.Bucket, src.Key, srcObj.VersionID), srcObj.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -1230,7 +1237,7 @@ func (m *Mock) resolveCopySourceVersion(
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: src.Bucket, Key: src.Key, Version: versionID}, v.data)
+	data, err := m.engineLoad(ctx, m.engineRef(src.Bucket, src.Key, versionID), v.data)
 	if err != nil {
 		return nil, err
 	}
@@ -1778,7 +1785,7 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: bucket, Key: key, Version: versionID}, v.data)
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), v.data)
 	if err != nil {
 		return nil, err
 	}
@@ -1856,7 +1863,7 @@ func (m *Mock) deleteObjectVersion(
 		return "", false, err
 	}
 
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key, Version: versionID})
+	_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key, versionID))
 
 	// An explicit versionId always permanently removes that version, even when
 	// the removed version was itself a delete marker, so this always fires
@@ -1891,7 +1898,7 @@ func (m *Mock) deleteTopLevel(
 		return "", false, nil
 	}
 
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key})
+	_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key, ""))
 
 	m.notifyObjectRemoved(ctx, bkt, bucket, key, vid, marker)
 
