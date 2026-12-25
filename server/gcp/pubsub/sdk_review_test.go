@@ -471,6 +471,10 @@ func TestSDKPubSubDeleteRevisionByName(t *testing.T) {
 		t.Errorf("response name = %q, want %q", got.Name, name)
 	}
 
+	if got.RevisionId != created.RevisionId || got.Definition != created.Definition {
+		t.Errorf("deleted revision = %s %q, want %s %q", got.RevisionId, got.Definition, created.RevisionId, created.Definition)
+	}
+
 	_, err = svc.Projects.Schemas.Get(name + "@" + revs[0]).Do()
 	requireStatus(t, err, http.StatusNotFound, "get the deleted revision")
 

@@ -449,12 +449,12 @@ func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, p
 		st.deleted = make(map[string]int)
 	}
 
-	st.deleted[revID] = st.revisions[idx].seq
+	deleted := st.revisions[idx]
+	st.deleted[revID] = deleted.seq
 	st.revisions = append(st.revisions[:idx], st.revisions[idx+1:]...)
-	cur := st.revisions[len(st.revisions)-1]
 	h.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, schemaJSON(project, id, &cur, true))
+	writeJSON(w, http.StatusOK, schemaJSON(project, id, &deleted, true))
 }
 
 type wireSchema struct {
