@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // ContentType is the JSON content type used by all ARM responses.
@@ -162,6 +163,7 @@ type errorBody struct {
 
 // WriteError writes an ARM-style JSON error response.
 func WriteError(w http.ResponseWriter, status int, code, msg string) {
+	wire.NoteError(w, code, msg)
 	WriteJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: msg}})
 }
 

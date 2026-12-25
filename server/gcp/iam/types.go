@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 const contentTypeJSON = "application/json"
@@ -131,7 +131,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, statusStr, msg string) {
-	gcprest.NoteError(w, statusStr, msg)
+	wire.NoteError(w, statusStr, msg)
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(gcpError{

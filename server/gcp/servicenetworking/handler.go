@@ -20,6 +20,7 @@ import (
 	snprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -216,7 +217,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, message string) {
-	gcprest.NoteError(w, "", message)
+	wire.NoteError(w, "", message)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
 			"code":    status,

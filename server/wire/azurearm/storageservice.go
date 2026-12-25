@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // storageAnalyticsVersion is the version Storage Analytics reports for the
@@ -128,6 +129,8 @@ type storageXMLError struct {
 }
 
 func writeStorageXMLError(w http.ResponseWriter, status int, code, msg string) {
+	wire.NoteError(w, code, msg)
+
 	out, _ := xml.Marshal(storageXMLError{Code: code, Message: msg})
 
 	w.Header().Set("Content-Type", "application/xml")

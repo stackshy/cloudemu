@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // OCI request/response headers.
@@ -51,6 +52,7 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 
 // WriteError writes an OCI error response.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	wire.NoteError(w, code, message)
 	w.Header().Set("Content-Type", "application/json")
 	setRequestID(w, r)
 	w.WriteHeader(status)

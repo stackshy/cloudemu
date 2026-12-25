@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // Namespace is the XML namespace for AWS EC2 responses.
@@ -225,6 +227,7 @@ type Error struct {
 // compatible with both the EC2 query SDK and the standard query SDKs (RDS,
 // Redshift, Neptune, DocumentDB).
 func WriteXMLError(w http.ResponseWriter, status int, code, message string) {
+	wire.NoteError(w, code, message)
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(status)
 	fmt.Fprint(w, xml.Header)

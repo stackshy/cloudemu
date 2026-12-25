@@ -153,9 +153,9 @@ func (a *auditRecorder) WriteHeader(status int) {
 	a.ResponseWriter.WriteHeader(status)
 }
 
-// NoteError implements gcprest.ErrorNoter.
-func (a *auditRecorder) NoteError(status, message string) {
-	a.errName, a.errMsg = status, message
+// NoteError implements wire.ErrorNoter.
+func (a *auditRecorder) NoteError(code, message string) {
+	a.errName, a.errMsg = code, message
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.

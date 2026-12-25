@@ -24,6 +24,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // OperationRegistry stores the compute#operation records the compute-family
@@ -443,35 +444,11 @@ func isCanonicalCode(s string) bool {
 	}
 }
 
-// ErrorNoter is implemented by a response writer that wants to know which
-// error a handler answered with, without reading the response body.
-type ErrorNoter interface {
-	NoteError(status, message string)
-}
-
-// NoteError passes the status name and message of an error response to the
-// ErrorNoter under w, when there is one. Error writers call it.
-func NoteError(w http.ResponseWriter, status, message string) {
-	for w != nil {
-		if n, ok := w.(ErrorNoter); ok {
-			n.NoteError(status, message)
-			return
-		}
-
-		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return
-		}
-
-		w = u.Unwrap()
-	}
-}
-
 // WriteError writes a GCP-style JSON error response. reason is the Google
 // JSON-API camelCase token surfaced in errors[].reason; the top-level `status`
 // field carries the canonical google.rpc.Code NAME derived from it.
 func WriteError(w http.ResponseWriter, status int, reason, msg string) {
-	NoteError(w, canonicalStatus(reason), msg)
+	wire.NoteError(w, canonicalStatus(reason), msg)
 	WriteJSON(w, status, errorEnvelope{
 		Error: errorBody{
 			Code:    status,

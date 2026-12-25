@@ -14,7 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	assetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -976,7 +976,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // substring matching against the SDK's error.Error() string can still
 // recognize it. The googleapi error helper surfaces message, not status.
 func writeError(w http.ResponseWriter, status int, code, msg string) {
-	gcprest.NoteError(w, code, code+": "+msg)
+	wire.NoteError(w, code, code+": "+msg)
 	combined := code + ": " + msg
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
