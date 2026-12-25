@@ -302,7 +302,6 @@ providers/gcp/cloudfunctions/layers.go:Mock.PublishLayerVersion	debt	A10	WS4-25
 providers/gcp/cloudlogging/cloudlogging.go:Mock.PutLogEvents	debt	A10	WS4-25	2
 providers/gcp/cloudrun/cloudrun.go:Mock.UpdateJob	debt	A10	WS4-25	14
 providers/gcp/cloudrun/engine.go:Mock.RunJobWithOptions	debt	A10	WS4-25	2
-providers/gcp/cloudrun/executions.go:Mock.CancelExecution	debt	A10	WS4-25	5
 providers/gcp/cloudtasks/cloudtasks.go:Mock.PurgeQueue	debt	A10	WS4-25
 providers/gcp/cloudtasks/cloudtasks.go:Mock.setState	debt	A10	WS4-25
 providers/gcp/cloudtasks/iam.go:Mock.SetIamPolicy	debt	A10	WS4-25
