@@ -43,7 +43,6 @@ package iam
 import (
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -65,15 +64,10 @@ const (
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
-	clock       config.Clock
-	systemKeyMu sync.Mutex // serializes first use of the Google-managed key
-	iam         iamdriver.IAM
-	tokens      *oauth.Store
-	policies    gcpiam.Store
-
-	// replaceMu serializes the read-modify-write updates of an account or role,
-	// so concurrent PATCHes do not lose a change or a revision bump.
-	replaceMu sync.Mutex
+	clock    config.Clock
+	iam      iamdriver.IAM
+	tokens   *oauth.Store
+	policies gcpiam.Store
 }
 
 // New returns an IAM handler backed by drv.

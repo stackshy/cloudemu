@@ -213,6 +213,16 @@ func (a *API) DeleteRole(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteRole(ctx, name) })
 }
 
+func (a *API) DeleteRoleAt(ctx context.Context, name string, rev int) error {
+	if a.chain == nil {
+		return a.Mock.DeleteRoleAt(ctx, name, rev)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DeleteRoleAt", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "rev": rev} },
+		func(ctx context.Context) error { return a.Mock.DeleteRoleAt(ctx, name, rev) })
+}
+
 func (a *API) DeleteUser(ctx context.Context, name string) error {
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, name)
@@ -261,6 +271,20 @@ func (a *API) DetachUserPolicy(ctx context.Context, userName string, policyARN s
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DetachUserPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"userName": userName, "policyARN": policyARN} },
 		func(ctx context.Context) error { return a.Mock.DetachUserPolicy(ctx, userName, policyARN) })
+}
+
+func (a *API) EnsureSystemManagedKey(ctx context.Context, userName string, accessKeyID string, secretAccessKey string) (*driver.AccessKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.EnsureSystemManagedKey(ctx, userName, accessKeyID, secretAccessKey)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "EnsureSystemManagedKey", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"userName": userName, "accessKeyID": accessKeyID, "secretAccessKey": secretAccessKey}
+		},
+		func(ctx context.Context) (*driver.AccessKeyInfo, error) {
+			return a.Mock.EnsureSystemManagedKey(ctx, userName, accessKeyID, secretAccessKey)
+		})
 }
 
 func (a *API) GetGroup(ctx context.Context, name string) (*driver.GroupInfo, error) {
@@ -443,6 +467,28 @@ func (a *API) ListUsers(ctx context.Context) ([]driver.UserInfo, error) {
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListUsers", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.UserInfo, error) { return a.Mock.ListUsers(ctx) })
+}
+
+func (a *API) PatchRole(ctx context.Context, name string, rev int, doc string) (*driver.RoleInfo, error) {
+	if a.chain == nil {
+		return a.Mock.PatchRole(ctx, name, rev, doc)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "PatchRole", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "rev": rev, "doc": doc} },
+		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.PatchRole(ctx, name, rev, doc) })
+}
+
+func (a *API) PatchServiceAccount(ctx context.Context, name string, tags map[string]string) (*driver.UserInfo, error) {
+	if a.chain == nil {
+		return a.Mock.PatchServiceAccount(ctx, name, tags)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "PatchServiceAccount", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "tags": tags} },
+		func(ctx context.Context) (*driver.UserInfo, error) {
+			return a.Mock.PatchServiceAccount(ctx, name, tags)
+		})
 }
 
 func (a *API) RemoveRoleFromInstanceProfile(ctx context.Context, profileName string, roleName string) error {

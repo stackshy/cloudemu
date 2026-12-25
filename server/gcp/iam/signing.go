@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // maxJwtLifetime is how far in the future signJwt accepts an exp claim.
@@ -126,21 +128,29 @@ func (h *Handler) ensureSystemKey(ctx context.Context, email string) (string, *r
 		return id, priv, err
 	}
 
-	// The lock spans the second lookup and the insert, so concurrent first
-	// signatures agree on one key.
-	h.systemKeyMu.Lock()
-	defer h.systemKeyMu.Unlock()
-
-	if id, priv, err := h.findSystemKey(ctx, email); err != nil || priv != nil {
-		return id, priv, err
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	if !ok {
+		return "", nil, errNoKeyImporter
 	}
 
-	k, privPEM, err := h.mintKey(ctx, email, keyAlgRSA2048, keyTypeSystemManaged)
+	// The candidate is made outside any lock; the provider keeps the first one
+	// stored, so concurrent first signatures agree on one key.
+	keyID, _, stored, err := newKeyMaterial(keyAlgRSA2048, keyTypeSystemManaged)
 	if err != nil {
 		return "", nil, err
 	}
 
-	return k.AccessKeyID, privateKeyFromPEM(privPEM), nil
+	k, err := s.EnsureSystemManagedKey(ctx, email, keyID, stored)
+	if err != nil {
+		return "", nil, err
+	}
+
+	priv := privateKeyFromPEM(k.SecretAccessKey)
+	if priv == nil {
+		return "", nil, errKeyVanished
+	}
+
+	return k.AccessKeyID, priv, nil
 }
 
 // findSystemKey returns the account's Google-managed key, or a nil key when it

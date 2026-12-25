@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
@@ -30,7 +31,6 @@ const (
 	decimalBase      = 10 // base for the uniqueId digit-range math
 
 	saEtagBytes     = 9
-	saRevTag        = "cloudemu.rev"
 	tagDisplayName  = "displayName"
 	tagDescription  = "description"
 	minAccountIDLen = 6
@@ -64,18 +64,6 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 
 	email := buildSAEmail(in.AccountID, project)
 
-	// Serialize creation with delete and undelete so only a new identity
-	// loses the previous account's email-scoped tokens.
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
-	// Any lookup error revokes: only an account known to be live keeps its tokens.
-	if h.tokens != nil {
-		if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-			h.tokens.Revoke(email)
-		}
-	}
-
 	// Persist as a driver User. The SA email is the natural primary key.
 	user, err := h.iam.CreateUser(r.Context(), iamdriver.UserConfig{
 		Name: email,
@@ -89,6 +77,12 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 		writeCErr(w, err)
 
 		return
+	}
+
+	// A created account is always a new identity, so the email-scoped tokens
+	// of an earlier account with this email stop working.
+	if h.tokens != nil {
+		h.tokens.Revoke(email)
 	}
 
 	sa := saFromUser(user)
@@ -154,9 +148,6 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, pr
 // deleteServiceAccount deletes the account. The driver keeps it recoverable for
 // UndeleteServiceAccount.
 func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, email string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	if err := h.iam.DeleteUser(r.Context(), email); err != nil {
 		writeCErr(w, err)
 		return
@@ -184,13 +175,18 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
-	// Taken after the body is read, so a slow client does not block the others.
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
+	tags := map[string]string{}
+	if mask.has("displayName") {
+		tags[tagDisplayName] = in.ServiceAccount.DisplayName
+	}
 
-	existing, err := h.iam.GetUser(r.Context(), email)
-	if err != nil {
-		writeCErr(w, err)
+	if mask.has("description") {
+		tags[tagDescription] = in.ServiceAccount.Description
+	}
+
+	// Each field is checked alone; the stored values passed the same checks.
+	if msg := validateAccountText(tags[tagDisplayName], tags[tagDescription]); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 		return
 	}
 
@@ -199,25 +195,8 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
-	merged := saFromUser(existing)
-	if mask.has("displayName") {
-		merged.DisplayName = in.ServiceAccount.DisplayName
-	}
-
-	if mask.has("description") {
-		merged.Description = in.ServiceAccount.Description
-	}
-
-	if msg := validateAccountText(merged.DisplayName, merged.Description); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-		return
-	}
-
-	updated, err := s.UpdateUser(r.Context(), email, map[string]string{
-		tagDisplayName: merged.DisplayName,
-		tagDescription: merged.Description,
-		saRevTag:       strconv.Itoa(saRev(existing) + 1),
-	})
+	// The provider merges the fields and bumps the revision in one step.
+	updated, err := s.PatchServiceAccount(r.Context(), email, tags)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -399,8 +378,10 @@ func (h *Handler) deletedRolesOf(r *http.Request, scope string, full bool) []rol
 }
 
 func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
 
 	if h.roleTombstoned(r, roleID) {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "You can't delete role_id ("+roleID+") as it is already deleted.")
@@ -412,13 +393,21 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	if staleRoleEtag(r.URL.Query().Get("etag"), project, roleID, &props) {
-		writeStaleRole(w)
-		return
+	// With an etag the role must still be at the revision it names; the
+	// provider checks that again as it deletes.
+	rev := -1
+
+	if etag := r.URL.Query().Get("etag"); etag != "" {
+		if staleRoleEtag(etag, project, roleID, &props) {
+			writeStaleRole(w)
+			return
+		}
+
+		rev = props.Rev
 	}
 
-	if err := h.iam.DeleteRole(r.Context(), roleID); err != nil {
-		writeCErr(w, err)
+	if err := s.DeleteRoleAt(r.Context(), roleID, rev); err != nil {
+		writeRoleErr(w, err)
 		return
 	}
 
@@ -430,9 +419,6 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 
 // undeleteRole restores a custom role deleted in the last 7 days.
 func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	s, ok := h.store(w)
 	if !ok {
 		return
@@ -468,6 +454,18 @@ func writeStaleRole(w http.ResponseWriter) {
 		"the role was modified since it was read; re-read it and retry with the new etag")
 }
 
+// writeRoleErr writes a role change the provider refused: a stale revision is
+// 409 ABORTED, the rest map as usual.
+func writeRoleErr(w http.ResponseWriter, err error) {
+	var stale *iamdriver.StaleRevisionError
+	if errors.As(err, &stale) {
+		writeStaleRole(w)
+		return
+	}
+
+	writeCErr(w, err)
+}
+
 // updateRole handles PATCH .../roles/{roleId}. Unlike SA Patch the role
 // payload is the bare resource body, with updateMask passed as a ?updateMask=
 // query parameter. Only the masked fields (title, description,
@@ -487,8 +485,10 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
 
 	if h.roleTombstoned(r, roleID) {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
@@ -496,56 +496,74 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	props, ok := h.loadRoleProps(w, r, roleID)
-	if !ok {
+	for attempt := 1; ; attempt++ {
+		props, ok := h.loadRoleProps(w, r, roleID)
+		if !ok {
+			return
+		}
+
+		if staleRoleEtag(in.Etag, project, roleID, &props) {
+			writeStaleRole(w)
+			return
+		}
+
+		if bad := applyRoleMask(&props, &in, mask); bad != "" {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Permission "+bad+" is not valid.")
+			return
+		}
+
+		if msg := validateRoleProps(&props); msg != "" {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+			return
+		}
+
+		// The provider stores the definition only if the role is still at the
+		// revision read here, and bumps the revision.
+		updated, err := patchRole(r, s, roleID, &props)
+
+		var stale *iamdriver.StaleRevisionError
+
+		// Without an etag the patch applies to the role as it now stands, so
+		// one that lost the race reads the role again.
+		if errors.As(err, &stale) && in.Etag == "" && attempt < rolePatchAttempts {
+			continue
+		}
+
+		if err != nil {
+			writeRoleErr(w, err)
+			return
+		}
+
+		writeJSON(w, toRoleJSON(project, roleID, updated))
+
 		return
 	}
-
-	if staleRoleEtag(in.Etag, project, roleID, &props) {
-		writeStaleRole(w)
-		return
-	}
-
-	if bad := applyRoleMask(&props, &in, mask); bad != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Permission "+bad+" is not valid.")
-		return
-	}
-
-	if msg := validateRoleProps(&props); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-		return
-	}
-
-	props.Rev++
-
-	if !h.storeRoleProps(w, r, roleID, &props) {
-		return
-	}
-
-	writeJSON(w, toRoleJSON(project, roleID, &props))
 }
 
-// storeRoleProps replaces the stored role with props, writing the error
-// response and returning false when it cannot.
-func (h *Handler) storeRoleProps(w http.ResponseWriter, r *http.Request, roleID string, props *roleProps) bool {
-	propsJSON, err := json.Marshal(props)
+// rolePatchAttempts bounds how often a role patch without an etag reads the
+// role again. Each retry means another patch landed, so only a long burst of
+// patches to one role exhausts it; the patch then answers 409 ABORTED.
+const rolePatchAttempts = 256
+
+// patchRole stores props through the provider at the revision they were read
+// at, returning the stored definition.
+func patchRole(r *http.Request, s iamdriver.GCPExtras, roleID string, props *roleProps) (*roleProps, error) {
+	doc, err := json.Marshal(props)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL",
-			"could not encode role props: "+err.Error())
-		return false
+		return nil, cerrors.Newf(cerrors.Internal, "could not encode role props: %v", err)
 	}
 
-	store, ok := h.store(w)
-	if !ok {
-		return false
+	dr, err := s.PatchRole(r.Context(), roleID, props.Rev, string(doc))
+	if err != nil {
+		return nil, err
 	}
 
-	if _, err := store.UpdateRole(r.Context(), roleID, string(propsJSON)); err != nil {
-		writeCErr(w, err)
-		return false
+	stored, err := decodeRoleProps(dr.AssumeRolePolicyDoc)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.Internal, "could not decode stored role props: %v", err)
 	}
 
-	return true
+	return &stored, nil
 }
 
 // loadRoleProps reads and decodes a stored role, writing the error response
@@ -854,7 +872,7 @@ func saEtag(email string, rev int) string {
 
 // saRev reads the update revision stored in the account's tags.
 func saRev(u *iamdriver.UserInfo) int {
-	n, err := strconv.Atoi(u.Tags[saRevTag])
+	n, err := strconv.Atoi(u.Tags[iamdriver.GCPRevisionTag])
 	if err != nil || n < 0 {
 		return 0
 	}

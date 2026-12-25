@@ -1,6 +1,14 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+// GCPRevisionTag is the service account tag that holds its update revision,
+// which PatchServiceAccount bumps and the service account etag derives from.
+const GCPRevisionTag = "cloudemu.rev"
 
 // GCPExtras is an optional capability for GCP-only IAM operations.
 // It covers in-place update, disable, undelete and the soft-deleted state,
@@ -20,4 +28,37 @@ type GCPExtras interface {
 	DeletedRole(ctx context.Context, name string) (*RoleInfo, bool)
 	DeletedRoles(ctx context.Context) []RoleInfo
 	UndeleteRole(ctx context.Context, name string) (*RoleInfo, error)
+
+	// PatchServiceAccount merges tags into a service account and bumps its
+	// GCPRevisionTag in one step, so concurrent patches lose neither a field
+	// nor a revision.
+	PatchServiceAccount(ctx context.Context, name string, tags map[string]string) (*UserInfo, error)
+
+	// PatchRole stores doc as a live custom role's definition if the role is
+	// still at revision rev, and sets the doc's "rev" to rev+1. A role at
+	// another revision is a *StaleRevisionError.
+	PatchRole(ctx context.Context, name string, rev int, doc string) (*RoleInfo, error)
+
+	// DeleteRoleAt soft-deletes a custom role if it is still at revision rev;
+	// a negative rev deletes it at any revision.
+	DeleteRoleAt(ctx context.Context, name string, rev int) error
+
+	// EnsureSystemManagedKey returns the account's Google-managed key. When it
+	// has none, the given candidate becomes that key, so concurrent first uses
+	// agree on one key.
+	EnsureSystemManagedKey(ctx context.Context, userName, accessKeyID, secretAccessKey string) (*AccessKeyInfo, error)
+}
+
+// StaleRevisionError reports a change made against a revision of a custom
+// role that is no longer current. It unwraps to a cerrors.FailedPrecondition
+// error; the GCP wire handler answers 409 ABORTED.
+type StaleRevisionError struct {
+	Name string
+}
+
+func (e *StaleRevisionError) Error() string { return e.Unwrap().Error() }
+
+// Unwrap returns the canonical error.
+func (e *StaleRevisionError) Unwrap() error {
+	return cerrors.Newf(cerrors.FailedPrecondition, "role %s was modified since it was read", e.Name)
 }

@@ -2062,8 +2062,12 @@ services/iam/driver.AccessKeyImporter.ImportAccessKey(context.Context, string, s
 services/iam/driver.AccessKeyResolver.AccessKeyByID(context.Context, string) (AccessKeyAuth, bool)
 services/iam/driver.ContextualAuthorizer.CheckPermissionWithContext(context.Context, string, string, string, map[string]string) (bool, error)
 services/iam/driver.GCPExtras.AccessKeyDisabled(string) bool
+services/iam/driver.GCPExtras.DeleteRoleAt(context.Context, string, int) error
 services/iam/driver.GCPExtras.DeletedRole(context.Context, string) (*RoleInfo, bool)
 services/iam/driver.GCPExtras.DeletedRoles(context.Context) []RoleInfo
+services/iam/driver.GCPExtras.EnsureSystemManagedKey(context.Context, string, string, string) (*AccessKeyInfo, error)
+services/iam/driver.GCPExtras.PatchRole(context.Context, string, int, string) (*RoleInfo, error)
+services/iam/driver.GCPExtras.PatchServiceAccount(context.Context, string, map[string]string) (*UserInfo, error)
 services/iam/driver.GCPExtras.SetAccessKeyDisabled(context.Context, string, string, bool) error
 services/iam/driver.GCPExtras.SetUserDisabled(context.Context, string, bool) error
 services/iam/driver.GCPExtras.UndeleteRole(context.Context, string) (*RoleInfo, error)

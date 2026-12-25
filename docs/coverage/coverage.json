@@ -11441,10 +11441,26 @@
             "name": "AccessKeyDisabled"
           },
           {
+            "name": "DeleteRoleAt",
+            "doc": "DeleteRoleAt soft-deletes a custom role if it is still at revision rev;"
+          },
+          {
             "name": "DeletedRole"
           },
           {
             "name": "DeletedRoles"
+          },
+          {
+            "name": "EnsureSystemManagedKey",
+            "doc": "EnsureSystemManagedKey returns the account's Google-managed key. When it"
+          },
+          {
+            "name": "PatchRole",
+            "doc": "PatchRole stores doc as a live custom role's definition if the role is"
+          },
+          {
+            "name": "PatchServiceAccount",
+            "doc": "PatchServiceAccount merges tags into a service account and bumps its"
           },
           {
             "name": "SetAccessKeyDisabled"

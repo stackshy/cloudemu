@@ -29,6 +29,8 @@ const (
 	// was requested with. The portable driver has no field for it, and the
 	// header is persisted with the key.
 	keyAlgorithmHeader = "Key-Algorithm"
+
+	pemPrivateKey = "PRIVATE KEY"
 )
 
 var (
@@ -179,28 +181,10 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string)
 		return nil, "", errNoKeyImporter
 	}
 
-	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	keyID, privPEM, stored, err := newKeyMaterial(algorithm, keyType)
 	if err != nil {
 		return nil, "", err
 	}
-
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		return nil, "", err
-	}
-
-	idRaw := make([]byte, keyIDBytes)
-	if _, err = rand.Read(idRaw); err != nil {
-		return nil, "", err
-	}
-
-	keyID := hex.EncodeToString(idRaw)
-	block := &pem.Block{Type: "PRIVATE KEY", Bytes: der}
-	privPEM := string(pem.EncodeToMemory(block))
-
-	stored := string(pem.EncodeToMemory(&pem.Block{
-		Type: "PRIVATE KEY", Headers: map[string]string{keyAlgorithmHeader: algorithm, keyTypeHeader: keyType}, Bytes: der,
-	}))
 
 	if importErr := importer.ImportAccessKey(ctx, email, keyID, stored); importErr != nil {
 		return nil, "", importErr
@@ -216,4 +200,30 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string)
 	}
 
 	return nil, "", errKeyVanished
+}
+
+// newKeyMaterial makes an RSA key: its id, its PKCS#8 PEM, and the PEM stored
+// in the driver, which also records the algorithm and key type.
+func newKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error) {
+	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	idRaw := make([]byte, keyIDBytes)
+	if _, err = rand.Read(idRaw); err != nil {
+		return "", "", "", err
+	}
+
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: pemPrivateKey, Bytes: der}))
+	stored = string(pem.EncodeToMemory(&pem.Block{
+		Type: pemPrivateKey, Headers: map[string]string{keyAlgorithmHeader: algorithm, keyTypeHeader: keyType}, Bytes: der,
+	}))
+
+	return hex.EncodeToString(idRaw), privPEM, stored, nil
 }

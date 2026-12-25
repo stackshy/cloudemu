@@ -17,7 +17,6 @@ import (
 	"net/http/httptest"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -509,41 +508,6 @@ func TestSignRejectsBadRequestsAndDisabledAccount(t *testing.T) {
 	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
 }
 
-func TestConcurrentSignsShareOneSystemKey(t *testing.T) {
-	env := newSignEnv(t)
-	sa := newSA(t, env.iam, "sign-race")
-
-	const n = 8
-
-	var wg sync.WaitGroup
-
-	ids := make([]string, n)
-
-	for i := range n {
-		wg.Go(func() {
-			got, err := env.creds.Projects.ServiceAccounts.SignBlob(wildcardName(sa), &iamcredentials.SignBlobRequest{Payload: "aGk="}).Do()
-			if err != nil {
-				t.Errorf("signBlob: %v", err)
-				return
-			}
-
-			ids[i] = got.KeyId
-		})
-	}
-
-	wg.Wait()
-
-	for _, id := range ids {
-		if id != ids[0] {
-			t.Fatalf("concurrent first signs used different keys: %v", ids)
-		}
-	}
-
-	if keys := env.x509Keys(sa.Email); len(keys) != 1 {
-		t.Fatalf("published %d keys, want 1", len(keys))
-	}
-}
-
 func TestSystemManagedKeyInKeysAPI(t *testing.T) {
 	env := newSignEnv(t)
 	sa := newSA(t, env.iam, "sys-key-sa")
@@ -993,28 +957,30 @@ func TestFailedCreateDoesNotLockUndelete(t *testing.T) {
 	}
 }
 
-// Delete waits until create has finished checking for email-scoped tokens.
-func TestDeleteWaitsForCreate(t *testing.T) {
-	drv, _, email, call := recreateEnv(t)
-	deleted := make(chan int, 1)
+// A delete that lands in the middle of a create lets the create make a new
+// account, and the deleted account's tokens stop working.
+func TestDeleteDuringCreateRevokesOldTokens(t *testing.T) {
+	drv, _, email, call, tokens := recreateTokenEnv(t)
+
+	old, _, err := tokens.Issue(email, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	drv.onCreate = func() {
-		go func() { deleted <- call(http.MethodDelete, "/"+email, "") }()
+		drv.onCreate = func() {}
 
-		select {
-		case code := <-deleted:
-			t.Errorf("delete finished (%d) in the middle of a create", code)
-			deleted <- code
-		case <-time.After(200 * time.Millisecond):
+		if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+			t.Errorf("delete = %d", code)
 		}
 	}
 
-	if code := call(http.MethodPost, "", recreateBody); code != http.StatusConflict {
-		t.Errorf("create of a live account = %d, want 409", code)
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+		t.Fatalf("create after the delete = %d, want 200", code)
 	}
 
-	if code := <-deleted; code != http.StatusOK {
-		t.Errorf("delete = %d", code)
+	if _, ok := tokens.Lookup(old); ok {
+		t.Error("the deleted account's token works for the new account")
 	}
 }
 

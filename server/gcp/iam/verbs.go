@@ -179,9 +179,6 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	user, err := s.UndeleteUser(r.Context(), name)
 	if err != nil {
 		writeCErr(w, err)
@@ -225,15 +222,9 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	// Held until the token is stored, so a delete and re-create cannot run in
-	// between and leave the new account with a token of the old one.
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
-	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
-
+	before, err := h.iam.GetUser(r.Context(), email)
+	if err != nil {
+		writeTokenDenied(w)
 		return
 	}
 
@@ -253,10 +244,23 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
+	// If the account was deleted, or deleted and created again, while the token
+	// was issued, the token belongs to the old account: revoke it, as the
+	// replacing create would have.
+	if after, lookupErr := h.iam.GetUser(r.Context(), email); lookupErr != nil || after.ID != before.ID {
+		h.tokens.Revoke(email)
+	}
+
 	writeJSON(w, map[string]string{
 		"accessToken": token,
 		"expireTime":  expires.UTC().Format(time.RFC3339),
 	})
+}
+
+// writeTokenDenied writes generateAccessToken's answer for a missing account.
+func writeTokenDenied(w http.ResponseWriter) {
+	writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
+		"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
 }
 
 // parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting

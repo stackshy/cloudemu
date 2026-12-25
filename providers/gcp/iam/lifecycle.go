@@ -3,6 +3,7 @@ package iam
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"math/big"
 	"sort"
 	"strconv"
@@ -287,12 +288,20 @@ func (m *Mock) softDeleteRole(ctx context.Context, name string) error {
 	m.life.Lock()
 	defer m.life.Unlock()
 
-	key := m.roleKey(ctx, name)
-
-	r, ok := m.roles.Get(key)
-	if !ok {
+	if !m.roles.Has(m.roleKey(ctx, name)) {
 		return cerrors.Newf(cerrors.NotFound, "role %q not found", name)
 	}
+
+	m.softDeleteRoleLocked(ctx, name)
+
+	return nil
+}
+
+// softDeleteRoleLocked moves the live custom role name to the tombstones.
+// Caller holds m.life and has checked the role exists.
+func (m *Mock) softDeleteRoleLocked(ctx context.Context, name string) {
+	key := m.roleKey(ctx, name)
+	r, _ := m.roles.Get(key)
 
 	m.mu.Lock()
 	tomb := &deletedRole{Role: r, Policies: m.rolePolicies[key], DeletedAt: m.opts.Clock.Now()}
@@ -302,8 +311,6 @@ func (m *Mock) softDeleteRole(ctx context.Context, name string) error {
 	m.roles.Delete(key)
 	m.pruneTombstones()
 	m.deletedRoles.Set(key, tomb)
-
-	return nil
 }
 
 // DeletedRole returns a soft-deleted custom role whose id is still reserved.
@@ -401,4 +408,125 @@ func (m *Mock) UpdateRole(ctx context.Context, name, doc string) (*driver.RoleIn
 	info := toRoleInfo(&next)
 
 	return &info, nil
+}
+
+// roleRevisionField is the field of a custom role definition that counts its
+// updates. The GCP role etag derives from the definition, revision included.
+const roleRevisionField = "rev"
+
+// PatchRole stores doc as the definition of a live custom role still at
+// revision rev, with its revision set to rev+1. The check and the write share
+// the lifecycle lock, so of two patches from one revision only one lands.
+func (m *Mock) PatchRole(ctx context.Context, name string, rev int, doc string) (*driver.RoleInfo, error) {
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	r, err := m.liveRoleAt(ctx, name, rev, "role %s is deleted and cannot be updated; undelete it first")
+	if err != nil {
+		return nil, err
+	}
+
+	stored, err := withRoleRevision(doc, rev+1)
+	if err != nil {
+		return nil, err
+	}
+
+	next := *r
+	next.AssumeRolePolicyDoc = stored
+	m.roles.Set(m.roleKey(ctx, name), &next)
+
+	info := toRoleInfo(&next)
+
+	return &info, nil
+}
+
+// DeleteRoleAt soft-deletes a custom role still at revision rev, or at any
+// revision when rev is negative.
+func (m *Mock) DeleteRoleAt(ctx context.Context, name string, rev int) error {
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	if _, err := m.liveRoleAt(ctx, name, rev, "You can't delete role_id (%s) as it is already deleted."); err != nil {
+		return err
+	}
+
+	m.softDeleteRoleLocked(ctx, name)
+
+	return nil
+}
+
+// liveRoleAt returns the live custom role name at revision rev (any revision
+// when rev is negative). A soft-deleted role fails with deletedMsg. Caller
+// holds m.life.
+func (m *Mock) liveRoleAt(ctx context.Context, name string, rev int, deletedMsg string) (*roleData, error) {
+	key := m.roleKey(ctx, name)
+
+	if m.deletedRoles.Has(key) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition, deletedMsg, name)
+	}
+
+	r, ok := m.roles.Get(key)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "role %q not found", name)
+	}
+
+	if rev >= 0 && roleRevision(r.AssumeRolePolicyDoc) != rev {
+		return nil, &driver.StaleRevisionError{Name: name}
+	}
+
+	return r, nil
+}
+
+// roleRevision reads the revision of a role definition; one that is not a
+// JSON object, or has none, is at revision 0.
+func roleRevision(doc string) int {
+	var def struct {
+		Rev int `json:"rev"`
+	}
+
+	if json.Unmarshal([]byte(doc), &def) != nil || def.Rev < 0 {
+		return 0
+	}
+
+	return def.Rev
+}
+
+// withRoleRevision returns the definition doc with its revision set to rev.
+func withRoleRevision(doc string, rev int) (string, error) {
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal([]byte(doc), &fields); err != nil || fields == nil {
+		return "", cerrors.New(cerrors.InvalidArgument, "the role definition must be a JSON object")
+	}
+
+	fields[roleRevisionField] = json.RawMessage(strconv.Itoa(rev))
+
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.Internal, "encode the role definition: %v", err)
+	}
+
+	return string(out), nil
+}
+
+// PatchServiceAccount merges tags into a service account and bumps its
+// revision under the lifecycle lock, so concurrent patches of different
+// fields both land and each one counts.
+func (m *Mock) PatchServiceAccount(_ context.Context, name string, tags map[string]string) (*driver.UserInfo, error) {
+	return m.editUser(name, func(u *userData) {
+		for k, v := range tags {
+			u.Tags[k] = v
+		}
+
+		u.Tags[driver.GCPRevisionTag] = strconv.Itoa(accountRevision(u.Tags) + 1)
+	})
+}
+
+// accountRevision reads the revision stored in a service account's tags.
+func accountRevision(tags map[string]string) int {
+	n, err := strconv.Atoi(tags[driver.GCPRevisionTag])
+	if err != nil || n < 0 {
+		return 0
+	}
+
+	return n
 }

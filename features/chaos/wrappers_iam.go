@@ -96,6 +96,30 @@ func (c *chaosGCPIAM) UndeleteRole(ctx context.Context, name string) (*iamdriver
 	return c.GCPExtras.UndeleteRole(ctx, name)
 }
 
+func (c *chaosGCPIAM) PatchServiceAccount(ctx context.Context, name string, tags map[string]string) (*iamdriver.UserInfo, error) {
+	if err := applyChaos(ctx, c.engine, "iam", "PatchServiceAccount"); err != nil {
+		return nil, err
+	}
+
+	return c.GCPExtras.PatchServiceAccount(ctx, name, tags)
+}
+
+func (c *chaosGCPIAM) PatchRole(ctx context.Context, name string, rev int, doc string) (*iamdriver.RoleInfo, error) {
+	if err := applyChaos(ctx, c.engine, "iam", "PatchRole"); err != nil {
+		return nil, err
+	}
+
+	return c.GCPExtras.PatchRole(ctx, name, rev, doc)
+}
+
+func (c *chaosGCPIAM) DeleteRoleAt(ctx context.Context, name string, rev int) error {
+	if err := applyChaos(ctx, c.engine, "iam", "DeleteRole"); err != nil {
+		return err
+	}
+
+	return c.GCPExtras.DeleteRoleAt(ctx, name, rev)
+}
+
 func (c *chaosIAM) CreateUser(ctx context.Context, cfg iamdriver.UserConfig) (*iamdriver.UserInfo, error) {
 	if err := applyChaos(ctx, c.engine, "iam", "CreateUser"); err != nil {
 		return nil, err
