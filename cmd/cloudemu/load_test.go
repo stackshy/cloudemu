@@ -63,6 +63,11 @@ func raceLoadRows() []serveRow {
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
 			Run:  serveRaceMutation(s3TagMutation),
 		},
+		{
+			Name: "serve/concurrent-mutation-race-azure", Leg: servetest.LegAzure,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
+			Run:  serveRaceMutation(azureVMTagMutation),
+		},
 	}
 }
 

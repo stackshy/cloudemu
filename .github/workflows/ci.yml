@@ -1214,9 +1214,9 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-image.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "nightly-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/nightly-image.json"
-      # TestServeLoad has rows in the aws and other legs only.
+      # TestServeLoad has rows in the aws, azure and other legs only.
       - name: load rows on a race-built serve
-        if: matrix.leg == 'aws' || matrix.leg == 'other'
+        if: matrix.leg == 'aws' || matrix.leg == 'azure' || matrix.leg == 'other'
         env:
           CLOUDEMU_SERVE_RACE: "1"
         run: |

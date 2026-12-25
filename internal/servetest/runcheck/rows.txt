@@ -52,6 +52,7 @@ nightly-image/azure 140
 nightly-image/gcp 100
 nightly-image/other 100
 nightly-race/aws 2
+nightly-race/azure 1
 nightly-race/other 1
 
 # Contrib (realengine) and Contrib (dockerengine): every test of the module,
