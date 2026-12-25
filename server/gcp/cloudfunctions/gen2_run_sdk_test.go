@@ -199,11 +199,13 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	ctx := context.Background()
 
 	v1Bad := map[string]*cloudfunctions.EventTrigger{
-		"bogus":           {EventType: "bogus", Resource: "zzz"},
-		"pubsub-bucket":   {EventType: "google.pubsub.topic.publish", Resource: "projects/_/buckets/b"},
-		"storage-topic":   {EventType: "google.storage.object.finalize", Resource: "projects/demo/topics/t"},
-		"storage-bare":    {EventType: "google.storage.object.finalize", Resource: "my-bucket"},
-		"firestore-short": {EventType: "providers/cloud.firestore/eventTypes/document.create", Resource: "docs/1"},
+		"bogus":                {EventType: "bogus", Resource: "zzz"},
+		"pubsub-bucket":        {EventType: "google.pubsub.topic.publish", Resource: "projects/_/buckets/b"},
+		"storage-topic":        {EventType: "google.storage.object.finalize", Resource: "projects/demo/topics/t"},
+		"storage-bare":         {EventType: "google.storage.object.finalize", Resource: "my-bucket"},
+		"firestore-short":      {EventType: "providers/cloud.firestore/eventTypes/document.create", Resource: "docs/1"},
+		"remoteconfig-topic":   {EventType: "google.firebase.remoteconfig.update", Resource: "projects/demo/topics/t"},
+		"unknown-bad-resource": {EventType: "google.custom.thing.updated", Resource: "zzz"},
 	}
 
 	for name, et := range v1Bad {
@@ -216,11 +218,14 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 	}
 
 	v1Good := map[string]*cloudfunctions.EventTrigger{
-		"pubsub":          {EventType: "google.pubsub.topic.publish", Resource: "projects/demo/topics/t"},
-		"pubsub-legacy":   {EventType: "providers/cloud.pubsub/eventTypes/topic.publish", Resource: "projects/demo/topics/t"},
-		"storage":         {EventType: "google.storage.object.finalize", Resource: "projects/_/buckets/my-bucket"},
-		"storage-project": {EventType: "google.storage.object.delete", Resource: "projects/demo/buckets/my-bucket"},
-		"storage-legacy":  {EventType: "providers/cloud.storage/eventTypes/object.change", Resource: "projects/_/buckets/my-bucket"},
+		"pubsub":               {EventType: "google.pubsub.topic.publish", Resource: "projects/demo/topics/t"},
+		"pubsub-legacy":        {EventType: "providers/cloud.pubsub/eventTypes/topic.publish", Resource: "projects/demo/topics/t"},
+		"storage":              {EventType: "google.storage.object.finalize", Resource: "projects/_/buckets/my-bucket"},
+		"storage-project":      {EventType: "google.storage.object.delete", Resource: "projects/demo/buckets/my-bucket"},
+		"storage-legacy":       {EventType: "providers/cloud.storage/eventTypes/object.change", Resource: "projects/_/buckets/my-bucket"},
+		"remoteconfig":         {EventType: "google.firebase.remoteconfig.update", Resource: "projects/demo"},
+		"well-formed-provider": {EventType: "providers/custom.svc/eventTypes/item.created", Resource: "projects/demo/items/1"},
+		"well-formed-google":   {EventType: "google.custom.thing.updated", Resource: "projects/demo"},
 	}
 
 	for name, et := range v1Good {
@@ -232,6 +237,64 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 			}
 		})
 	}
+
+	rcName := runParent + "/functions/v1ok-remoteconfig"
+	t.Run("v1/patch/failure-policy-only", func(t *testing.T) {
+		if _, err := v1.Projects.Locations.Functions.Patch(rcName, &cloudfunctions.CloudFunction{
+			Name:         rcName,
+			EventTrigger: &cloudfunctions.EventTrigger{FailurePolicy: &cloudfunctions.FailurePolicy{Retry: &cloudfunctions.Retry{}}},
+		}).UpdateMask("eventTrigger.failurePolicy").Context(ctx).Do(); err != nil {
+			t.Fatalf("Patch failurePolicy: %v", err)
+		}
+
+		got, err := v1.Projects.Locations.Functions.Get(rcName).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("Get after failurePolicy patch: %v", err)
+		}
+
+		if got.EventTrigger == nil ||
+			got.EventTrigger.EventType != "google.firebase.remoteconfig.update" ||
+			got.EventTrigger.Resource != "projects/demo" ||
+			got.EventTrigger.FailurePolicy == nil ||
+			got.EventTrigger.FailurePolicy.Retry == nil {
+			t.Fatalf("eventTrigger after failurePolicy patch = %+v", got.EventTrigger)
+		}
+	})
+
+	t.Run("v1/patch/full-remoteconfig", func(t *testing.T) {
+		if _, err := v1.Projects.Locations.Functions.Patch(rcName, &cloudfunctions.CloudFunction{
+			Name:         rcName,
+			EventTrigger: &cloudfunctions.EventTrigger{EventType: "google.firebase.remoteconfig.update", Resource: "projects/demo"},
+		}).UpdateMask("eventTrigger").Context(ctx).Do(); err != nil {
+			t.Fatalf("Patch full remoteconfig eventTrigger: %v", err)
+		}
+	})
+
+	t.Run("v1/patch/unmasked-trigger-ignored", func(t *testing.T) {
+		if _, err := v1.Projects.Locations.Functions.Patch(rcName, &cloudfunctions.CloudFunction{
+			Name:         rcName,
+			Description:  "updated",
+			EventTrigger: &cloudfunctions.EventTrigger{EventType: "bogus", Resource: "zzz"},
+		}).UpdateMask("description").Context(ctx).Do(); err != nil {
+			t.Fatalf("Patch description ignoring unmasked eventTrigger: %v", err)
+		}
+	})
+
+	t.Run("v1/patch/masked-bad-event-type", func(t *testing.T) {
+		_, err := v1.Projects.Locations.Functions.Patch(rcName, &cloudfunctions.CloudFunction{
+			Name:         rcName,
+			EventTrigger: &cloudfunctions.EventTrigger{EventType: "bogus"},
+		}).UpdateMask("eventTrigger.eventType").Context(ctx).Do()
+		wantAPIError(t, err, http.StatusBadRequest)
+	})
+
+	t.Run("v1/patch/masked-bad-resource", func(t *testing.T) {
+		_, err := v1.Projects.Locations.Functions.Patch(rcName, &cloudfunctions.CloudFunction{
+			Name:         rcName,
+			EventTrigger: &cloudfunctions.EventTrigger{Resource: "projects/demo/topics/t"},
+		}).UpdateMask("eventTrigger.resource").Context(ctx).Do()
+		wantAPIError(t, err, http.StatusBadRequest)
+	})
 
 	v2Bad := map[string]*cloudfunctions2.EventTrigger{
 		"bogus-topic": {EventType: "bogus", PubsubTopic: "zz"},

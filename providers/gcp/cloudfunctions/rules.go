@@ -15,13 +15,16 @@ var functionNamePattern = regexp.MustCompile(`^[A-Za-z]([-_A-Za-z0-9]{0,61}[A-Za
 var gcpRegionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+\d$`)
 
 var (
-	pubsubTopicPattern       = regexp.MustCompile(`^projects/[^/]+/topics/[^/]+$`)
-	storageBucketPattern     = regexp.MustCompile(`^projects/[^/]+/buckets/[^/]+$`)
-	firestoreDocumentPattern = regexp.MustCompile(`^projects/[^/]+/databases/[^/]+/documents/.+$`)
-	firebaseDatabasePattern  = regexp.MustCompile(`^projects/[^/]+/instances/[^/]+/refs/.*$`)
-	firebaseAnalyticsPattern = regexp.MustCompile(`^projects/[^/]+/events/[^/]+$`)
-	projectResourcePattern   = regexp.MustCompile(`^projects/[^/]+$`)
-	gen2EventTypePattern     = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+)+$`)
+	pubsubTopicPattern         = regexp.MustCompile(`^projects/[^/]+/topics/[^/]+$`)
+	storageBucketPattern       = regexp.MustCompile(`^projects/[^/]+/buckets/[^/]+$`)
+	firestoreDocumentPattern   = regexp.MustCompile(`^projects/[^/]+/databases/[^/]+/documents/.+$`)
+	firebaseDatabasePattern    = regexp.MustCompile(`^projects/[^/]+/instances/[^/]+/refs/.*$`)
+	firebaseAnalyticsPattern   = regexp.MustCompile(`^projects/[^/]+/events/[^/]+$`)
+	projectResourcePattern     = regexp.MustCompile(`^projects/[^/]+$`)
+	gen1AnyProjectResource     = regexp.MustCompile(`^projects/[^/]+(/.+)?$`)
+	gen1LegacyEventTypePattern = regexp.MustCompile(`^providers/[^/]+/eventTypes/[^./]+(\.[^./]+)+$`)
+	gen1GoogleEventTypePattern = regexp.MustCompile(`^google\.[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$`)
+	gen2EventTypePattern       = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+)+$`)
 )
 
 const (
@@ -36,6 +39,7 @@ const (
 	gen1FirebaseDBFormat = "projects/{project}/instances/{instance}/refs/{path}"
 	gen1AnalyticsFormat  = "projects/{project}/events/{event}"
 	gen1ProjectFormat    = "projects/{project}"
+	gen1AnyProjectFormat = "projects/..."
 )
 
 // ValidateFunctionName rejects a function id outside the naming rule.
@@ -161,11 +165,7 @@ func gen1ResourcePattern(eventType string) (pattern *regexp.Regexp, format strin
 		"google.storage.object.delete",
 		"google.storage.object.archive",
 		"google.storage.object.metadataUpdate",
-		"providers/cloud.storage/eventTypes/object.change",
-		"providers/cloud.storage/eventTypes/object.finalize",
-		"providers/cloud.storage/eventTypes/object.delete",
-		"providers/cloud.storage/eventTypes/object.archive",
-		"providers/cloud.storage/eventTypes/object.metadataUpdate":
+		"providers/cloud.storage/eventTypes/object.change":
 		return storageBucketPattern, gen1BucketFormat, true
 	case "providers/cloud.firestore/eventTypes/document.write",
 		"providers/cloud.firestore/eventTypes/document.create",
@@ -181,9 +181,13 @@ func gen1ResourcePattern(eventType string) (pattern *regexp.Regexp, format strin
 		return firebaseAnalyticsPattern, gen1AnalyticsFormat, true
 	case "providers/firebase.auth/eventTypes/user.create",
 		"providers/firebase.auth/eventTypes/user.delete",
-		"providers/cloud.firebase.remoteconfig/eventTypes/remoteConfig.update":
+		"google.firebase.remoteconfig.update":
 		return projectResourcePattern, gen1ProjectFormat, true
 	default:
+		if gen1LegacyEventTypePattern.MatchString(eventType) || gen1GoogleEventTypePattern.MatchString(eventType) {
+			return gen1AnyProjectResource, gen1AnyProjectFormat, true
+		}
+
 		return nil, "", false
 	}
 }

@@ -137,9 +137,7 @@ func applyGen1PatchFields(m *gen1Meta, body *cloudFunction, mask updateMask) {
 	applyMaskedInt(mask, "maxInstances", &m.maxInstances, body.MaxInstances)
 	applyMaskedInt(mask, "minInstances", &m.minInstances, body.MinInstances)
 
-	if mask.covers("eventTrigger") && (mask.explicit() || body.EventTrigger != nil) {
-		m.eventTrigger = body.EventTrigger
-	}
+	m.eventTrigger = mergeGen1EventTrigger(m.eventTrigger, body.EventTrigger, mask)
 
 	if mask.covers("sourceRepository") && (mask.explicit() || body.SourceRepository != nil) {
 		m.sourceRepository = body.SourceRepository
@@ -154,6 +152,127 @@ func applyGen1PatchFields(m *gen1Meta, body *cloudFunction, mask updateMask) {
 	if body.SourceUploadURL != "" {
 		m.sourceUploadURL = body.SourceUploadURL
 	}
+}
+
+const (
+	maskEventTrigger              = "eventTrigger"
+	maskEventTriggerEventType     = "eventTrigger.eventType"
+	maskEventTriggerResource      = "eventTrigger.resource"
+	maskEventTriggerService       = "eventTrigger.service"
+	maskEventTriggerFailurePolicy = "eventTrigger.failurePolicy"
+)
+
+func shouldValidateGen1Trigger(patch *eventTrigger, mask updateMask) bool {
+	if !mask.explicit() {
+		return patch != nil
+	}
+
+	return mask.covers(maskEventTrigger) || mask.covers(maskEventTriggerEventType) || mask.covers(maskEventTriggerResource)
+}
+
+func cloneEventTrigger(et *eventTrigger) *eventTrigger {
+	if et == nil {
+		return nil
+	}
+
+	cp := *et
+	if et.FailurePolicy != nil {
+		cp.FailurePolicy = cloneFailurePolicy(et.FailurePolicy)
+	}
+
+	return &cp
+}
+
+func cloneFailurePolicy(fp *failurePolicy) *failurePolicy {
+	if fp == nil {
+		return nil
+	}
+
+	cp := *fp
+	if fp.Retry != nil {
+		retry := make(map[string]any, len(*fp.Retry))
+		for k, v := range *fp.Retry {
+			retry[k] = v
+		}
+
+		cp.Retry = &retry
+	}
+
+	return &cp
+}
+
+func mergeGen1EventTrigger(cur, patch *eventTrigger, mask updateMask) *eventTrigger {
+	if mask.covers(maskEventTrigger) {
+		if mask.explicit() {
+			return cloneEventTrigger(patch)
+		}
+
+		return mergeUnmaskedEventTrigger(cur, patch)
+	}
+
+	if !maskCoversEventTriggerField(mask) {
+		return cloneEventTrigger(cur)
+	}
+
+	return applyEventTriggerFieldMask(cur, patch, mask)
+}
+
+func mergeUnmaskedEventTrigger(cur, patch *eventTrigger) *eventTrigger {
+	if patch == nil {
+		return cloneEventTrigger(cur)
+	}
+
+	out := cloneEventTrigger(cur)
+	if out == nil {
+		return cloneEventTrigger(patch)
+	}
+
+	if patch.EventType != "" {
+		out.EventType = patch.EventType
+	}
+
+	if patch.Resource != "" {
+		out.Resource = patch.Resource
+	}
+
+	if patch.Service != "" {
+		out.Service = patch.Service
+	}
+
+	if patch.FailurePolicy != nil {
+		out.FailurePolicy = cloneFailurePolicy(patch.FailurePolicy)
+	}
+
+	return out
+}
+
+func maskCoversEventTriggerField(mask updateMask) bool {
+	return mask.covers(maskEventTriggerEventType) ||
+		mask.covers(maskEventTriggerResource) ||
+		mask.covers(maskEventTriggerService) ||
+		mask.covers(maskEventTriggerFailurePolicy)
+}
+
+func applyEventTriggerFieldMask(cur, patch *eventTrigger, mask updateMask) *eventTrigger {
+	out := cloneEventTrigger(cur)
+	if out == nil {
+		out = &eventTrigger{}
+	}
+
+	var src eventTrigger
+	if patch != nil {
+		src = *patch
+	}
+
+	applyMaskedStr(mask, maskEventTriggerEventType, &out.EventType, src.EventType)
+	applyMaskedStr(mask, maskEventTriggerResource, &out.Resource, src.Resource)
+	applyMaskedStr(mask, maskEventTriggerService, &out.Service, src.Service)
+
+	if mask.covers(maskEventTriggerFailurePolicy) {
+		out.FailurePolicy = cloneFailurePolicy(src.FailurePolicy)
+	}
+
+	return out
 }
 
 // gen1MetaFor returns a copy of the stored metadata for name, or freshly
