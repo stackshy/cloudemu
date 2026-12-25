@@ -440,11 +440,23 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 
 	updated, applyErr := h.applyDatabasePatch(key, body, mask)
 	if applyErr != nil {
-		gcprest.WriteCErr(w, applyErr)
+		writeAdminErr(w, applyErr)
 		return
 	}
 
 	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&updated))
+}
+
+// writeAdminErr writes a Firestore Admin error response. FailedPrecondition
+// maps to HTTP 400 per google.rpc.Code (matching the data plane), while other
+// codes delegate to gcprest.WriteCErr.
+func writeAdminErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }
 
 // applyDatabasePatch mutates the stored record under key per body+mask and

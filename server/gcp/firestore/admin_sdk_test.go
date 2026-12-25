@@ -587,3 +587,50 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 	expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask=ttl_config",
 		`{"ttlConfig":{}}`, http.StatusOK, `"ttlConfig":{"state":"ACTIVE"}`)
 }
+
+// TestSDKFirestoreAdminDatabasePatchEtagAndType checks that databases.patch
+// rejects mismatched etags and arbitrary type changes with 400
+// FAILED_PRECONDITION without mutating the stored database.
+func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const dbPath = "/v1/projects/etagproj/databases/dbone"
+
+	created := expectREST(t, ts, http.MethodPost, "/v1/projects/etagproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1","type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"done":true`)
+
+	var op struct {
+		Response struct {
+			Etag string `json:"etag"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(created), &op); err != nil {
+		t.Fatalf("decode create op: %v", err)
+	}
+
+	if op.Response.Etag == "" {
+		t.Fatal("create returned empty etag")
+	}
+
+	// Wrong etag must fail with 400 FAILED_PRECONDITION and leave state untouched.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=deleteProtectionState",
+		`{"etag":"wrong","deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+		http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// Matching etag succeeds and updates state.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=deleteProtectionState",
+		`{"etag":"`+op.Response.Etag+`","deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
+
+	// Changing database type via patch fails with 400 FAILED_PRECONDITION.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"type":"DATASTORE_MODE"}`, http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodPatch, dbPath,
+		`{"type":"DATASTORE_MODE"}`, http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+
+	// Patching type with the unchanged value is accepted as a no-op.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+}

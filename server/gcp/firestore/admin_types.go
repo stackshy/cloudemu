@@ -79,8 +79,14 @@ func buildDBRecord(project, databaseID string, body map[string]any) (dbRecord, e
 
 // patchDBRecord applies body (guided by mask, or all present fields when mask is
 // nil) to a copy of cur and returns it. Only mutable configuration fields are
-// honored; identity/timestamp fields are ignored.
+// honored; a mismatched etag or a change to type is rejected with
+// FailedPrecondition.
 func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool) (dbRecord, error) {
+	if etag := stringField(body, "etag"); etag != "" && etag != cur.etag {
+		return dbRecord{}, cerrors.Newf(cerrors.FailedPrecondition,
+			"database %q etag mismatch: provided %q does not match current etag", cur.databaseID, etag)
+	}
+
 	next := *cur
 
 	if maskWants(mask, "type", body) {
@@ -89,7 +95,10 @@ func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool) (db
 			return dbRecord{}, err
 		}
 
-		next.dbType = v
+		if v != cur.dbType {
+			return dbRecord{}, cerrors.Newf(cerrors.FailedPrecondition,
+				"cannot change database type from %q to %q", cur.dbType, v)
+		}
 	}
 
 	if err := patchModes(&next, body, mask); err != nil {
