@@ -1,0 +1,55 @@
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "method not allowed"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_DOES_NOT_EXIST",
+  "message": "serving endpoint not found: name"
+}
+
+## writeErr 400 INVALID_PARAMETER_VALUE
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr 404 RESOURCE_DOES_NOT_EXIST
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_DOES_NOT_EXIST",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr 405 INVALID_PARAMETER_VALUE
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr 409 RESOURCE_ALREADY_EXISTS
+status: 409
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_ALREADY_EXISTS",
+  "message": "golden \"msg\" & <tag>"
+}
+

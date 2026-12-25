@@ -1,0 +1,473 @@
+[codes]
+## writeDriverError NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFound"
+}
+
+## writeDriverError AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeDriverError InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeDriverError FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeDriverError PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeDriverError Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeDriverError Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeDriverError Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeDriverError ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceLimitExceeded"
+}
+
+## writeDriverError Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeDriverError Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeDriverError Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeNotFoundAsValidation NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation Internal
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation Unavailable
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeNotFoundAsValidation Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeRuntimeError NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationError"
+}
+
+## writeRuntimeError AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationError"
+}
+
+## writeRuntimeError FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationError"
+}
+
+## writeRuntimeError PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeRuntimeError Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+[reasons]
+## writeRuntimeError ModelError{}
+status: 424
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ModelError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ModelError"
+}
+
+[pairs]
+## awsjson.WriteError 400 ResourceLimitExceeded
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceLimitExceeded"
+}
+
+## awsjson.WriteError 400 ResourceNotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFound"
+}
+
+## awsjson.WriteError 400 SerializationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SerializationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SerializationException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationError
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationError"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFound"
+}
+
+## awsjson.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MethodNotAllowed
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MethodNotAllowed"
+}
+
+## awsjson.WriteError 424 ModelError
+status: 424
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ModelError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ModelError"
+}
+
+## awsjson.WriteError 500 InternalFailure
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+

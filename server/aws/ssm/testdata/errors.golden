@@ -1,0 +1,1273 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterNotFound"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterAlreadyExists"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterLimitExceeded"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterNotFound"
+}
+
+## writeSettingErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterAlreadyExists"
+}
+
+## writeSettingErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeSettingErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterLimitExceeded"
+}
+
+## writeSettingErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeSettingErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## writeTagErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterAlreadyExists"
+}
+
+## writeTagErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeTagErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterLimitExceeded"
+}
+
+## writeTagErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeTagErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+[reasons]
+## writeErr apiError{code=NotFound exception=InvalidCommandId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidCommandId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidCommandId"
+}
+
+## writeErr apiError{code=NotFound exception=InvalidDocument}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocument
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocument"
+}
+
+## writeErr apiError{code=NotFound exception=InvalidDocumentVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentVersion"
+}
+
+## writeErr apiError{code=NotFound exception=InvalidInstanceId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceId"
+}
+
+## writeErr apiError{code=NotFound exception=InvocationDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvocationDoesNotExist
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvocationDoesNotExist"
+}
+
+## writeErr apiError{code=AlreadyExists exception=DocumentAlreadyExists}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentAlreadyExists"
+}
+
+## writeErr apiError{code=AlreadyExists exception=DuplicateDocumentContent}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DuplicateDocumentContent
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DuplicateDocumentContent"
+}
+
+## writeErr apiError{code=AlreadyExists exception=DuplicateDocumentVersionName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DuplicateDocumentVersionName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DuplicateDocumentVersionName"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidDocument}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocument
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocument"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidDocumentContent}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentContent
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentContent"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidDocumentSchemaVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentSchemaVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentSchemaVersion"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidDocumentVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentVersion"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidFilterKey}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidFilterKey
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidFilterKey"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidInstanceInformationFilterValue}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceInformationFilterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceInformationFilterValue"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidParameters}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameters
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameters"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidPermissionType}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPermissionType
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPermissionType"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidPluginName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPluginName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPluginName"
+}
+
+## writeErr apiError{code=InvalidArgument exception=MaxDocumentSizeExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxDocumentSizeExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MaxDocumentSizeExceeded"
+}
+
+## writeErr apiError{code=InvalidArgument exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=InvalidDocumentOperation}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentOperation
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentOperation"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=InvalidInstanceId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceId"
+}
+
+## writeErr apiError{code=ResourceExhausted exception=DocumentLimitExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentLimitExceeded"
+}
+
+## writeErr apiError{code=ResourceExhausted exception=DocumentPermissionLimit}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentPermissionLimit
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentPermissionLimit"
+}
+
+## writeErr apiError{code=ResourceExhausted exception=DocumentVersionLimitExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentVersionLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentVersionLimitExceeded"
+}
+
+## writeSettingErr apiError{code=NotFound exception=InvalidCommandId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidCommandId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidCommandId"
+}
+
+## writeSettingErr apiError{code=NotFound exception=InvalidDocument}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocument
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocument"
+}
+
+## writeSettingErr apiError{code=NotFound exception=InvalidDocumentVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentVersion"
+}
+
+## writeSettingErr apiError{code=NotFound exception=InvalidInstanceId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceId"
+}
+
+## writeSettingErr apiError{code=NotFound exception=InvocationDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvocationDoesNotExist
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvocationDoesNotExist"
+}
+
+## writeSettingErr apiError{code=AlreadyExists exception=DocumentAlreadyExists}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentAlreadyExists"
+}
+
+## writeSettingErr apiError{code=AlreadyExists exception=DuplicateDocumentContent}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DuplicateDocumentContent
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DuplicateDocumentContent"
+}
+
+## writeSettingErr apiError{code=AlreadyExists exception=DuplicateDocumentVersionName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DuplicateDocumentVersionName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DuplicateDocumentVersionName"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidDocument}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocument
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocument"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidDocumentContent}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentContent
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentContent"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidDocumentSchemaVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentSchemaVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentSchemaVersion"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidDocumentVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentVersion"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidFilterKey}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidFilterKey
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidFilterKey"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidInstanceInformationFilterValue}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceInformationFilterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceInformationFilterValue"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidParameters}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameters
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameters"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidPermissionType}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPermissionType
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPermissionType"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=InvalidPluginName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPluginName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPluginName"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=MaxDocumentSizeExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxDocumentSizeExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MaxDocumentSizeExceeded"
+}
+
+## writeSettingErr apiError{code=InvalidArgument exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeSettingErr apiError{code=FailedPrecondition exception=InvalidDocumentOperation}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentOperation
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentOperation"
+}
+
+## writeSettingErr apiError{code=FailedPrecondition exception=InvalidInstanceId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceId"
+}
+
+## writeSettingErr apiError{code=ResourceExhausted exception=DocumentLimitExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentLimitExceeded"
+}
+
+## writeSettingErr apiError{code=ResourceExhausted exception=DocumentPermissionLimit}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentPermissionLimit
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentPermissionLimit"
+}
+
+## writeSettingErr apiError{code=ResourceExhausted exception=DocumentVersionLimitExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentVersionLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentVersionLimitExceeded"
+}
+
+## writeSettingErr driver.ErrServiceSettingNotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceSettingNotFound
+
+{
+  "Message": "The specified service setting wasn't found. Either the service name or the setting hasn't been provisioned by the AWS service team.",
+  "__type": "ServiceSettingNotFound"
+}
+
+## writeTagErr apiError{code=NotFound exception=InvalidCommandId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## writeTagErr apiError{code=NotFound exception=InvalidDocument}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## writeTagErr apiError{code=NotFound exception=InvalidDocumentVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## writeTagErr apiError{code=NotFound exception=InvalidInstanceId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## writeTagErr apiError{code=NotFound exception=InvocationDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## writeTagErr apiError{code=AlreadyExists exception=DocumentAlreadyExists}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentAlreadyExists"
+}
+
+## writeTagErr apiError{code=AlreadyExists exception=DuplicateDocumentContent}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DuplicateDocumentContent
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DuplicateDocumentContent"
+}
+
+## writeTagErr apiError{code=AlreadyExists exception=DuplicateDocumentVersionName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DuplicateDocumentVersionName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DuplicateDocumentVersionName"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidDocument}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocument
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocument"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidDocumentContent}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentContent
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentContent"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidDocumentSchemaVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentSchemaVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentSchemaVersion"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidDocumentVersion}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentVersion
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentVersion"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidFilterKey}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidFilterKey
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidFilterKey"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidInstanceInformationFilterValue}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceInformationFilterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceInformationFilterValue"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidParameters}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameters
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameters"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidPermissionType}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPermissionType
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPermissionType"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=InvalidPluginName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPluginName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPluginName"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=MaxDocumentSizeExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxDocumentSizeExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MaxDocumentSizeExceeded"
+}
+
+## writeTagErr apiError{code=InvalidArgument exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeTagErr apiError{code=FailedPrecondition exception=InvalidDocumentOperation}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDocumentOperation
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDocumentOperation"
+}
+
+## writeTagErr apiError{code=FailedPrecondition exception=InvalidInstanceId}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInstanceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInstanceId"
+}
+
+## writeTagErr apiError{code=ResourceExhausted exception=DocumentLimitExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentLimitExceeded"
+}
+
+## writeTagErr apiError{code=ResourceExhausted exception=DocumentPermissionLimit}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentPermissionLimit
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentPermissionLimit"
+}
+
+## writeTagErr apiError{code=ResourceExhausted exception=DocumentVersionLimitExceeded}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DocumentVersionLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "DocumentVersionLimitExceeded"
+}
+
+[pairs]
+## awsjson.WriteError 400 HierarchyLevelLimitExceededException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: HierarchyLevelLimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "HierarchyLevelLimitExceededException"
+}
+
+## awsjson.WriteError 400 HierarchyTypeMismatchException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: HierarchyTypeMismatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "HierarchyTypeMismatchException"
+}
+
+## awsjson.WriteError 400 InvalidFilterKey
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidFilterKey
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidFilterKey"
+}
+
+## awsjson.WriteError 400 InvalidFilterOption
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidFilterOption
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidFilterOption"
+}
+
+## awsjson.WriteError 400 InvalidKeyId
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidKeyId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidKeyId"
+}
+
+## awsjson.WriteError 400 InvalidNextToken
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidNextToken
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidNextToken"
+}
+
+## awsjson.WriteError 400 InvalidResourceId
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceId
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceId"
+}
+
+## awsjson.WriteError 400 InvalidResourceType
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResourceType
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidResourceType"
+}
+
+## awsjson.WriteError 400 ParameterAlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterAlreadyExists"
+}
+
+## awsjson.WriteError 400 ParameterLimitExceeded
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterLimitExceeded
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterLimitExceeded"
+}
+
+## awsjson.WriteError 400 ParameterNotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterNotFound"
+}
+
+## awsjson.WriteError 400 ParameterVersionNotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterVersionNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterVersionNotFound"
+}
+
+## awsjson.WriteError 400 ServiceSettingNotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceSettingNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceSettingNotFound"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 UnsupportedOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedOperationException"
+}
+
+## awsjson.WriteError 400 UnsupportedParameterType
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedParameterType
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedParameterType"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalServerError
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+

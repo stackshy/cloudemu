@@ -1,0 +1,101 @@
+[pairs]
+## azurearm.WriteError 400 InvalidApiVersionParameter
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidApiVersionParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 MissingApiVersionParameter
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MissingApiVersionParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 401 InvalidAuthenticationToken
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidAuthenticationToken",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceGroupNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceGroupNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 MissingSubscriptionRegistration
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MissingSubscriptionRegistration",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 ScopeLocked
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ScopeLocked",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAuthError
+status: 401
+Content-Type: application/json
+Www-Authenticate: Bearer authorization_uri="https://login.microsoftonline.com/common"
+
+{
+  "error": {
+    "code": "InvalidAuthenticationToken",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

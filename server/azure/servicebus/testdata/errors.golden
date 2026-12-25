@@ -1,0 +1,433 @@
+[codes]
+## writeLockError NotFound
+status: 404
+Content-Type: application/xml; charset=utf-8
+
+<Error><Code>404</Code><Detail>The lock supplied is invalid. Either the lock expired, or the message has already been removed from the queue.</Detail></Error>
+
+## writeLockError AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeLockError Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError NotFound
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "NotFound: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError AlreadyExists
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "AlreadyExists: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "InvalidArgument: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "FailedPrecondition: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError PermissionDenied
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "PermissionDenied: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError Throttled
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Throttled: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError Internal
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Internal: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError Unimplemented
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Unimplemented: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "ResourceExhausted: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError Unavailable
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Unavailable: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError Unauthenticated
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Unauthenticated: golden \"msg\" & <tag>"
+  }
+}
+
+## writeRequestError Aborted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Aborted: golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 BadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidOperation
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidOperation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidRequestContent
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidRequestContent",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 Conflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 413 PayloadTooLarge
+status: 413
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PayloadTooLarge",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## notImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "unsupported path"
+  }
+}
+
+## writeAuthRuleNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "authorization rule not found: name"
+  }
+}
+
+## writeAuthScopeNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "authorization rule scope not found"
+  }
+}
+
+## writeDataPlaneError 400
+status: 400
+Content-Type: application/xml; charset=utf-8
+
+<Error><Code>400</Code><Detail>golden &#34;msg&#34; &amp; &lt;tag&gt;</Detail></Error>
+
+## writeDataPlaneError 403
+status: 403
+Content-Type: application/xml; charset=utf-8
+
+<Error><Code>403</Code><Detail>golden &#34;msg&#34; &amp; &lt;tag&gt;</Detail></Error>
+
+## writeDataPlaneError 404
+status: 404
+Content-Type: application/xml; charset=utf-8
+
+<Error><Code>404</Code><Detail>golden &#34;msg&#34; &amp; &lt;tag&gt;</Detail></Error>
+
+## writeNSNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "namespace not found: name"
+  }
+}
+
+## writeTopicNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "topic not found: name"
+  }
+}
+

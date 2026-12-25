@@ -1,0 +1,100 @@
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ParentResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeBigDataPoolNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "Big Data pool not found: name"
+  }
+}
+
+## writeIntRuntimeNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "integration runtime not found: name"
+  }
+}
+
+## writeParentNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "workspace not found: ws"
+  }
+}
+
+## writeSQLPoolNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "SQL pool not found: name"
+  }
+}
+
+## writeWorkspaceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "workspace not found: name"
+  }
+}
+

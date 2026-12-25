@@ -1,0 +1,538 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "OTHER"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr PermissionDenied
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType="api key"}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "api key"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType="service account token"}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "service account token"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType="service account"}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "service account"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=workspace}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "workspace"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType="api key"}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "api key"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType="service account token"}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "service account token"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType="service account"}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "service account"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "OTHER"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=authenticationProviders}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "authenticationProviders"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=configuration}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "configuration"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=grafanaVersion}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "grafanaVersion"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=id}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "id"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=licenseType}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "licenseType"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=resourceArn}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "resourceArn"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "samlConfiguration"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration.idpMetadata}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "samlConfiguration.idpMetadata"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration.idpMetadata.url}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "samlConfiguration.idpMetadata.url"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration.loginValidityDuration}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "samlConfiguration.loginValidityDuration"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=secondsToLive}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "secondsToLive"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=tags}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "tags"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=updateInstructionBatch}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "updateInstructionBatch"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=users}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "users"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=workspaceId}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "workspaceId"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=workspaceName}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "fieldList": [
+    {
+      "message": "golden \"msg\" & <tag>",
+      "name": "workspaceName"
+    }
+  ],
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=ConflictException ResourceType=workspace}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "workspace"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType="api key"}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "api key",
+  "serviceCode": "grafana"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType="service account token"}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "service account token",
+  "serviceCode": "grafana"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType="service account"}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "service account",
+  "serviceCode": "grafana"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "method not allowed",
+  "reason": "OTHER"
+}
+
+## notFoundPath
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "unsupported path: path"
+}
+
+## writeError 404 ResourceNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 405 ValidationException
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "OTHER"
+}
+
+## writeErrorBody 400 ValidationException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": ""
+}
+

@@ -1,0 +1,41 @@
+[pairs]
+## writeNetErr 400
+status: 400
+Content-Type: application/json
+
+{
+  "error": "golden \"msg\" & <tag>"
+}
+
+## writeNetErr 404
+status: 404
+Content-Type: application/json
+
+{
+  "error": "golden \"msg\" & <tag>"
+}
+
+## writeNetErr 405
+status: 405
+Content-Type: application/json
+
+{
+  "error": "golden \"msg\" & <tag>"
+}
+
+## writeNetErr 500
+status: 500
+Content-Type: application/json
+
+{
+  "error": "golden \"msg\" & <tag>"
+}
+
+## writeNetErr 503
+status: 503
+Content-Type: application/json
+
+{
+  "error": "golden \"msg\" & <tag>"
+}
+

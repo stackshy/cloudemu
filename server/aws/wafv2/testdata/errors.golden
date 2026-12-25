@@ -1,0 +1,253 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFNonexistentItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFNonexistentItemException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFDuplicateItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFDuplicateItemException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFOptimisticLockException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFOptimisticLockException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=WAFNonexistentItemException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFNonexistentItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFNonexistentItemException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=WAFDuplicateItemException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFDuplicateItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFDuplicateItemException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=WAFInvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInvalidParameterException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=WAFInvalidPermissionPolicyException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInvalidPermissionPolicyException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInvalidPermissionPolicyException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=WAFLimitsExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFLimitsExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFLimitsExceededException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=WAFAssociatedItemException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFAssociatedItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFAssociatedItemException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=WAFOptimisticLockException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFOptimisticLockException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFOptimisticLockException"
+}
+
+[pairs]
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 WAFDuplicateItemException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFDuplicateItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFDuplicateItemException"
+}
+
+## awsjson.WriteError 400 WAFInvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInvalidParameterException"
+}
+
+## awsjson.WriteError 400 WAFNonexistentItemException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFNonexistentItemException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFNonexistentItemException"
+}
+
+## awsjson.WriteError 400 WAFOptimisticLockException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFOptimisticLockException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFOptimisticLockException"
+}
+
+## awsjson.WriteError 500 WAFInternalErrorException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: WAFInternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "WAFInternalErrorException"
+}
+

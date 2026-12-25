@@ -1,0 +1,274 @@
+[codes]
+## writePutErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceLocation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ParentResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 InvalidResourceLocation
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceLocation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeHubNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "The Resource 'Microsoft.NotificationHubs/namespaces//notificationHubs/' was not found."
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+
+## writeNamespaceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "The Resource 'Microsoft.NotificationHubs/namespaces/' was not found."
+  }
+}
+
+## writeNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "The Resource 'Microsoft.NotificationHubs/typedName' was not found."
+  }
+}
+
+## writeRegError 400
+status: 400
+Content-Type: text/plain; charset=utf-8
+
+golden "msg" & <tag>
+
+## writeRegError 404
+status: 404
+Content-Type: text/plain; charset=utf-8
+
+golden "msg" & <tag>
+
+## writeRegError 405
+status: 405
+Content-Type: text/plain; charset=utf-8
+
+golden "msg" & <tag>
+
+## writeRegError 500
+status: 500
+Content-Type: text/plain; charset=utf-8
+
+golden "msg" & <tag>
+
+## writeRegError 501
+status: 501
+Content-Type: text/plain; charset=utf-8
+
+golden "msg" & <tag>
+

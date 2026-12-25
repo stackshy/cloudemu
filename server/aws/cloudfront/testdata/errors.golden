@@ -1,0 +1,135 @@
+[codes]
+## writeErr NotFound
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>NotFound: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr AlreadyExists
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>AlreadyExists: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr InvalidArgument
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>InvalidArgument: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>FailedPrecondition: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>PermissionDenied: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Throttled: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Internal: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unimplemented: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>ResourceExhausted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unavailable: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Unauthenticated: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>Aborted: golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+[pairs]
+## Handler.WriteAccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 MalformedXML
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>MalformedXML</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 403 AccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 404 NoSuchResource
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>NoSuchResource</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 405 MethodNotAllowed
+status: 405
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 500 InternalFailure
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+

@@ -1,0 +1,459 @@
+[codes]
+## writeCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeCErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeCErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeCErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeRoleErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeRoleErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeRoleErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeRoleErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeRoleErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+[reasons]
+## writeRoleErr StaleRevisionError{}
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "the role was modified since it was read; re-read it and retry with the new etag",
+    "status": "ABORTED"
+  }
+}
+
+[pairs]
+## writeError 400 FAILED_PRECONDITION
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeError 400 INVALID_ARGUMENT
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeError 400 invalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "invalidArgument"
+  }
+}
+
+## writeError 403 PERMISSION_DENIED
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "message": "golden \"msg\" & <tag>",
+    "status": "PERMISSION_DENIED"
+  }
+}
+
+## writeError 404 NOT_FOUND
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "golden \"msg\" & <tag>",
+    "status": "notFound"
+  }
+}
+
+## writeError 405 methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "message": "golden \"msg\" & <tag>",
+    "status": "methodNotAllowed"
+  }
+}
+
+## writeError 409 ABORTED
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ABORTED"
+  }
+}
+
+## writeError 409 ALREADY_EXISTS
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeError 500 INTERNAL
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeError 501 UNIMPLEMENTED
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
+  }
+}
+
+## writePublicKeysNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "Requested entity was not found.",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeTokenDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "message": "Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).",
+    "status": "PERMISSION_DENIED"
+  }
+}
+

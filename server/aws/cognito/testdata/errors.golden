@@ -1,0 +1,557 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyRequestsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TooManyRequestsException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+
+## writeWellKnownError NotFound
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError AlreadyExists
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError InvalidArgument
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError Internal
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=UserNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UserNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UserNotFoundException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=AliasExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AliasExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AliasExistsException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=GroupExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: GroupExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "GroupExistsException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=UsernameExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UsernameExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UsernameExistsException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=CodeMismatchException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CodeMismatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CodeMismatchException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ExpiredCodeException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ExpiredCodeException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ExpiredCodeException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidPasswordException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPasswordException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPasswordException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=UnsupportedTokenTypeException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedTokenTypeException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedTokenTypeException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=NotAuthorizedException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NotAuthorizedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NotAuthorizedException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=PasswordResetRequiredException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PasswordResetRequiredException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PasswordResetRequiredException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=UnsupportedOperationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedOperationException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=UnsupportedUserStateException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedUserStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedUserStateException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=UserNotConfirmedException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UserNotConfirmedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UserNotConfirmedException"
+}
+
+## writeErr APIError{Err=PermissionDenied Exception=UnauthorizedException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnauthorizedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnauthorizedException"
+}
+
+## writeWellKnownError APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 404
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=NotFound Exception=UserNotFoundException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=AlreadyExists Exception=AliasExistsException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=AlreadyExists Exception=GroupExistsException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=AlreadyExists Exception=UsernameExistsException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=InvalidArgument Exception=CodeMismatchException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=InvalidArgument Exception=ExpiredCodeException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=InvalidArgument Exception=InvalidParameterException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=InvalidArgument Exception=InvalidPasswordException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=InvalidArgument Exception=UnsupportedTokenTypeException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=FailedPrecondition Exception=NotAuthorizedException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=FailedPrecondition Exception=PasswordResetRequiredException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=FailedPrecondition Exception=UnsupportedOperationException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=FailedPrecondition Exception=UnsupportedUserStateException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=FailedPrecondition Exception=UserNotConfirmedException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeWellKnownError APIError{Err=PermissionDenied Exception=UnauthorizedException}
+status: 500
+Content-Type: application/json
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 TooManyRequestsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyRequestsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TooManyRequestsException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 InternalErrorException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalErrorException"
+}
+

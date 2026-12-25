@@ -1,0 +1,333 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: FileSystemNotFound
+
+{
+  "ErrorCode": "FileSystemNotFound",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "FileSystemNotFound"
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: FileSystemAlreadyExists
+
+{
+  "ErrorCode": "FileSystemAlreadyExists",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "FileSystemAlreadyExists"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequest
+
+{
+  "ErrorCode": "BadRequest",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "BadRequest"
+}
+
+## writeErr FailedPrecondition
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: FileSystemInUse
+
+{
+  "ErrorCode": "FileSystemInUse",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "FileSystemInUse"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerError
+
+{
+  "ErrorCode": "InternalServerError",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+[reasons]
+## writeErr ResourceError{Err=NotFound Kind=AccessPoint}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: AccessPointNotFound
+
+{
+  "ErrorCode": "AccessPointNotFound",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessPointNotFound"
+}
+
+## writeErr ResourceError{Err=NotFound Kind=FileSystem}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: FileSystemNotFound
+
+{
+  "ErrorCode": "FileSystemNotFound",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "FileSystemNotFound"
+}
+
+## writeErr ResourceError{Err=NotFound Kind=MountTarget}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: MountTargetNotFound
+
+{
+  "ErrorCode": "MountTargetNotFound",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MountTargetNotFound"
+}
+
+## writeErr ResourceError{Err=NotFound Kind=Policy}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: PolicyNotFound
+
+{
+  "ErrorCode": "PolicyNotFound",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PolicyNotFound"
+}
+
+## writeErr ResourceError{Err=NotFound Kind=Replication}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ReplicationNotFound
+
+{
+  "ErrorCode": "ReplicationNotFound",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReplicationNotFound"
+}
+
+## writeErr ResourceError{Err=AlreadyExists Kind=Conflict}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "ErrorCode": "ConflictException",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr ResourceError{Err=AlreadyExists Kind=FileSystem}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: FileSystemAlreadyExists
+
+{
+  "ErrorCode": "FileSystemAlreadyExists",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "FileSystemAlreadyExists"
+}
+
+## writeErr ResourceError{Err=AlreadyExists Kind=MountTarget}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: MountTargetConflict
+
+{
+  "ErrorCode": "MountTargetConflict",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MountTargetConflict"
+}
+
+## writeErr ResourceError{Err=AlreadyExists Kind=Replication}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ReplicationAlreadyExists
+
+{
+  "ErrorCode": "ReplicationAlreadyExists",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReplicationAlreadyExists"
+}
+
+## writeErr ResourceError{Err=InvalidArgument Kind=AvailabilityZone}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: AvailabilityZonesMismatch
+
+{
+  "ErrorCode": "AvailabilityZonesMismatch",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AvailabilityZonesMismatch"
+}
+
+## writeErr ResourceError{Err=InvalidArgument Kind=Validation}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "ErrorCode": "ValidationException",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr ResourceError{Err=FailedPrecondition Kind=FileSystem}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: FileSystemInUse
+
+{
+  "ErrorCode": "FileSystemInUse",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "FileSystemInUse"
+}
+
+## writeErr ResourceError{Err=FailedPrecondition Kind=FileSystemState}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: IncorrectFileSystemLifeCycleState
+
+{
+  "ErrorCode": "IncorrectFileSystemLifeCycleState",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "IncorrectFileSystemLifeCycleState"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: BadRequest
+
+{
+  "ErrorCode": "BadRequest",
+  "Message": "method not allowed",
+  "__type": "BadRequest"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: BadRequest
+
+{
+  "ErrorCode": "BadRequest",
+  "Message": "unsupported path: path",
+  "__type": "BadRequest"
+}
+
+## writeError 400
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequest
+
+{
+  "ErrorCode": "BadRequest",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "BadRequest"
+}
+
+## writeError 404
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: BadRequest
+
+{
+  "ErrorCode": "BadRequest",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "BadRequest"
+}
+
+## writeError 405
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: BadRequest
+
+{
+  "ErrorCode": "BadRequest",
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "BadRequest"
+}
+

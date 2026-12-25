@@ -1,0 +1,10 @@
+[pairs]
+## writeErr 405 INVALID_PARAMETER_VALUE
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+

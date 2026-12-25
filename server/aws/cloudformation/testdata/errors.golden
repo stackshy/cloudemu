@@ -1,0 +1,157 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>AlreadyExistsException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>AlreadyExistsException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Throttled
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unavailable
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Aborted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[reasons]
+## writeErr NewException(AlreadyExistsException)
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>AlreadyExistsException</Code><Message></Message></Error></Errors><Error><Code>AlreadyExistsException</Code><Message></Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NewException(ChangeSetNotFound)
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ChangeSetNotFound</Code><Message></Message></Error></Errors><Error><Code>ChangeSetNotFound</Code><Message></Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NewException(InsufficientCapabilitiesException)
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InsufficientCapabilitiesException</Code><Message></Message></Error></Errors><Error><Code>InsufficientCapabilitiesException</Code><Message></Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NewException(InvalidChangeSetStatus)
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidChangeSetStatus</Code><Message></Message></Error></Errors><Error><Code>InvalidChangeSetStatus</Code><Message></Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NewException(LimitExceededException)
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>LimitExceededException</Code><Message></Message></Error></Errors><Error><Code>LimitExceededException</Code><Message></Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NewException(TokenAlreadyExistsException)
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>TokenAlreadyExistsException</Code><Message></Message></Error></Errors><Error><Code>TokenAlreadyExistsException</Code><Message></Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[pairs]
+## awsquery.WriteXMLError 400 AlreadyExistsException
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>AlreadyExistsException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>AlreadyExistsException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidAction
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 ValidationError
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 500 InternalFailure
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+

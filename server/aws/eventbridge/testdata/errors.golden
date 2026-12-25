@@ -1,0 +1,373 @@
+[codes]
+## writeDestinationState NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeDestinationState AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## writeDestinationState InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeDestinationState FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidStateException"
+}
+
+## writeDestinationState PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeDestinationState Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeDestinationState Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeDestinationState Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeDestinationState ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeDestinationState Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeDestinationState Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeDestinationState Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidStateException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+
+[reasons]
+## writeDestinationState driver.ErrIllegalStatus
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IllegalStatusException
+
+{
+  "Message": "resource is not in a valid state for this operation",
+  "__type": "IllegalStatusException"
+}
+
+## writeDestinationState driver.ErrInvalidEventPattern
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventPatternException
+
+{
+  "Message": "event pattern is not valid",
+  "__type": "InvalidEventPatternException"
+}
+
+## writeErr driver.ErrIllegalStatus
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IllegalStatusException
+
+{
+  "Message": "resource is not in a valid state for this operation",
+  "__type": "IllegalStatusException"
+}
+
+## writeErr driver.ErrInvalidEventPattern
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventPatternException
+
+{
+  "Message": "event pattern is not valid",
+  "__type": "InvalidEventPatternException"
+}
+
+[pairs]
+## awsjson.WriteError 400 IllegalStatusException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IllegalStatusException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "IllegalStatusException"
+}
+
+## awsjson.WriteError 400 InvalidEventPatternException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventPatternException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidEventPatternException"
+}
+
+## awsjson.WriteError 400 InvalidStateException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidStateException"
+}
+
+## awsjson.WriteError 400 LimitExceededException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## awsjson.WriteError 400 ResourceAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalException"
+}
+

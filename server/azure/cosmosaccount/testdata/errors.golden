@@ -1,0 +1,326 @@
+[codes]
+## writeRBACDelete NotFound
+status: 204
+
+
+
+## writeRBACDelete AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACDelete Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRBACErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 BadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+

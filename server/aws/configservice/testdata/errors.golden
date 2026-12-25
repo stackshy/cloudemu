@@ -1,0 +1,433 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "AlreadyExists: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "PermissionDenied: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "Throttled: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "Internal: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "Unimplemented: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "ResourceExhausted: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "Unavailable: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "Unauthenticated: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "Aborted: golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=NoSuchConfigRuleException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchConfigRuleException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchConfigRuleException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchConfigurationAggregatorException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchConfigurationAggregatorException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchConfigurationAggregatorException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchConfigurationRecorderException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchConfigurationRecorderException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchConfigurationRecorderException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchConformancePackException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchConformancePackException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchConformancePackException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchDeliveryChannelException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchDeliveryChannelException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchDeliveryChannelException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchOrganizationConfigRuleException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchOrganizationConfigRuleException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchOrganizationConfigRuleException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchOrganizationConformancePackException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchOrganizationConformancePackException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchOrganizationConformancePackException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchRemediationConfigurationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchRemediationConfigurationException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchRemediationConfigurationException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchRetentionConfigurationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchRetentionConfigurationException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "NoSuchRetentionConfigurationException"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotDiscoveredException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotDiscoveredException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "ResourceNotDiscoveredException"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "NotFound: golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidExpressionException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidExpressionException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "InvalidExpressionException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidNextTokenException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidNextTokenException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "InvalidNextTokenException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidParameterValueException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidResultTokenException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidResultTokenException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "InvalidResultTokenException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=NoSuchBucketException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchBucketException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "NoSuchBucketException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=TooManyTagsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyTagsException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "TooManyTagsException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=LastDeliveryChannelDeleteFailedException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LastDeliveryChannelDeleteFailedException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "LastDeliveryChannelDeleteFailedException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=MaxNumberOfConfigRulesExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxNumberOfConfigRulesExceededException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "MaxNumberOfConfigRulesExceededException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=MaxNumberOfConfigurationRecordersExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxNumberOfConfigurationRecordersExceededException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "MaxNumberOfConfigurationRecordersExceededException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=MaxNumberOfConformancePacksExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxNumberOfConformancePacksExceededException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "MaxNumberOfConformancePacksExceededException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=MaxNumberOfDeliveryChannelsExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MaxNumberOfDeliveryChannelsExceededException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "MaxNumberOfDeliveryChannelsExceededException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=NoAvailableConfigurationRecorderException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoAvailableConfigurationRecorderException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "NoAvailableConfigurationRecorderException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=NoAvailableDeliveryChannelException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoAvailableDeliveryChannelException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "NoAvailableDeliveryChannelException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=ResourceInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+[pairs]
+## awsjson.WriteError 400 ResourceInUseException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalFailure
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+

@@ -1,0 +1,35 @@
+[pairs]
+## writeError 400 required
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "required"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 405 methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

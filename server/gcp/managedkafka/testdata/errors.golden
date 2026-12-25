@@ -1,0 +1,107 @@
+[pairs]
+## gcprest.WriteError 400 invalid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## gcprest.WriteError 405 methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## gcprest.WriteError 409 alreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "alreadyExists"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## gcprest.WriteError 500 internalError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "method not allowed",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "method not allowed"
+  }
+}
+

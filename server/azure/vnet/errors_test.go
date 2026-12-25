@@ -1,0 +1,153 @@
+package vnet
+
+import (
+	"flag"
+	"net/http"
+	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+)
+
+var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
+
+// TestErrorsGolden pins what this package's error writers answer today:
+// every cerrors code through each writer that takes an error, every reason,
+// exception, sentinel or message keyword a writer tells apart, and every
+// explicit (status, code) pair a handler passes to a writer. An F1 commit may
+// change only the codes it names; an m-commit changes nothing.
+func TestErrorsGolden(t *testing.T) {
+	var cases []servetest.ErrorCase
+
+	add := func(section, name string, write func(w http.ResponseWriter, r *http.Request)) {
+		cases = append(cases, servetest.ErrorCase{Section: section, Name: name, Write: write})
+	}
+	codes := func(writer string, write func(w http.ResponseWriter, r *http.Request, err error)) {
+		for _, code := range []cerrors.Code{
+			cerrors.NotFound, cerrors.AlreadyExists, cerrors.InvalidArgument, cerrors.FailedPrecondition, cerrors.PermissionDenied,
+			cerrors.Throttled, cerrors.Internal, cerrors.Unimplemented, cerrors.ResourceExhausted, cerrors.Unavailable,
+			cerrors.Unauthenticated, cerrors.Aborted,
+		} {
+			add(servetest.ErrorSectionCodes, writer+" "+code.String(), func(w http.ResponseWriter, r *http.Request) {
+				write(w, r, cerrors.New(code, servetest.ErrorGoldenMessage))
+			})
+		}
+	}
+	reason := func(name string, write func(w http.ResponseWriter, r *http.Request)) {
+		add(servetest.ErrorSectionReasons, name, write)
+	}
+	pair := func(name string, write func(w http.ResponseWriter, r *http.Request)) {
+		add(servetest.ErrorSectionPairs, name, write)
+	}
+
+	codes("writeARMCodeError", func(w http.ResponseWriter, r *http.Request, err error) { writeARMCodeError(w, err) })
+	codes("writeDeleteErr", func(w http.ResponseWriter, r *http.Request, err error) { writeDeleteErr(w, err) })
+	codes("writeDeleteResult", func(w http.ResponseWriter, r *http.Request, err error) {
+		writeDeleteResult(w, r, azurearm.ResourcePath{}, err)
+	})
+	codes("writeNetResourceErr", func(w http.ResponseWriter, r *http.Request, err error) { writeNetResourceErr(w, "resourceType", err) })
+	codes("writePeeringErr", func(w http.ResponseWriter, r *http.Request, err error) {
+		writePeeringErr(w, err, "peeringID", "localID", "remoteID")
+	})
+	codes("writePutChildErr", func(w http.ResponseWriter, r *http.Request, err error) { writePutChildErr(w, err) })
+	reason("writeARMCodeError armCodeErr{code=InUseSubnetCannotBeDeleted}", func(w http.ResponseWriter, r *http.Request) {
+		writeARMCodeError(w, &armCodeErr{code: "InUseSubnetCannotBeDeleted", msg: servetest.ErrorGoldenMessage})
+	})
+	reason("writeARMCodeError armCodeErr{code=NetcfgSubnetRangeOutsideVnet}", func(w http.ResponseWriter, r *http.Request) {
+		writeARMCodeError(w, &armCodeErr{code: "NetcfgSubnetRangeOutsideVnet", msg: servetest.ErrorGoldenMessage})
+	})
+	reason("writeARMCodeError armCodeErr{code=NetcfgSubnetRangesOverlap}", func(w http.ResponseWriter, r *http.Request) {
+		writeARMCodeError(w, &armCodeErr{code: "NetcfgSubnetRangesOverlap", msg: servetest.ErrorGoldenMessage})
+	})
+	reason("writeARMCodeError AzureRuleError{Code=SecurityRuleConflict}", func(w http.ResponseWriter, r *http.Request) {
+		writeARMCodeError(w, &driver.AzureRuleError{Code: "SecurityRuleConflict", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeARMCodeError AzureRuleError{Code=SecurityRuleInvalidPriority}", func(w http.ResponseWriter, r *http.Request) {
+		writeARMCodeError(w, &driver.AzureRuleError{Code: "SecurityRuleInvalidPriority", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeARMCodeError AzureRuleError{Code=VnetAddressSpacesOverlap}", func(w http.ResponseWriter, r *http.Request) {
+		writeARMCodeError(w, &driver.AzureRuleError{Code: "VnetAddressSpacesOverlap", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writePeeringErr armCodeErr{code=InUseSubnetCannotBeDeleted}", func(w http.ResponseWriter, r *http.Request) {
+		writePeeringErr(w, &armCodeErr{code: "InUseSubnetCannotBeDeleted", msg: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+	})
+	reason("writePeeringErr armCodeErr{code=NetcfgSubnetRangeOutsideVnet}", func(w http.ResponseWriter, r *http.Request) {
+		writePeeringErr(w, &armCodeErr{code: "NetcfgSubnetRangeOutsideVnet", msg: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+	})
+	reason("writePeeringErr armCodeErr{code=NetcfgSubnetRangesOverlap}", func(w http.ResponseWriter, r *http.Request) {
+		writePeeringErr(w, &armCodeErr{code: "NetcfgSubnetRangesOverlap", msg: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+	})
+	reason("writePeeringErr AzureRuleError{Code=SecurityRuleConflict}", func(w http.ResponseWriter, r *http.Request) {
+		writePeeringErr(w, &driver.AzureRuleError{Code: "SecurityRuleConflict", Message: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+	})
+	reason("writePeeringErr AzureRuleError{Code=SecurityRuleInvalidPriority}", func(w http.ResponseWriter, r *http.Request) {
+		writePeeringErr(w, &driver.AzureRuleError{Code: "SecurityRuleInvalidPriority", Message: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+	})
+	reason("writePeeringErr AzureRuleError{Code=VnetAddressSpacesOverlap}", func(w http.ResponseWriter, r *http.Request) {
+		writePeeringErr(w, &driver.AzureRuleError{Code: "VnetAddressSpacesOverlap", Message: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+	})
+	pair("azurearm.WriteChildNotImplemented", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))
+	})
+	pair("azurearm.WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InUseNatGatewayCannotBeDeleted", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InUseNatGatewayCannotBeDeleted", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InUseNetworkSecurityGroupCannotBeDeleted", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InUseNetworkSecurityGroupCannotBeDeleted", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InUseRouteTableCannotBeDeleted", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InUseRouteTableCannotBeDeleted", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InUseSubnetCannotBeDeleted", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InUseSubnetCannotBeDeleted", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InvalidCIDRNotation", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InvalidCIDRNotation", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 InvalidResourceReference", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "InvalidResourceReference", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 NetworkWatcherCountLimitReached", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "NetworkWatcherCountLimitReached", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 NicInUse", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "NicInUse", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 PublicIPAddressCannotBeAssignedToMultipleIpConfigs", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "PublicIPAddressCannotBeAssignedToMultipleIpConfigs", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 PublicIPAddressCannotBeDeleted", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "PublicIPAddressCannotBeDeleted", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 400 StandardSkuPublicIPAddressesCannotBeDynamic", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 400, "StandardSkuPublicIPAddressesCannotBeDynamic", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+	})
+	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+	})
+
+	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
+}

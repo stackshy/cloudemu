@@ -1,0 +1,908 @@
+[codes]
+## baseAvailabilitySet NotFound
+status: 200
+
+
+
+## baseAvailabilitySet AlreadyExists
+status: 200
+
+
+
+## baseAvailabilitySet InvalidArgument
+status: 200
+
+
+
+## baseAvailabilitySet FailedPrecondition
+status: 200
+
+
+
+## baseAvailabilitySet PermissionDenied
+status: 200
+
+
+
+## baseAvailabilitySet Throttled
+status: 200
+
+
+
+## baseAvailabilitySet Internal
+status: 200
+
+
+
+## baseAvailabilitySet Unimplemented
+status: 200
+
+
+
+## baseAvailabilitySet ResourceExhausted
+status: 200
+
+
+
+## baseAvailabilitySet Unavailable
+status: 200
+
+
+
+## baseAvailabilitySet Unauthenticated
+status: 200
+
+
+
+## baseAvailabilitySet Aborted
+status: 200
+
+
+
+## baseDiskEncryptionSet NotFound
+status: 200
+
+
+
+## baseDiskEncryptionSet AlreadyExists
+status: 200
+
+
+
+## baseDiskEncryptionSet InvalidArgument
+status: 200
+
+
+
+## baseDiskEncryptionSet FailedPrecondition
+status: 200
+
+
+
+## baseDiskEncryptionSet PermissionDenied
+status: 200
+
+
+
+## baseDiskEncryptionSet Throttled
+status: 200
+
+
+
+## baseDiskEncryptionSet Internal
+status: 200
+
+
+
+## baseDiskEncryptionSet Unimplemented
+status: 200
+
+
+
+## baseDiskEncryptionSet ResourceExhausted
+status: 200
+
+
+
+## baseDiskEncryptionSet Unavailable
+status: 200
+
+
+
+## baseDiskEncryptionSet Unauthenticated
+status: 200
+
+
+
+## baseDiskEncryptionSet Aborted
+status: 200
+
+
+
+## writeAsyncDelete NotFound
+status: 204
+
+
+
+## writeAsyncDelete AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "conflictCode",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAsyncDelete Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult NotFound
+status: 204
+
+
+
+## writeDeleteResult AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "conflictCode",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) NotFound
+status: 204
+
+
+
+## writeDeleteResult(OperationNotAllowed) AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "OperationNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeleteResult(OperationNotAllowed) Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePutErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeVMPutErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[reasons]
+## writeVMPutErr AzureNICInUseError{}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NicInUse",
+    "message": "Network Interface /subscriptions/subscription/resourceGroups//providers/Microsoft.Network/networkInterfaces/ is used by existing resource . In order to delete the network interface, it must be dissociated from the resource. To learn more, see aka.ms/deletenic."
+  }
+}
+
+[pairs]
+## azurearm.WriteChildNotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "cloudemu does not implement /"
+  }
+}
+
+## azurearm.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 LocationRequired
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "LocationRequired",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 NicInUse
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NicInUse",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 OperationNotAllowed
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "OperationNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 PropertyChangeNotAllowed
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PropertyChangeNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 500 InternalError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeNotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "not implemented: what"
+  }
+}
+

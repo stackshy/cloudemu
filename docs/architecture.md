@@ -338,8 +338,6 @@ Guards that later commits add. This list is not parsed. Each guard moves to the 
 - The PR 1 ratchets these replace or extend: `TestGuardStagesPerCloud` replaces `TestGuardEveryListenerRunsEveryStage` and `TestGuardHandlersRunNoGateStage`, `TestGuardRoutesDeclared` extends the `TestGuardNoCatchAll<Cloud>` probes, `TestGuardFeaturesOnlyThroughChain` replaces `TestGuardInterceptorsOncePerDriver`, and `TestGuardServerWiringPassesAPI` takes `TestGuardServerImportsNoProvider` to zero lines.
 - WS4: `TestGuardEveryDriverCallIsIntercepted`, `TestGuardWiringUsesRawMocks`, `TestGuardServerWiringPassesAPI`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInjectReachesEveryListener`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardMetricsThroughStore`.
 
-Planned baseline: WS3-00e, the per-package error goldens (`TestErrorsGolden` in `server/<cloud>/<svc>/errors_test.go`), lands first in PR 2, before any commit that changes an error writer or a codec (owner decision 19).
-
 ## Rules this PR enforces
 
 One line per rule, with the guards that enforce it.

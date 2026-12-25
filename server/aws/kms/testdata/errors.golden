@@ -1,0 +1,383 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AlreadyExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInvalidStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInvalidStateException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=CustomKeyStoreNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CustomKeyStoreNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CustomKeyStoreNotFoundException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=CloudHsmClusterInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CloudHsmClusterInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CloudHsmClusterInUseException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=CustomKeyStoreNameInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CustomKeyStoreNameInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CustomKeyStoreNameInUseException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=XksKeyAlreadyInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: XksKeyAlreadyInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "XksKeyAlreadyInUseException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=XksProxyUriEndpointInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: XksProxyUriEndpointInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "XksProxyUriEndpointInUseException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=XksProxyUriInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: XksProxyUriInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "XksProxyUriInUseException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=XksProxyVpcEndpointServiceInUseException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: XksProxyVpcEndpointServiceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "XksProxyVpcEndpointServiceInUseException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidArnException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidArnException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArnException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidMarkerException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidMarkerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidMarkerException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=TagException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TagException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TagException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=CustomKeyStoreHasCMKsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CustomKeyStoreHasCMKsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CustomKeyStoreHasCMKsException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=CustomKeyStoreInvalidStateException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CustomKeyStoreInvalidStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CustomKeyStoreInvalidStateException"
+}
+
+## writeErr driver.ErrIncorrectKey
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IncorrectKeyException
+
+{
+  "Message": "ciphertext was not encrypted under the supplied key",
+  "__type": "IncorrectKeyException"
+}
+
+## writeErr driver.ErrInvalidCiphertext
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidCiphertextException
+
+{
+  "Message": "invalid ciphertext",
+  "__type": "InvalidCiphertextException"
+}
+
+## writeErr driver.ErrInvalidKeyUsage
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidKeyUsageException
+
+{
+  "Message": "key usage does not permit this operation",
+  "__type": "InvalidKeyUsageException"
+}
+
+## writeErr driver.ErrKeyDisabled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: DisabledException
+
+{
+  "Message": "key is disabled",
+  "__type": "DisabledException"
+}
+
+## writeErr driver.ErrKeyInvalidState
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInvalidStateException
+
+{
+  "Message": "key is in an invalid state for this operation",
+  "__type": "KMSInvalidStateException"
+}
+
+## writeErr driver.ErrMacInvalid
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInvalidMacException
+
+{
+  "Message": "MAC verification failed",
+  "__type": "KMSInvalidMacException"
+}
+
+## writeErr driver.ErrSignatureInvalid
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInvalidSignatureException
+
+{
+  "Message": "signature verification failed",
+  "__type": "KMSInvalidSignatureException"
+}
+
+## writeErr driver.ErrUnsupportedOperation
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedOperationException
+
+{
+  "Message": "operation not supported for this key spec",
+  "__type": "UnsupportedOperationException"
+}
+
+[pairs]
+## awsjson.WriteError 400 AlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AlreadyExistsException"
+}
+
+## awsjson.WriteError 400 KMSInvalidStateException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInvalidStateException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInvalidStateException"
+}
+
+## awsjson.WriteError 400 NotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 KMSInternalException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: KMSInternalException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "KMSInternalException"
+}
+

@@ -1,0 +1,383 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFound"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ActivityDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ActivityDoesNotExist
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ActivityDoesNotExist"
+}
+
+## writeErr APIError{Err=NotFound Exception=ExecutionDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ExecutionDoesNotExist
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ExecutionDoesNotExist"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFound}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFound"
+}
+
+## writeErr APIError{Err=NotFound Exception=StateMachineDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: StateMachineDoesNotExist
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "StateMachineDoesNotExist"
+}
+
+## writeErr APIError{Err=NotFound Exception=TaskDoesNotExist}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TaskDoesNotExist
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TaskDoesNotExist"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ActivityAlreadyExists}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ActivityAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ActivityAlreadyExists"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ExecutionAlreadyExists}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ExecutionAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ExecutionAlreadyExists"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=StateMachineAlreadyExists}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: StateMachineAlreadyExists
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "StateMachineAlreadyExists"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidArn}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidArn
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArn"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidDefinition}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidDefinition
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidDefinition"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidExecutionInput}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidExecutionInput
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidExecutionInput"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidName}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidName"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidOutput}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidOutput
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidOutput"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidToken}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidToken
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidToken"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=MissingRequiredParameter}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MissingRequiredParameter
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MissingRequiredParameter"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=TooManyTags}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyTags
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TooManyTags"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=ExecutionNotRedrivable}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ExecutionNotRedrivable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ExecutionNotRedrivable"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=StateMachineTypeNotSupported}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: StateMachineTypeNotSupported
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "StateMachineTypeNotSupported"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=TaskTimedOut}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TaskTimedOut
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TaskTimedOut"
+}
+
+[pairs]
+## awsjson.WriteError 400 ConflictException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## awsjson.WriteError 400 ResourceNotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFound
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFound"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalError
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+

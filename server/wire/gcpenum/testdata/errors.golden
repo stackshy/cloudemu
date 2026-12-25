@@ -1,0 +1,19 @@
+[pairs]
+## gcprest.WriteError 400 invalid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+

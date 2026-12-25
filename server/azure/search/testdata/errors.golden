@@ -1,0 +1,629 @@
+[codes]
+## dpCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpCErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpDelete Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeAdminKeys Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeQueryKeys Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpErr 400
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpErr 404
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpErr 405
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpErr 409
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpErr 500
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+

@@ -1,0 +1,579 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/xml
+X-Ms-Error-Code: BlobNotFound
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: ContainerAlreadyExists
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidInput
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr FailedPrecondition
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: Conflict
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>Conflict</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Throttled
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Internal
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Aborted
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+[reasons]
+## Handler.writeBlobErr BlobOpError{Code=AppendPositionConditionNotMet Status=412}
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: AppendPositionConditionNotMet
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AppendPositionConditionNotMet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=BlobArchived Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: BlobArchived
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobArchived</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=BlobImmutableDueToLegalHold Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: BlobImmutableDueToLegalHold
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobImmutableDueToLegalHold</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=BlobImmutableDueToPolicy Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: BlobImmutableDueToPolicy
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobImmutableDueToPolicy</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=ContainerBeingDeleted Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: ContainerBeingDeleted
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerBeingDeleted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=InvalidBlobType Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidBlobType
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlobType</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=InvalidBlockList Status=400}
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidBlockList
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlockList</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=InvalidHeaderValue Status=400}
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidHeaderValue
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=InvalidPageRange Status=416}
+status: 416
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidPageRange
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPageRange</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseAlreadyPresent Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseAlreadyPresent
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseAlreadyPresent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseIdMismatchWithLeaseOperation Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIdMismatchWithLeaseOperation
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIdMismatchWithLeaseOperation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseIdMissing Status=412}
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIdMissing
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIdMissing</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseIsBreakingAndCannotBeAcquired Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIsBreakingAndCannotBeAcquired
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIsBreakingAndCannotBeAcquired</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseIsBreakingAndCannotBeChanged Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIsBreakingAndCannotBeChanged
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIsBreakingAndCannotBeChanged</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseIsBrokenAndCannotBeRenewed Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIsBrokenAndCannotBeRenewed
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIsBrokenAndCannotBeRenewed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=LeaseNotPresentWithLeaseOperation Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseNotPresentWithLeaseOperation
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseNotPresentWithLeaseOperation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=MaxBlobSizeConditionNotMet Status=412}
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: MaxBlobSizeConditionNotMet
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MaxBlobSizeConditionNotMet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## Handler.writeBlobErr BlobOpError{Code=SnapshotsPresent Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: SnapshotsPresent
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>SnapshotsPresent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=AppendPositionConditionNotMet Status=412}
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: AppendPositionConditionNotMet
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AppendPositionConditionNotMet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=BlobArchived Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: BlobArchived
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobArchived</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=BlobImmutableDueToLegalHold Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: BlobImmutableDueToLegalHold
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobImmutableDueToLegalHold</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=BlobImmutableDueToPolicy Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: BlobImmutableDueToPolicy
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobImmutableDueToPolicy</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=ContainerBeingDeleted Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: ContainerBeingDeleted
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerBeingDeleted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=InvalidBlobType Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidBlobType
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlobType</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=InvalidBlockList Status=400}
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidBlockList
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlockList</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=InvalidHeaderValue Status=400}
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidHeaderValue
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=InvalidPageRange Status=416}
+status: 416
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidPageRange
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPageRange</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseAlreadyPresent Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseAlreadyPresent
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseAlreadyPresent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseIdMismatchWithLeaseOperation Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIdMismatchWithLeaseOperation
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIdMismatchWithLeaseOperation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseIdMissing Status=412}
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIdMissing
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIdMissing</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseIsBreakingAndCannotBeAcquired Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIsBreakingAndCannotBeAcquired
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIsBreakingAndCannotBeAcquired</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseIsBreakingAndCannotBeChanged Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIsBreakingAndCannotBeChanged
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIsBreakingAndCannotBeChanged</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseIsBrokenAndCannotBeRenewed Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseIsBrokenAndCannotBeRenewed
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseIsBrokenAndCannotBeRenewed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=LeaseNotPresentWithLeaseOperation Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: LeaseNotPresentWithLeaseOperation
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>LeaseNotPresentWithLeaseOperation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=MaxBlobSizeConditionNotMet Status=412}
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: MaxBlobSizeConditionNotMet
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MaxBlobSizeConditionNotMet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr BlobOpError{Code=SnapshotsPresent Status=409}
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: SnapshotsPresent
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>SnapshotsPresent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+[pairs]
+## writeError 400 InvalidBlockList
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidBlockList
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlockList</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidHeaderValue
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidHeaderValue
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidInput
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidInput
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidQueryParameterValue
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidQueryParameterValue
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidQueryParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidResourceName
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidResourceName
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidResourceName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidUri
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidUri
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidUri</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidXmlDocument
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidXmlDocument
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidXmlDocument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 MissingRequiredHeader
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: MissingRequiredHeader
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MissingRequiredHeader</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 OutOfRangeInput
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: OutOfRangeInput
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 UnsupportedQueryParameter
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: UnsupportedQueryParameter
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>UnsupportedQueryParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 403 AuthenticationFailed
+status: 403
+Content-Type: application/xml
+X-Ms-Error-Code: AuthenticationFailed
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AuthenticationFailed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 403 AuthorizationPermissionMismatch
+status: 403
+Content-Type: application/xml
+X-Ms-Error-Code: AuthorizationPermissionMismatch
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AuthorizationPermissionMismatch</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 BlobNotFound
+status: 404
+Content-Type: application/xml
+X-Ms-Error-Code: BlobNotFound
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 ContainerNotFound
+status: 404
+Content-Type: application/xml
+X-Ms-Error-Code: ContainerNotFound
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 405 MethodNotAllowed
+status: 405
+Content-Type: application/xml
+X-Ms-Error-Code: MethodNotAllowed
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 405 UnsupportedHttpVerb
+status: 405
+Content-Type: application/xml
+X-Ms-Error-Code: UnsupportedHttpVerb
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>UnsupportedHttpVerb</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 409 Conflict
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: Conflict
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>Conflict</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 409 ContainerAlreadyExists
+status: 409
+Content-Type: application/xml
+X-Ms-Error-Code: ContainerAlreadyExists
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 412 ConditionNotMet
+status: 412
+Content-Type: application/xml
+X-Ms-Error-Code: ConditionNotMet
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 416 InvalidPageRange
+status: 416
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidPageRange
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPageRange</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 416 InvalidRange
+status: 416
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidRange
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRange</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 500 InternalError
+status: 500
+Content-Type: application/xml
+X-Ms-Error-Code: InternalError
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 501 NotImplemented
+status: 501
+Content-Type: application/xml
+X-Ms-Error-Code: NotImplemented
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NotImplemented</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeNameError
+status: 400
+Content-Type: application/xml
+X-Ms-Error-Code: InvalidResourceName
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidResourceName</Code><Message>The specified resource name contains invalid characters.</Message></Error>
+

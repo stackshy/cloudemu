@@ -1,0 +1,283 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EntityNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EntityNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AlreadyExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInputException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInputException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNumberLimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNumberLimitExceededException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=EntityNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EntityNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EntityNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=SchemaVersionNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SchemaVersionNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SchemaVersionNotFoundException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=AlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AlreadyExistsException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidInputException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInputException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInputException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=ConcurrentModificationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=ConditionCheckFailureException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConditionCheckFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConditionCheckFailureException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=CrawlerNotRunningException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CrawlerNotRunningException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CrawlerNotRunningException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=VersionMismatchException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: VersionMismatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "VersionMismatchException"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ResourceNumberLimitExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNumberLimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNumberLimitExceededException"
+}
+
+[pairs]
+## awsjson.WriteError 400 AlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AlreadyExistsException"
+}
+
+## awsjson.WriteError 400 ConcurrentModificationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## awsjson.WriteError 400 EntityNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EntityNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EntityNotFoundException"
+}
+
+## awsjson.WriteError 400 InvalidInputException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidInputException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidInputException"
+}
+
+## awsjson.WriteError 400 ResourceNumberLimitExceededException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNumberLimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNumberLimitExceededException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 InternalServiceException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+

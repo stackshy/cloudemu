@@ -1,0 +1,174 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: NotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=NotFoundException}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: NotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=BadRequestException}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## methodNotAllowed
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "message": "method not allowed"
+}
+
+## notFoundPath
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: NotFoundException
+
+{
+  "message": "unsupported path: path"
+}
+
+## writeError 400 BadRequestException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 NotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: NotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+

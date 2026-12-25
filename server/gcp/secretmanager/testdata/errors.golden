@@ -1,0 +1,423 @@
+[codes]
+## writePreconditionErr NotFound
+status: 200
+
+
+
+## writePreconditionErr AlreadyExists
+status: 200
+
+
+
+## writePreconditionErr InvalidArgument
+status: 200
+
+
+
+## writePreconditionErr FailedPrecondition
+status: 200
+
+
+
+## writePreconditionErr PermissionDenied
+status: 200
+
+
+
+## writePreconditionErr Throttled
+status: 200
+
+
+
+## writePreconditionErr Internal
+status: 200
+
+
+
+## writePreconditionErr Unimplemented
+status: 200
+
+
+
+## writePreconditionErr ResourceExhausted
+status: 200
+
+
+
+## writePreconditionErr Unavailable
+status: 200
+
+
+
+## writePreconditionErr Unauthenticated
+status: 200
+
+
+
+## writePreconditionErr Aborted
+status: 200
+
+
+
+## writeSecretErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeSecretErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "alreadyExists"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeSecretErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeSecretErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "failedPrecondition"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeSecretErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeSecretErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+[reasons]
+## writePreconditionErr GCPSecretPreconditionError{}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "failedPrecondition"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeSecretErr GCPSecretPreconditionError{}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "failedPrecondition"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+[pairs]
+## gcprest.WriteError 400 badRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "badRequest"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 400 failedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "failedPrecondition"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## gcprest.WriteError 400 invalid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 400 invalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalidArgument"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeUnsupported
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "unsupported Secret Manager operation",
+        "reason": "badRequest"
+      }
+    ],
+    "message": "unsupported Secret Manager operation",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+

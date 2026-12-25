@@ -1,0 +1,374 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Throttled
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unavailable
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Aborted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr NotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SubscriptionNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr PermissionDenied
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr Throttled
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr Unimplemented
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr ResourceExhausted
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr Unavailable
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr Unauthenticated
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr Aborted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[reasons]
+## writeErr InvalidArgument "IAM role quota"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>IamRoleQuotaExceededFault</Code><Message>IAM role quota</Message></Error></Errors><Error><Code>IamRoleQuotaExceededFault</Code><Message>IAM role quota</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "cluster"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterNotFound</Code><Message>cluster</Message></Error></Errors><Error><Code>ClusterNotFound</Code><Message>cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "cluster"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterAlreadyExists</Code><Message>cluster</Message></Error></Errors><Error><Code>ClusterAlreadyExists</Code><Message>cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "cluster snapshot"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterSnapshotNotFound</Code><Message>cluster snapshot</Message></Error></Errors><Error><Code>ClusterSnapshotNotFound</Code><Message>cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "cluster snapshot"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterSnapshotAlreadyExists</Code><Message>cluster snapshot</Message></Error></Errors><Error><Code>ClusterSnapshotAlreadyExists</Code><Message>cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr InvalidArgument "invalid tag"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidTagFault</Code><Message>invalid tag</Message></Error></Errors><Error><Code>InvalidTagFault</Code><Message>invalid tag</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "parameter group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterParameterGroupNotFound</Code><Message>parameter group</Message></Error></Errors><Error><Code>ClusterParameterGroupNotFound</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "parameter group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidClusterParameterGroupStateFault</Code><Message>parameter group</Message></Error></Errors><Error><Code>InvalidClusterParameterGroupStateFault</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr InvalidArgument "snapshot retention period"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidRetentionPeriodFault</Code><Message>snapshot retention period</Message></Error></Errors><Error><Code>InvalidRetentionPeriodFault</Code><Message>snapshot retention period</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "subnet group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterSubnetGroupNotFoundFault</Code><Message>subnet group</Message></Error></Errors><Error><Code>ClusterSubnetGroupNotFoundFault</Code><Message>subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterSubnetGroupInUseFault</Code><Message>subnet group</Message></Error></Errors><Error><Code>ClusterSubnetGroupInUseFault</Code><Message>subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr InvalidArgument "IAM role quota"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>IamRoleQuotaExceededFault</Code><Message>IAM role quota</Message></Error></Errors><Error><Code>IamRoleQuotaExceededFault</Code><Message>IAM role quota</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr NotFound "SNS topic"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SNSTopicArnNotFound</Code><Message>SNS topic</Message></Error></Errors><Error><Code>SNSTopicArnNotFound</Code><Message>SNS topic</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr NotFound "SNS topic ARN"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SNSTopicArnNotFound</Code><Message>SNS topic ARN</Message></Error></Errors><Error><Code>SNSTopicArnNotFound</Code><Message>SNS topic ARN</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr InvalidArgument "SNS topic ARN"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SNSInvalidTopic</Code><Message>SNS topic ARN</Message></Error></Errors><Error><Code>SNSInvalidTopic</Code><Message>SNS topic ARN</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr NotFound "event category"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionCategoryNotFound</Code><Message>event category</Message></Error></Errors><Error><Code>SubscriptionCategoryNotFound</Code><Message>event category</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr NotFound "event severity"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionSeverityNotFound</Code><Message>event severity</Message></Error></Errors><Error><Code>SubscriptionSeverityNotFound</Code><Message>event severity</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr NotFound "event source"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SourceNotFound</Code><Message>event source</Message></Error></Errors><Error><Code>SourceNotFound</Code><Message>event source</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr InvalidArgument "invalid tag"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidTagFault</Code><Message>invalid tag</Message></Error></Errors><Error><Code>InvalidTagFault</Code><Message>invalid tag</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr FailedPrecondition "parameter group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidClusterParameterGroupStateFault</Code><Message>parameter group</Message></Error></Errors><Error><Code>InvalidClusterParameterGroupStateFault</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr InvalidArgument "snapshot retention period"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidRetentionPeriodFault</Code><Message>snapshot retention period</Message></Error></Errors><Error><Code>InvalidRetentionPeriodFault</Code><Message>snapshot retention period</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeEventSubErr FailedPrecondition "subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ClusterSubnetGroupInUseFault</Code><Message>subnet group</Message></Error></Errors><Error><Code>ClusterSubnetGroupInUseFault</Code><Message>subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[pairs]
+## awsquery.WriteXMLError 400 InvalidAction
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidParameterCombination
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidParameterValue
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 SNSInvalidTopic
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SNSInvalidTopic</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SNSInvalidTopic</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 SubscriptionAlreadyExist
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 TagLimitExceededFault
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 500 InternalFailure
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+

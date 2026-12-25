@@ -1,0 +1,158 @@
+[codes]
+## writeCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-404",
+  "href": "/api/clusters_mgmt/v1/errors/404",
+  "id": "404",
+  "kind": "Error",
+  "reason": "NotFound: golden \"msg\" & <tag>"
+}
+
+## writeCErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-409",
+  "href": "/api/clusters_mgmt/v1/errors/409",
+  "id": "409",
+  "kind": "Error",
+  "reason": "AlreadyExists: golden \"msg\" & <tag>"
+}
+
+## writeCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-400",
+  "href": "/api/clusters_mgmt/v1/errors/400",
+  "id": "400",
+  "kind": "Error",
+  "reason": "InvalidArgument: golden \"msg\" & <tag>"
+}
+
+## writeCErr FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "FailedPrecondition: golden \"msg\" & <tag>"
+}
+
+## writeCErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "PermissionDenied: golden \"msg\" & <tag>"
+}
+
+## writeCErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "Throttled: golden \"msg\" & <tag>"
+}
+
+## writeCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "Internal: golden \"msg\" & <tag>"
+}
+
+## writeCErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "Unimplemented: golden \"msg\" & <tag>"
+}
+
+## writeCErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "ResourceExhausted: golden \"msg\" & <tag>"
+}
+
+## writeCErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "Unavailable: golden \"msg\" & <tag>"
+}
+
+## writeCErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "Unauthenticated: golden \"msg\" & <tag>"
+}
+
+## writeCErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "Aborted: golden \"msg\" & <tag>"
+}
+
+[pairs]
+## writeOCMError 405 "method not allowed"
+status: 405
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-405",
+  "href": "/api/clusters_mgmt/v1/errors/405",
+  "id": "405",
+  "kind": "Error",
+  "reason": "method not allowed"
+}
+

@@ -1,0 +1,2053 @@
+[codes]
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(CREATE_KEY, CREATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(DISABLE_KEY, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(ENABLE_KEY, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey(UPDATE_KEY, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(CREATE_VAULT, CREATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault(UPDATE_VAULT, UPDATED) Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## Handler.writeKey vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## Handler.writeKeyVersion vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## Handler.writeSecretAction vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## Handler.writeVault vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## writeDriverError vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "method not allowed"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "no such vault resource"
+}
+
+## ocirest.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 404 NotAuthorizedOrNotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 412 NoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## rejectDefinedTags
+status: 200
+
+
+
+## rejectUnmodelled
+status: 200
+
+
+

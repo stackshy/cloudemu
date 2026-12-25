@@ -1,0 +1,1333 @@
+[codes]
+## handleConditionalError NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## handleConditionalError AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## handleConditionalError InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## handleConditionalError FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## handleConditionalError Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: BackupNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "BackupNotFoundException"
+}
+
+## writeBackupErr(BackupNotFoundException) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TableAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TableAlreadyExistsException"
+}
+
+## writeBackupErr(BackupNotFoundException) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeBackupErr(BackupNotFoundException) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PointInTimeRecoveryUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PointInTimeRecoveryUnavailableException"
+}
+
+## writeBackupErr(BackupNotFoundException) PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(BackupNotFoundException) Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TableNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TableNotFoundException"
+}
+
+## writeBackupErr(TableNotFoundException) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TableAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TableAlreadyExistsException"
+}
+
+## writeBackupErr(TableNotFoundException) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeBackupErr(TableNotFoundException) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PointInTimeRecoveryUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PointInTimeRecoveryUnavailableException"
+}
+
+## writeBackupErr(TableNotFoundException) PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeBackupErr(TableNotFoundException) Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeConditionalResult AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeConditionalResult InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeConditionalResult FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeConditionalResult Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeContributorInsightsErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeContributorInsightsErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeContributorInsightsErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeContributorInsightsErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: GlobalTableNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "GlobalTableNotFoundException"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReplicaAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReplicaAlreadyExistsException"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReplicaNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReplicaNotFoundException"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(GlobalTableNotFoundException) Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TableNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TableNotFoundException"
+}
+
+## writeGlobalTableErr(TableNotFoundException) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: GlobalTableAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "GlobalTableAlreadyExistsException"
+}
+
+## writeGlobalTableErr(TableNotFoundException) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeGlobalTableErr(TableNotFoundException) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReplicaNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReplicaNotFoundException"
+}
+
+## writeGlobalTableErr(TableNotFoundException) PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeGlobalTableErr(TableNotFoundException) Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeKinesisErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeKinesisErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeKinesisErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeKinesisErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeStreamsErr AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeStreamsErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeStreamsErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## writeStreamsErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+[reasons]
+## handleConditionalError ConditionalCheckFailed{}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConditionalCheckFailedException
+
+{
+  "Message": "The conditional request failed",
+  "__type": "ConditionalCheckFailedException"
+}
+
+## writeConditionalResult ConditionalCheckFailed{}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConditionalCheckFailedException
+
+{
+  "Message": "The conditional request failed",
+  "__type": "ConditionalCheckFailedException"
+}
+
+[pairs]
+## awsjson.WriteError 400 ExpiredIteratorException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ExpiredIteratorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ExpiredIteratorException"
+}
+
+## awsjson.WriteError 400 IdempotentParameterMismatchException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IdempotentParameterMismatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "IdempotentParameterMismatchException"
+}
+
+## awsjson.WriteError 400 PointInTimeRecoveryUnavailableException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PointInTimeRecoveryUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PointInTimeRecoveryUnavailableException"
+}
+
+## awsjson.WriteError 400 ReplicaNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReplicaNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReplicaNotFoundException"
+}
+
+## awsjson.WriteError 400 ResourceInUseException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 TableAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TableAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TableAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalServerError
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerError"
+}
+
+## awsjson.WriteErrorFields 400 ConditionalCheckFailedException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConditionalCheckFailedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConditionalCheckFailedException"
+}
+

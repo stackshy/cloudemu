@@ -270,6 +270,7 @@ shrink, so a rename removes its line and no line is added.
 | Real-user tests against serve and the image | `cmd/cloudemu/<feature>_test.go`, one file per feature, named like the feature's source file where it has one (`snapshot.go` and `snapshot_test.go`) |
 | Thin client wrappers for rows | `cmd/cloudemu/clients_test.go` (calls `internal/sdkconfig` only) |
 | Error goldens | `cmd/cloudemu/testdata/errors/<row>.golden` |
+| Error goldens per server package | `errors_test.go` (`TestErrorsGolden`) and `testdata/errors.golden` next to the handler |
 | Terraform | `contrib/terraform/` |
 | Typed Go library rows | root package: `library_features_test.go`, `concurrency_test.go`, `reset_test.go`, `latency_test.go` |
 | In-process SDK-compat server | `internal/compat` (the compat suite) and the Terraform `inprocess` backend |

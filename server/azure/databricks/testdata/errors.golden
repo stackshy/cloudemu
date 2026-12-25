@@ -1,0 +1,235 @@
+[codes]
+## dpWriteErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_DOES_NOT_EXIST",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_ALREADY_EXISTS",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_STATE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpWriteErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## dpError 400 INVALID_PARAMETER_VALUE
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 400 INVALID_STATE
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_STATE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 400 MALFORMED_REQUEST
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "MALFORMED_REQUEST",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 404 ENDPOINT_NOT_FOUND
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "ENDPOINT_NOT_FOUND",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 404 RESOURCE_DOES_NOT_EXIST
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_DOES_NOT_EXIST",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 405 INVALID_PARAMETER_VALUE
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 409 RESOURCE_ALREADY_EXISTS
+status: 409
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_ALREADY_EXISTS",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpError 500 INTERNAL_ERROR
+status: 500
+Content-Type: application/json
+
+{
+  "error_code": "INTERNAL_ERROR",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## dpMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "method not allowed"
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+

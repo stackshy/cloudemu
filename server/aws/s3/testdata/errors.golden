@@ -1,0 +1,1087 @@
+[codes]
+## writeCompleteMultipartErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPart</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr FailedPrecondition
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketNotEmpty</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr FailedPrecondition
+status: 412
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+
+## writeCopyErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeDeleteMarker NotFound
+status: 200
+
+
+
+## writeDeleteMarker AlreadyExists
+status: 200
+
+
+
+## writeDeleteMarker InvalidArgument
+status: 200
+
+
+
+## writeDeleteMarker FailedPrecondition
+status: 200
+
+
+
+## writeDeleteMarker PermissionDenied
+status: 200
+
+
+
+## writeDeleteMarker Throttled
+status: 200
+
+
+
+## writeDeleteMarker Internal
+status: 200
+
+
+
+## writeDeleteMarker Unimplemented
+status: 200
+
+
+
+## writeDeleteMarker ResourceExhausted
+status: 200
+
+
+
+## writeDeleteMarker Unavailable
+status: 200
+
+
+
+## writeDeleteMarker Unauthenticated
+status: 200
+
+
+
+## writeDeleteMarker Aborted
+status: 200
+
+
+
+## writeErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr FailedPrecondition
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketNotEmpty</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeInvalidObjectState NotFound
+status: 200
+
+
+
+## writeInvalidObjectState AlreadyExists
+status: 200
+
+
+
+## writeInvalidObjectState InvalidArgument
+status: 200
+
+
+
+## writeInvalidObjectState FailedPrecondition
+status: 200
+
+
+
+## writeInvalidObjectState PermissionDenied
+status: 200
+
+
+
+## writeInvalidObjectState Throttled
+status: 200
+
+
+
+## writeInvalidObjectState Internal
+status: 200
+
+
+
+## writeInvalidObjectState Unimplemented
+status: 200
+
+
+
+## writeInvalidObjectState ResourceExhausted
+status: 200
+
+
+
+## writeInvalidObjectState Unavailable
+status: 200
+
+
+
+## writeInvalidObjectState Unauthenticated
+status: 200
+
+
+
+## writeInvalidObjectState Aborted
+status: 200
+
+
+
+## writeMultipartErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr FailedPrecondition
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketNotEmpty</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr FailedPrecondition
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr FailedPrecondition
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketNotEmpty</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+[reasons]
+## writeCompleteMultipartErr InvalidObjectStateError{}
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeCompleteMultipartErr TagError{Code=BadRequest}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPart</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr TagError{Code=InvalidTag}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPart</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCompleteMultipartErr driver.ErrInvalidObjectState
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeCopyErr InvalidObjectStateError{}
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeCopyErr TagError{Code=BadRequest}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BadRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr TagError{Code=InvalidTag}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidTag</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeCopyErr driver.ErrInvalidObjectState
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeCopyErr NotFound "bucket "
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>bucket </Message></Error>
+
+## writeDeleteMarker DeleteMarkerError{}
+status: 405
+Allow: DELETE
+Content-Type: application/xml
+X-Amz-Delete-Marker: true
+X-Amz-Version-Id: versionID
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>The specified method is not allowed against this resource.</Message></Error>
+
+## writeDeleteMarker driver.ErrDeleteMarker
+status: 405
+Allow: DELETE
+Content-Type: application/xml
+X-Amz-Delete-Marker: true
+X-Amz-Version-Id: versionID
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>The specified method is not allowed against this resource.</Message></Error>
+
+## writeErr InvalidObjectStateError{}
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeErr TagError{Code=BadRequest}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BadRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr TagError{Code=InvalidTag}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidTag</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr driver.ErrInvalidObjectState
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeErr NotFound "bucket "
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>bucket </Message></Error>
+
+## writeInvalidObjectState InvalidObjectStateError{}
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeInvalidObjectState driver.ErrInvalidObjectState
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeMultipartErr InvalidObjectStateError{}
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeMultipartErr TagError{Code=BadRequest}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BadRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr TagError{Code=InvalidTag}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidTag</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeMultipartErr driver.ErrInvalidObjectState
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeObjectLockErr InvalidObjectStateError{}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeObjectLockErr TagError{Code=BadRequest}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BadRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr TagError{Code=InvalidTag}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidTag</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeObjectLockErr driver.ErrInvalidObjectState
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeObjectLockErr NotFound "bucket "
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>bucket </Message></Error>
+
+## writeRestoreErr DeleteMarkerError{}
+status: 405
+Allow: DELETE
+Content-Type: application/xml
+X-Amz-Delete-Marker: true
+X-Amz-Version-Id: versionID
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>The specified method is not allowed against this resource.</Message></Error>
+
+## writeRestoreErr InvalidObjectStateError{}
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeRestoreErr TagError{Code=BadRequest}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BadRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr TagError{Code=InvalidTag}
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidTag</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeRestoreErr driver.ErrDeleteMarker
+status: 405
+Allow: DELETE
+Content-Type: application/xml
+X-Amz-Delete-Marker: true
+X-Amz-Version-Id: versionID
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>The specified method is not allowed against this resource.</Message></Error>
+
+## writeRestoreErr driver.ErrInvalidObjectState
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidObjectState</Code><Message>The operation is not valid for the object&#39;s storage class</Message></Error>
+
+## writeRestoreErr driver.ErrObjectAlreadyInActiveTier
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ObjectAlreadyInActiveTierError</Code><Message>This action is not allowed against this storage tier.</Message></Error>
+
+## writeRestoreErr driver.ErrRestoreAlreadyInProgress
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>RestoreAlreadyInProgress</Code><Message>Object restore is already in progress</Message></Error>
+
+## writeRestoreErr driver.ErrRestoreDaysRequired
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MalformedXML</Code><Message>The XML you provided was not well-formed or did not validate against our published schema</Message></Error>
+
+## writeRestoreErr NotFound "bucket "
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>bucket </Message></Error>
+
+[pairs]
+## Handler.WriteAccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 BadDigest
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BadDigest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 IllegalVersioningConfigurationException
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>IllegalVersioningConfigurationException</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 IncompleteBody
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>IncompleteBody</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidBucketName
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBucketName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidDigest
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidDigest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidPart
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidPart</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 InvalidRequest
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 400 MalformedXML
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MalformedXML</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 403 AccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 403 ObjectAlreadyInActiveTierError
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ObjectAlreadyInActiveTierError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 NoSuchBucket
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 NoSuchKey
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 NoSuchObjectLockConfiguration
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchObjectLockConfiguration</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 NoSuchTagSet
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchTagSet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 NoSuchUpload
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 404 ObjectLockConfigurationNotFoundError
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ObjectLockConfigurationNotFoundError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 405 MethodNotAllowed
+status: 405
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 409 BucketAlreadyOwnedByYou
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 409 BucketNotEmpty
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketNotEmpty</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 409 InvalidBucketState
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBucketState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 409 RestoreAlreadyInProgress
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>RestoreAlreadyInProgress</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 412 PreconditionFailed
+status: 412
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 416 InvalidRange
+status: 416
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRange</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 500 InternalError
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeError 501 NotImplemented
+status: 501
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NotImplemented</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+

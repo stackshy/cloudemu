@@ -1,0 +1,502 @@
+[codes]
+## writeCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceAlreadyExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidArgument",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidArgument",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentUpdateNotPermitted",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeRoleAssignmentPutErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## Handler.rejectInvalidAssignableScopes
+status: 200
+
+
+
+## serveDenyAssignments
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "DenyAssignmentNotFound",
+    "message": "deny assignment id not found"
+  }
+}
+
+## writeARMError 400 InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidArgument",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 InvalidBody
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidBody",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 InvalidRoleAssignmentId
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidRoleAssignmentId",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 MissingProperty
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MissingProperty",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 RoleAssignmentScopeNotAssignableToRoleDefinition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentScopeNotAssignableToRoleDefinition",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 RoleAssignmentUpdateNotPermitted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentUpdateNotPermitted",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 400 RoleDefinitionDoesNotExist
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionDoesNotExist",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 403 LinkedAuthorizationFailed
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "LinkedAuthorizationFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 404 DenyAssignmentNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "DenyAssignmentNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 404 RoleAssignmentNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 404 RoleDefinitionDoesNotExist
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionDoesNotExist",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 409 ResourceAlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceAlreadyExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 409 RoleAssignmentExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 409 RoleDefinitionHasAssignments
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionHasAssignments",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 409 RoleDefinitionUpdateConflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionUpdateConflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 409 RoleDefinitionWithSameNameExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionWithSameNameExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeARMError 500 InternalError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

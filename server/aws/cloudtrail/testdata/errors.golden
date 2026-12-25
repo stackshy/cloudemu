@@ -1,0 +1,363 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ChannelNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ChannelNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ChannelNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=EventDataStoreNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EventDataStoreNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EventDataStoreNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=ImportNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImportNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImportNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=QueryIdNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueryIdNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueryIdNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourcePolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourcePolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourcePolicyNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=TrailNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TrailNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TrailNotFoundException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ChannelAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ChannelAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ChannelAlreadyExistsException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=EventDataStoreAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EventDataStoreAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EventDataStoreAlreadyExistsException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=TrailAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TrailAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TrailAlreadyExistsException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ChannelARNInvalidException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ChannelARNInvalidException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ChannelARNInvalidException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=CloudTrailARNInvalidException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: CloudTrailARNInvalidException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "CloudTrailARNInvalidException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=EventDataStoreARNInvalidException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EventDataStoreARNInvalidException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EventDataStoreARNInvalidException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidTrailNameException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidTrailNameException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidTrailNameException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=S3BucketDoesNotExistException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: S3BucketDoesNotExistException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "S3BucketDoesNotExistException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=EventDataStoreTerminationProtectedException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EventDataStoreTerminationProtectedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EventDataStoreTerminationProtectedException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=InvalidEventDataStoreStatusException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventDataStoreStatusException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidEventDataStoreStatusException"
+}
+
+[pairs]
+## awsjson.WriteError 400 ConflictException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## awsjson.WriteError 400 InvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## awsjson.WriteError 400 ResourceAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 InternalFailureException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailureException"
+}
+

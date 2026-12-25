@@ -1,0 +1,250 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+[pairs]
+## writeAckError
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "domain": "pubsub.googleapis.com",
+        "metadata": null,
+        "reason": "EXACTLY_ONCE_ACKID_FAILURE"
+      }
+    ],
+    "message": "Some acknowledgement ids in the request were invalid.",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeError 400 FAILED_PRECONDITION
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeError 400 INVALID_ARGUMENT
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeError 404 NOT_FOUND
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeError 405 METHOD_NOT_ALLOWED
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "message": "golden \"msg\" & <tag>",
+    "status": "METHOD_NOT_ALLOWED"
+  }
+}
+
+## writeError 409 ABORTED
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ABORTED"
+  }
+}
+
+## writeError 409 ALREADY_EXISTS
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeError 500 INTERNAL
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+

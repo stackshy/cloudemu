@@ -1,0 +1,132 @@
+[codes]
+## WriteDriverError NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## WriteDriverError Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+

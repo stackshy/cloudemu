@@ -1,0 +1,964 @@
+[codes]
+## writeCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "SecretNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Forbidden",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "CertificateNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCertErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "CertificateIssuerNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeConfigErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ConflictError",
+    "message": "FailedPrecondition: golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDeletedVaultErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "KeyNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr FailedPrecondition
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Forbidden",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Forbidden",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeKeyErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[reasons]
+## writeCErr AlreadyExists "deleted but recoverable"
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "innererror": {
+      "code": "ObjectIsDeletedButRecoverable"
+    },
+    "message": "deleted but recoverable"
+  }
+}
+
+## writeCertErr AlreadyExists "deleted but recoverable"
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "innererror": {
+      "code": "ObjectIsDeletedButRecoverable"
+    },
+    "message": "deleted but recoverable"
+  }
+}
+
+## writeConfigErr AlreadyExists "deleted but recoverable"
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "innererror": {
+      "code": "ObjectIsDeletedButRecoverable"
+    },
+    "message": "deleted but recoverable"
+  }
+}
+
+## writeKeyErr AlreadyExists "deleted but recoverable"
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "innererror": {
+      "code": "ObjectIsDeletedButRecoverable"
+    },
+    "message": "deleted but recoverable"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 BadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 VaultNameNotValid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "VaultNameNotValid",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 InvalidResourceType
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceType",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 Conflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 ConflictError
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ConflictError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 400 BadParameter
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 401 Unauthorized
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Unauthorized",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 403 Forbidden
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Forbidden",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 CertificateIssuerNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "CertificateIssuerNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 CertificateNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "CertificateNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 ContactsNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ContactsNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 KeyNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "KeyNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 SecretNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "SecretNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 404 VaultNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "VaultNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 405 BadRequest
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 409 Conflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr 500 InternalServerError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErrInner 409 Conflict ObjectIsDeletedButRecoverable
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "innererror": {
+      "code": "ObjectIsDeletedButRecoverable"
+    },
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

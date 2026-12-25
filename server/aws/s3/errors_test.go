@@ -1,0 +1,224 @@
+package s3
+
+import (
+	"flag"
+	"net/http"
+	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+)
+
+var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
+
+// TestErrorsGolden pins what this package's error writers answer today:
+// every cerrors code through each writer that takes an error, every reason,
+// exception, sentinel or message keyword a writer tells apart, and every
+// explicit (status, code) pair a handler passes to a writer. An F1 commit may
+// change only the codes it names; an m-commit changes nothing.
+func TestErrorsGolden(t *testing.T) {
+	var cases []servetest.ErrorCase
+
+	add := func(section, name string, write func(w http.ResponseWriter, r *http.Request)) {
+		cases = append(cases, servetest.ErrorCase{Section: section, Name: name, Write: write})
+	}
+	codes := func(writer string, write func(w http.ResponseWriter, r *http.Request, err error)) {
+		for _, code := range []cerrors.Code{
+			cerrors.NotFound, cerrors.AlreadyExists, cerrors.InvalidArgument, cerrors.FailedPrecondition, cerrors.PermissionDenied,
+			cerrors.Throttled, cerrors.Internal, cerrors.Unimplemented, cerrors.ResourceExhausted, cerrors.Unavailable,
+			cerrors.Unauthenticated, cerrors.Aborted,
+		} {
+			add(servetest.ErrorSectionCodes, writer+" "+code.String(), func(w http.ResponseWriter, r *http.Request) {
+				write(w, r, cerrors.New(code, servetest.ErrorGoldenMessage))
+			})
+		}
+	}
+	reason := func(name string, write func(w http.ResponseWriter, r *http.Request)) {
+		add(servetest.ErrorSectionReasons, name, write)
+	}
+	pair := func(name string, write func(w http.ResponseWriter, r *http.Request)) {
+		add(servetest.ErrorSectionPairs, name, write)
+	}
+
+	codes("writeCompleteMultipartErr", func(w http.ResponseWriter, r *http.Request, err error) { writeCompleteMultipartErr(w, err) })
+	codes("writeCopyErr", func(w http.ResponseWriter, r *http.Request, err error) { writeCopyErr(w, err) })
+	codes("writeDeleteMarker", func(w http.ResponseWriter, r *http.Request, err error) { writeDeleteMarker(w, err, "versionID") })
+	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
+	codes("writeInvalidObjectState", func(w http.ResponseWriter, r *http.Request, err error) { writeInvalidObjectState(w, err) })
+	codes("writeMultipartErr", func(w http.ResponseWriter, r *http.Request, err error) { writeMultipartErr(w, err) })
+	codes("writeObjectLockErr", func(w http.ResponseWriter, r *http.Request, err error) { writeObjectLockErr(w, err) })
+	codes("writeRestoreErr", func(w http.ResponseWriter, r *http.Request, err error) { writeRestoreErr(w, err, "versionID") })
+	reason("writeCompleteMultipartErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeCompleteMultipartErr(w, &driver.InvalidObjectStateError{})
+	})
+	reason("writeCompleteMultipartErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
+		writeCompleteMultipartErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeCompleteMultipartErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
+		writeCompleteMultipartErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeCompleteMultipartErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) {
+		writeCompleteMultipartErr(w, driver.ErrInvalidObjectState)
+	})
+	reason("writeCopyErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeCopyErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeCopyErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
+		writeCopyErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeCopyErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
+		writeCopyErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeCopyErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeCopyErr(w, driver.ErrInvalidObjectState) })
+	reason("writeCopyErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) {
+		writeCopyErr(w, cerrors.New(cerrors.NotFound, "bucket "))
+	})
+	reason("writeDeleteMarker DeleteMarkerError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeDeleteMarker(w, &driver.DeleteMarkerError{}, "versionID")
+	})
+	reason("writeDeleteMarker driver.ErrDeleteMarker", func(w http.ResponseWriter, r *http.Request) {
+		writeDeleteMarker(w, driver.ErrDeleteMarker, "versionID")
+	})
+	reason("writeErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrInvalidObjectState) })
+	reason("writeErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) { writeErr(w, cerrors.New(cerrors.NotFound, "bucket ")) })
+	reason("writeInvalidObjectState InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeInvalidObjectState(w, &driver.InvalidObjectStateError{})
+	})
+	reason("writeInvalidObjectState driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeInvalidObjectState(w, driver.ErrInvalidObjectState) })
+	reason("writeMultipartErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeMultipartErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeMultipartErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
+		writeMultipartErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeMultipartErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
+		writeMultipartErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeMultipartErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeMultipartErr(w, driver.ErrInvalidObjectState) })
+	reason("writeObjectLockErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) { writeObjectLockErr(w, &driver.InvalidObjectStateError{}) })
+	reason("writeObjectLockErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
+		writeObjectLockErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeObjectLockErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
+		writeObjectLockErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage})
+	})
+	reason("writeObjectLockErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) { writeObjectLockErr(w, driver.ErrInvalidObjectState) })
+	reason("writeObjectLockErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) {
+		writeObjectLockErr(w, cerrors.New(cerrors.NotFound, "bucket "))
+	})
+	reason("writeRestoreErr DeleteMarkerError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, &driver.DeleteMarkerError{}, "versionID")
+	})
+	reason("writeRestoreErr InvalidObjectStateError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, &driver.InvalidObjectStateError{}, "versionID")
+	})
+	reason("writeRestoreErr TagError{Code=BadRequest}", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, &driver.TagError{Code: "BadRequest", Message: servetest.ErrorGoldenMessage}, "versionID")
+	})
+	reason("writeRestoreErr TagError{Code=InvalidTag}", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, &driver.TagError{Code: "InvalidTag", Message: servetest.ErrorGoldenMessage}, "versionID")
+	})
+	reason("writeRestoreErr driver.ErrDeleteMarker", func(w http.ResponseWriter, r *http.Request) { writeRestoreErr(w, driver.ErrDeleteMarker, "versionID") })
+	reason("writeRestoreErr driver.ErrInvalidObjectState", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, driver.ErrInvalidObjectState, "versionID")
+	})
+	reason("writeRestoreErr driver.ErrObjectAlreadyInActiveTier", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, driver.ErrObjectAlreadyInActiveTier, "versionID")
+	})
+	reason("writeRestoreErr driver.ErrRestoreAlreadyInProgress", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, driver.ErrRestoreAlreadyInProgress, "versionID")
+	})
+	reason("writeRestoreErr driver.ErrRestoreDaysRequired", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, driver.ErrRestoreDaysRequired, "versionID")
+	})
+	reason("writeRestoreErr NotFound \"bucket \"", func(w http.ResponseWriter, r *http.Request) {
+		writeRestoreErr(w, cerrors.New(cerrors.NotFound, "bucket "), "versionID")
+	})
+	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
+		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 BadDigest", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "BadDigest", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 IllegalVersioningConfigurationException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "IllegalVersioningConfigurationException", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 IncompleteBody", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "IncompleteBody", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 InvalidArgument", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "InvalidArgument", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 InvalidBucketName", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "InvalidBucketName", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 InvalidDigest", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "InvalidDigest", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 InvalidPart", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "InvalidPart", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "InvalidRequest", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 400 MalformedXML", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 400, "MalformedXML", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 403 ObjectAlreadyInActiveTierError", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 403, "ObjectAlreadyInActiveTierError", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 404 NoSuchBucket", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 404, "NoSuchBucket", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 404 NoSuchKey", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 404, "NoSuchKey", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 404 NoSuchObjectLockConfiguration", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 404, "NoSuchObjectLockConfiguration", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 404 NoSuchTagSet", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 404, "NoSuchTagSet", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 404 NoSuchUpload", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 404, "NoSuchUpload", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 404 ObjectLockConfigurationNotFoundError", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 404, "ObjectLockConfigurationNotFoundError", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 409 BucketAlreadyOwnedByYou", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 409, "BucketAlreadyOwnedByYou", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 409 BucketNotEmpty", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 409, "BucketNotEmpty", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 409 InvalidBucketState", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 409, "InvalidBucketState", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 409 RestoreAlreadyInProgress", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 409, "RestoreAlreadyInProgress", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 412 PreconditionFailed", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 412, "PreconditionFailed", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 416 InvalidRange", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 416, "InvalidRange", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+	})
+	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+	})
+
+	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
+}

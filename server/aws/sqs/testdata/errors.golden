@@ -1,0 +1,605 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueueDoesNotExist
+X-Amzn-Query-Error: AWS.SimpleQueueService.NonExistentQueue;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueueDoesNotExist"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueueNameExists
+X-Amzn-Query-Error: QueueAlreadyExists;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueueNameExists"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValue"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeMoveTaskErr AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValue"
+}
+
+## writeMoveTaskErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedOperation
+X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedOperation"
+}
+
+## writeMoveTaskErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeMoveTaskErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueueDoesNotExist
+X-Amzn-Query-Error: AWS.SimpleQueueService.NonExistentQueue;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueueDoesNotExist"
+}
+
+## writeReceiptErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueueNameExists
+X-Amzn-Query-Error: QueueAlreadyExists;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueueNameExists"
+}
+
+## writeReceiptErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValue"
+}
+
+## writeReceiptErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReceiptHandleIsInvalid
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReceiptHandleIsInvalid"
+}
+
+## writeReceiptErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## writeReceiptErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+[reasons]
+## writeErr driver.ErrInvalidMessageContents
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidMessageContents
+
+{
+  "Message": "Invalid binary character was found in the message body, the set of allowed characters is #x9 | #xA | #xD | #x20 to #xD7FF | #xE000 to #xFFFD | #x10000 to #x10FFFF",
+  "__type": "InvalidMessageContents"
+}
+
+## writeErr driver.ErrMissingMessageGroupID
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MissingParameter
+
+{
+  "Message": "The request must contain the parameter MessageGroupId.",
+  "__type": "MissingParameter"
+}
+
+## writeErr driver.ErrMissingParameter
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MissingParameter
+
+{
+  "Message": "The request must contain the parameter MessageBody.",
+  "__type": "MissingParameter"
+}
+
+## writeReceiptErr driver.ErrInvalidMessageContents
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidMessageContents
+
+{
+  "Message": "Invalid binary character was found in the message body, the set of allowed characters is #x9 | #xA | #xD | #x20 to #xD7FF | #xE000 to #xFFFD | #x10000 to #x10FFFF",
+  "__type": "InvalidMessageContents"
+}
+
+## writeReceiptErr driver.ErrMissingMessageGroupID
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MissingParameter
+
+{
+  "Message": "The request must contain the parameter MessageGroupId.",
+  "__type": "MissingParameter"
+}
+
+## writeReceiptErr driver.ErrMissingParameter
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MissingParameter
+
+{
+  "Message": "The request must contain the parameter MessageBody.",
+  "__type": "MissingParameter"
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidAttributeName
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeName
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidAttributeName"
+}
+
+## awsjson.WriteError 400 InvalidAttributeValue
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidAttributeValue"
+}
+
+## awsjson.WriteError 400 InvalidMessageContents
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidMessageContents
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidMessageContents"
+}
+
+## awsjson.WriteError 400 InvalidParameterValue
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValue"
+}
+
+## awsjson.WriteError 400 MissingParameter
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MissingParameter
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MissingParameter"
+}
+
+## awsjson.WriteError 400 ReceiptHandleIsInvalid
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReceiptHandleIsInvalid
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReceiptHandleIsInvalid"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 InternalError
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalError"
+}
+
+## awsjson.WriteErrorQueryCompat 400 BatchEntryIdsNotDistinct AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: BatchEntryIdsNotDistinct
+X-Amzn-Query-Error: AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "BatchEntryIdsNotDistinct"
+}
+
+## awsjson.WriteErrorQueryCompat 400 EmptyBatchRequest AWS.SimpleQueueService.EmptyBatchRequest;Sender
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EmptyBatchRequest
+X-Amzn-Query-Error: AWS.SimpleQueueService.EmptyBatchRequest;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EmptyBatchRequest"
+}
+
+## awsjson.WriteErrorQueryCompat 400 QueueDoesNotExist AWS.SimpleQueueService.NonExistentQueue;Sender
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueueDoesNotExist
+X-Amzn-Query-Error: AWS.SimpleQueueService.NonExistentQueue;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueueDoesNotExist"
+}
+
+## awsjson.WriteErrorQueryCompat 400 QueueNameExists QueueAlreadyExists;Sender
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: QueueNameExists
+X-Amzn-Query-Error: QueueAlreadyExists;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "QueueNameExists"
+}
+
+## awsjson.WriteErrorQueryCompat 400 TooManyEntriesInBatchRequest AWS.SimpleQueueService.TooManyEntriesInBatchRequest;Sender
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyEntriesInBatchRequest
+X-Amzn-Query-Error: AWS.SimpleQueueService.TooManyEntriesInBatchRequest;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TooManyEntriesInBatchRequest"
+}
+
+## awsjson.WriteErrorQueryCompat 400 UnsupportedOperation AWS.SimpleQueueService.UnsupportedOperation;Sender
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedOperation
+X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedOperation"
+}
+
+## writeQueryError 400 Sender InvalidAction
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://queue.amazonaws.com/doc/2012-11-05/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeQueryError 400 Sender InvalidParameterValue
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://queue.amazonaws.com/doc/2012-11-05/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeQueryError 400 Sender MalformedQueryString
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://queue.amazonaws.com/doc/2012-11-05/"><Error><Type>Sender</Type><Code>MalformedQueryString</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+

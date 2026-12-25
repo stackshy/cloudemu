@@ -1,0 +1,203 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+[pairs]
+## awsjson.WriteError 400 ConflictException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalServerException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+

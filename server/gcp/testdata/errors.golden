@@ -1,0 +1,32 @@
+[pairs]
+## gcprest.WriteError 501 notImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
+  }
+}
+
+## writeUnauthenticated
+status: 401
+Content-Type: application/json; charset=UTF-8
+Www-Authenticate: Bearer realm="https://accounts.google.com/"
+
+{
+  "error": {
+    "code": 401,
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAUTHENTICATED"
+  }
+}
+

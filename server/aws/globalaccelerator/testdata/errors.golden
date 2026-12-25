@@ -1,0 +1,213 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: AcceleratorNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AcceleratorNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InvalidArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArgumentException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InvalidArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArgumentException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceErrorException"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=AcceleratorNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: AcceleratorNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AcceleratorNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=EndpointGroupNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: EndpointGroupNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EndpointGroupNotFoundException"
+}
+
+## writeErr APIError{Err=NotFound Exception=ListenerNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: ListenerNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ListenerNotFoundException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidArgumentException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InvalidArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArgumentException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidPortRangeException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: InvalidPortRangeException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPortRangeException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=AcceleratorNotDisabledException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: AcceleratorNotDisabledException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AcceleratorNotDisabledException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=AssociatedEndpointGroupFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: AssociatedEndpointGroupFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AssociatedEndpointGroupFoundException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=AssociatedListenerFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: AssociatedListenerFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AssociatedListenerFoundException"
+}
+
+[pairs]
+## writeError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.1
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+

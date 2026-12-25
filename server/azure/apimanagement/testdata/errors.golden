@@ -1,0 +1,300 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ValidationError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr FailedPrecondition
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[reasons]
+## writeErr apimanagement.ErrLocationMismatch
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceLocation",
+    "message": "api management service location is immutable"
+  }
+}
+
+## writeErr apimanagement.ErrNameNotAvailable
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceAlreadyExists",
+    "message": "api management service name not available"
+  }
+}
+
+## writeErr apimanagement.ErrSoftDeleted
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceAlreadyExistsInSoftDeletedState",
+    "message": "api management service is soft-deleted"
+  }
+}
+
+## writeErr apimanagement.ErrTierNotSupported
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowedInPricingTier",
+    "message": "not supported in this API Management tier"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 MethodNotAllowedInPricingTier
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowedInPricingTier",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 ValidationError
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ValidationError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 InvalidResourceType
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceType",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 InvalidResourceLocation
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceLocation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 ServiceAlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceAlreadyExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 ServiceAlreadyExistsInSoftDeletedState
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceAlreadyExistsInSoftDeletedState",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 412 PreconditionFailed
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+
+## unsupportedChild
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceType",
+    "message": "unsupported API Management sub-resource what"
+  }
+}
+

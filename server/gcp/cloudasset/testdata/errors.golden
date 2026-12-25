@@ -1,0 +1,218 @@
+[codes]
+## writeCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "NOT_FOUND: golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeCErr AlreadyExists
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "INVALID_ARGUMENT: golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeCErr FailedPrecondition
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr PermissionDenied
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Throttled
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unimplemented
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr ResourceExhausted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unavailable
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unauthenticated
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Aborted
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+[pairs]
+## writeError 400 INVALID_ARGUMENT
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "message": "INVALID_ARGUMENT: golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeError 404 NOT_FOUND
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "NOT_FOUND: golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeError 405 METHOD_NOT_ALLOWED
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "message": "METHOD_NOT_ALLOWED: golden \"msg\" & <tag>",
+    "status": "METHOD_NOT_ALLOWED"
+  }
+}
+
+## writeError 409 ALREADY_EXISTS
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "message": "ALREADY_EXISTS: golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeError 500 INTERNAL
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "message": "INTERNAL: golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "NOT_FOUND: feed not found: name",
+    "status": "NOT_FOUND"
+  }
+}
+

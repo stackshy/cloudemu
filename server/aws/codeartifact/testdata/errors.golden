@@ -1,0 +1,776 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound NotFound
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound FailedPrecondition
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound Throttled
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeUploadError NotFound
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: NotFound: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError AlreadyExists
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: AlreadyExists: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: InvalidArgument: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError FailedPrecondition
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: FailedPrecondition: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError PermissionDenied
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: PermissionDenied: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError Throttled
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: Throttled: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError Internal
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: Internal: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError Unimplemented
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: Unimplemented: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError ResourceExhausted
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: ResourceExhausted: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError Unavailable
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: Unavailable: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError Unauthenticated
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: Unauthenticated: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeUploadError Aborted
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "could not read the asset content: Aborted: golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=""}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=asset}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "asset"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=domain}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "domain"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "package"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package-version}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "package-version"
+}
+
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=repository}
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "repository"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=""}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=asset}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "asset"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=domain}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "domain"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "package"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package-version}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "package-version"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=repository}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "repository"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException Reason=FIELD_VALIDATION_FAILED}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=asset}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "asset"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=domain}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "domain"
+}
+
+## writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=repository}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "repository"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=""}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=asset}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=domain}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=package-version}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=repository}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=""}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=asset}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "asset"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=domain}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "domain"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "package"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=package-version}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "package-version"
+}
+
+## writeErrNoNotFound APIError{Err=AlreadyExists Exception=ConflictException ResourceType=repository}
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "repository"
+}
+
+## writeErrNoNotFound APIError{Err=InvalidArgument Exception=ValidationException Reason=FIELD_VALIDATION_FAILED}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "reason": "FIELD_VALIDATION_FAILED"
+}
+
+## writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=asset}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "asset"
+}
+
+## writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=domain}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "domain"
+}
+
+## writeErrNoNotFound APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=repository}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "golden \"msg\" & <tag>",
+  "resourceType": "repository"
+}
+
+## writeUploadError MaxBytesError{}
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": "asset exceeds the emulator's 134217728-byte limit",
+  "resourceType": "asset"
+}
+
+[pairs]
+## Handler.WriteAccessDenied
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## notFoundPath
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": "unsupported path: path"
+}
+
+## writeError 400 ValidationException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "message": ""
+}
+
+## writeError 402 ServiceQuotaExceededException
+status: 402
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "message": ""
+}
+
+## writeError 403 AccessDeniedException
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "message": ""
+}
+
+## writeError 404 ResourceNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "message": ""
+}
+

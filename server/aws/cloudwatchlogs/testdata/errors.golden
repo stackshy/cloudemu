@@ -1,0 +1,340 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidOperationException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeQueryErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## writeQueryErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeQueryErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidOperationException"
+}
+
+## writeQueryErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeQueryErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeQueryErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+[reasons]
+## writeQueryErr MalformedQueryError{}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MalformedQueryException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MalformedQueryException",
+  "queryCompileError": {
+    "location": {
+      "endCharOffset": 0,
+      "startCharOffset": 0
+    },
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidOperationException"
+}
+
+## awsjson.WriteError 400 InvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## awsjson.WriteError 400 LimitExceededException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## awsjson.WriteError 400 ResourceAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 ServiceUnavailableException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## awsjson.WriteErrorFields 400 MalformedQueryException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MalformedQueryException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MalformedQueryException"
+}
+

@@ -1,0 +1,299 @@
+[codes]
+## writeMgmtError NotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "EntityNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError AlreadyExists
+status: 409
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "EntityAlreadyExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError InvalidArgument
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError FailedPrecondition
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError PermissionDenied
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError Throttled
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError Internal
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError Unimplemented
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError ResourceExhausted
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError Unavailable
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError Unauthenticated
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMgmtError Aborted
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidRequestContent
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidRequestContent",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 Conflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 InvalidResourceLocation
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceLocation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## serveQueryNotImplemented
+status: 501
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "KQL query execution is not yet implemented; only control commands (/v1/rest/mgmt) are served"
+  }
+}
+
+## writeClusterNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "cluster not found: name"
+  }
+}
+
+## writeDataError 400 BadRequest
+status: 400
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDataError 404 EntityNotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "EntityNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDataError 404 PathNotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "PathNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDataError 409 EntityAlreadyExists
+status: 409
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "EntityAlreadyExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDataError 501 NotImplemented
+status: 501
+Content-Type: application/json; charset=utf-8
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeDatabaseNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "database not found: name"
+  }
+}
+

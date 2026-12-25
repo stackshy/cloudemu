@@ -1,0 +1,212 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "__type": "ResourceNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "__type": "ConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "__type": "ValidationException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr FailedPrecondition
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "__type": "ConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr PermissionDenied
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "__type": "AccessDeniedException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Throttled
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "__type": "ThrottlingException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "__type": "InternalServerException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "__type": "InternalServerException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "__type": "ServiceQuotaExceededException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "__type": "InternalServerException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "__type": "InternalServerException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "__type": "InternalServerException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "__type": "ValidationException",
+  "message": "method not allowed"
+}
+
+## writeError 400 ServiceQuotaExceededException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "__type": "ServiceQuotaExceededException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 400 ValidationException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "__type": "ValidationException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 403 AccessDeniedException
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "__type": "AccessDeniedException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 ResourceNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "__type": "ResourceNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 405 ValidationException
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "__type": "ValidationException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 409 ConflictException
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "__type": "ConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 429 ThrottlingException
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "__type": "ThrottlingException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 500 InternalServerException
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServerException
+
+{
+  "__type": "InternalServerException",
+  "message": "golden \"msg\" & <tag>"
+}
+

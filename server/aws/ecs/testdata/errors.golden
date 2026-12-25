@@ -1,0 +1,343 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClientException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+[reasons]
+## writeErr apiError{code=NotFound exception=ClientException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClientException"
+}
+
+## writeErr apiError{code=NotFound exception=ClusterNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClusterNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=InvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr apiError{code=NotFound exception=ServiceDeploymentNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceDeploymentNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceDeploymentNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=ServiceNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=TaskSetNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TaskSetNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TaskSetNotFoundException"
+}
+
+## writeErr apiError{code=AlreadyExists exception=InvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=ClientException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClientException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=ClusterContainsContainerInstancesException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterContainsContainerInstancesException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClusterContainsContainerInstancesException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=ClusterContainsServicesException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterContainsServicesException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClusterContainsServicesException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=ClusterContainsTasksException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterContainsTasksException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClusterContainsTasksException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=ConflictException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=InvalidParameterException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr apiError{code=FailedPrecondition exception=ServiceNotActiveException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceNotActiveException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceNotActiveException"
+}
+
+## writeErr apiError{code=Internal exception=InvalidParameterException}
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr apiError{code=Internal exception=ServerException}
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+[pairs]
+## awsjson.WriteError 400 ClientException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClientException"
+}
+
+## awsjson.WriteError 400 InvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## awsjson.WriteError 400 UnsupportedFeatureException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedFeatureException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnsupportedFeatureException"
+}
+
+## awsjson.WriteError 500 ServerException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## unsupportedFeature
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnsupportedFeatureException
+
+{
+  "Message": "The operation op is not supported by this ECS backend.",
+  "__type": "UnsupportedFeatureException"
+}
+

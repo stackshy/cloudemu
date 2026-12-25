@@ -1,0 +1,162 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchResourceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NoSuchResourceException"
+}
+
+## writeErr AlreadyExists
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IllegalArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "IllegalArgumentException"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+
+[pairs]
+## awsjson.WriteError 400 IllegalArgumentException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: IllegalArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "IllegalArgumentException"
+}
+
+## awsjson.WriteError 400 NoSuchResourceException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchResourceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NoSuchResourceException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 ServiceException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceException"
+}
+

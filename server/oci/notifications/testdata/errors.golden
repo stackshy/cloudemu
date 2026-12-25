@@ -1,0 +1,203 @@
+[codes]
+## writeError NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## writeError notifications.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "GET is not allowed on /"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "unknown notifications path /"
+}
+
+## ocirest.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 404 NotAuthorizedOrNotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 412 NoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+

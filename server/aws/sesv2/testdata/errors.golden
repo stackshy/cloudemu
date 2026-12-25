@@ -1,0 +1,313 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: NotFoundException
+
+{
+  "__type": "NotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "__type": "AlreadyExistsException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr FailedPrecondition
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "__type": "ConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Throttled
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: TooManyRequestsException
+
+{
+  "__type": "TooManyRequestsException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: NotFoundException
+
+{
+  "__type": "NotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK AlreadyExists
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: AlreadyExistsException
+
+{
+  "__type": "AlreadyExistsException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK FailedPrecondition
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "__type": "ConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK Throttled
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: TooManyRequestsException
+
+{
+  "__type": "TooManyRequestsException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalServiceErrorException
+
+{
+  "__type": "InternalServiceErrorException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## writeErr APIError{Err=InvalidArgument Exception=MessageRejected}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: MessageRejected
+
+{
+  "__type": "MessageRejected",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeOK APIError{Err=InvalidArgument Exception=MessageRejected}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: MessageRejected
+
+{
+  "__type": "MessageRejected",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "method not allowed"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "unsupported path: path"
+}
+
+## writeError 400 BadRequestException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 BadRequestException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 405 BadRequestException
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: BadRequestException
+
+{
+  "__type": "BadRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+

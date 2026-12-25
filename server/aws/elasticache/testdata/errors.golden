@@ -1,0 +1,416 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheClusterNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheClusterNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheClusterAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheClusterAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidCacheClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidCacheClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Throttled
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unavailable
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Aborted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[reasons]
+## writeErr Fault{code=NotFound code=CacheClusterNotFound}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheClusterNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheClusterNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=CacheParameterGroupNotFound}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheParameterGroupNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheParameterGroupNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=CacheSubnetGroupNotFoundFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheSubnetGroupNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheSubnetGroupNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=NodeGroupNotFoundFault}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>NodeGroupNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>NodeGroupNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=ReplicationGroupNotFoundFault}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ReplicationGroupNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ReplicationGroupNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=ServerlessCacheNotFoundFault}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ServerlessCacheNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ServerlessCacheNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=ServerlessCacheSnapshotNotFoundFault}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ServerlessCacheSnapshotNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ServerlessCacheSnapshotNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=SnapshotNotFoundFault}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SnapshotNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SnapshotNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=UserGroupNotFound}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UserGroupNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UserGroupNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=NotFound code=UserNotFound}
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UserNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UserNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=CacheClusterAlreadyExists}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheClusterAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheClusterAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=CacheParameterGroupAlreadyExists}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheParameterGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheParameterGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=CacheSubnetGroupAlreadyExists}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheSubnetGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheSubnetGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=ReplicationGroupAlreadyExists}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ReplicationGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ReplicationGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=ServerlessCacheAlreadyExistsFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ServerlessCacheAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ServerlessCacheAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=ServerlessCacheSnapshotAlreadyExistsFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ServerlessCacheSnapshotAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ServerlessCacheSnapshotAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=SnapshotAlreadyExistsFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SnapshotAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SnapshotAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=UserAlreadyExists}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UserAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UserAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=AlreadyExists code=UserGroupAlreadyExists}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UserGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UserGroupAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=DefaultUserRequired}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DefaultUserRequired</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>DefaultUserRequired</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=DuplicateUserName}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DuplicateUserName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>DuplicateUserName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=InvalidParameterCombination}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=InvalidParameterValue}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=InvalidSubnet}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidSubnet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidSubnet</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=NodeGroupsPerReplicationGroupQuotaExceeded}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>NodeGroupsPerReplicationGroupQuotaExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>NodeGroupsPerReplicationGroupQuotaExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=InvalidArgument code=NodeQuotaForClusterExceeded}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>NodeQuotaForClusterExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>NodeQuotaForClusterExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=CacheSubnetGroupInUse}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheSubnetGroupInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheSubnetGroupInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=DefaultUserAssociatedToUserGroup}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DefaultUserAssociatedToUserGroup</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>DefaultUserAssociatedToUserGroup</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=InvalidCacheClusterState}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidCacheClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidCacheClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=InvalidCacheParameterGroupState}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidCacheParameterGroupState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidCacheParameterGroupState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=InvalidReplicationGroupState}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidReplicationGroupState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidReplicationGroupState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=InvalidServerlessCacheSnapshotStateFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidServerlessCacheSnapshotStateFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidServerlessCacheSnapshotStateFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=InvalidServerlessCacheStateFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidServerlessCacheStateFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidServerlessCacheStateFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=InvalidUserGroupState}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidUserGroupState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidUserGroupState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=NoOperationFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>NoOperationFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>NoOperationFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=FailedPrecondition code=SnapshotFeatureNotSupportedFault}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SnapshotFeatureNotSupportedFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SnapshotFeatureNotSupportedFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=Throttled code=APICallRateForCustomerExceeded}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>APICallRateForCustomerExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>APICallRateForCustomerExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=ResourceExhausted code=UserGroupQuotaExceeded}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UserGroupQuotaExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UserGroupQuotaExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Fault{code=ResourceExhausted code=UserQuotaExceeded}
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UserQuotaExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UserQuotaExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[pairs]
+## awsquery.WriteXMLError 400 CacheClusterAlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheClusterAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheClusterAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidAction
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidCacheClusterState
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidCacheClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidCacheClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidParameterValue
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 MissingParameter
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>MissingParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 404 CacheClusterNotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>CacheClusterNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CacheClusterNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 500 InternalFailure
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeUnsupported
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+

@@ -1,0 +1,213 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidRequestException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidRequestException"
+}
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+
+[reasons]
+## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr APIError{Err=AlreadyExists Exception=ResourceExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceExistsException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidRequestException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidRequestException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidRequestException"
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidRequestException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidRequestException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidRequestException"
+}
+
+## awsjson.WriteError 400 ResourceExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceExistsException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 ThrottlingException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 InternalServiceError
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceError
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceError"
+}
+

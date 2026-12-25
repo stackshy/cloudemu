@@ -1,0 +1,199 @@
+[pairs]
+## azurearm.WriteError 400 BadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 LocationRequired
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "LocationRequired",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 401 Unauthorized
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Unauthorized",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 403 Forbidden
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Forbidden",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ParentResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 413 RequestEntityTooLarge
+status: 413
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RequestEntityTooLarge",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeChildNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "The Resource 'typ' with id 'id' was not found."
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+
+## writeNamespaceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "The Resource 'Microsoft.EventGrid/namespaces/' was not found."
+  }
+}
+
+## writeParentNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "Failed to perform 'write' on resource(s) of type 'childType', because the parent resource 'parentID' could not be found."
+  }
+}
+
+## writePublishUnauthorized
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Unauthorized",
+    "message": "Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key."
+  }
+}
+

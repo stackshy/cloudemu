@@ -1,0 +1,8 @@
+[pairs]
+## http.Error 501
+status: 501
+Content-Type: text/plain; charset=utf-8
+X-Content-Type-Options: nosniff
+
+golden "msg" & <tag>
+

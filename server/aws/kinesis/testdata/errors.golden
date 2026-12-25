@@ -1,0 +1,213 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArgumentException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+
+[reasons]
+## writeErr APIError{Err=InvalidArgument Exception=ExpiredIteratorException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ExpiredIteratorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ExpiredIteratorException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=InvalidArgumentException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArgumentException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=LimitExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidArgumentException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidArgumentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidArgumentException"
+}
+
+## awsjson.WriteError 400 ResourceInUseException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceInUseException"
+}
+
+## awsjson.WriteError 400 ResourceNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 InternalFailure
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalFailure
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalFailure"
+}
+

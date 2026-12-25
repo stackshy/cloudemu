@@ -1,0 +1,73 @@
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "method not allowed"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_DOES_NOT_EXIST",
+  "message": "kind id does not exist"
+}
+
+## writeError 400 INVALID_PARAMETER_VALUE
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 400 MALFORMED_REQUEST
+status: 400
+Content-Type: application/json
+
+{
+  "error_code": "MALFORMED_REQUEST",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 ENDPOINT_NOT_FOUND
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "ENDPOINT_NOT_FOUND",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 RESOURCE_DOES_NOT_EXIST
+status: 404
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_DOES_NOT_EXIST",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 405 INVALID_PARAMETER_VALUE
+status: 405
+Content-Type: application/json
+
+{
+  "error_code": "INVALID_PARAMETER_VALUE",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 409 RESOURCE_ALREADY_EXISTS
+status: 409
+Content-Type: application/json
+
+{
+  "error_code": "RESOURCE_ALREADY_EXISTS",
+  "message": "golden \"msg\" & <tag>"
+}
+

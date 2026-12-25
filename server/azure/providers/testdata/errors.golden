@@ -1,0 +1,12 @@
+[pairs]
+## azurearm.WriteError 404 InvalidResourceNamespace
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceNamespace",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

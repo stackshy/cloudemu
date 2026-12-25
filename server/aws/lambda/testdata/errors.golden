@@ -1,0 +1,458 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ResourceNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ResourceConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ResourceConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "InvalidParameterValueException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr FailedPrecondition
+status: 412
+Content-Type: application/json
+X-Amzn-Errortype: PreconditionFailedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "PreconditionFailedException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Throttled
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: TooManyRequestsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Reason": "ReservedFunctionConcurrentInvocationLimitExceeded",
+  "Type": "TooManyRequestsException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound AlreadyExists
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound InvalidArgument
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound FailedPrecondition
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound PermissionDenied
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound Throttled
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound Internal
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound Unimplemented
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound ResourceExhausted
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound Unavailable
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound Unauthenticated
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeProvisionedConcurrencyNotFound Aborted
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## Handler.WriteAccessDenied
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "User"
+}
+
+## http.Error 501
+status: 501
+Content-Type: text/plain; charset=utf-8
+X-Content-Type-Options: nosniff
+
+golden "msg" & <tag>
+
+## writeAccessDenied
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "User"
+}
+
+## writeError 400 InvalidParameterValueException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "InvalidParameterValueException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 400 InvalidRequestContentException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: InvalidRequestContentException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "InvalidRequestContentException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 400 ValidationException
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ValidationException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 CodeSigningConfigNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: CodeSigningConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "CodeSigningConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 ProvisionedConcurrencyConfigNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ProvisionedConcurrencyConfigNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ProvisionedConcurrencyConfigNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 404 ResourceNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ResourceNotFoundException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 405 InvalidRequestException
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: InvalidRequestException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "InvalidRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+X-Amzn-Errortype: MethodNotAllowed
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "MethodNotAllowed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 409 ResourceConflictException
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ResourceConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ResourceConflictException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 412 PreconditionFailedException
+status: 412
+Content-Type: application/json
+X-Amzn-Errortype: PreconditionFailedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "PreconditionFailedException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 413 RequestEntityTooLargeException
+status: 413
+Content-Type: application/json
+X-Amzn-Errortype: RequestEntityTooLargeException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "RequestEntityTooLargeException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 500 ServiceException
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: ServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "ServiceException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeError 501 InvalidRequestException
+status: 501
+Content-Type: application/json
+X-Amzn-Errortype: InvalidRequestException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Type": "InvalidRequestException",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeFunctionURLForbidden
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "Forbidden. For troubleshooting Function URL authorization issues, see: https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html"
+}
+
+## writeThrottle
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: TooManyRequestsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "Reason": "ReservedFunctionConcurrentInvocationLimitExceeded",
+  "Type": "TooManyRequestsException",
+  "message": "golden \"msg\" & <tag>"
+}
+

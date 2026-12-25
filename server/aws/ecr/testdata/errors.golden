@@ -1,0 +1,2790 @@
+[codes]
+## Handler.writeLayerPartErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## Handler.writeLayerPartErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryAlreadyExistsException"
+}
+
+## Handler.writeLayerPartErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## Handler.writeLayerPartErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotEmptyException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotEmptyException"
+}
+
+## Handler.writeLayerPartErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## Handler.writeLayerPartErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## Handler.writeLayerPartErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## Handler.writeLayerPartErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## Handler.writeLayerPartErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## Handler.writeLayerPartErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## Handler.writeLayerPartErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## Handler.writeLayerPartErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## refuseReference NotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference AlreadyExists
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference InvalidArgument
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference FailedPrecondition
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "TAG_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference PermissionDenied
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference Throttled
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference Internal
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference Unimplemented
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference ResourceExhausted
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference Unavailable
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference Unauthenticated
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference Aborted
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr NotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr AlreadyExists
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr InvalidArgument
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr FailedPrecondition
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "TAG_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr PermissionDenied
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr Throttled
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr Internal
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr Unimplemented
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr ResourceExhausted
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr Unavailable
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr Unauthenticated
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr Aborted
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryAlreadyExistsException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotEmptyException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotEmptyException"
+}
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writeErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePresignedErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr AlreadyExists
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr InvalidArgument
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr FailedPrecondition
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePresignedErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writePutErr NotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr AlreadyExists
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr InvalidArgument
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr FailedPrecondition
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "TAG_INVALID",
+      "message": "The image tag 'tag' already exists in the 'repo' repository and cannot be overwritten because the repository is immutable."
+    }
+  ]
+}
+
+## writePutErr PermissionDenied
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr Throttled
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr Internal
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr Unimplemented
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr ResourceExhausted
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr Unavailable
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr Unauthenticated
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr Aborted
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutImageErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## writePutImageErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryAlreadyExistsException"
+}
+
+## writePutImageErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writePutImageErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageTagAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageTagAlreadyExistsException"
+}
+
+## writePutImageErr PermissionDenied
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePutImageErr Throttled
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePutImageErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePutImageErr Unimplemented
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePutImageErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writePutImageErr Unavailable
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePutImageErr Unauthenticated
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## writePutImageErr Aborted
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+[reasons]
+## Handler.writeLayerPartErr apiError{code=NotFound exception=ImageNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=LayersNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayersNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayersNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyPreviewNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyPreviewNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PullThroughCacheRuleNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PullThroughCacheRuleNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RegistryPolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RegistryPolicyNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=RepositoryNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryPolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryPolicyNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=ScanNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ScanNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ScanNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=TemplateNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplateNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplateNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=NotFound exception=UploadNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UploadNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UploadNotFoundException"
+}
+
+## Handler.writeLayerPartErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageAlreadyExistsException"
+}
+
+## Handler.writeLayerPartErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PullThroughCacheRuleAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PullThroughCacheRuleAlreadyExistsException"
+}
+
+## Handler.writeLayerPartErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplateAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplateAlreadyExistsException"
+}
+
+## Handler.writeLayerPartErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageDigestDoesNotMatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageDigestDoesNotMatchException"
+}
+
+## Handler.writeLayerPartErr apiError{code=InvalidArgument exception=InvalidLayerException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidLayerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidLayerException"
+}
+
+## Handler.writeLayerPartErr apiError{code=InvalidArgument exception=LayerInaccessibleException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayerInaccessibleException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayerInaccessibleException"
+}
+
+## Handler.writeLayerPartErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyPreviewInProgressException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyPreviewInProgressException"
+}
+
+## Handler.writeLayerPartErr apiError{code=InvalidArgument exception=LimitExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## refuseReference apiError{code=NotFound exception=ImageNotFoundException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_BLOB_UNKNOWN",
+      "detail": {
+        "digest": "digest"
+      },
+      "message": "manifest digest is not in the repository"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=LayersNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=LifecyclePolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=RegistryPolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=RepositoryNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=RepositoryPolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=ScanNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=TemplateNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=NotFound exception=UploadNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=InvalidArgument exception=InvalidLayerException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=InvalidArgument exception=InvalidLayerPartException}
+status: 416
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=InvalidArgument exception=LayerInaccessibleException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## refuseReference apiError{code=InvalidArgument exception=LimitExceededException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=ImageNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=LayersNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=RepositoryNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=ScanNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=TemplateNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=NotFound exception=UploadNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=InvalidArgument exception=InvalidLayerException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=InvalidArgument exception=InvalidLayerPartException}
+status: 416
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=InvalidArgument exception=LayerInaccessibleException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeBackendErr apiError{code=InvalidArgument exception=LimitExceededException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeErr apiError{code=NotFound exception=ImageNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=LayersNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayersNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayersNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyPreviewNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyPreviewNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PullThroughCacheRuleNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PullThroughCacheRuleNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RegistryPolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RegistryPolicyNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=RepositoryNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryPolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryPolicyNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=ScanNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ScanNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ScanNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=TemplateNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplateNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplateNotFoundException"
+}
+
+## writeErr apiError{code=NotFound exception=UploadNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UploadNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UploadNotFoundException"
+}
+
+## writeErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageAlreadyExistsException"
+}
+
+## writeErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PullThroughCacheRuleAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PullThroughCacheRuleAlreadyExistsException"
+}
+
+## writeErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplateAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplateAlreadyExistsException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageDigestDoesNotMatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageDigestDoesNotMatchException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidLayerException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidLayerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidLayerException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=InvalidLayerPartException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidLayerPartException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidLayerPartException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=LayerInaccessibleException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayerInaccessibleException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayerInaccessibleException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyPreviewInProgressException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyPreviewInProgressException"
+}
+
+## writeErr apiError{code=InvalidArgument exception=LimitExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writePutErr apiError{code=NotFound exception=ImageNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=LayersNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=RepositoryNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=ScanNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=TemplateNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=NotFound exception=UploadNotFoundException}
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=InvalidArgument exception=InvalidLayerException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=InvalidArgument exception=InvalidLayerPartException}
+status: 416
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=InvalidArgument exception=LayerInaccessibleException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutErr apiError{code=InvalidArgument exception=LimitExceededException}
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writePutImageErr apiError{code=NotFound exception=ImageNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=LayersNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayersNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayersNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=LifecyclePolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=LifecyclePolicyPreviewNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyPreviewNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyPreviewNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=PullThroughCacheRuleNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PullThroughCacheRuleNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PullThroughCacheRuleNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=RegistryPolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RegistryPolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RegistryPolicyNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=RepositoryNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=RepositoryPolicyNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryPolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryPolicyNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=ScanNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ScanNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ScanNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=TemplateNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplateNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplateNotFoundException"
+}
+
+## writePutImageErr apiError{code=NotFound exception=UploadNotFoundException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UploadNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UploadNotFoundException"
+}
+
+## writePutImageErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageAlreadyExistsException"
+}
+
+## writePutImageErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: PullThroughCacheRuleAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "PullThroughCacheRuleAlreadyExistsException"
+}
+
+## writePutImageErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplateAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplateAlreadyExistsException"
+}
+
+## writePutImageErr apiError{code=InvalidArgument exception=ImageDigestDoesNotMatchException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageDigestDoesNotMatchException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageDigestDoesNotMatchException"
+}
+
+## writePutImageErr apiError{code=InvalidArgument exception=InvalidLayerException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidLayerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidLayerException"
+}
+
+## writePutImageErr apiError{code=InvalidArgument exception=InvalidLayerPartException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidLayerPartException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidLayerPartException"
+}
+
+## writePutImageErr apiError{code=InvalidArgument exception=LayerInaccessibleException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayerInaccessibleException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayerInaccessibleException"
+}
+
+## writePutImageErr apiError{code=InvalidArgument exception=LifecyclePolicyPreviewInProgressException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyPreviewInProgressException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyPreviewInProgressException"
+}
+
+## writePutImageErr apiError{code=InvalidArgument exception=LimitExceededException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+[pairs]
+## DataPlane.WriteAccessDenied
+status: 403
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DENIED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## awsjson.WriteError 400 EmptyUploadException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: EmptyUploadException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "EmptyUploadException"
+}
+
+## awsjson.WriteError 400 ImageNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageNotFoundException"
+}
+
+## awsjson.WriteError 400 ImageTagAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ImageTagAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ImageTagAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 InvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## awsjson.WriteError 400 LayerAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LayerAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LayerAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 LifecyclePolicyNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LifecyclePolicyNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LifecyclePolicyNotFoundException"
+}
+
+## awsjson.WriteError 400 LimitExceededException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## awsjson.WriteError 400 RepositoryAlreadyExistsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryAlreadyExistsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryAlreadyExistsException"
+}
+
+## awsjson.WriteError 400 RepositoryNotEmptyException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotEmptyException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotEmptyException"
+}
+
+## awsjson.WriteError 400 RepositoryNotFoundException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "RepositoryNotFoundException"
+}
+
+## awsjson.WriteError 400 ServerException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 500 ServerException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServerException"
+}
+
+## awsjson.WriteErrorFields 400 InvalidLayerPartException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidLayerPartException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidLayerPartException"
+}
+
+## writeOCIError 400 BLOB_UPLOAD_INVALID
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 400 DIGEST_INVALID
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DIGEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 400 MANIFEST_BLOB_UNKNOWN
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_BLOB_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 400 MANIFEST_INVALID
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 400 PAGINATION_NUMBER_INVALID
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "PAGINATION_NUMBER_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 400 TAG_INVALID
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "TAG_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 400 UNKNOWN
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 401 UNAUTHORIZED
+status: 401
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNAUTHORIZED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 403 DENIED
+status: 403
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DENIED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 404 MANIFEST_UNKNOWN
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 404 NAME_UNKNOWN
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 404 UNSUPPORTED
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNSUPPORTED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 405 UNSUPPORTED
+status: 405
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNSUPPORTED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 413 SIZE_INVALID
+status: 413
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "SIZE_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeOCIError 416 BLOB_UPLOAD_INVALID
+status: 416
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "BLOB_UPLOAD_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## writeS3Error 403 AccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeS3Error 404 NoSuchKey
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeS3Error 405 MethodNotAllowed
+status: 405
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeS3Error 500 InternalError
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeUnsupported
+status: 405
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNSUPPORTED",
+      "message": "The operation is unsupported."
+    }
+  ]
+}
+

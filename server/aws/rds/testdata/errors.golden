@@ -1,0 +1,346 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBInstanceState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidDBInstanceState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Throttled
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unavailable
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr Aborted
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[reasons]
+## writeErr driver.ErrInvalidParameterCombination
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterCombination</Code><Message>InvalidParameterCombination</Message></Error></Errors><Error><Code>InvalidParameterCombination</Code><Message>InvalidParameterCombination</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "DB cluster"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterNotFoundFault</Code><Message>DB cluster</Message></Error></Errors><Error><Code>DBClusterNotFoundFault</Code><Message>DB cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "DB cluster"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterAlreadyExistsFault</Code><Message>DB cluster</Message></Error></Errors><Error><Code>DBClusterAlreadyExistsFault</Code><Message>DB cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "DB cluster"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster</Message></Error></Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "DB cluster endpoint"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterEndpointNotFoundFault</Code><Message>DB cluster endpoint</Message></Error></Errors><Error><Code>DBClusterEndpointNotFoundFault</Code><Message>DB cluster endpoint</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "DB cluster endpoint"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterEndpointAlreadyExistsFault</Code><Message>DB cluster endpoint</Message></Error></Errors><Error><Code>DBClusterEndpointAlreadyExistsFault</Code><Message>DB cluster endpoint</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "DB cluster endpoint"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster endpoint</Message></Error></Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster endpoint</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "DB cluster snapshot"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterSnapshotNotFoundFault</Code><Message>DB cluster snapshot</Message></Error></Errors><Error><Code>DBClusterSnapshotNotFoundFault</Code><Message>DB cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "DB cluster snapshot"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterSnapshotAlreadyExistsFault</Code><Message>DB cluster snapshot</Message></Error></Errors><Error><Code>DBClusterSnapshotAlreadyExistsFault</Code><Message>DB cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "DB cluster snapshot"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster snapshot</Message></Error></Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "DB instance"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBInstanceNotFound</Code><Message>DB instance</Message></Error></Errors><Error><Code>DBInstanceNotFound</Code><Message>DB instance</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "DB instance"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBInstanceAlreadyExists</Code><Message>DB instance</Message></Error></Errors><Error><Code>DBInstanceAlreadyExists</Code><Message>DB instance</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "DB proxy"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBProxyNotFoundFault</Code><Message>DB proxy</Message></Error></Errors><Error><Code>DBProxyNotFoundFault</Code><Message>DB proxy</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "DB proxy"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBProxyAlreadyExistsFault</Code><Message>DB proxy</Message></Error></Errors><Error><Code>DBProxyAlreadyExistsFault</Code><Message>DB proxy</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "DB snapshot"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBSnapshotNotFound</Code><Message>DB snapshot</Message></Error></Errors><Error><Code>DBSnapshotNotFound</Code><Message>DB snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "DB snapshot"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBSnapshotAlreadyExists</Code><Message>DB snapshot</Message></Error></Errors><Error><Code>DBSnapshotAlreadyExists</Code><Message>DB snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "IAM role"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterRoleNotFound</Code><Message>IAM role</Message></Error></Errors><Error><Code>DBClusterRoleNotFound</Code><Message>IAM role</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "IAM role"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBClusterRoleAlreadyExists</Code><Message>IAM role</Message></Error></Errors><Error><Code>DBClusterRoleAlreadyExists</Code><Message>IAM role</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "db subnet group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBSubnetGroupNotFoundFault</Code><Message>db subnet group</Message></Error></Errors><Error><Code>DBSubnetGroupNotFoundFault</Code><Message>db subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "db subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBSubnetGroupAlreadyExists</Code><Message>db subnet group</Message></Error></Errors><Error><Code>DBSubnetGroupAlreadyExists</Code><Message>db subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "db subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>db subnet group</Message></Error></Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>db subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "event subscription"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionNotFound</Code><Message>event subscription</Message></Error></Errors><Error><Code>SubscriptionNotFound</Code><Message>event subscription</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "event subscription"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>event subscription</Message></Error></Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>event subscription</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "global cluster"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>GlobalClusterNotFoundFault</Code><Message>global cluster</Message></Error></Errors><Error><Code>GlobalClusterNotFoundFault</Code><Message>global cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "global cluster"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>GlobalClusterAlreadyExistsFault</Code><Message>global cluster</Message></Error></Errors><Error><Code>GlobalClusterAlreadyExistsFault</Code><Message>global cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "option group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>OptionGroupNotFoundFault</Code><Message>option group</Message></Error></Errors><Error><Code>OptionGroupNotFoundFault</Code><Message>option group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "option group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>OptionGroupAlreadyExistsFault</Code><Message>option group</Message></Error></Errors><Error><Code>OptionGroupAlreadyExistsFault</Code><Message>option group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "option group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidOptionGroupStateFault</Code><Message>option group</Message></Error></Errors><Error><Code>InvalidOptionGroupStateFault</Code><Message>option group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr NotFound "parameter group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBParameterGroupNotFound</Code><Message>parameter group</Message></Error></Errors><Error><Code>DBParameterGroupNotFound</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr AlreadyExists "parameter group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>DBParameterGroupAlreadyExists</Code><Message>parameter group</Message></Error></Errors><Error><Code>DBParameterGroupAlreadyExists</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "parameter group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBParameterGroupState</Code><Message>parameter group</Message></Error></Errors><Error><Code>InvalidDBParameterGroupState</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeErr FailedPrecondition "subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>subnet group</Message></Error></Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+[pairs]
+## awsquery.WriteXMLError 400 InvalidAction
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidParameterCombination
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 400 InvalidParameterValue
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## awsquery.WriteXMLError 500 InternalFailure
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+
+## writeUnsupported
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+

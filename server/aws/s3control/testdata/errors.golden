@@ -1,0 +1,135 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr AlreadyExists
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr FailedPrecondition
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+[pairs]
+## Handler.WriteAccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 InvalidRequest
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 MalformedXML
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>MalformedXML</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 403 AccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 404 NoSuchBucket
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 405 MethodNotAllowed
+status: 405
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 500 InternalError
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+

@@ -1,0 +1,273 @@
+[codes]
+## writeDriverError NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unauthenticated
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Aborted
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## writeDriverError ServiceError{Code=BucketNotFound Err=NotFound}
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "BucketNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ServiceError{Code=ObjectNotFound Err=NotFound}
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ObjectNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ServiceError{Code=BucketAlreadyExists Err=AlreadyExists}
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "BucketAlreadyExists",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ServiceError{Code=BucketNotEmpty Err=FailedPrecondition}
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "BucketNotEmpty",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ServiceError{Code=IfMatchFailed Err=FailedPrecondition}
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IfMatchFailed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ServiceError{Code=IfNoneMatchFailed Err=FailedPrecondition}
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IfNoneMatchFailed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "GET is not allowed on /"
+}
+
+## ocirest.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 403 NotAuthenticated
+status: 403
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 404 NotAuthorizedOrNotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 412 IfMatchFailed
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IfMatchFailed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 413 InvalidParameter
+status: 413
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 416 InvalidRange
+status: 416
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidRange",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+

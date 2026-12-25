@@ -1,0 +1,457 @@
+[codes]
+## writeChangeErr NotFound
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Messages></InvalidChangeBatch>
+
+## writeChangeErr AlreadyExists
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Messages></InvalidChangeBatch>
+
+## writeChangeErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr FailedPrecondition
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Messages></InvalidChangeBatch>
+
+## writeChangeErr PermissionDenied
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeChangeErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>NoSuchHostedZone</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>HostedZoneAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<InvalidChangeBatch xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Messages><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Messages></InvalidChangeBatch>
+
+## writeErr PermissionDenied
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>NoSuchHealthCheck</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr AlreadyExists
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr FailedPrecondition
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr PermissionDenied
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr Throttled
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr Unimplemented
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr ResourceExhausted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr Unavailable
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr Unauthenticated
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeHealthCheckErr Aborted
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument NotFound
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument AlreadyExists
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument FailedPrecondition
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument PermissionDenied
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument Throttled
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument Internal
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument Unimplemented
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument ResourceExhausted
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument Unavailable
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument Unauthenticated
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeInvalidArgument Aborted
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+[pairs]
+## Handler.WriteAccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## Handler.writeTagsFailure
+status: 501
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>tagging not supported</Message></Error></ErrorResponse>
+
+## writeError 400 HostedZoneNotEmpty
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>HostedZoneNotEmpty</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 InvalidDomainName
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidDomainName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 InvalidInput
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 LastVPCAssociation
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>LastVPCAssociation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 400 PublicZoneVPCAssociation
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>PublicZoneVPCAssociation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 403 AccessDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 404 NoSuchHealthCheck
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>NoSuchHealthCheck</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 404 NoSuchHostedZone
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>NoSuchHostedZone</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 404 VPCAssociationNotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>VPCAssociationNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 405 InvalidInput
+status: 405
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 409 HostedZoneAlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>HostedZoneAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 500 InternalError
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 501 InvalidInput
+status: 501
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeError 501 NotImplemented
+status: 501
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>NotImplemented</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Code>InvalidInput</Code><Message>method not allowed</Message></Error></ErrorResponse>
+

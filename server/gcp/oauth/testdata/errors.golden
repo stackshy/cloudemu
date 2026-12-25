@@ -1,0 +1,193 @@
+[codes]
+## writeKeyError NotFound
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError AlreadyExists
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError InvalidArgument
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError FailedPrecondition
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError PermissionDenied
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError Throttled
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError Internal
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError Unimplemented
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError ResourceExhausted
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError Unavailable
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError Unauthenticated
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+## writeKeyError Aborted
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid JWT Signature."
+}
+
+[reasons]
+## writeKeyError oauth.ErrAccountDisabled
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid grant: account disabled"
+}
+
+## writeKeyError oauth.ErrAccountNotFound
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "Invalid grant: account not found"
+}
+
+[pairs]
+## writeOAuthError 400 invalid_grant
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## writeOAuthError 400 invalid_request
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_request",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## writeOAuthError 400 unsupported_grant_type
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "unsupported_grant_type",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## writeOAuthError 401 unauthorized_client
+status: 401
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "unauthorized_client",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## writeOAuthError 500 server_error
+status: 500
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "server_error",
+  "error_description": "golden \"msg\" & <tag>"
+}
+

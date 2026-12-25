@@ -290,102 +290,16 @@ func wireMessageOf(err error, resp *rawResponse) string {
 	return ""
 }
 
-// goldenOf renders the normalised answer: the status line and the compared
-// headers, then the body (JSON as sorted JSON, other bodies as text). A
+// goldenOf renders the normalised answer through servetest.RenderError. A
 // gRPC error with no HTTP response renders its code and message.
 func goldenOf(resp *rawResponse, callErr error) (string, error) {
-	var b strings.Builder
-
 	if resp == nil {
 		s, _ := status.FromError(callErr)
-		fmt.Fprintf(&b, "grpc-code: %s\nmessage: %s\n", s.Code(), normaliseText(s.Message()))
 
-		return b.String(), nil
+		return fmt.Sprintf("grpc-code: %s\nmessage: %s\n", s.Code(), servetest.NormaliseErrorText(s.Message())), nil
 	}
 
-	fmt.Fprintf(&b, "status: %d\n", resp.Status)
-
-	for _, h := range []string{"Content-Type", "X-Amzn-Errortype", "X-Ms-Error-Code", "Www-Authenticate"} {
-		if v := resp.Header.Get(h); v != "" {
-			fmt.Fprintf(&b, "%s: %s\n", h, normaliseText(v))
-		}
-	}
-
-	b.WriteString("\n")
-
-	body, err := normaliseBody(resp.Header.Get("Content-Type"), resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	b.WriteString(body)
-	b.WriteString("\n")
-
-	return b.String(), nil
-}
-
-var (
-	reHost    = regexp.MustCompile(`(127\.0\.0\.1|localhost):\d+`)
-	reUUID    = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
-	reRFC3339 = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})`)
-	reRFC1123 = regexp.MustCompile(`(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ` +
-		`\d{4} \d{2}:\d{2}:\d{2} (GMT|UTC|[+-]\d{4})`)
-	reXMLReqID = regexp.MustCompile(`<(RequestId|RequestID|requestId)>[^<]*</(RequestId|RequestID|requestId)>`)
-)
-
-// requestIDKeys are the JSON fields that carry a request id, lower case.
-var requestIDKeys = map[string]bool{"requestid": true, "request_id": true, "opc-request-id": true}
-
-func normaliseText(s string) string {
-	s = reXMLReqID.ReplaceAllString(s, "<$1>{reqid}</$2>")
-	s = reUUID.ReplaceAllString(s, "{uuid}")
-	s = reRFC3339.ReplaceAllString(s, "{time}")
-	s = reRFC1123.ReplaceAllString(s, "{time}")
-
-	return reHost.ReplaceAllString(s, "{host}")
-}
-
-func normaliseBody(contentType string, body []byte) (string, error) {
-	var v any
-
-	switch {
-	case strings.Contains(contentType, "json") && len(bytes.TrimSpace(body)) > 0:
-		if err := json.Unmarshal(body, &v); err != nil {
-			return "", fmt.Errorf("decode JSON body: %w: %s", err, body)
-		}
-	default:
-		return normaliseText(strings.TrimSpace(string(body))), nil
-	}
-
-	out, err := json.MarshalIndent(normaliseJSON(v), "", "  ")
-
-	return string(out), err
-}
-
-func normaliseJSON(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		for k, e := range x {
-			if requestIDKeys[strings.ToLower(k)] {
-				x[k] = "{reqid}"
-				continue
-			}
-
-			x[k] = normaliseJSON(e)
-		}
-
-		return x
-	case []any:
-		for i, e := range x {
-			x[i] = normaliseJSON(e)
-		}
-
-		return x
-	case string:
-		return normaliseText(x)
-	}
-
-	return v
+	return servetest.RenderError(resp.Status, resp.Header, resp.Body)
 }
 
 // compareGolden compares got with testdata/errors/<label>.golden. With
