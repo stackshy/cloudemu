@@ -51,41 +51,39 @@ import (
 // the Kusto data plane keeps it outside the providers (A2); it belongs with
 // WS2-29t.
 func azureRows() []servetest.Case {
-	g := noCLIEndpoint()
-
 	return []servetest.Case{
-		{Name: "azure/resources/group+identity", Gap: g, Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},
+		{Name: "azure/resources/group+identity", Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},
 		{
-			Name: "azure/blob/container+blob", Gap: g, Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck,
+			Name: "azure/blob/container+blob", Create: azBlobCreate("rt-container"), Read: azBlobRead, Check: azBlobCheck,
 			Want: azBlobWant(),
 		},
 		{
-			Name: "azure/blob/default-cert", Gap: g, DefaultTLS: true,
+			Name: "azure/blob/default-cert", DefaultTLS: true,
 			Create: azBlobCreate("rt-container-tls"), Read: azBlobRead, Check: azDefaultCertCheck,
 			Want: azBlobWant(),
 		},
-		{Name: "azure/servicebus/namespace+queue", Gap: g, Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
-		{Name: "azure/cosmosdb/account+db+container+document", Gap: g, Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
-		{Name: "azure/async-operation", Gap: g, Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck, Want: azDiskWant()},
-		{Name: "azure/rg-delete-location", Gap: g, Create: azGroupDeleteCreate, Read: azGroupDeleteRead, Want: azGroupDeleteWant()},
+		{Name: "azure/servicebus/namespace+queue", Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
+		{Name: "azure/cosmosdb/account+db+container+document", Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
+		{Name: "azure/async-operation", Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck, Want: azDiskWant()},
+		{Name: "azure/rg-delete-location", Create: azGroupDeleteCreate, Read: azGroupDeleteRead, Want: azGroupDeleteWant()},
 		{
-			Name: "azure/eventgrid/system-topic+domain+subscription+keys", Gap: g, Create: azEventGridCreate, Read: azEventGridRead,
+			Name: "azure/eventgrid/system-topic+domain+subscription+keys", Create: azEventGridCreate, Read: azEventGridRead,
 			Want: azEventGridWant(),
 		},
-		{Name: "azure/kusto/cluster+database", Gap: g, Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
-		{Name: "azure/vnet/network+subnet", Gap: g, Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
-		{Name: "azure/sql/server+database", Gap: g, Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
-		{Name: "azure/keyvault/vault+secret", Gap: g, Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
-		{Name: "azure/monitor/diagnostic-setting", Gap: g, Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
-		{Name: "azure/monitor/metric-alert+action-group+autoscale", Gap: g, Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
-		{Name: "azure/monitor/notification-ids", Gap: g, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
+		{Name: "azure/kusto/cluster+database", Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
+		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
+		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
+		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
+		{Name: "azure/monitor/diagnostic-setting", Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
+		{Name: "azure/monitor/metric-alert+action-group+autoscale", Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
+		{Name: "azure/monitor/notification-ids", Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
 		{
-			Name: "azure/eventhub/namespace+hub+consumer-group+rules", Gap: g,
+			Name:   "azure/eventhub/namespace+hub+consumer-group+rules",
 			Create: azEventHubCreate, Read: azEventHubRead,
 			Want: azEventHubWant(),
 		},
 		{
-			Name: "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime", Gap: g,
+			Name:   "azure/synapse/workspace+sql-pool+spark-pool+integration-runtime",
 			Create: azSynapseCreate, Read: azSynapseRead,
 			Want: azSynapseWant(),
 		},

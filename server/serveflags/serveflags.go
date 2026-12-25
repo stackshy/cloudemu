@@ -90,6 +90,8 @@ type CommonConfig struct {
 	TLSKey   string
 	TLSHosts StringList
 
+	AzureCertFile string
+
 	EndpointsFile  string
 	Admin          bool
 	AdminToken     string
@@ -154,6 +156,9 @@ func RegisterCommon(fs *flag.FlagSet, c *CommonConfig, getenv func(string) strin
 	fs.StringVar(&c.TLSCert, "tls-cert", "", "PEM cert file for the Azure HTTPS endpoint (default: a self-signed cert generated in memory)")
 	fs.StringVar(&c.TLSKey, "tls-key", "", "PEM key file matching --tls-cert")
 	fs.Var(&c.TLSHosts, "tls-host", "extra SAN host/IP for the generated self-signed cert (repeatable)")
+	fs.StringVar(&c.AzureCertFile, "azure-cert-file", "",
+		"write the certificate the Azure HTTPS endpoint serves (PEM) to this path, so local tools can trust it; "+
+			"cloudemu start sets it so the snapshot, net and cost commands can use the Azure endpoint")
 	fs.StringVar(&c.EndpointsFile, "endpoints-file", "", "write the resolved endpoints as JSON to this path")
 	fs.BoolVar(&c.Admin, "admin", true,
 		"mount the /_cloudemu control plane (reset, seed, snapshot, health) for test isolation; "+
@@ -335,6 +340,7 @@ func (c *CommonConfig) ToServerkitConfig(providers []string) serverkit.Config {
 		TLSCert:                c.TLSCert,
 		TLSKey:                 c.TLSKey,
 		TLSHosts:               c.TLSHosts,
+		AzureCertFile:          c.AzureCertFile,
 		Latency:                c.Latency,
 		LogRequests:            c.LogRequests,
 		Quiet:                  c.Quiet,

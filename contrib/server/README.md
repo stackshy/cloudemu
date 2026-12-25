@@ -183,6 +183,7 @@ Flag names and defaults mirror `cloudemu serve`.
 | `--tls-cert`          | *(self-signed)*                          | PEM cert file for the Azure HTTPS endpoint |
 | `--tls-key`           | *(self-signed)*                          | PEM key file matching `--tls-cert`         |
 | `--tls-host`          | —                                        | extra SAN host/IP for the self-signed cert (repeatable) |
+| `--azure-cert-file`   | *(none)*                                 | write the certificate the Azure HTTPS endpoint serves (PEM) to this path, so local tools can trust it |
 | `--log-requests`      | `false`                                  | log every HTTP request (method, path, status, duration) |
 | `--quiet`             | `false`                                  | suppress the startup banner                |
 | `--enforce-auth`      | `false`                                  | require authentication on each request (AWS SigV4 → 403 on an unregistered key; Azure Bearer-claims; GCP emulator-issued bearer; OCI request signature from a known API key; Kubernetes cluster token), then IAM authorization for AWS (see below). The `/_cloudemu` admin endpoints then need `--admin-token` |

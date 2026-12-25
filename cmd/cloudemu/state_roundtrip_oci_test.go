@@ -18,10 +18,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// ociRows are the OCI state round-trip rows (plan 6.1). They share the other
-// leg's server with the Kubernetes rows, which also runs AWS, so the cloudemu
-// snapshot verbs reach it and every mode runs. An OCI-only server still has
-// no endpoint for them (H3); the Azure rows track that gap.
+// ociRows are the OCI state round-trip rows (plan 6.1). Every mode runs,
+// whether the rows share the other leg's server with the Kubernetes rows or
+// run alone on an OCI-only server, where the cloudemu snapshot verbs reach the
+// control plane over the OCI listener.
 func ociRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},

@@ -113,21 +113,6 @@ func stateRows() []servetest.Case {
 	return slices.Concat(awsRows(), azureRows(), databricksRows(), gcpRows(), ociRows(), k8sRows())
 }
 
-// noCLIEndpoint is the gap of rows whose instance has no AWS or GCP
-// listener (Deferrals row H3-def-snapshot-verbs-plain-http): `cloudemu
-// snapshot save` exits "no plain-HTTP endpoint available (start the aws or gcp
-// provider)", because the verbs take their admin endpoint only from a
-// plain-HTTP AWS or GCP listener; the HTTPS Azure listener and OCI are
-// skipped. The fix removes this gap and the rows run cross-process-restore
-// strictly.
-func noCLIEndpoint() *servetest.Gap {
-	return &servetest.Gap{
-		Issues:  []string{"H3"},
-		Symptom: `no plain-HTTP endpoint available`,
-		Modes:   []servetest.Mode{servetest.ModeCrossProcessRestore},
-	}
-}
-
 // deref reads an optional SDK string.
 func deref(s *string) string {
 	if s == nil {

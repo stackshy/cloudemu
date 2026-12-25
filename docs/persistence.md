@@ -181,7 +181,9 @@ to a teammate and `snapshot load` gives them the same state. Names match
 `[A-Za-z0-9._-]` (1 to 64 chars).
 
 `save` and `load` talk to the running server's control plane, so they need the
-`--admin` plane (on by default) and the `aws` or `gcp` provider running. `list`
+`--admin` plane (on by default). Any provider will do: they use the AWS, GCP or
+OCI listener, or with only Azure running its HTTPS listener, trusting the
+certificate `cloudemu start` has serve write to `~/.cloudemu/azure-cert.pem`. `list`
 and `delete` are file operations and work without a server. `load` is
 destructive: it wipes the running state (like reset) and repopulates it from the
 snapshot, so anything created since the snapshot is lost.

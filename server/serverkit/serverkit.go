@@ -149,6 +149,9 @@ type Config struct {
 	TLSCert  string   // PEM cert for the Azure HTTPS endpoint (empty: self-signed)
 	TLSKey   string   // PEM key matching TLSCert
 	TLSHosts []string // extra SAN hosts for the generated self-signed cert
+	// AzureCertFile, when set, receives the certificate the Azure listener
+	// serves (PEM), so local tools can trust it. Written before EndpointsFile.
+	AzureCertFile string
 
 	Latency     time.Duration // artificial latency added to every emulated call
 	LogRequests bool          // log every HTTP request
@@ -1166,6 +1169,10 @@ func (a *App) Serve(ctx context.Context) error {
 		printBanner(a.out, &eps, a.cfg.Admin, a.persistBanner())
 	}
 
+	if err := a.writeAzureCert(servers); err != nil {
+		return fmt.Errorf("write Azure certificate file: %w", err)
+	}
+
 	if a.cfg.EndpointsFile != "" {
 		if err := eps.writeFile(a.cfg.EndpointsFile); err != nil {
 			return fmt.Errorf("write endpoints file: %w", err)
@@ -1188,6 +1195,25 @@ func (a *App) Serve(ctx context.Context) error {
 	}
 
 	return a.shutdown(servers)
+}
+
+// writeAzureCert writes the Azure listener's certificate to AzureCertFile,
+// when both are there.
+func (a *App) writeAzureCert(servers []listenerServer) error {
+	if a.cfg.AzureCertFile == "" {
+		return nil
+	}
+
+	for _, s := range servers {
+		hs, ok := s.(*httpServer)
+		if !ok || hs.label != providerAzure || hs.srv.TLSConfig == nil || len(hs.srv.TLSConfig.Certificates) == 0 {
+			continue
+		}
+
+		return writeCertFile(a.cfg.AzureCertFile, hs.srv.TLSConfig.Certificates[0].Certificate)
+	}
+
+	return nil
 }
 
 // buildServers assembles the per-provider (and Kubernetes) HTTP servers and the

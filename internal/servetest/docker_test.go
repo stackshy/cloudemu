@@ -86,6 +86,7 @@ func TestDockerArgsBindMount(t *testing.T) {
 		{"--advertise-host", "127.0.0.1"},
 		{"--endpoints-file", "/run/cloudemu/.cloudemu/endpoints.json"},
 		{"--admin-token-file", "/run/cloudemu/.cloudemu/admin-token"},
+		{"--azure-cert-file", "/run/cloudemu/.cloudemu/azure-cert.pem"},
 		{"--tls-cert", "/run/cloudemu/azure-cert.pem"},
 		{"--tls-key", "/run/cloudemu/azure-key.pem"},
 		{"--state-file", "/run/cloudemu/state.json"},

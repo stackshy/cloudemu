@@ -30,48 +30,46 @@ import (
 // client does. Rows whose ids come from a counter also check that a new
 // object after the round trip gets a new id.
 func databricksRows() []servetest.Case {
-	g := noCLIEndpoint()
-
 	return []servetest.Case{
-		{Name: "azure/databricks/secret-scope+secret+acl", Gap: g, Create: dbxSecretsCreate, Read: dbxSecretsRead, Want: dbxSecretsWant()},
-		{Name: "azure/databricks/token", Gap: g, Create: dbxTokenCreate, Read: dbxTokenRead, Check: dbxTokenCheck, Want: dbxTokenWant()},
+		{Name: "azure/databricks/secret-scope+secret+acl", Create: dbxSecretsCreate, Read: dbxSecretsRead, Want: dbxSecretsWant()},
+		{Name: "azure/databricks/token", Create: dbxTokenCreate, Read: dbxTokenRead, Check: dbxTokenCheck, Want: dbxTokenWant()},
 		{
-			Name: "azure/databricks/git-credential", Gap: g,
+			Name:   "azure/databricks/git-credential",
 			Create: dbxGitCredentialCreate, Read: dbxGitCredentialRead, Check: dbxGitCredentialCheck,
 			Want: dbxGitCredentialWant(),
 		},
-		{Name: "azure/databricks/repo", Gap: g, Create: dbxRepoCreate, Read: dbxRepoRead, Check: dbxRepoCheck, Want: dbxRepoWant()},
-		{Name: "azure/databricks/dbfs/dir+file", Gap: g, Create: dbxDBFSCreate, Read: dbxDBFSRead, Want: dbxDBFSWant()},
+		{Name: "azure/databricks/repo", Create: dbxRepoCreate, Read: dbxRepoRead, Check: dbxRepoCheck, Want: dbxRepoWant()},
+		{Name: "azure/databricks/dbfs/dir+file", Create: dbxDBFSCreate, Read: dbxDBFSRead, Want: dbxDBFSWant()},
 		{
-			Name: "azure/databricks/workspace/dir+notebook", Gap: g,
+			Name:   "azure/databricks/workspace/dir+notebook",
 			Create: dbxNotebookCreate, Read: dbxNotebookRead, Check: dbxNotebookCheck,
 			Want: dbxNotebookWant(),
 		},
 		{
-			Name: "azure/databricks/sql-warehouse", Gap: g,
+			Name:   "azure/databricks/sql-warehouse",
 			Create: dbxWarehouseCreate, Read: dbxWarehouseRead, Check: dbxWarehouseCheck,
 			Want: dbxWarehouseWant(),
 		},
 		{
-			Name: "azure/databricks/pipeline", Gap: g,
+			Name:   "azure/databricks/pipeline",
 			Create: dbxPipelineCreate, Read: dbxPipelineRead, Check: dbxPipelineCheck,
 			Want: dbxPipelineWant(),
 		},
 		{
-			Name: "azure/databricks/serving-endpoint", Gap: g,
+			Name:   "azure/databricks/serving-endpoint",
 			Create: dbxServingCreate, Read: dbxServingRead, Check: dbxServingCheck,
 			Want: dbxServingWant(),
 		},
 		{
-			Name: "azure/databricks/unity-catalog/catalog+schema+table", Gap: g, Create: dbxCatalogCreate, Read: dbxCatalogRead,
+			Name: "azure/databricks/unity-catalog/catalog+schema+table", Create: dbxCatalogCreate, Read: dbxCatalogRead,
 			Want: dbxCatalogWant(),
 		},
 		{
-			Name: "azure/databricks/unity-catalog/metastore+credential+location+volume", Gap: g,
+			Name:   "azure/databricks/unity-catalog/metastore+credential+location+volume",
 			Create: dbxStorageCreate, Read: dbxStorageRead,
 			Want: dbxStorageWant(),
 		},
-		{Name: "azure/databricks/scim/user+group+service-principal", Gap: g, Create: dbxSCIMCreate, Read: dbxSCIMRead, Want: dbxSCIMWant()},
+		{Name: "azure/databricks/scim/user+group+service-principal", Create: dbxSCIMCreate, Read: dbxSCIMRead, Want: dbxSCIMWant()},
 	}
 }
 

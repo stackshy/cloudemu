@@ -176,7 +176,9 @@ the directory with `--home`). You can read it, diff it and share it: copy the fi
 to a teammate and `snapshot load` gives them the same state.
 
 `save` and `load` talk to the running server's control plane, so they need the
-`--admin` plane (on by default) and the `aws` or `gcp` provider running. `list`
+`--admin` plane (on by default). Any provider will do: they use the AWS, GCP or
+OCI listener, or with only Azure running its HTTPS listener, trusting the
+certificate `cloudemu start` has serve write to `~/.cloudemu/azure-cert.pem`. `list`
 and `delete` are file operations and work without a server. Snapshots cover the
 same services as persistence (every stateful service in the running providers).
 Names must match `[A-Za-z0-9._-]` (1 to 64 chars).
@@ -494,6 +496,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--enforce-auth` | `false` | require authentication and authorization: SigV4 verification for AWS (long-term IAM keys and STS temporary credentials), then every AWS call is authorized against the caller's IAM policies (explicit deny wins; per operation for query/JSON-RPC services, per resource for S3, Lambda, Route 53 and CloudFront). Azure: Bearer-token claim checks. GCP/OCI are not checked. See `cloudemu serve -h` for the exact scope. The `/_cloudemu` endpoints then need the admin token |
 | `--admin-token` | (random) | with `--enforce-auth`, the bearer token for `/_cloudemu/*` except `health`; unset means a random token printed once on stderr (env `CLOUDEMU_ADMIN_TOKEN`) |
 | `--admin-token-file` | (none) | with `--enforce-auth`, write the admin token here (mode 0600) instead of printing it; `start` sets it to `~/.cloudemu/admin-token` (env `CLOUDEMU_ADMIN_TOKEN_FILE`) |
+| `--azure-cert-file` | (none) | write the certificate the Azure HTTPS endpoint serves (PEM) here, so local tools can trust it; `start` sets it to `~/.cloudemu/azure-cert.pem` |
 | `--vcr` | (off) | record or replay the wire protocol: `record` \| `replay` (requires `--vcr-cassette`) |
 | `--vcr-cassette` | (none) | path to the cassette file to record into / replay from |
 | `--vcr-strict` | `true` | in `replay`, return `501` for a request with no recorded match (rather than passing through) |

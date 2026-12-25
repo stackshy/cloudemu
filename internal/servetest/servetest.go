@@ -53,7 +53,7 @@ type Exit struct {
 // CLOUDEMU_IMAGE (Docker mode).
 type Instance struct {
 	URL        map[Cloud]string // from the endpoints file serve writes
-	Home       string           // run dir: endpoints.json and admin-token, as ~/.cloudemu
+	Home       string           // run dir: endpoints.json, admin-token and azure-cert.pem, as ~/.cloudemu
 	AzureCA    string           // PEM the Azure listener presents
 	StateFile  string           // host path of the state file; empty when it lives in a Docker named volume
 	AdminToken string
@@ -177,6 +177,7 @@ const (
 	serveHost          = "127.0.0.1"
 	endpointsFileName  = "endpoints.json"
 	adminTokenFileName = "admin-token"
+	azureCertFileName  = "azure-cert.pem"
 	readyTimeout       = 60 * time.Second
 	gracefulTimeout    = 20 * time.Second
 	exitTimeout        = 30 * time.Second
@@ -403,6 +404,7 @@ func (i *Instance) args() []string {
 		"--providers", strings.Join(i.providers(), ","),
 		"--endpoints-file", i.servePath(filepath.Join(i.Home, endpointsFileName)),
 		"--admin-token-file", i.servePath(filepath.Join(i.Home, adminTokenFileName)),
+		"--azure-cert-file", i.servePath(filepath.Join(i.Home, azureCertFileName)),
 		"--quiet",
 		"--k8s-port", i.ports[K8s],
 	)

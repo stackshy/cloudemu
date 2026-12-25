@@ -43,8 +43,18 @@ var (
 	errServeExited = errors.New("serve exited during start")
 )
 
+// Provider names, as the endpoints file keys them and the --<name>-port flags
+// spell them.
+const (
+	provAWS        = "aws"
+	provAzure      = "azure"
+	provGCP        = "gcp"
+	provOCI        = "oci"
+	provKubernetes = "kubernetes"
+)
+
 // endpointOrder is the canonical provider order for probing and printing.
-func endpointOrder() []string { return []string{"aws", "azure", "gcp", "kubernetes"} }
+func endpointOrder() []string { return []string{provAWS, provAzure, provGCP, provOCI, provKubernetes} }
 
 // daemonState is the run-dir record describing a running standalone server.
 type daemonState struct {
@@ -423,13 +433,16 @@ func runStart(args []string) error {
 	// start also owns where the admin token goes, so the snapshot, net and cost
 	// commands can read it from the run dir under --enforce-auth.
 	rest = stripFlag(rest, "admin-token-file", true)
+	// It also owns where the Azure certificate goes, so those commands can
+	// use the Azure listener when it is the only one.
+	rest = stripFlag(rest, "azure-cert-file", true)
 
 	dir, err := runDir(home)
 	if err != nil {
 		return err
 	}
 
-	rest = append(rest, "--admin-token-file", adminTokenPath(dir))
+	rest = append(rest, "--admin-token-file", adminTokenPath(dir), "--azure-cert-file", azureCertPath(dir))
 
 	// Opt-in persistence: if the user asked to persist, point serve at a snapshot
 	// file in the run dir (and imply --persist when only --persist-metadata-only
@@ -464,8 +477,10 @@ func runStart(args []string) error {
 	epPath := endpointsPath(dir)
 	_ = os.Remove(epPath) // drop a stale file so waitForEndpoints sees the fresh one
 	// A token left by an earlier --enforce-auth run must not outlive it; serve
-	// writes a fresh one only when auth is on.
+	// writes a fresh one only when auth is on. Likewise the certificate of an
+	// earlier Azure listener.
 	_ = os.Remove(adminTokenPath(dir))
+	_ = os.Remove(azureCertPath(dir))
 
 	eps, err := spawnServe(dir, rest, epPath)
 	if err != nil {
@@ -675,7 +690,7 @@ func runDelete(args []string) error {
 		return err
 	}
 
-	for _, p := range []string{statePath(dir), logPath(dir), endpointsPath(dir), persistPath(dir), adminTokenPath(dir)} {
+	for _, p := range []string{statePath(dir), logPath(dir), endpointsPath(dir), persistPath(dir), adminTokenPath(dir), azureCertPath(dir)} {
 		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rmErr
 		}
