@@ -6,9 +6,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // initialStateReason is the reason AWS gives a newly created alarm.

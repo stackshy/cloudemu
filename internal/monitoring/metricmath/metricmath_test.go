@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 var base = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // test fixture

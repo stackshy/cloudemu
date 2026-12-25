@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // twoWeeksOfMinutes is a full training window at one point a minute.

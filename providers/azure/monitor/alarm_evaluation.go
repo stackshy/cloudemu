@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 )
 
 // alertFire is one transition into ALARM waiting for its action groups. It

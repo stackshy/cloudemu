@@ -8,7 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmrule"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmrule"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 

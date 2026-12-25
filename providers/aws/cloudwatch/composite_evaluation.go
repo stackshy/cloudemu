@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmrule"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmrule"
 )
 
 // Values of ActionsSuppressedBy.

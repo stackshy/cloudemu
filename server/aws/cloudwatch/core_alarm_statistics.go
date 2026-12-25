@@ -3,7 +3,7 @@ package cloudwatch
 import (
 	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 

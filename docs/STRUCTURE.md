@@ -174,6 +174,10 @@ subpackage. These are not portable-API services, so they have no `driver/`:
 
 A new portable-API service must have `driver/`.
 
+Code that several providers share but that is not a driver contract lives in
+`internal/`, not under `services/`. The alarm evaluation, alarm rule and metric-math
+code of the monitoring providers is `internal/monitoring/{alarmeval,alarmrule,metricmath}`.
+
 Cross-cutting behaviors (not capabilities) live under `features/` instead:
 `recorder`, `metrics`, `ratelimit`, `inject`, `chaos`, `topology`, plus `vcr`
 (wire record/replay), `timetravel` (named state save/rewind/fork) and `quota`

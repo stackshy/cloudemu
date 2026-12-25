@@ -1,8 +1,8 @@
 package cloudwatch
 
 import (
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // This file converts MetricDataQuery lists between the wire shapes and the

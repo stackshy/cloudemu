@@ -32,6 +32,9 @@ internal/memstore.Cell.mu	building-block	-	storage building block; the provider 
 internal/memstore.Cell.v	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Store.items	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Store.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/monitoring/metricmath.Evaluator.history	building-block	-	memo of one metric-math evaluation, built per call
+internal/monitoring/metricmath.Evaluator.inProgress	building-block	-	memo of one metric-math evaluation, built per call
+internal/monitoring/metricmath.Evaluator.memo	building-block	-	memo of one metric-math evaluation, built per call
 internal/settle.Set.m	building-block	-	storage building block; the provider that holds it saves it
 internal/settle.Set.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/snapshot.Gate.active	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
@@ -58,6 +61,7 @@ server/aws.regionHolder.once	process	-	cache of per-region servers, rebuilt from
 server/aws/aoss.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/apprunner.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/aws.go:DriversFrom:quota.NewAWSDefaults	debt	A2	WS2-54
+server/aws/cloudwatch/core_metric_data.go:Handler.metricDataEvaluator:metricmath.New	building-block	-	metric-math evaluator built per GetMetricData request; its memo dies with the request
 server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled
 server/aws/codeartifact.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/globalaccelerator.Handler.routes	static	-	route table built once when the handler is assembled
@@ -255,8 +259,5 @@ services/cost.Tracker.mu	interceptor	-	library cost tracker the caller feeds; li
 services/database/driver.RequestScope.finalize	building-block	-	per-request scope carried in the context and dropped when the request ends
 services/database/driver.RequestScope.mu	building-block	-	per-request scope carried in the context and dropped when the request ends
 services/database/driver.RequestScope.tables	building-block	-	per-request scope carried in the context and dropped when the request ends
-services/monitoring/metricmath.Evaluator.history	building-block	-	memo of one metric-math evaluation, built per call
-services/monitoring/metricmath.Evaluator.inProgress	building-block	-	memo of one metric-math evaluation, built per call
-services/monitoring/metricmath.Evaluator.memo	building-block	-	memo of one metric-math evaluation, built per call
 services/relationaldb/dbengine.multiEngine.byID	process	-	real-engine registry of the process; engines are processes, not resources
 services/relationaldb/dbengine.multiEngine.mu	process	-	real-engine registry of the process; engines are processes, not resources

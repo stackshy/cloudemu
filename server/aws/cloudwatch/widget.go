@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 )
 
 // GetMetricWidgetImage limits from the API reference and the MetricWidget

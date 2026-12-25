@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 )
 
 // incidentFire is one policy transition waiting for channel delivery. It holds
