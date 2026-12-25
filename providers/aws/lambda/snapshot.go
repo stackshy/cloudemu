@@ -1,6 +1,7 @@
 package lambda
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -100,6 +101,9 @@ type layerSnapshot struct {
 	Versions    json.RawMessage                        `json:"versions,omitempty"`
 	NextVer     int                                    `json:"nextVer,omitempty"`
 	Permissions map[string]*layerVersionPolicySnapshot `json:"permissions,omitempty"`
+	// Content is each version's zip bytes, keyed by version number. Like S3
+	// object bodies it is kept only when the snapshot includes assets.
+	Content map[string][]byte `json:"content,omitempty"`
 }
 
 // layerVersionPolicySnapshot mirrors layerVersionPolicy.
@@ -108,10 +112,10 @@ type layerVersionPolicySnapshot struct {
 	RevisionID string                                     `json:"revisionId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Published versions
-// retain only their code identity (CodeSHA256) and config, not raw deployment-package bytes, so
-// there are no bulk object bodies to gate.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures the mock's entire state as JSON. Published function versions retain only their
+// code identity (CodeSHA256) and config, not raw deployment-package bytes. includeAssets gates the
+// only bulk bodies the mock keeps: layer version zips.
+func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
 	// Held through the final Marshal: the snapshot shares funcData's policy and
 	// config maps, which writers edit under mu.
 	m.mu.Lock()
@@ -143,6 +147,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 			snap.Layers[name] = &layerSnapshot{
 				Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld),
+				Content: snapshotLayerContent(ld, includeAssets),
 			}
 		}
 	}
@@ -182,6 +187,26 @@ func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnaps
 			Statements: maps.Clone(pol.statements),
 			RevisionID: pol.revisionID,
 		}
+	}
+
+	return out
+}
+
+func snapshotLayerContent(ld *layerData, includeAssets bool) map[string][]byte {
+	if !includeAssets {
+		return nil
+	}
+
+	ld.mu.Lock()
+	defer ld.mu.Unlock()
+
+	if len(ld.content) == 0 {
+		return nil
+	}
+
+	out := make(map[string][]byte, len(ld.content))
+	for ver, b := range ld.content {
+		out[strconv.Itoa(ver)] = bytes.Clone(b)
 	}
 
 	return out
@@ -275,6 +300,8 @@ func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
 		}
 	}
 
+	ld.content = restoreLayerContent(ls.Content)
+
 	if len(ls.Permissions) == 0 {
 		return ld, nil
 	}
@@ -291,6 +318,25 @@ func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
 	}
 
 	return ld, nil
+}
+
+func restoreLayerContent(in map[string][]byte) map[int][]byte {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make(map[int][]byte, len(in))
+
+	for verStr, b := range in {
+		ver, err := strconv.Atoi(verStr)
+		if err != nil {
+			continue
+		}
+
+		out[ver] = b
+	}
+
+	return out
 }
 
 func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {

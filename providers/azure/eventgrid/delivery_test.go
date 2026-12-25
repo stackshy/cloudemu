@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -213,4 +214,61 @@ func TestMatchedRulesScopedToOwnTopic(t *testing.T) {
 
 	matched := m.MatchedRules(event)
 	assert.Empty(t, matched, "a rule on topic-a must not match an event published to topic-b")
+}
+
+// TestPublishInBackgroundStopsOnClose: a background publish returns at once
+// and delivers on the provider's pool; closing the provider, as a reset or
+// shutdown does, cancels a delivery in flight, and nothing is delivered or
+// queued afterwards.
+func TestPublishInBackgroundStopsOnClose(t *testing.T) {
+	var calls atomic.Int32
+
+	done := make(chan struct{})
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		select {
+		case <-r.Context().Done():
+		case <-done:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(func() {
+		close(done)
+		hook.Close()
+	})
+
+	m, _ := newTestMock()
+	createTestTopic(t, m, "orders")
+
+	_, err := m.PutRule(context.Background(), &driver.RuleConfig{Name: "sub1", EventBus: "orders", Description: destinationJSON(hook.URL)})
+	require.NoError(t, err)
+
+	events := []driver.Event{{EventBus: "orders", DetailType: "Order.Created", Detail: `{}`}}
+
+	for range 20 {
+		m.PublishInBackground(context.Background(), events)
+	}
+
+	require.Eventually(t, func() bool { return calls.Load() == backgroundPublishers }, 5*time.Second, 5*time.Millisecond)
+
+	closed := make(chan struct{})
+
+	go func() {
+		_ = m.Close()
+
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return: a delivery outlived it")
+	}
+
+	got := calls.Load()
+	m.PublishInBackground(context.Background(), events)
+	time.Sleep(100 * time.Millisecond)
+
+	assert.Equal(t, got, calls.Load(), "no delivery after Close")
 }

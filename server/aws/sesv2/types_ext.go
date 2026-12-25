@@ -239,13 +239,31 @@ type putIdentityFeedbackRequest struct {
 // --- account extras ---
 
 type putAccountDetailsRequest struct {
-	MailType                string `json:"MailType"`
-	WebsiteURL              string `json:"WebsiteURL"`
-	ProductionAccessEnabled bool   `json:"ProductionAccessEnabled"`
+	accountDetailsJSON
+	ProductionAccessEnabled *bool `json:"ProductionAccessEnabled"`
+}
+
+type accountDetailsJSON struct {
+	MailType                        string   `json:"MailType,omitempty"`
+	WebsiteURL                      string   `json:"WebsiteURL,omitempty"`
+	ContactLanguage                 string   `json:"ContactLanguage,omitempty"`
+	UseCaseDescription              string   `json:"UseCaseDescription,omitempty"`
+	AdditionalContactEmailAddresses []string `json:"AdditionalContactEmailAddresses,omitempty"`
 }
 
 type vdmAttributesJSON struct {
-	VdmEnabled string `json:"VdmEnabled"`
+	VdmEnabled          string                   `json:"VdmEnabled"`
+	DashboardAttributes *dashboardAttributesJSON `json:"DashboardAttributes,omitempty"`
+	GuardianAttributes  *guardianAttributesJSON  `json:"GuardianAttributes,omitempty"`
+}
+
+type dashboardAttributesJSON struct {
+	EngagementMetrics string `json:"EngagementMetrics,omitempty"`
+}
+
+type guardianAttributesJSON struct {
+	OptimizedSharedDelivery string `json:"OptimizedSharedDelivery,omitempty"`
+	ActionMode              string `json:"ActionMode,omitempty"`
 }
 
 type putAccountVdmRequest struct {

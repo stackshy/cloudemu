@@ -6,7 +6,7 @@
 # etc.). Reset state between tests with:  curl -X POST http://localhost:4566/_cloudemu/reset
 services:
   cloudemu:
-    image: ghcr.io/stackshy/cloudemu:latest
+    image: cloudemu/cloudemu:latest
     # Or build locally instead of pulling:
     # build: .
     ports:

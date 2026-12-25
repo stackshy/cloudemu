@@ -11,11 +11,16 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
+	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
+	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	gkeprov "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
+	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
@@ -75,6 +80,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/gcp/vpc"
 	vpcaccesssrv "github.com/stackshy/cloudemu/v2/server/gcp/vpcaccess"
 	workflowssrv "github.com/stackshy/cloudemu/v2/server/gcp/workflows"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
@@ -104,7 +110,6 @@ import (
 	gkebackupdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
@@ -381,12 +386,24 @@ type Drivers struct {
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
 	K8sAPI *kubernetes.APIServer
+	// K8sVerifiers is the Kubernetes authenticate stage's adapter registry.
+	// Under EnforceAuth the server registers the GKE token verifier in it, so
+	// the Kubernetes listener accepts the tokens this server issues. Leave nil
+	// when no Kubernetes listener is gated.
+	K8sVerifiers *kubeserver.Verifiers
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Cloud Asset Inventory (cloudasset/v1) requests. Leave nil to
 	// omit the handler. ProjectID is used for feed-name validation; if
 	// empty the engine's own AccountID (GCP project ID for GCP engines)
 	// is used as the fallback.
 	ResourceDiscovery *resourcediscovery.Engine
+	// CloudAsset holds the Cloud Asset feeds. Leave nil to omit the handler.
+	CloudAsset *cloudassetprov.Mock
+	// Filestore, CloudBilling and ServiceNetworking hold those services'
+	// state. Leave one nil to omit its handler.
+	Filestore         *filestoreprov.Mock
+	CloudBilling      *cloudbillingprov.Mock
+	ServiceNetworking *servicenetworkingprov.Mock
 	ProjectID         string
 	// Clock drives time-stamped request observers (the Cloud Audit Log
 	// recorder). Leave nil to use the real clock; set it to the provider's clock
@@ -438,20 +455,23 @@ func New(d Drivers) *server.Server {
 	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
 		iamH.SetIAMStore(iamStore)
 		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
 	}
 
 	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
 
+	if d.EnforceAuth && d.K8sVerifiers != nil {
+		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, tokens, iamH)))
+	}
+
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
 	// project lifecycle plus project/organization IAM policy. It registers
 	// first because it claims /v1/operations/pc.* by prefix, ahead of Cloud
 	// Functions and Access Context Manager, which claim /v1/operations/ too, and
 	// because its single-segment /v1/projects/{p} claim must precede Firestore.
-	// It has no driver (a self-contained store, like cloudbilling), so it is
-	// always registered.
+	// It has no driver (a self-contained store), so it is always registered.
 	crmH := resourcemanager.New()
 	crmH.SetIAMStore(iamStore)
 	crmH.SetProjects(d.ResourceManager)
@@ -550,11 +570,13 @@ func New(d Drivers) *server.Server {
 		srv.Register(netH)
 	}
 
-	// Service Networking has no driver: a private-services connection is a
-	// record, and nothing in the emulator routes the peering it stands for.
-	snH := servicenetworking.New()
-	snH.SetOperationRegistry(opsReg)
-	srv.Register(snH)
+	// Service Networking: a private-services connection is a provider record,
+	// and nothing in the emulator routes the peering it stands for.
+	if d.ServiceNetworking != nil {
+		snH := servicenetworking.New(d.ServiceNetworking)
+		snH.SetOperationRegistry(opsReg)
+		srv.Register(snH)
+	}
 
 	// Cloud Load Balancing shares the /compute/v1/projects/… URL space with the
 	// compute and networks handlers above but claims a disjoint set of resource
@@ -1033,8 +1055,8 @@ func New(d Drivers) *server.Server {
 	// {assets,feeds} paths. Register before Firestore: Firestore's Matches
 	// is /v1/projects/ broadly, which would otherwise swallow the colon-
 	// suffix custom methods that share the same prefix.
-	if d.ResourceDiscovery != nil {
-		srv.Register(cloudasset.New(d.ResourceDiscovery, d.ProjectID))
+	if d.ResourceDiscovery != nil && d.CloudAsset != nil {
+		srv.Register(cloudasset.New(d.ResourceDiscovery, d.CloudAsset, d.ProjectID))
 	}
 
 	// IAM matches /v1/projects/{p}/{serviceAccounts|roles}[/…]; its
@@ -1127,18 +1149,19 @@ func New(d Drivers) *server.Server {
 	// BEFORE Memorystore and its Matches claims only genuinely-Filestore traffic
 	// (a create body carrying fileShares/networks, or an item/list this store
 	// owns), letting every Memorystore request fall through, the Spanner/Cloud
-	// SQL content+ownership pattern. It has no portable driver (the emulator
-	// models no NFS data plane); like Cloud KMS the handler owns its own store,
-	// so it is always registered. d.Clock (may be nil) makes createTime
-	// deterministic under a FakeClock. Registered before Firestore's permissive
-	// /v1/projects/ prefix.
-	filestoreH := filestoresrv.New(d.Clock)
-	filestoreH.SetOperationRegistry(opsReg)
+	// SQL content+ownership pattern. The instances live in the provider
+	// (d.Filestore). Registered before Firestore's permissive /v1/projects/
+	// prefix.
+	if d.Filestore != nil {
+		filestoreH := filestoresrv.New(d.Filestore)
+		filestoreH.SetOperationRegistry(opsReg)
 
-	if d.Memorystore != nil {
-		filestoreH.SetSharedPath()
+		if d.Memorystore != nil {
+			filestoreH.SetSharedPath()
+		}
+
+		srv.Register(filestoreH)
 	}
-	srv.Register(filestoreH)
 
 	// Memorystore matches /v1/projects/{p}/locations/{l}/{instances|operations},
 	// its resource-type guard is disjoint from GKE (clusters), Cloud Functions
@@ -1189,21 +1212,22 @@ func New(d Drivers) *server.Server {
 	}
 
 	// Cloud Billing (cloudbilling.googleapis.com) + Budget API
-	// (billingbudgets.googleapis.com) share the /v1/billingAccounts URL space and
-	// have no driver. The control plane is a self-contained store seeded with a
-	// default account and catalog, so the handler is always registered (like
-	// servicenetworking). Its /v1/projects/{p}/billingInfo route overlaps the
+	// (billingbudgets.googleapis.com) share the /v1/billingAccounts URL space;
+	// accounts, links and budgets live in the provider (d.CloudBilling), seeded
+	// with a default account. Its /v1/projects/{p}/billingInfo route overlaps the
 	// /v1/projects/ family, so it registers before Firestore; the billingInfo-
 	// suffix guard keeps it disjoint from Firestore's /v1/projects/{p}/databases.
-	billingH := cloudbilling.New()
-	billingH.SetIAMStore(iamStore)
-	srv.Register(billingH)
+	if d.CloudBilling != nil {
+		billingH := cloudbilling.New(d.CloudBilling)
+		billingH.SetIAMStore(iamStore)
+		srv.Register(billingH)
+	}
 
 	// Project-level IAM policy (cloudresourcemanager.googleapis.com):
 	// POST /v1/projects/{p}:{get,set}IamPolicy / :testIamPermissions. This is
 	// the surface google_project_iam_member/_binding/_policy/_audit_config drive
 	// via etag read-modify-write. It has no driver (the project policy is a
-	// wire-only store) so it is always registered, like cloudbilling above; the
+	// wire-only store) so it is always registered; the
 	// colon-verb single-segment guard keeps it disjoint from every other
 	// /v1/projects/ handler, but it must precede Firestore's permissive prefix.
 	// Cloud KMS (cloudkms.googleapis.com) matches /v1/projects/{p}/locations/{l}/

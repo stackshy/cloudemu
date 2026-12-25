@@ -30,7 +30,7 @@ This is a hand-maintained reference for the core service categories on all three
 | 17b | Wide-column (Cassandra) | `keyspaces` | `managedcassandra` | - |
 | 17c | Wide-column (Bigtable) | - | - | `bigtable` |
 | 17d | Distributed PostgreSQL (Citus) | - | `cosmospostgresql` | - |
-| 18 | Kubernetes | `eks`, ROSA (`openshift/ocm`) + shared `services/kubernetes/` | `aks`, `aro` + shared `services/kubernetes/` | `gke` + shared `services/kubernetes/` |
+| 18 | Kubernetes | `eks`, ROSA (`openshift/ocm`) + shared `providers/kubernetes/` | `aks`, `aro` + shared `providers/kubernetes/` | `gke` + shared `providers/kubernetes/` |
 | 19 | Resource Discovery | `resourceexplorer2` + `resourcegroupstaggingapi` | `resourcegraph` (incl. SqlVirtualMachine discovery) | `cloudasset` |
 | 20 | Generative AI | `bedrock` (+ `bedrock-runtime`), `bedrock-agent` (+ `bedrock-agent-runtime`) | - | - |
 | 21 | Databricks | - | `databricks` | - |
@@ -246,7 +246,9 @@ refuses another region or namespace; a source version, replacement metadata
 and a destination storage tier all apply. A multipart commit checks each
 part's `etag` and refuses a repeated `partNum`. UpdateBucket's `name` renames the bucket, its objects and PARs
 moving with it. Errors carry Object Storage's own codes where it has one:
-`BucketAlreadyExists`, `BucketNotEmpty`.
+`BucketAlreadyExists`, `BucketNotEmpty`, and `404 BucketNotFound` for a bucket
+that does not exist or that an anonymous caller may not read, `404
+ObjectNotFound` for a missing object.
 
 Buckets refuse deletion while they hold objects or uncommitted multipart
 uploads. Versioning is the OCI tri-state — `Disabled`, `Enabled`, `Suspended` —
@@ -1420,7 +1422,7 @@ rather than reusing `services/cache`. Served as AWS JSON 1.1 on the
 | `UntagResource` | `(ctx, arn, keys) ([]Tag, error)` |
 | `ListTags` | `(ctx, arn) ([]Tag, error)` |
 | `DescribeEngineVersions` | `(ctx, engine, version) ([]EngineVersionInfo, error)` |
-| `DescribeEvents` | `(ctx) ([]Event, error)` |
+| `DescribeEvents` | `(ctx, EventFilter) ([]Event, error)` |
 
 ### Multi-Region Clusters (optional capability: `MultiRegion`)
 
@@ -2534,7 +2536,7 @@ maps to a real resource and answers `InvalidAction` otherwise.
 ## 18. Kubernetes
 
 **Control plane:** AWS `eks`, Azure `aks`, GCP `gke`: cluster, node-pool, and addon / Fargate-profile / maintenance-config lifecycle, driven by the real cloud SDKs. Managed OpenShift: ROSA through the Red Hat OpenShift Cluster Manager (OCM) REST API on the AWS endpoint, and Azure Red Hat OpenShift (`Microsoft.RedHatOpenShift`).
-**Data plane:** the shared `services/kubernetes/` package, an in-memory Kubernetes API server registered by every cluster across all three providers. Kubeconfigs returned by the control plane point at `<base>/k8s/<cluster-uid>` so `client-go` and `kubectl` operate end-to-end.
+**Data plane:** the shared `providers/kubernetes/` package, an in-memory Kubernetes API server registered by every cluster across all three providers. Kubeconfigs returned by the control plane point at `<base>/k8s/<cluster-uid>` so `client-go` and `kubectl` operate end-to-end.
 
 Each provider exposes its native control-plane API. The data plane has no portable driver. Clients connect via the kubeconfig the control plane hands out, then talk standard Kubernetes REST.
 
@@ -2594,7 +2596,7 @@ Operations: **8**
 
 An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. `oc process` substitutes `${PARAM}` in one pass, `${{PARAM}}` only when it is the whole value, refuses a required parameter with no value (422), and generates values from `[class]{n}` expressions, including the `\w`, `\d`, `\a` and `\A` escapes. Discovery lists every served version of a group, so the v1beta1 machine API (`oc get machinesets`) resolves next to v1. Projects mirror namespaces (every namespace is a project, creating a project creates its namespace with the `openshift.io/sa.scc.*` annotations, and deleting a project deletes its namespace), and RBAC objects stay on `rbac.authorization.k8s.io`. Vanilla EKS/AKS/GKE clusters never serve those groups.
 
-### Data plane (`services/kubernetes/`)
+### Data plane (`providers/kubernetes/`)
 
 Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
 

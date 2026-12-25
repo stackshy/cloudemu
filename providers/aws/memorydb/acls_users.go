@@ -98,7 +98,7 @@ func (m *Mock) CreateACL(_ context.Context, name string, userNames []string, tag
 
 	for _, u := range userNames {
 		if !m.users.Has(u) {
-			return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", u)
+			return nil, &mdbdriver.NotFoundError{Kind: "User", Name: u}
 		}
 	}
 
@@ -147,7 +147,7 @@ func (m *Mock) UpdateACL(_ context.Context, name string, add, remove []string) (
 
 	for _, u := range add {
 		if !m.users.Has(u) {
-			return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", u)
+			return nil, &mdbdriver.NotFoundError{Kind: "User", Name: u}
 		}
 	}
 
@@ -188,7 +188,7 @@ func (m *Mock) DeleteACL(_ context.Context, name string) (*mdbdriver.ACL, error)
 	}
 
 	if len(acl.Clusters) > 0 {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "ACL %q is attached to clusters %v", name, acl.Clusters)
+		return nil, inUse(mdbdriver.FaultInvalidACLState, "ACL %q is attached to clusters %v", name, acl.Clusters)
 	}
 
 	for _, un := range acl.UserNames {
@@ -309,7 +309,7 @@ func (m *Mock) UpdateUser(_ context.Context, cfg mdbdriver.UpdateUserConfig) (*m
 	return &out, nil
 }
 
-// DeleteUser removes a user; it must not be a member of any ACL.
+// DeleteUser removes a user, also from every ACL it belongs to.
 func (m *Mock) DeleteUser(_ context.Context, name string) (*mdbdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -319,8 +319,11 @@ func (m *Mock) DeleteUser(_ context.Context, name string) (*mdbdriver.User, erro
 		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", name)
 	}
 
-	if len(u.ACLNames) > 0 {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "user %q belongs to ACLs %v", name, u.ACLNames)
+	for _, aclName := range u.ACLNames {
+		if acl, ok := m.acls.Get(aclName); ok {
+			acl.UserNames = removeStr(acl.UserNames, name)
+			m.acls.Set(aclName, acl)
+		}
 	}
 
 	m.users.Delete(name)

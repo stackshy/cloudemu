@@ -270,6 +270,69 @@ func TestVCNOperations(t *testing.T) {
 	})
 }
 
+func TestDNSLabelValidation(t *testing.T) {
+	invalid := []string{"bad label!", "1abc", "a-b", "abcdefghijklmnop", "-abc", "a_b"}
+
+	for _, label := range invalid {
+		t.Run("vcn create rejects "+label, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		})
+
+		t.Run("subnet create rejects "+label, func(t *testing.T) {
+			f := newFixture(t)
+			vcnID := f.newVCN()
+			w := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+				"compartmentId": compartment, "vcnId": vcnID, "cidrBlock": subnetCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		})
+	}
+
+	for _, label := range []string{"", "a", "A1", "abcdefghijklmno"} {
+		t.Run("vcn create accepts "+label, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+
+	t.Run("updates preserve the original label", func(t *testing.T) {
+		f := newFixture(t)
+		vcnID := f.newVCN()
+
+		w := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+			"compartmentId": compartment, "vcnId": vcnID,
+			"cidrBlock": subnetCIDR, "dnsLabel": "testsubnet",
+		})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		subnetID, _ := decode(t, w)["id"].(string)
+		require.NotEmpty(t, subnetID)
+
+		// OCI DNS labels cannot change after creation and its update
+		// models omit dnsLabel, so a different (even invalid) label in
+		// an update body is ignored rather than stored or rejected.
+		for _, label := range []string{"otherlabel", "bad label!"} {
+			w = f.do(http.MethodPut, "/20160918/vcns/"+vcnID,
+				map[string]any{"dnsLabel": label})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, "testvcn", decode(t, w)["dnsLabel"])
+
+			w = f.do(http.MethodPut, "/20160918/subnets/"+subnetID,
+				map[string]any{"dnsLabel": label})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, "testsubnet", decode(t, w)["dnsLabel"])
+		}
+	})
+}
+
 func TestSubnetOperations(t *testing.T) {
 	f := newFixture(t)
 	vcnID := f.newVCN()
@@ -1388,6 +1451,20 @@ func TestPagination(t *testing.T) {
 	require.Equal(t, http.StatusOK, second.Code)
 	assert.Len(t, decodeList(t, second), 1)
 	assert.Empty(t, second.Header().Get(ocirest.HeaderNextPage), "the last page sets no cursor")
+}
+
+func TestPaginationRejectsInvalidPageToken(t *testing.T) {
+	f := newFixture(t)
+
+	// /vcns goes through scopedList; /publicIps is a direct paginate caller,
+	// so cover both shapes.
+	for _, path := range []string{"/20160918/vcns", "/20160918/publicIps"} {
+		for _, token := range []string{"garbage", "-1"} {
+			w := f.do(http.MethodGet, path+"?compartmentId="+compartment+"&page="+token, nil)
+			require.Equal(t, http.StatusBadRequest, w.Code, "%s page=%s: %s", path, token, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		}
+	}
 }
 
 func TestMalformedBody(t *testing.T) {

@@ -21,9 +21,6 @@ const (
 
 	tagsPathPrefix = "/tags/"
 	arnPrefix      = "arn:aws:resource-explorer-2:"
-	maxTags        = 50
-	maxTagKeyLen   = 128
-	maxTagValueLen = 256
 	maxViewArnLen  = 1011
 )
 
@@ -73,95 +70,47 @@ func tagsARN(r *http.Request) (string, bool) {
 	return arn, true
 }
 
-func validateTags(tags map[string]string) string {
-	if len(tags) > maxTags {
-		return "a resource can have at most 50 tags"
-	}
-
-	for k, v := range tags {
-		if k == "" || len(k) > maxTagKeyLen {
-			return "tag keys must be 1 to 128 characters"
-		}
-
-		if len(v) > maxTagValueLen {
-			return "tag values must be at most 256 characters"
-		}
-	}
-
-	return ""
-}
-
-// tagsOf returns the tag map of the view or index with the given ARN, and a
-// setter that replaces it. ok is false when the ARN names neither.
-func (h *Handler) tagsOf(arn string) (get func() map[string]string, set func(map[string]string), ok bool) {
-	if v, found := h.views[arn]; found {
-		return func() map[string]string { return v.Tags }, func(m map[string]string) { v.Tags = m }, true
-	}
-
-	for _, idx := range h.indexes {
-		if idx.ARN == arn {
-			return func() map[string]string { return idx.Tags }, func(m map[string]string) { idx.Tags = m }, true
-		}
-	}
-
-	return nil, nil, false
-}
-
 // serveTags handles TagResource (POST), UntagResource (DELETE) and
 // ListTagsForResource (GET) on /tags/{ResourceArn}.
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request) {
 	arn, _ := tagsARN(r)
 
-	var req struct {
-		Tags map[string]string `json:"Tags"`
-	}
-
-	if r.Method == http.MethodPost && !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	get, set, ok := h.tagsOf(arn)
-	if !ok {
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "resource not found: "+arn)
-		return
-	}
-
 	switch r.Method {
 	case http.MethodGet:
-		wire.WriteJSON(w, map[string]any{keyTags: nonNilTags(get())})
-	case http.MethodPost:
-		merged := nonNilTags(copyStringMap(get()))
-		for k, v := range req.Tags {
-			merged[k] = v
-		}
-
-		if msg := validateTags(merged); msg != "" {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		tags, err := h.rx.Tags(arn)
+		if err != nil {
+			writeErr(w, err)
 			return
 		}
 
-		set(merged)
-		wire.WriteJSON(w, map[string]any{})
-	default:
-		merged := copyStringMap(get())
-		for _, k := range r.URL.Query()["tagKeys"] {
-			delete(merged, k)
+		if tags == nil {
+			tags = map[string]string{}
 		}
 
-		set(merged)
+		wire.WriteJSON(w, map[string]any{keyTags: tags})
+	case http.MethodPost:
+		var req struct {
+			Tags map[string]string `json:"Tags"`
+		}
+
+		if !wire.DecodeJSON(w, r, &req) {
+			return
+		}
+
+		if err := h.rx.TagResource(arn, req.Tags); err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		wire.WriteJSON(w, map[string]any{})
+	default:
+		if err := h.rx.UntagResource(arn, r.URL.Query()["tagKeys"]); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		wire.WriteJSON(w, map[string]any{})
 	}
-}
-
-func nonNilTags(m map[string]string) map[string]string {
-	if m == nil {
-		return map[string]string{}
-	}
-
-	return m
 }
 
 func (h *Handler) associateDefaultView(w http.ResponseWriter, r *http.Request) {
@@ -178,15 +127,11 @@ func (h *Handler) associateDefaultView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.views[req.ViewArn]; !ok {
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "view not found: "+req.ViewArn)
+	if err := h.rx.AssociateDefaultView(req.ViewArn); err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	h.defaultViewARN = req.ViewArn
 	wire.WriteJSON(w, map[string]any{keyViewArn: req.ViewArn})
 }
 
@@ -206,34 +151,21 @@ func (h *Handler) deleteIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	for region, idx := range h.indexes {
-		if idx.ARN != req.Arn {
-			continue
-		}
-
-		delete(h.indexes, region)
-		h.deleteViewsInRegion(region)
-
-		wire.WriteJSON(w, deleteIndexOutput{
-			Arn:         idx.ARN,
-			State:       "DELETING",
-			LastUpdated: time.Now().UTC().Format(time.RFC3339),
-		})
-
+	idx, at, err := h.rx.DeleteIndex(req.Arn)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "index not found: "+req.Arn)
+	wire.WriteJSON(w, deleteIndexOutput{
+		Arn:         idx.ARN,
+		State:       "DELETING",
+		LastUpdated: at.Format(time.RFC3339),
+	})
 }
 
 func (h *Handler) disassociateDefaultView(w http.ResponseWriter, _ *http.Request) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.defaultViewARN = ""
+	h.rx.DisassociateDefaultView()
 
 	wire.WriteJSON(w, map[string]any{})
 }
@@ -256,43 +188,22 @@ func (h *Handler) updateView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	var query *string
+	if req.Filters != nil {
+		query = &req.Filters.FilterString
+	}
 
-	v, ok := h.views[req.ViewArn]
-	if !ok {
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "view not found: "+req.ViewArn)
+	var included *[]string
+	if req.IncludedProperties != nil {
+		names := propertyNames(*req.IncludedProperties)
+		included = &names
+	}
+
+	v, err := h.rx.UpdateView(req.ViewArn, query, included)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	if req.Filters != nil {
-		v.QueryString = req.Filters.FilterString
-	}
-
-	if req.IncludedProperties != nil {
-		v.Included = propertyNames(*req.IncludedProperties)
-	}
-
-	v.UpdatedAt = time.Now().UTC()
-
 	wire.WriteJSON(w, map[string]any{keyView: viewToWire(v, h.accountID)})
-}
-
-// deleteViewsInRegion drops every view of a Region, as DeleteIndex does in AWS,
-// clearing the default view when it was one of them.
-func (h *Handler) deleteViewsInRegion(region string) {
-	marker := ":" + region + ":"
-
-	for arn, v := range h.views {
-		if !strings.Contains(arn, marker) {
-			continue
-		}
-
-		delete(h.views, arn)
-		delete(h.viewsByName, v.Name)
-
-		if h.defaultViewARN == arn {
-			h.defaultViewARN = ""
-		}
-	}
 }

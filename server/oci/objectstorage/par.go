@@ -117,6 +117,14 @@ func baseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
+// IsPARRedemption reports whether path redeems a pre-authenticated request,
+// which carries its token in place of a request signature.
+func IsPARRedemption(path string) bool {
+	rt, ok := parsePath(path)
+
+	return ok && rt.PARToken != ""
+}
+
 // servePAR redeems a pre-authenticated request: /p/{token}/n/{ns}/b/{b}/o/{o}.
 // The token stands in for authentication, so only the object read and write
 // the request authorizes, and a bucket listing when it allows one, are served

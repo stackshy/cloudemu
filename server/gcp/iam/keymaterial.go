@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -17,6 +18,13 @@ const (
 	rsaKeyBits = 2048
 	keyIDBytes = 20 // 40 hex characters, like a Google key id
 
+	keyTypeUserManaged   = "USER_MANAGED"
+	keyTypeSystemManaged = "SYSTEM_MANAGED"
+
+	// keyTypeHeader is the PEM header that marks a Google-managed key. The
+	// portable driver has no key type field, and the header is persisted with
+	// the key.
+	keyTypeHeader = "Key-Type"
 	// keyAlgorithmHeader is the PEM header that records the keyAlgorithm a key
 	// was requested with. The portable driver has no field for it, and the
 	// header is persisted with the key.
@@ -37,16 +45,43 @@ func WithTokenStore(s *oauth.Store) Option {
 	return func(h *Handler) { h.tokens = s }
 }
 
+// WithClock supplies the clock for JWT expiration checks.
+func WithClock(c config.Clock) Option {
+	return func(h *Handler) {
+		if c != nil {
+			h.clock = c
+		}
+	}
+}
+
 var _ oauth.Directory = (*Handler)(nil)
 
 // VerificationKeys implements oauth.Directory over the IAM driver, so the
 // answer always reflects the persisted keys and the current disabled bits.
 func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
+	before, err := h.iam.GetUser(ctx, email)
+	if err != nil {
+		return nil, oauth.ErrAccountNotFound
+	}
+
 	keys, err := h.iam.ListAccessKeys(ctx, email)
 	if err != nil {
 		return nil, oauth.ErrAccountNotFound
 	}
 
+	out, err := h.enabledKeys(email, kid, keys)
+
+	// Checked last: if the account was deleted or created since, the keys may be
+	// those of the deleted account and its disabled bits are gone.
+	if after, lookupErr := h.iam.GetUser(ctx, email); lookupErr != nil || after.ID != before.ID {
+		return nil, oauth.ErrAccountNotFound
+	}
+
+	return out, err
+}
+
+// enabledKeys returns the public keys among keys that may sign for the account.
+func (h *Handler) enabledKeys(email, kid string, keys []iamdriver.AccessKeyInfo) ([]*rsa.PublicKey, error) {
 	if h.isDisabled(email) {
 		return nil, oauth.ErrAccountDisabled
 	}
@@ -66,8 +101,8 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 			continue
 		}
 
-		if pub := publicKeyFromPEM(keys[i].SecretAccessKey); pub != nil {
-			out = append(out, pub)
+		if priv := privateKeyFromPEM(keys[i].SecretAccessKey); priv != nil {
+			out = append(out, &priv.PublicKey)
 		}
 	}
 
@@ -84,9 +119,9 @@ func (h *Handler) isDisabled(email string) bool {
 	return ok && s.UserDisabled(email)
 }
 
-// publicKeyFromPEM returns the public half of a stored PKCS#8 RSA private key,
-// or nil when the secret is not one (a key from before real key material).
-func publicKeyFromPEM(secret string) *rsa.PublicKey {
+// privateKeyFromPEM parses a stored PKCS#8 RSA private key. It returns nil when
+// the secret is not one (a key from before real key material).
+func privateKeyFromPEM(secret string) *rsa.PrivateKey {
 	block, _ := pem.Decode([]byte(secret))
 	if block == nil {
 		return nil
@@ -102,7 +137,27 @@ func publicKeyFromPEM(secret string) *rsa.PublicKey {
 		return nil
 	}
 
-	return &priv.PublicKey
+	return priv
+}
+
+// keyTypeOf returns the keyType of a stored key.
+func keyTypeOf(secret string) string {
+	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyTypeHeader] == keyTypeSystemManaged {
+		return keyTypeSystemManaged
+	}
+
+	return keyTypeUserManaged
+}
+
+// keyByID returns the key with that id, or nil.
+func keyByID(keys []iamdriver.AccessKeyInfo, keyID string) *iamdriver.AccessKeyInfo {
+	for i := range keys {
+		if keys[i].AccessKeyID == keyID {
+			return &keys[i]
+		}
+	}
+
+	return nil
 }
 
 // keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
@@ -118,7 +173,7 @@ func keyAlgorithmOf(secret string) string {
 // mintKey generates a 2048-bit RSA key and stores it in the driver as the
 // service account's key, labeled with algorithm. It returns the driver record
 // and the PEM private key for the client, which carries no headers.
-func (h *Handler) mintKey(ctx context.Context, email, algorithm string) (*iamdriver.AccessKeyInfo, string, error) {
+func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string) (*iamdriver.AccessKeyInfo, string, error) {
 	importer, ok := h.iam.(iamdriver.AccessKeyImporter)
 	if !ok {
 		return nil, "", errNoKeyImporter
@@ -140,10 +195,11 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm string) (*iamdri
 	}
 
 	keyID := hex.EncodeToString(idRaw)
-	privPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	block := &pem.Block{Type: "PRIVATE KEY", Bytes: der}
+	privPEM := string(pem.EncodeToMemory(block))
 
 	stored := string(pem.EncodeToMemory(&pem.Block{
-		Type: "PRIVATE KEY", Headers: map[string]string{keyAlgorithmHeader: algorithm}, Bytes: der,
+		Type: "PRIVATE KEY", Headers: map[string]string{keyAlgorithmHeader: algorithm, keyTypeHeader: keyType}, Bytes: der,
 	}))
 
 	if importErr := importer.ImportAccessKey(ctx, email, keyID, stored); importErr != nil {
@@ -155,10 +211,8 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm string) (*iamdri
 		return nil, "", err
 	}
 
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			return &keys[i], privPEM, nil
-		}
+	if k := keyByID(keys, keyID); k != nil {
+		return k, privPEM, nil
 	}
 
 	return nil, "", errKeyVanished

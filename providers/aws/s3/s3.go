@@ -170,8 +170,12 @@ type bucketMeta struct {
 	// removed keeps the seq of each permanently deleted version ID, so a listing
 	// can resume after it. versionSeq is the last seq handed out. Both are
 	// guarded by versionsMu.
-	removed       map[string]map[string]uint64
-	versionSeq    uint64
+	removed    map[string]map[string]uint64
+	versionSeq uint64
+	// configMu guards the bucket configuration: lifecycle, policy, corsConfig,
+	// encryption, tags and notifications. Writers replace a value whole, and
+	// readers take it under the lock and hand out copies.
+	configMu      sync.RWMutex
 	policy        *driver.BucketPolicy
 	corsConfig    *driver.CORSConfig
 	encryption    *driver.EncryptionConfig
@@ -1316,11 +1320,29 @@ func (m *Mock) PutLifecycleConfig(_ context.Context, bucket string, cfg driver.L
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	cfgCopy := driver.LifecycleConfig{Rules: make([]driver.LifecycleRule, len(cfg.Rules))}
-	copy(cfgCopy.Rules, cfg.Rules)
-	bkt.lifecycle = &cfgCopy
+	cfgCopy := copyLifecycle(&cfg)
+
+	bkt.configMu.Lock()
+	bkt.lifecycle = cfgCopy
+	bkt.configMu.Unlock()
 
 	return nil
+}
+
+// copyLifecycle copies cfg with its own rules slice.
+func copyLifecycle(cfg *driver.LifecycleConfig) *driver.LifecycleConfig {
+	out := driver.LifecycleConfig{Rules: make([]driver.LifecycleRule, len(cfg.Rules))}
+	copy(out.Rules, cfg.Rules)
+
+	return &out
+}
+
+// lifecycleConfig is the bucket's lifecycle configuration, nil when none is set.
+func (b *bucketMeta) lifecycleConfig() *driver.LifecycleConfig {
+	b.configMu.RLock()
+	defer b.configMu.RUnlock()
+
+	return b.lifecycle
 }
 
 func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.LifecycleConfig, error) {
@@ -1329,11 +1351,12 @@ func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.Lif
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.lifecycle == nil {
+	cfg := bkt.lifecycleConfig()
+	if cfg == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle configuration for bucket %q", bucket)
 	}
 
-	return bkt.lifecycle, nil
+	return copyLifecycle(cfg), nil
 }
 
 func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, error) {
@@ -1342,18 +1365,19 @@ func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, er
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.lifecycle == nil {
+	cfg := bkt.lifecycleConfig()
+	if cfg == nil {
 		return nil, nil
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	expired := collectExpiredKeys(bkt, now)
+	expired := collectExpiredKeys(bkt, cfg, now)
 	sort.Strings(expired)
 
 	return expired, nil
 }
 
-func collectExpiredKeys(bkt *bucketMeta, now time.Time) []string {
+func collectExpiredKeys(bkt *bucketMeta, cfg *driver.LifecycleConfig, now time.Time) []string {
 	var result []string
 
 	for _, key := range bkt.objects.Keys() {
@@ -1362,7 +1386,7 @@ func collectExpiredKeys(bkt *bucketMeta, now time.Time) []string {
 			continue
 		}
 
-		if objectExpired(obj, bkt.lifecycle, now) {
+		if objectExpired(obj, cfg, now) {
 			result = append(result, key)
 		}
 	}
@@ -2113,7 +2137,10 @@ func (m *Mock) PutBucketPolicy(_ context.Context, bucket string, policy driver.B
 	}
 
 	p := policy
+
+	bkt.configMu.Lock()
 	bkt.policy = &p
+	bkt.configMu.Unlock()
 
 	return nil
 }
@@ -2124,6 +2151,9 @@ func (m *Mock) GetBucketPolicy(_ context.Context, bucket string) (*driver.Bucket
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	bkt.configMu.RLock()
+	defer bkt.configMu.RUnlock()
 
 	if bkt.policy == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no policy set for bucket %q", bucket)
@@ -2141,7 +2171,9 @@ func (m *Mock) DeleteBucketPolicy(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	bkt.configMu.Lock()
 	bkt.policy = nil
+	bkt.configMu.Unlock()
 
 	return nil
 }
@@ -2154,7 +2186,10 @@ func (m *Mock) PutCORSConfig(_ context.Context, bucket string, cfg driver.CORSCo
 	}
 
 	c := cfg
+
+	bkt.configMu.Lock()
 	bkt.corsConfig = &c
+	bkt.configMu.Unlock()
 
 	return nil
 }
@@ -2165,6 +2200,9 @@ func (m *Mock) GetCORSConfig(_ context.Context, bucket string) (*driver.CORSConf
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	bkt.configMu.RLock()
+	defer bkt.configMu.RUnlock()
 
 	if bkt.corsConfig == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no CORS config set for bucket %q", bucket)
@@ -2182,7 +2220,9 @@ func (m *Mock) DeleteCORSConfig(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	bkt.configMu.Lock()
 	bkt.corsConfig = nil
+	bkt.configMu.Unlock()
 
 	return nil
 }
@@ -2195,7 +2235,10 @@ func (m *Mock) PutEncryptionConfig(_ context.Context, bucket string, cfg driver.
 	}
 
 	e := cfg
+
+	bkt.configMu.Lock()
 	bkt.encryption = &e
+	bkt.configMu.Unlock()
 
 	return nil
 }
@@ -2206,6 +2249,9 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	bkt.configMu.RLock()
+	defer bkt.configMu.RUnlock()
 
 	if bkt.encryption == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no encryption config set for bucket %q", bucket)
@@ -2344,17 +2390,21 @@ func (m *Mock) DeleteBucketConfig(_ context.Context, bucket, name string) error 
 
 // PutBucketTagging sets tags on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
+	if err := validateBucketTags(tags, putBucketTaggingReservedTagMessage); err != nil {
+		return err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	copied := make(map[string]string, len(tags))
-	for k, v := range tags {
-		copied[k] = v
-	}
+	maps.Copy(copied, tags)
 
+	bkt.configMu.Lock()
 	bkt.tags = copied
+	bkt.configMu.Unlock()
 
 	return nil
 }
@@ -2366,14 +2416,14 @@ func (m *Mock) GetBucketTagging(_ context.Context, bucket string) (map[string]st
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	bkt.configMu.RLock()
+	defer bkt.configMu.RUnlock()
+
 	if bkt.tags == nil {
 		return map[string]string{}, nil
 	}
 
-	copied := make(map[string]string, len(bkt.tags))
-	for k, v := range bkt.tags {
-		copied[k] = v
-	}
+	copied := maps.Clone(bkt.tags)
 
 	return copied, nil
 }
@@ -2385,7 +2435,9 @@ func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	bkt.configMu.Lock()
 	bkt.tags = nil
+	bkt.configMu.Unlock()
 
 	return nil
 }

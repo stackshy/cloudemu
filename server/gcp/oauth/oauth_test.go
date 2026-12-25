@@ -34,9 +34,21 @@ type fakeDir struct {
 	accountGone bool
 	accountOff  bool
 	keyOff      map[string]bool
+	afterLookup func() // runs once, after the first lookup was answered
 }
 
-func (f *fakeDir) VerificationKeys(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
+func (f *fakeDir) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
+	keys, err := f.lookup(ctx, email, kid)
+
+	if hook := f.afterLookup; hook != nil {
+		f.afterLookup = nil
+		hook()
+	}
+
+	return keys, err
+}
+
+func (f *fakeDir) lookup(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -186,6 +198,33 @@ func TestTokenEndpointIssuesWorkingToken(t *testing.T) {
 
 	if _, ok := f.auth.Authenticate(context.Background(), tok.AccessToken); ok {
 		t.Fatal("expired token still authenticates")
+	}
+}
+
+// The account is deleted and re-created after its key was looked up: the exchange
+// must not hand out a token for the new account, and must leave none behind.
+func TestTokenEndpointRefusesKeyDroppedDuringExchange(t *testing.T) {
+	f := newFixture(t)
+
+	kept, _, err := f.store.Issue("other@proj.iam.gserviceaccount.com", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.dir.afterLookup = func() {
+		f.dir.mu.Lock()
+		delete(f.dir.keys, "kid1")
+		f.dir.mu.Unlock()
+		f.store.Revoke(saEmail)
+	}
+
+	rec := f.exchange(f.sign("kid1", f.claims(nil)))
+	if code, _ := errCode(t, rec); rec.Code != http.StatusBadRequest || code != "invalid_grant" {
+		t.Fatalf("exchange with a dropped key = %d %s, want 400 invalid_grant", rec.Code, code)
+	}
+
+	if _, ok := f.store.Lookup(kept); !ok || f.store.Len() != 1 {
+		t.Fatalf("store holds %d tokens (other account's kept: %v), want only the other account's", f.store.Len(), ok)
 	}
 }
 
@@ -370,6 +409,38 @@ func TestSelfSignedJWTBearer(t *testing.T) {
 	}
 }
 
+// JWT claim names are case-sensitive, so a look-alike name is an unknown claim
+// and never stands in for the real one.
+func TestJWTClaimNamesAreCaseSensitive(t *testing.T) {
+	for _, tc := range []struct{ claim, alias string }{{"exp", "Exp"}, {"exp", "EXP"}, {"iss", "Iss"}, {"sub", "SUB"}} {
+		t.Run(tc.alias, func(t *testing.T) {
+			f := newFixture(t)
+			jwt := f.sign("kid1", f.claims(func(c map[string]any) {
+				c[tc.alias] = c[tc.claim]
+				delete(c, tc.claim)
+			}))
+
+			if _, ok := f.auth.Authenticate(context.Background(), jwt); ok {
+				t.Errorf("bearer with %s instead of %s accepted", tc.alias, tc.claim)
+			}
+
+			// The token endpoint does not need sub.
+			if rec := f.exchange(jwt); tc.claim != "sub" && rec.Code != http.StatusBadRequest {
+				t.Errorf("assertion with %s instead of %s = %d, want 400", tc.alias, tc.claim, rec.Code)
+			}
+		})
+	}
+
+	// The look-alike does not override the real claim either: exp is past, Exp is not.
+	f := newFixture(t)
+	now := f.clock.Now().Unix()
+
+	jwt := f.sign("kid1", f.claims(func(c map[string]any) { c["exp"], c["Exp"], c["eXp"] = now-1, now+3600, now+3600 }))
+	if _, ok := f.auth.Authenticate(context.Background(), jwt); ok {
+		t.Error("expired JWT accepted because of a look-alike exp claim")
+	}
+}
+
 func TestStoreExpiryAndBound(t *testing.T) {
 	clock := config.NewFakeClock(time.Unix(1_700_000_000, 0))
 	s := oauth.NewStore(clock)
@@ -401,6 +472,25 @@ func TestStoreExpiryAndBound(t *testing.T) {
 
 	if s.Len() > 10000 {
 		t.Fatalf("store grew past its bound: %d", s.Len())
+	}
+}
+
+func TestStoreRevokeDropsOnlyThatAccount(t *testing.T) {
+	s := oauth.NewStore(nil)
+	a1, _, _ := s.Issue("a@x", time.Hour)
+	a2, _, _ := s.Issue("a@x", time.Hour)
+	b, _, _ := s.Issue("b@x", time.Hour)
+
+	s.Revoke("a@x")
+
+	for _, tok := range []string{a1, a2} {
+		if _, ok := s.Lookup(tok); ok {
+			t.Error("revoked token still valid")
+		}
+	}
+
+	if email, ok := s.Lookup(b); !ok || email != "b@x" {
+		t.Errorf("other account's token = %q %v", email, ok)
 	}
 }
 

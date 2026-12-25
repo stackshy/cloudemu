@@ -48,13 +48,7 @@ func (h *Handler) debugSend(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
-	key := hubKey(rp.ResourceName, hub)
-	if _, err := h.notif.GetTopic(r.Context(), key); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	regs, err := az.ListRegistrations(r.Context(), key)
+	regs, err := az.ListRegistrations(r.Context(), hubKey(rp.ResourceName, hub))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

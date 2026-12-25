@@ -11,14 +11,16 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// appflowSnapshot is the full serialized state of the AppFlow mock. Both stores
-// hold exported driver types, so they serialize directly, keyed by flow name and
-// connector-profile name respectively. The wired opts are not serialized.
+// appflowSnapshot is the full serialized state of the AppFlow mock, keyed by flow
+// name, connector-profile name and connector label. The wired opts and
+// cross-service seams are not serialized.
 type appflowSnapshot struct {
 	Flows    map[string]driver.Flow             `json:"flows,omitempty"`
 	Profiles map[string]driver.ConnectorProfile `json:"connectorProfiles,omitempty"`
 	// Executions is keyed by flow name; absent in older snapshots.
-	Executions map[string][]driver.FlowExecution `json:"executions,omitempty"`
+	Executions map[string][]executionRecord `json:"executions,omitempty"`
+	// Connectors is keyed by connector label; absent in older snapshots.
+	Connectors map[string]connectorRecord `json:"connectors,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. AppFlow is
@@ -36,6 +38,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	if m.executions.Len() > 0 {
 		snap.Executions = m.executions.All()
+	}
+
+	if m.connectors.Len() > 0 {
+		snap.Connectors = m.connectors.All()
 	}
 
 	b, err := json.Marshal(snap)
@@ -56,7 +62,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	for name := range snap.Flows {
-		m.flows.Set(name, snap.Flows[name])
+		f := snap.Flows[name]
+		// Snapshots taken before schema versions were tracked carry none.
+		f.SchemaVersion = max(f.SchemaVersion, initialSchemaVersion)
+		m.flows.Set(name, f)
 	}
 
 	for name := range snap.Profiles {
@@ -65,6 +74,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for name := range snap.Executions {
 		m.executions.Set(name, snap.Executions[name])
+	}
+
+	for label := range snap.Connectors {
+		m.connectors.Set(label, snap.Connectors[label])
 	}
 
 	return nil

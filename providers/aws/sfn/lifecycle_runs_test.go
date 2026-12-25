@@ -207,8 +207,14 @@ func TestRedriveRunningRejectsWithoutWaiting(t *testing.T) {
 // old run exits.
 func TestRedriveWhileOldRunStuck(t *testing.T) {
 	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
 	p := newAWS(t)
 	p.SFN.SetLambdaSyncInvoker(fakeLambda{fn: func(_ context.Context, _ string, _ []byte) ([]byte, string, error) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+
 		<-release
 
 		return []byte(`{}`), "", nil
@@ -219,6 +225,14 @@ func TestRedriveWhileOldRunStuck(t *testing.T) {
 	def := `{"StartAt":"L","States":{"L":{"Type":"Task","Resource":"` + lambdaFuncARN + `","Next":"W"},
 		"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
 	arn := startStandard(t, p, "stuck", def, `{}`)
+
+	// Stop only once the run is inside the Lambda. A run stopped earlier exits
+	// without calling it, and nothing is stuck.
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the run never called the Lambda")
+	}
 
 	if _, err := p.SFN.StopExecution(ctx, arn, "Halt", "stop"); err != nil {
 		t.Fatalf("StopExecution: %v", err)

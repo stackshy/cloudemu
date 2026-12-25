@@ -13,24 +13,26 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	cloudconfig "github.com/stackshy/cloudemu/v2/config"
+	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/server"
 	ec2srv "github.com/stackshy/cloudemu/v2/server/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
-// newRIClient wires a standalone EC2 handler (no compute/VPC driver, since the
-// Reserved Instance surface is wire-only) with a FakeClock the test controls,
-// and returns a real aws-sdk-go-v2 EC2 client plus the handler and clock. The
-// handler is returned so tests can read its cost.Commitments feed directly, the
-// seam the Cost Explorer reservation consumer (billing-parity step 3) uses.
-func newRIClient(t *testing.T) (*awsec2.Client, *ec2srv.Handler, *cloudconfig.FakeClock) {
+// newRIClient wires a standalone EC2 handler (no compute/VPC driver: the
+// Reserved Instance surface needs neither) over Reserved Instance state with a
+// FakeClock the test controls, and returns a real aws-sdk-go-v2 EC2 client plus
+// that state and clock. The state is returned so tests can read its
+// cost.Commitments feed directly, the seam the Cost Explorer reservation
+// consumer uses.
+func newRIClient(t *testing.T) (*awsec2.Client, *ec2prov.ReservedInstances, *cloudconfig.FakeClock) {
 	t.Helper()
 
 	fc := cloudconfig.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	h := ec2srv.New(nil, nil, "000000000000", ec2srv.WithClock(fc), ec2srv.WithRegion("us-east-1"))
+	ri := ec2prov.NewReservedInstances(cloudconfig.NewOptions(cloudconfig.WithClock(fc), cloudconfig.WithRegion("us-east-1")))
 
 	srv := server.New()
-	srv.Register(h)
+	srv.Register(ec2srv.New(nil, nil, "000000000000", ec2srv.WithReservedInstances(ri)))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -45,7 +47,7 @@ func newRIClient(t *testing.T) (*awsec2.Client, *ec2srv.Handler, *cloudconfig.Fa
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 
-	return awsec2.NewFromConfig(cfg), h, fc
+	return awsec2.NewFromConfig(cfg), ri, fc
 }
 
 // TestReservedInstancesOfferingsAndPurchase exercises the offering catalog, an
@@ -190,7 +192,7 @@ func TestReservedInstancesCombineWithSavingsPlans(t *testing.T) {
 	other := staticCommitments{{ID: "sp-1", Kind: cost.KindSavingsPlan, HourlyCommitmentUSD: 1.0,
 		Start: fc.Now().Add(-time.Hour), End: fc.Now().Add(time.Hour)}}
 
-	combined := cost.Combine(h.Commitments(), other)
+	combined := cost.Combine(h, other)
 
 	got, err := combined.ListActive(ctx, fc.Now())
 	if err != nil {
@@ -279,7 +281,7 @@ func TestReservedInstancesModify(t *testing.T) {
 		t.Fatalf("source state after modify = %q, want retired", got)
 	}
 
-	active, err := h.Commitments().ListActive(ctx, fc.Now())
+	active, err := h.ListActive(ctx, fc.Now())
 	if err != nil {
 		t.Fatalf("ListActive: %v", err)
 	}
@@ -311,10 +313,10 @@ func describeState(
 
 // assertActiveCommitment asserts the feed reports riID active at instant at with
 // the expected hourly commitment.
-func assertActiveCommitment(t *testing.T, h *ec2srv.Handler, at time.Time, riID string, wantHourly float64) {
+func assertActiveCommitment(t *testing.T, h cost.Commitments, at time.Time, riID string, wantHourly float64) {
 	t.Helper()
 
-	got, err := h.Commitments().ListActive(context.Background(), at)
+	got, err := h.ListActive(context.Background(), at)
 	if err != nil {
 		t.Fatalf("ListActive: %v", err)
 	}
@@ -340,10 +342,10 @@ func assertActiveCommitment(t *testing.T, h *ec2srv.Handler, at time.Time, riID 
 }
 
 // assertNoCommitment asserts riID is absent from the feed at instant at.
-func assertNoCommitment(t *testing.T, h *ec2srv.Handler, at time.Time, riID string) {
+func assertNoCommitment(t *testing.T, h cost.Commitments, at time.Time, riID string) {
 	t.Helper()
 
-	got, err := h.Commitments().ListActive(context.Background(), at)
+	got, err := h.ListActive(context.Background(), at)
 	if err != nil {
 		t.Fatalf("ListActive: %v", err)
 	}

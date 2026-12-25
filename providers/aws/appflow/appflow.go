@@ -4,9 +4,10 @@
 // flowArn, an Active status, and create/update timestamps; its rich
 // configuration blocks (sourceFlowConfig, destinationFlowConfigList, tasks,
 // triggerConfig, metadataCatalogConfig) are carried verbatim so a round-tripped
-// flow reflects everything the caller sent. Actually running a flow and
-// transferring data are out of scope: StartFlow/StopFlow only move a flow's
-// status.
+// flow reflects everything the caller sent. Transferring data is out of scope:
+// StartFlow/StopFlow move a flow's status, and a run of an on-demand flow is
+// recorded, reported to EventBridge and CloudWatch, and always processes zero
+// records. Custom connectors are described by their Lambda function.
 package appflow
 
 import (
@@ -17,9 +18,11 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Compile-time check that Mock implements driver.AppFlow.
@@ -70,10 +73,18 @@ const (
 type Mock struct {
 	flows    *memstore.Store[driver.Flow]
 	profiles *memstore.Store[driver.ConnectorProfile]
+	// connectors holds the registered custom connectors, keyed by label.
+	connectors *memstore.Store[connectorRecord]
 	// executions holds each flow's run history, oldest first, keyed by flow name.
-	executions *memstore.Store[[]driver.FlowExecution]
-	execMu     sync.Mutex
-	opts       *config.Options
+	executions *memstore.Store[[]executionRecord]
+	// runMu makes the steps that touch both a flow and its runs atomic. It is
+	// never held while events or metrics are published.
+	runMu sync.Mutex
+	opts  *config.Options
+
+	lambda     LambdaInvoker
+	monitoring mondriver.Monitoring
+	events     awsevents.Emitter
 }
 
 // New creates a new AppFlow mock with the given configuration options.
@@ -81,7 +92,8 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		flows:      memstore.New[driver.Flow](),
 		profiles:   memstore.New[driver.ConnectorProfile](),
-		executions: memstore.New[[]driver.FlowExecution](),
+		connectors: memstore.New[connectorRecord](),
+		executions: memstore.New[[]executionRecord](),
 		opts:       opts,
 	}
 }

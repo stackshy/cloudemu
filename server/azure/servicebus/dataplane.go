@@ -1,10 +1,15 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"io"
+	"math"
 	"net/http"
+	neturl "net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,13 +53,20 @@ type dataPlaneTarget struct {
 	dlq       bool     // .../$DeadLetterQueue/messages addressing
 	head      bool     // .../messages/head
 	lock      []string // [messageId, lockToken] for .../messages/{id}/{token}
+	// hostScoped reports that the namespace came from a
+	// {namespace}.servicebus.windows.net host rather than the path.
+	hostScoped bool
 }
 
 // messagesBase returns the "/messages" URL prefix for building the Location
 // header of a peek-locked message, honoring topic-subscription and dead-letter
 // sub-queue addressing.
 func (t *dataPlaneTarget) messagesBase() string {
-	base := "/" + t.namespace + "/" + t.entity
+	base := "/" + t.entity
+	if t.namespace != "" && !t.hostScoped {
+		base = "/" + t.namespace + base
+	}
+
 	if t.sub != "" {
 		base += "/" + segSubs + "/" + t.sub
 	}
@@ -88,8 +100,10 @@ func parseDataPlanePath(p string) (dataPlaneTarget, bool) {
 	case len(after) == 0:
 	case len(after) == 1 && after[0] == "head":
 		tgt.head = true
-	case len(after) == lockTokenParts:
-		tgt.lock = after
+	case len(after) >= lockTokenParts:
+		// A MessageId may itself contain slashes; the lock token is always last.
+		last := len(after) - 1
+		tgt.lock = []string{strings.Join(after[:last], "/"), after[last]}
 	default:
 		return dataPlaneTarget{}, false
 	}
@@ -122,10 +136,10 @@ func parseEntityScope(segs []string, mi int) dataPlaneTarget {
 
 	switch {
 	case end > subPathTail && strings.EqualFold(segs[end-subPathTail], segSubs):
-		tgt = dataPlaneTarget{
-			namespace: segs[end-subPathTail-2],
-			entity:    segs[end-subPathTail-1],
-			sub:       segs[end-1],
+		tgt = dataPlaneTarget{entity: segs[end-subPathTail-1], sub: segs[end-1]}
+		// The namespace is absent from the path when the host names it.
+		if end > subPathTail+1 {
+			tgt.namespace = segs[end-subPathTail-2]
 		}
 	default:
 		tgt = dataPlaneTarget{entity: segs[end-1]}
@@ -146,6 +160,11 @@ func (h *Handler) serveDataPlane(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if tgt.namespace == "" {
+		tgt.namespace = hostNamespace(r.Host)
+		tgt.hostScoped = tgt.namespace != ""
+	}
+
 	if tgt.sub != "" {
 		h.serveSubscriptionData(w, r, &tgt)
 		return
@@ -163,9 +182,9 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 		return
 	}
 
-	targets, ok := h.resolveTopicSubURLs(tgt.namespace, tgt.entity)
+	targets, limit, ok := h.resolveTopicSubURLs(tgt.namespace, tgt.entity)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "entity not found: "+tgt.entity)
+		writeEntityNotFound(w, tgt, tgt.entity)
 		return
 	}
 
@@ -176,7 +195,7 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 		return
 	}
 
-	h.dataPlaneTopicSend(w, r, targets)
+	h.dataPlaneTopicSend(w, r, targets, limit)
 }
 
 // serveSubscriptionData routes a "/{topic}/subscriptions/{sub}/messages"
@@ -186,7 +205,7 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 func (h *Handler) serveSubscriptionData(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget) {
 	cfg, ok := h.resolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "subscription not found: "+tgt.sub)
+		writeEntityNotFound(w, tgt, tgt.entity+"/"+segSubs+"/"+tgt.sub)
 		return
 	}
 
@@ -220,7 +239,7 @@ func (h *Handler) routeQueueOps(w http.ResponseWriter, r *http.Request, cfg *que
 	case tgt.head:
 		h.serveHead(w, r, cfg.url, tgt)
 	default:
-		h.dataPlaneSend(w, r, cfg.url, cfg.ttlSecs)
+		h.dataPlaneSend(w, r, cfg)
 	}
 }
 
@@ -267,6 +286,7 @@ type queueDataPlane struct {
 	dlqURL   string
 	ttlSecs  int
 	lockSecs int
+	maxBytes int64
 }
 
 // resolveQueue resolves a namespace/queue pair's data-plane configuration.
@@ -281,6 +301,7 @@ func (h *Handler) resolveQueue(namespace, queue string) (queueDataPlane, bool) {
 				dlqURL:   rec.DLQURL,
 				ttlSecs:  ttlSecondsFromISO(rec.Props.DefaultMessageTimeToLive),
 				lockSecs: lockDurationSeconds(rec.Props.LockDuration),
+				maxBytes: httpMessageLimit(rec.Props.MaxMessageSizeInKilobytes),
 			}, true
 		}
 	}
@@ -332,8 +353,8 @@ type topicSubTarget struct {
 }
 
 // resolveTopicSubURLs returns the fan-out targets of every subscription on a
-// topic, and whether the topic exists.
-func (h *Handler) resolveTopicSubURLs(namespace, topic string) ([]topicSubTarget, bool) {
+// topic, the largest message body the topic accepts, and whether it exists.
+func (h *Handler) resolveTopicSubURLs(namespace, topic string) (targets []topicSubTarget, maxBytes int64, ok bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
@@ -343,7 +364,7 @@ func (h *Handler) resolveTopicSubURLs(namespace, topic string) ([]topicSubTarget
 			continue
 		}
 
-		targets := make([]topicSubTarget, 0, len(t.Subs))
+		targets = make([]topicSubTarget, 0, len(t.Subs))
 
 		for _, n := range sortedKeys(t.Subs) {
 			sub := t.Subs[n]
@@ -354,16 +375,17 @@ func (h *Handler) resolveTopicSubURLs(namespace, topic string) ([]topicSubTarget
 			}
 
 			targets = append(targets, topicSubTarget{
-				url:     sub.DriverURL,
-				ttlSecs: ttlSecondsFromISO(sub.Props.DefaultMessageTimeToLive),
-				rules:   rules,
+				url: sub.DriverURL,
+				ttlSecs: shorterTTL(ttlSecondsFromISO(t.Props.DefaultMessageTimeToLive),
+					ttlSecondsFromISO(sub.Props.DefaultMessageTimeToLive)),
+				rules: rules,
 			})
 		}
 
-		return targets, true
+		return targets, httpMessageLimit(t.Props.MaxMessageSizeInKilobytes), true
 	}
 
-	return nil, false
+	return nil, 0, false
 }
 
 func (h *Handler) serveHead(w http.ResponseWriter, r *http.Request, url string, tgt *dataPlaneTarget) {
@@ -389,46 +411,48 @@ func (h *Handler) serveLockedMessage(w http.ResponseWriter, r *http.Request, url
 			return
 		}
 
-		w.WriteHeader(http.StatusOK)
+		writeEmpty(w, http.StatusOK)
 	case http.MethodPut:
 		if err := h.mq.ChangeVisibility(r.Context(), url, lockToken, 0); err != nil {
 			writeLockError(w, err)
 			return
 		}
 
-		w.WriteHeader(http.StatusOK)
+		writeEmpty(w, http.StatusOK)
 	case http.MethodPost:
 		if err := h.mq.ChangeVisibility(r.Context(), url, lockToken, lockSecs); err != nil {
 			writeLockError(w, err)
 			return
 		}
 
-		w.WriteHeader(http.StatusOK)
+		writeEmpty(w, http.StatusOK)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
 			"locked message accepts DELETE (complete), PUT (abandon) or POST (renew-lock)")
 	}
 }
 
-func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, url string, ttlSecs int) {
+func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, cfg *queueDataPlane) {
 	if r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "send requires POST")
 		return
 	}
 
-	body, ok := readSendBody(w, r)
+	body, ok := readMessageBody(w, r, cfg.maxBytes)
 	if !ok {
 		return
 	}
 
 	bp := parseWireBrokerProps(r)
+	in := bp.sendInput(cfg.url, body, cfg.ttlSecs)
+	in.Attributes = customHeaderProps(r)
 
-	if _, err := h.mq.SendMessage(r.Context(), bp.sendInput(url, body, ttlSecs)); err != nil {
+	if _, err := h.mq.SendMessage(r.Context(), in); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
+	writeEmpty(w, http.StatusCreated)
 }
 
 // dataPlaneTopicSend fans a published message out to every subscription whose
@@ -439,16 +463,17 @@ func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, url stri
 // applies its own default message TTL. Both the well-known system properties
 // and the sender's custom application-property headers are evaluated in
 // filters.
-func (h *Handler) dataPlaneTopicSend(w http.ResponseWriter, r *http.Request, targets []topicSubTarget) {
+func (h *Handler) dataPlaneTopicSend(w http.ResponseWriter, r *http.Request, targets []topicSubTarget, maxBytes int64) {
 	if r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "send requires POST")
 		return
 	}
 
 	bp := parseWireBrokerProps(r)
-	filter := bp.filterProps(customHeaderProps(r))
+	custom := customHeaderProps(r)
+	filter := bp.filterProps(custom)
 
-	body, ok := readSendBody(w, r)
+	body, ok := readMessageBody(w, r, maxBytes)
 	if !ok {
 		return
 	}
@@ -458,13 +483,16 @@ func (h *Handler) dataPlaneTopicSend(w http.ResponseWriter, r *http.Request, tar
 			continue
 		}
 
-		if _, err := h.mq.SendMessage(r.Context(), bp.sendInput(tgt.url, body, tgt.ttlSecs)); err != nil {
+		in := bp.sendInput(tgt.url, body, tgt.ttlSecs)
+		in.Attributes = custom
+
+		if _, err := h.mq.SendMessage(r.Context(), in); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
 		}
 	}
 
-	w.WriteHeader(http.StatusCreated)
+	writeEmpty(w, http.StatusCreated)
 }
 
 // wireBrokerProps is the sender-supplied BrokerProperties header of the Service
@@ -481,6 +509,7 @@ type wireBrokerProps struct {
 	ReplyToSessionID        string  `json:"ReplyToSessionId,omitempty"`
 	ContentType             string  `json:"ContentType,omitempty"`
 	TimeToLive              float64 `json:"TimeToLive,omitempty"`
+	PartitionKey            string  `json:"PartitionKey,omitempty"`
 	ScheduledEnqueueTimeUtc string  `json:"ScheduledEnqueueTimeUtc,omitempty"`
 }
 
@@ -491,6 +520,11 @@ func parseWireBrokerProps(r *http.Request) wireBrokerProps {
 
 	if h := r.Header.Get("BrokerProperties"); h != "" {
 		_ = json.Unmarshal([]byte(h), &bp)
+	}
+
+	// The message's content type travels in the HTTP Content-Type header.
+	if bp.ContentType == "" {
+		bp.ContentType = r.Header.Get("Content-Type")
 	}
 
 	return bp
@@ -508,8 +542,29 @@ func (b *wireBrokerProps) filterProps(custom map[string]string) messageProps {
 		SessionID:        b.SessionID,
 		ReplyToSessionID: b.ReplyToSessionID,
 		ContentType:      b.ContentType,
-		Custom:           custom,
+		Custom:           unquoteProps(custom),
 	}
+}
+
+// unquoteProps returns the custom properties as a filter sees them. A string
+// property travels double-quoted, and the quotes are not part of its value.
+// https://learn.microsoft.com/azure/service-bus-messaging/service-bus-rest-message-properties
+func unquoteProps(custom map[string]string) map[string]string {
+	out := make(map[string]string, len(custom))
+
+	for k, v := range custom {
+		if isQuoted(v) {
+			v = strings.ReplaceAll(v[1:len(v)-1], `\"`, `"`)
+		}
+
+		out[k] = v
+	}
+
+	return out
+}
+
+func isQuoted(v string) bool {
+	return len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"'
 }
 
 // customHeaderProps extracts the sender's custom application properties from a
@@ -544,13 +599,19 @@ func customHeaderProps(r *http.Request) map[string]string {
 // header or a standard HTTP header that must not be surfaced as a custom
 // application property. Matched case-insensitively.
 func isReservedHeader(name string) bool {
-	switch strings.ToLower(name) {
+	lower := strings.ToLower(name)
+	if strings.HasPrefix(lower, "x-ms-") || strings.HasPrefix(lower, "sec-") {
+		return true
+	}
+
+	switch lower {
 	case "authorization", "content-type", "content-length", "content-encoding",
 		"content-md5", "brokerproperties", "x-ms-retrypolicy", "host", "user-agent",
 		"accept", "accept-encoding", "accept-charset", "accept-language", "connection",
 		"date", "expect", "transfer-encoding", "cookie", "cache-control", "pragma",
 		"referer", "origin", "range", "te", "trailer", "upgrade", "via", "warning",
-		"keep-alive", "server", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto":
+		"keep-alive", "server", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+		"traceparent", "tracestate", "request-id", "proxy-authorization", "proxy-connection":
 		return true
 	default:
 		return false
@@ -562,6 +623,10 @@ func isReservedHeader(name string) bool {
 func (b *wireBrokerProps) systemProperties() map[string]string {
 	m := map[string]string{}
 
+	if at := parseScheduledEnqueueTime(b.ScheduledEnqueueTimeUtc); !at.IsZero() {
+		m["ScheduledEnqueueTimeUtc"] = httpDate(at)
+	}
+
 	for k, v := range map[string]string{
 		"MessageId":        b.MessageID,
 		"CorrelationId":    b.CorrelationID,
@@ -571,6 +636,7 @@ func (b *wireBrokerProps) systemProperties() map[string]string {
 		"To":               b.To,
 		"ReplyToSessionId": b.ReplyToSessionID,
 		"ContentType":      b.ContentType,
+		"PartitionKey":     b.PartitionKey,
 	} {
 		if v != "" {
 			m[k] = v
@@ -585,8 +651,10 @@ func (b *wireBrokerProps) systemProperties() map[string]string {
 }
 
 // sendInput builds the driver send input for a message: it persists the
-// sender's system properties, resolves the effective TTL (a per-message
-// TimeToLive overrides the entity default), and converts ScheduledEnqueueTimeUtc
+// sender's system properties, resolves the effective TTL (the shorter of the
+// message's TimeToLive and the entity default, which is also a ceiling:
+// https://learn.microsoft.com/azure/service-bus-messaging/message-expiration),
+// and converts ScheduledEnqueueTimeUtc
 // into a delivery delay.
 func (b *wireBrokerProps) sendInput(url, body string, defaultTTLSecs int) mqdriver.SendMessageInput {
 	in := mqdriver.SendMessageInput{
@@ -595,18 +663,33 @@ func (b *wireBrokerProps) sendInput(url, body string, defaultTTLSecs int) mqdriv
 		SystemProperties: b.systemProperties(),
 	}
 
-	ttl := defaultTTLSecs
-	if b.TimeToLive > 0 {
-		ttl = int(b.TimeToLive)
-	}
-
-	if ttl > 0 {
+	if ttl := shorterTTL(b.ttlSeconds(), defaultTTLSecs); ttl > 0 {
 		in.MessageTTLSeconds = &ttl
 	}
 
 	in.ScheduledEnqueueTime = parseScheduledEnqueueTime(b.ScheduledEnqueueTimeUtc)
 
 	return in
+}
+
+// ttlSeconds is the message's TimeToLive in whole seconds, rounded up, or 0 for
+// none. TimeSpan.MaxValue, which a receive reports for a message that never
+// expires, is longer than a Duration holds and also means none.
+func (b *wireBrokerProps) ttlSeconds() int {
+	if b.TimeToLive <= 0 || b.TimeToLive >= float64(maxDurationSeconds) {
+		return 0
+	}
+
+	return int(math.Ceil(b.TimeToLive))
+}
+
+// shorterTTL returns the shorter of two TTLs in seconds, where 0 is no TTL.
+func shorterTTL(a, b int) int {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+
+	return min(a, b)
 }
 
 // parseScheduledEnqueueTime reads ScheduledEnqueueTimeUtc. The Service Bus REST
@@ -634,6 +717,34 @@ func readSendBody(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 	return string(body), true
 }
+
+// readMessageBody reads a sent message, answering the documented 403 when it is
+// larger than the entity accepts.
+func readMessageBody(w http.ResponseWriter, r *http.Request, limit int64) (string, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		writeDataPlaneError(w, http.StatusBadRequest, "The request body could not be read.")
+		return "", false
+	}
+
+	if int64(len(body)) > limit {
+		writeDataPlaneError(w, http.StatusForbidden,
+			"The message size exceeds the maximum of "+strconv.FormatInt(limit, 10)+" bytes the entity accepts.")
+
+		return "", false
+	}
+
+	return string(body), true
+}
+
+// writeEmpty sends the empty application/xml reply of a successful send,
+// complete, abandon or renew.
+func writeEmpty(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Type", xmlContentType)
+	w.WriteHeader(status)
+}
+
+const xmlContentType = "application/xml; charset=utf-8"
 
 func (h *Handler) dataPlaneReceiveDelete(w http.ResponseWriter, r *http.Request, url string) {
 	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{QueueURL: url, MaxMessages: 1})
@@ -668,28 +779,87 @@ func (h *Handler) dataPlanePeekLock(w http.ResponseWriter, r *http.Request, url 
 	}
 
 	msg := msgs[0]
-	base := tgt.messagesBase()
-	w.Header().Set("Location", base+"/"+msg.MessageID+"/"+msg.ReceiptHandle)
-	w.Header().Set("BrokerProperties", brokerPropertiesHeader(&msg, msg.ReceiptHandle))
+	w.Header().Set("Location", requestBaseURL(r)+tgt.messagesBase()+lockedMessagePath(&msg))
+	w.Header().Set("Brokerproperties", brokerPropertiesHeader(&msg, true))
 	writeMessage(w, &msg, http.StatusCreated)
 }
 
+// lockedMessagePath is the "/{messageId|sequenceNumber}/{lockToken}" tail of the
+// absolute Location URI of a peek-locked message, which clients use unchanged to
+// complete, abandon or renew the lock. The sequence number stands in when the
+// sender set no MessageId.
+// https://learn.microsoft.com/rest/api/servicebus/peek-lock-message-non-destructive-read
+func lockedMessagePath(msg *mqdriver.Message) string {
+	ref := msg.SystemProperties["MessageId"]
+	if ref == "" {
+		ref = cmp.Or(msg.SequenceNumber, msg.MessageID)
+	}
+
+	return "/" + neturl.PathEscape(ref) + "/" + msg.ReceiptHandle
+}
+
+// requestBaseURL is the scheme and host the request came in on.
+func requestBaseURL(r *http.Request) string {
+	return requestScheme(r) + "://" + r.Host
+}
+
+// requestScheme is the scheme the request came in on.
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+
+	return "http"
+}
+
+// effectiveMessageID is the MessageId a receiver sees: the sender's when it
+// set one, else the broker-assigned id.
+func effectiveMessageID(msg *mqdriver.Message) string {
+	if id := msg.SystemProperties["MessageId"]; id != "" {
+		return id
+	}
+
+	return msg.MessageID
+}
+
+// maxTimeToLiveSeconds is TimeSpan.MaxValue in seconds, the TimeToLive Service
+// Bus reports for a message on an entity with no default message TTL.
+const maxTimeToLiveSeconds = 922337203685.4775807
+
 // brokerPropertiesHeader builds the BrokerProperties response header from a
 // received message: the sender's preserved system properties, the effective
-// MessageId (the sender's when supplied, else the server id), and the LockToken
-// for a peek-locked message.
-func brokerPropertiesHeader(msg *mqdriver.Message, lockToken string) string {
-	props := make(map[string]string, len(msg.SystemProperties)+lockTokenParts)
+// MessageId, the broker-assigned DeliveryCount, SequenceNumber,
+// EnqueuedTimeUtc, State and TimeToLive, and for a peek-locked message the
+// LockToken and LockedUntilUtc. Dates use the HTTP date format.
+// https://learn.microsoft.com/rest/api/servicebus/peek-lock-message-non-destructive-read
+func brokerPropertiesHeader(msg *mqdriver.Message, locked bool) string {
+	props := make(map[string]any, len(msg.SystemProperties)+brokerPropsExtra)
 	for k, v := range msg.SystemProperties {
-		props[k] = v
+		// The content type goes back in the Content-Type header.
+		if k != "ContentType" {
+			props[k] = v
+		}
 	}
 
-	if props["MessageId"] == "" {
-		props["MessageId"] = msg.MessageID
+	props["MessageId"] = effectiveMessageID(msg)
+	props["DeliveryCount"] = msg.ReceiveCount
+	props["State"] = statusActive
+	props["TimeToLive"] = timeToLiveSeconds(msg)
+
+	if n, err := strconv.ParseInt(msg.SequenceNumber, 10, 64); err == nil {
+		props["SequenceNumber"] = n
 	}
 
-	if lockToken != "" {
-		props["LockToken"] = lockToken
+	if !msg.EnqueuedAt.IsZero() {
+		props["EnqueuedTimeUtc"] = httpDate(msg.EnqueuedAt)
+	}
+
+	if locked {
+		props["LockToken"] = msg.ReceiptHandle
+
+		if !msg.LockedUntil.IsZero() {
+			props["LockedUntilUtc"] = httpDate(msg.LockedUntil)
+		}
 	}
 
 	b, _ := json.Marshal(props)
@@ -697,20 +867,111 @@ func brokerPropertiesHeader(msg *mqdriver.Message, lockToken string) string {
 	return string(b)
 }
 
-func writeMessage(w http.ResponseWriter, msg *mqdriver.Message, status int) {
-	if h := w.Header().Get("BrokerProperties"); h == "" {
-		w.Header().Set("BrokerProperties", brokerPropertiesHeader(msg, ""))
+// brokerPropsExtra is the number of broker-assigned properties added to the
+// sender's system properties.
+const brokerPropsExtra = 8
+
+// timeToLiveSeconds is the message's TimeToLive in seconds: from its enqueue
+// time to its expiry, or TimeSpan.MaxValue when it never expires.
+func timeToLiveSeconds(msg *mqdriver.Message) float64 {
+	if msg.ExpiresAt.IsZero() || msg.EnqueuedAt.IsZero() {
+		return maxTimeToLiveSeconds
 	}
 
-	w.Header().Set("Content-Type", "application/octet-stream")
+	return msg.ExpiresAt.Sub(msg.EnqueuedAt).Seconds()
+}
+
+// httpDate renders t in the HTTP date format the Service Bus REST plane uses.
+func httpDate(t time.Time) string { return t.UTC().Format(http.TimeFormat) }
+
+func writeMessage(w http.ResponseWriter, msg *mqdriver.Message, status int) {
+	if h := w.Header().Get("Brokerproperties"); h == "" {
+		w.Header().Set("Brokerproperties", brokerPropertiesHeader(msg, false))
+	}
+
+	writeCustomProperties(w.Header(), msg.Attributes)
+	w.Header().Set("Content-Type", cmp.Or(msg.SystemProperties["ContentType"], "application/octet-stream"))
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(msg.Body))
 }
 
+// writeCustomProperties echoes the message's application properties as one
+// header each. A string value is sent double-quoted, as Service Bus does; a
+// value that was already quoted, or reads as a bool or a number, goes out as is.
+func writeCustomProperties(h http.Header, attrs map[string]string) {
+	for k, v := range attrs {
+		h.Set(k, customHeaderValue(v))
+	}
+}
+
+func customHeaderValue(v string) string {
+	if isQuoted(v) {
+		return v
+	}
+
+	if f, err := strconv.ParseFloat(v, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+		return v
+	}
+
+	if b, err := strconv.ParseBool(v); err == nil && strconv.FormatBool(b) == v {
+		return v
+	}
+
+	return `"` + strings.ReplaceAll(v, `"`, `\"`) + `"`
+}
+
+// writeEntityNotFound answers a data-plane request for a queue, topic or
+// subscription that does not exist with an XML Error body naming the sb://
+// entity address. The status is 404 for a send and 410 for the receive, peek-lock
+// and lock operations, where 404 means a lost lock.
+// https://learn.microsoft.com/rest/api/servicebus/send-message-to-queue
+// https://learn.microsoft.com/rest/api/servicebus/delete-message
+func writeEntityNotFound(w http.ResponseWriter, tgt *dataPlaneTarget, entity string) {
+	status := http.StatusNotFound
+	if tgt.head || len(tgt.lock) > 0 {
+		status = http.StatusGone
+	}
+
+	detail := "The messaging entity 'sb://" + strings.ToLower(tgt.namespace) + sbHost + "/" + strings.ToLower(entity) +
+		"' could not be found. To know more visit https://aka.ms/sbResourceMgrExceptions."
+
+	writeDataPlaneError(w, status, detail)
+}
+
+// writeDataPlaneError writes the XML Error body of the Service Bus REST plane.
+func writeDataPlaneError(w http.ResponseWriter, status int, detail string) {
+	var buf strings.Builder
+
+	buf.WriteString("<Error><Code>" + strconv.Itoa(status) + "</Code><Detail>")
+	_ = xml.EscapeText(&buf, []byte(detail))
+	buf.WriteString("</Detail></Error>")
+
+	w.Header().Set("Content-Type", xmlContentType)
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(buf.String()))
+}
+
+// hostNamespace returns the namespace a {namespace}.servicebus.windows.net
+// host names, or "" for any other host.
+func hostNamespace(host string) string {
+	if i := strings.IndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+
+	name, ok := strings.CutSuffix(strings.ToLower(host), sbHost)
+	if !ok || name == "" || strings.Contains(name, ".") {
+		return ""
+	}
+
+	return name
+}
+
 func writeLockError(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		// A lock that no longer exists maps to Gone in the Service Bus REST plane.
-		azurearm.WriteError(w, http.StatusGone, "MessageLockLost", cerrors.Message(err))
+		// https://learn.microsoft.com/rest/api/servicebus/delete-message
+		writeDataPlaneError(w, http.StatusNotFound, "The lock supplied is invalid. Either the lock expired, "+
+			"or the message has already been removed from the queue.")
+
 		return
 	}
 

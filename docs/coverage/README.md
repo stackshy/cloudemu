@@ -20,7 +20,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 34 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
-| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
+| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 24 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
 | `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 5 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
@@ -45,8 +45,8 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cache` | [ElastiCache](./aws/elasticache.md) | [Cache](./azure/cache.md) | [Memorystore](./gcp/memorystore.md) | - | 17 |
 | `certificatemanager` | - | - | [CertificateManager](./gcp/certificatemanager.md) | - | 21 |
 | `chaosstudio` | - | [ChaosStudio](./azure/chaosstudio.md) | - | - | 8 |
-| `cloudasset` | - | - | [Cloudasset](./gcp/cloudasset.md) | - | 11 |
-| `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
+| `cloudasset` | - | - | [CloudAsset](./gcp/cloudasset.md) | - | 11 |
+| `cloudbilling` | - | - | [CloudBilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
@@ -61,7 +61,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `composer` | - | - | [Composer](./gcp/composer.md) | - | 6 |
 | `compute` | [EC2](./aws/ec2.md) | [VirtualMachines](./azure/virtualmachines.md) | [GCE](./gcp/gce.md) | [Compute](./oci/compute.md) | 37 |
 | `configservice` | [Config](./aws/config.md) | - | - | - | 102 |
-| `containerapps` | - | [ContainerApps](./azure/containerapps.md) | - | - | 28 |
+| `containerapps` | - | [ContainerApps](./azure/containerapps.md) | - | - | 45 |
 | `containerinstances` | - | [ContainerInstances](./azure/containerinstances.md) | - | - | 10 |
 | `containerregistry` | [ECR](./aws/ecr.md) | [ACR](./azure/acr.md) | [ArtifactRegistry](./gcp/artifactregistry.md) | - | 15 |
 | `cosmosaccount` | - | [Cosmosaccount](./azure/cosmosaccount.md) | - | - | 10 |
@@ -98,7 +98,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
 | `glue` | [Glue](./aws/glue.md) | - | - | - | 299 |
-| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 12 |
+| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 25 |
 | `guardduty` | [GuardDuty](./aws/guardduty.md) | - | - | - | 87 |
 | `healthcareapis` | - | [HealthcareApis](./azure/healthcareapis.md) | - | - | 16 |
 | `healthlake` | [HealthLake](./aws/healthlake.md) | - | - | - | 7 |
@@ -149,7 +149,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `recoveryservices` | - | [RecoveryServices](./azure/recoveryservices.md) | - | - | 18 |
 | `redisenterprise` | - | [RedisEnterprise](./azure/redisenterprise.md) | - | - | 12 |
 | `relationaldb` | [Redshift](./aws/redshift.md) | [MySQLFlex](./azure/mysqlflex.md) | [AlloyDB](./gcp/alloydb.md) | - | 21 |
-| `resourceexplorer2` | [Resourceexplorer2](./aws/resourceexplorer2.md) | - | - | - | 17 |
+| `resourceexplorer2` | [ResourceExplorer](./aws/resourceexplorer.md) | - | - | - | 17 |
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
 | `resourcegroups` | - | [Resourcegroups](./azure/resourcegroups.md) | - | - | 7 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
@@ -163,7 +163,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 15 |
 | `serverless` | [Lambda](./aws/lambda.md) | [Functions](./azure/functions.md) | [CloudFunctions](./gcp/cloudfunctions.md) | - | 27 |
 | `servicedirectory` | - | - | [ServiceDirectory](./gcp/servicedirectory.md) | - | 15 |
-| `servicenetworking` | - | - | [Servicenetworking](./gcp/servicenetworking.md) | - | 3 |
+| `servicenetworking` | - | - | [ServiceNetworking](./gcp/servicenetworking.md) | - | 3 |
 | `servicequotas` | [ServiceQuotas](./aws/servicequotas.md) | - | - | - | 6 |
 | `sesv2` | [SESV2](./aws/sesv2.md) | - | - | - | 113 |
 | `sfn` | [SFN](./aws/sfn.md) | - | - | - | 37 |

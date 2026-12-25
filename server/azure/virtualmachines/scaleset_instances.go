@@ -31,6 +31,13 @@ func serveScaleSetSubResource(w http.ResponseWriter, r *http.Request, rp azurear
 		}
 
 		scaleSetInstanceView(w, r, rp, store)
+	case "rollingupgrades":
+		if r.Method != http.MethodGet || !strings.EqualFold(rp.SubResourceName, "latest") {
+			writeNotImplemented(w, r.Method+" "+r.URL.Path)
+			return
+		}
+
+		scaleSetRollingUpgradeLatest(w, r, rp, store)
 	case actionStart, actionPowerOff, actionDeallocate, actionRestart, actionReimage:
 		if r.Method != http.MethodPost {
 			writeNotImplemented(w, r.Method+" "+r.URL.Path)
@@ -244,6 +251,34 @@ func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 			succeededStatus(),
 		},
 	})
+}
+
+// scaleSetRollingUpgradeLatest handles GET
+// .../virtualMachineScaleSets/{name}/rollingUpgrades/latest. No rolling
+// upgrade ever runs in the emulator, so — as real Azure does when none has
+// run — it answers 404 NotFound rather than a status body. The azurerm
+// provider reads this while destroying a scale set and treats the 404 as
+// "no upgrade in flight"; a 501 fails the destroy (#1999). A missing scale
+// set is the usual ResourceNotFound, matching GET on the scale set itself.
+//
+//nolint:gocritic // rp is a request-scoped value
+func scaleSetRollingUpgradeLatest(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+	sets, err := store.ListScaleSets(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	for i := range sets {
+		if strings.EqualFold(sets[i].Name, rp.ResourceName) && inScaleSetScope(&sets[i], rp) {
+			azurearm.WriteError(w, http.StatusNotFound, "NotFound",
+				"no rolling upgrade has been run for virtualMachineScaleSet "+rp.ResourceName)
+			return
+		}
+	}
+
+	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
+		"virtualMachineScaleSet "+rp.ResourceName+" not found")
 }
 
 // scaleSetLocation resolves a scale set's location for rendering its VMs'

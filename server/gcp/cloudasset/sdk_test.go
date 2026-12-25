@@ -50,6 +50,7 @@ func TestSDKCloudAsset(t *testing.T) {
 		Firestore:         cloudP.Firestore,
 		Networking:        cloudP.VPC,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -244,6 +245,7 @@ func TestSDKCloudAssetScopeRespected(t *testing.T) {
 	// asset self-links embed that project.
 	srv := gcpserver.New(gcpserver.Drivers{
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 	})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -282,6 +284,7 @@ func TestSDKCloudAssetExportOutputConfig(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -331,6 +334,7 @@ func TestSDKCloudAsset_KubernetesIndexing(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -392,6 +396,7 @@ func TestEmptyProjectIDFallsBackToEngine(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		// ProjectID intentionally omitted.
 	})
 	ts := httptest.NewServer(srv)
@@ -425,6 +430,7 @@ func TestSDKCloudAsset_BugFixes(t *testing.T) {
 		Storage:           cloudP.GCS,
 		Firestore:         cloudP.Firestore,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -494,6 +500,7 @@ func TestSDKCloudAsset_BatchGetAssetsHistory(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -526,6 +533,7 @@ func TestSDKCloudAssetErrorMessagesOmitCodePrefix(t *testing.T) {
 
 	srv := gcpserver.New(gcpserver.Drivers{
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)

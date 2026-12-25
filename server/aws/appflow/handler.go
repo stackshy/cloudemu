@@ -35,6 +35,15 @@ const (
 	opUpdateProfile    = "update-connector-profile"
 	opDeleteProfile    = "delete-connector-profile"
 	opDescribeProfiles = "describe-connector-profiles"
+	opCancelExecs      = "cancel-flow-executions"
+	opRegister         = "register-connector"
+	opUpdateRegister   = "update-connector-registration"
+	opUnregister       = "unregister-connector"
+	opListConnectors   = "list-connectors"
+	opDescConnectors   = "describe-connectors"
+	opDescConnector    = "describe-connector"
+	opListEntities     = "list-connector-entities"
+	opDescribeEntity   = "describe-connector-entity"
 	rootTags           = "tags"
 )
 
@@ -51,17 +60,31 @@ func New(d driver.AppFlow) *Handler {
 	return &Handler{af: d}
 }
 
-// isOperationRoot reports whether seg is one of the fixed single-segment
-// AppFlow operation paths.
-func isOperationRoot(seg string) bool {
-	switch seg {
-	case opCreateFlow, opDescribeFlow, opUpdateFlow, opDeleteFlow, opListFlows,
-		opStartFlow, opStopFlow, opDescribeExecs, opCreateProfile, opUpdateProfile, opDeleteProfile,
-		opDescribeProfiles:
-		return true
-	default:
-		return false
-	}
+// operations maps each fixed single-segment AppFlow operation path to its handler.
+//
+//nolint:gochecknoglobals // immutable dispatch table, read-only after init.
+var operations = map[string]func(*Handler, http.ResponseWriter, *http.Request){
+	opCreateFlow:       (*Handler).createFlow,
+	opDescribeFlow:     (*Handler).describeFlow,
+	opUpdateFlow:       (*Handler).updateFlow,
+	opDeleteFlow:       (*Handler).deleteFlow,
+	opListFlows:        (*Handler).listFlows,
+	opStartFlow:        (*Handler).startFlow,
+	opStopFlow:         (*Handler).stopFlow,
+	opDescribeExecs:    (*Handler).describeFlowExecutionRecords,
+	opCancelExecs:      (*Handler).cancelFlowExecutions,
+	opCreateProfile:    (*Handler).createConnectorProfile,
+	opUpdateProfile:    (*Handler).updateConnectorProfile,
+	opDeleteProfile:    (*Handler).deleteConnectorProfile,
+	opDescribeProfiles: (*Handler).describeConnectorProfiles,
+	opRegister:         (*Handler).registerConnector,
+	opUpdateRegister:   (*Handler).updateConnectorRegistration,
+	opUnregister:       (*Handler).unregisterConnector,
+	opListConnectors:   (*Handler).listConnectors,
+	opDescConnectors:   (*Handler).describeConnectors,
+	opDescConnector:    (*Handler).describeConnector,
+	opListEntities:     (*Handler).listConnectorEntities,
+	opDescribeEntity:   (*Handler).describeConnectorEntity,
 }
 
 // Matches claims the exact AppFlow operation paths and /tags paths whose ARN is
@@ -75,15 +98,13 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	if isOperationRoot(segs[0]) {
-		return len(segs) == 1 && r.Method == http.MethodPost
-	}
-
 	if segs[0] == rootTags {
 		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), arnMarker)
 	}
 
-	return false
+	_, ok := operations[segs[0]]
+
+	return ok && len(segs) == 1 && r.Method == http.MethodPost
 }
 
 // ServeHTTP dispatches an AppFlow request on its operation path.
@@ -104,9 +125,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveOperation(w, r, segs[0])
 }
 
-// serveOperation dispatches the POST-only flow and connector-profile operations.
-//
-//nolint:gocyclo // one arm per operation path; the surface is flat by design.
+// serveOperation dispatches the POST-only flow and connector operations.
 func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, op string) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -114,34 +133,14 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, op stri
 		return
 	}
 
-	switch op {
-	case opCreateFlow:
-		h.createFlow(w, r)
-	case opDescribeFlow:
-		h.describeFlow(w, r)
-	case opUpdateFlow:
-		h.updateFlow(w, r)
-	case opDeleteFlow:
-		h.deleteFlow(w, r)
-	case opListFlows:
-		h.listFlows(w, r)
-	case opStartFlow:
-		h.startFlow(w, r)
-	case opStopFlow:
-		h.stopFlow(w, r)
-	case opDescribeExecs:
-		h.describeFlowExecutionRecords(w, r)
-	case opCreateProfile:
-		h.createConnectorProfile(w, r)
-	case opUpdateProfile:
-		h.updateConnectorProfile(w, r)
-	case opDeleteProfile:
-		h.deleteConnectorProfile(w, r)
-	case opDescribeProfiles:
-		h.describeConnectorProfiles(w, r)
-	default:
+	serve, ok := operations[op]
+	if !ok {
 		notFoundPath(w, r.URL.Path)
+
+		return
 	}
+
+	serve(h, w, r)
 }
 
 // escapedPath returns the request path preserving percent-encoding so a path

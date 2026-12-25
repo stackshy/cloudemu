@@ -36,3 +36,12 @@ func validation(format string, args ...any) error {
 		Err:       errors.Newf(errors.InvalidArgument, format, args...),
 	}
 }
+
+// connectorFailure builds a ConnectorServerException-tagged error: the connector
+// endpoint could not return the data.
+func connectorFailure(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExConnectorServer,
+		Err:       errors.Newf(errors.InvalidArgument, format, args...),
+	}
+}

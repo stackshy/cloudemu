@@ -21,11 +21,6 @@ func (h *Handler) namespaceAuthRuleRegenerate(
 		return
 	}
 
-	if _, err := h.notif.GetTopic(r.Context(), rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
 	h.regenerateKeys(w, r, az, rp.ResourceName, ruleName, rp.ResourceName)
 }
 
@@ -38,19 +33,11 @@ func (h *Handler) hubAuthRuleRegenerate(
 		return
 	}
 
-	key := hubKey(rp.ResourceName, hub)
-	if _, err := h.notif.GetTopic(r.Context(), key); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	h.regenerateKeys(w, r, az, key, ruleName, rp.ResourceName)
+	h.regenerateKeys(w, r, az, hubKey(rp.ResourceName, hub), ruleName, rp.ResourceName)
 }
 
 // regenerateKeys rotates the requested key of a rule and writes the resulting
-// ResourceListKeys. A recognized default rule is materialized on demand so its
-// keys can be rotated even when it was never explicitly created, matching how
-// ListKeys treats defaults.
+// ResourceListKeys.
 func (*Handler) regenerateKeys(
 	w http.ResponseWriter, r *http.Request, az notifdriver.AzureNotificationHubs,
 	resourceKey, ruleName, namespace string,
@@ -63,20 +50,6 @@ func (*Handler) regenerateKeys(
 	var body policyKeyBody
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
-	}
-
-	if _, err := az.GetSASRule(r.Context(), resourceKey, ruleName); err != nil {
-		rights, isDefault := defaultRuleRights[ruleName]
-		if !isDefault {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		if _, perr := az.PutSASRule(r.Context(), resourceKey, ruleName,
-			notifdriver.AzureSASRule{Rights: rights}); perr != nil {
-			azurearm.WriteCErr(w, perr)
-			return
-		}
 	}
 
 	rule, err := az.RegenerateSASKey(r.Context(), resourceKey, ruleName, body.PolicyKey)

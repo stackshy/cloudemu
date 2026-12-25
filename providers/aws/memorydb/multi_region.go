@@ -138,7 +138,8 @@ func (m *Mock) DeleteMultiRegionCluster(_ context.Context, name string) (*mdbdri
 	}
 
 	if len(c.Members) > 0 {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "multi-region cluster %q still has regional members", name)
+		return nil, inUse(mdbdriver.FaultInvalidMultiRegionClusterState,
+			"multi-region cluster %q still has regional members", name)
 	}
 
 	m.multiRegion.Delete(name)

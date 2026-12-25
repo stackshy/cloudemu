@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -49,7 +50,7 @@ func TestNotificationHubsCompat(t *testing.T) {
 		},
 	}
 
-	cf, err := armnotificationhubs.NewClientFactory(notifSub, compat.FakeAzureCred(), opts)
+	cf, err := armnotificationhubs.NewClientFactory(notifSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armnotificationhubs.NewClientFactory: %v", err)
 	}

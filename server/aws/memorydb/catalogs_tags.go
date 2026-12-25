@@ -2,12 +2,14 @@ package memorydb
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/memorydb"
 	"github.com/aws/aws-sdk-go-v2/service/memorydb/types"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
@@ -84,13 +86,37 @@ func (h *Handler) describeEngineVersions(w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, out)
 }
 
+// describeEventsRequest is DescribeEventsInput with the timestamps as the epoch
+// seconds AWS JSON 1.1 sends.
+type describeEventsRequest struct {
+	SourceName *string
+	SourceType string
+	StartTime  *float64
+	EndTime    *float64
+	Duration   *int32
+	MaxResults *int32
+	NextToken  *string
+}
+
+func epochTime(secs *float64) time.Time {
+	if secs == nil {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(int64(*secs * float64(time.Second/time.Millisecond))).UTC()
+}
+
 func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
-	var in memorydb.DescribeEventsInput
+	var in describeEventsRequest
 	if !wire.DecodeJSON(w, r, &in) {
 		return
 	}
 
-	events, err := h.db.DescribeEvents(r.Context())
+	events, err := h.db.DescribeEvents(r.Context(), mdbdriver.EventFilter{
+		SourceName: aws.ToString(in.SourceName), SourceType: in.SourceType,
+		StartTime: epochTime(in.StartTime), EndTime: epochTime(in.EndTime),
+		DurationMinutes: int(aws.ToInt32(in.Duration)),
+	})
 	if err != nil {
 		writeErr(w, "Cluster", err)
 		return

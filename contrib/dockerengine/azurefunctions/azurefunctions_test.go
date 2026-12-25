@@ -81,6 +81,8 @@ func TestAzureFunctionsE2E(t *testing.T) {
         }
     }`
 
+	dtest.CreateResourceGroup(t, ts, "00000000-0000-0000-0000-000000000000", "rg-e2e")
+
 	// 1. Create the Function App (ARM site PUT), like `az functionapp create`.
 	doAzureReq(t, client, ts.URL, http.MethodPut, siteURL+apiVer, strings.NewReader(siteBody), http.StatusOK)
 

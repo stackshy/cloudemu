@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -34,7 +35,7 @@ func TestAzureContainerRegistryCompat(t *testing.T) {
 	// with a fake credential (the emulator does not verify tokens).
 	sess := compat.BootAzureTLS(t, azureserver.Drivers{ACR: cloud.ACR})
 
-	client, err := azacr.NewClient(sess.Endpoint(), compat.FakeAzureCred(), &azacr.ClientOptions{
+	client, err := azacr.NewClient(sess.Endpoint(), sdkconfig.AzureCredential(), &azacr.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Transport: sess.Transport(),
 			Retry:     policy.RetryOptions{MaxRetries: noRetries},
