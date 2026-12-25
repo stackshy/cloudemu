@@ -441,7 +441,7 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], databaseMaskFields, databaseMaskSupported)
+	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], databaseMaskFields, databaseMaskReadOnly, databaseMaskSupported)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -707,8 +707,12 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 
 const (
 	databaseMaskSupported = "type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, " +
-		"deleteProtectionState, realtimeUpdatesMode, firestoreDataAccessMode, mongodbCompatibleDataAccessMode"
+		"deleteProtectionState, realtimeUpdatesMode, firestoreDataAccessMode, mongodbCompatibleDataAccessMode, etag"
 	fieldMaskSupported = "indexConfig, ttlConfig"
+
+	maskReasonOutputOnly = "output-only"
+	maskReasonImmutable  = "immutable"
+	maskReasonIdentifier = "resource name cannot be changed"
 )
 
 //nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
@@ -729,6 +733,40 @@ var (
 		"firestore_data_access_mode":          "firestoreDataAccessMode",
 		"mongodbCompatibleDataAccessMode":     "mongodbCompatibleDataAccessMode",
 		"mongodb_compatible_data_access_mode": "mongodbCompatibleDataAccessMode",
+		"etag":                                "etag",
+	}
+
+	// Known Database schema fields that cannot be updated via databases.patch.
+	// cmekConfig is immutable per Google Cloud Firestore CMEK docs (cannot be
+	// added or changed after database creation).
+	databaseMaskReadOnly = map[string]string{
+		"name":                     maskReasonIdentifier,
+		"locationId":               maskReasonImmutable,
+		"location_id":              maskReasonImmutable,
+		"databaseEdition":          maskReasonImmutable,
+		"database_edition":         maskReasonImmutable,
+		"tags":                     maskReasonImmutable,
+		"cmekConfig":               maskReasonImmutable,
+		"cmek_config":              maskReasonImmutable,
+		"uid":                      maskReasonOutputOnly,
+		"createTime":               maskReasonOutputOnly,
+		"create_time":              maskReasonOutputOnly,
+		"updateTime":               maskReasonOutputOnly,
+		"update_time":              maskReasonOutputOnly,
+		"deleteTime":               maskReasonOutputOnly,
+		"delete_time":              maskReasonOutputOnly,
+		"versionRetentionPeriod":   maskReasonOutputOnly,
+		"version_retention_period": maskReasonOutputOnly,
+		"earliestVersionTime":      maskReasonOutputOnly,
+		"earliest_version_time":    maskReasonOutputOnly,
+		"keyPrefix":                maskReasonOutputOnly,
+		"key_prefix":               maskReasonOutputOnly,
+		"previousId":               maskReasonOutputOnly,
+		"previous_id":              maskReasonOutputOnly,
+		"sourceInfo":               maskReasonOutputOnly,
+		"source_info":              maskReasonOutputOnly,
+		"freeTier":                 maskReasonOutputOnly,
+		"free_tier":                maskReasonOutputOnly,
 	}
 
 	fieldMaskFields = map[string]string{
@@ -737,14 +775,20 @@ var (
 		"ttlConfig":    "ttlConfig",
 		"ttl_config":   "ttlConfig",
 	}
+
+	fieldMaskReadOnly = map[string]string{
+		"name": maskReasonIdentifier,
+	}
 )
 
 // parseUpdateMask parses updateMask query values (comma-separated or repeated)
 // against allowed field names (camelCase and snake_case), normalizing each to
 // its canonical camelCase name. An empty mask returns nil, which patch treats
-// as "apply every supported field present in the body". Unknown or immutable
-// paths fail with InvalidArgument per google.protobuf.FieldMask rules.
-func parseUpdateMask(values []string, allowed map[string]string, supported string) (map[string]bool, error) {
+// as "apply every supported field present in the body". Known output-only or
+// immutable paths fail with InvalidArgument explaining why they cannot be
+// updated; unknown paths fail with InvalidArgument as invalid per
+// google.protobuf.FieldMask rules.
+func parseUpdateMask(values []string, allowed, readOnly map[string]string, supported string) (map[string]bool, error) {
 	var out map[string]bool
 
 	for _, raw := range values {
@@ -754,10 +798,9 @@ func parseUpdateMask(values []string, allowed map[string]string, supported strin
 				continue
 			}
 
-			canonical, ok := allowed[f]
-			if !ok {
-				return nil, cerrors.Newf(cerrors.InvalidArgument,
-					"invalid updateMask path %q; supported paths: %s", f, supported)
+			canonical, err := resolveMaskField(f, allowed, readOnly, supported)
+			if err != nil {
+				return nil, err
 			}
 
 			if out == nil {
@@ -769,6 +812,23 @@ func parseUpdateMask(values []string, allowed map[string]string, supported strin
 	}
 
 	return out, nil
+}
+
+// resolveMaskField maps one updateMask path to its canonical name, returning a
+// descriptive InvalidArgument error for known non-updatable schema fields or an
+// invalid-path error for unknown ones.
+func resolveMaskField(field string, allowed, readOnly map[string]string, supported string) (string, error) {
+	if canonical, ok := allowed[field]; ok {
+		return canonical, nil
+	}
+
+	if reason, ok := readOnly[field]; ok {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"cannot update field %q: %s; supported paths: %s", field, reason, supported)
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument,
+		"invalid updateMask path %q; supported paths: %s", field, supported)
 }
 
 // randHex returns 8 random hex characters for operation/uid suffixes.

@@ -157,7 +157,7 @@ func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adm
 		return
 	}
 
-	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], fieldMaskFields, fieldMaskSupported)
+	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], fieldMaskFields, fieldMaskReadOnly, fieldMaskSupported)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

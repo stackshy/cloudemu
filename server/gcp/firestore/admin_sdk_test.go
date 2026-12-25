@@ -560,15 +560,46 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, "/v1/projects/maskproj/databases?databaseId=dbone",
 		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 
-	// Unknown and immutable mask paths on databases.patch fail with 400.
-	for _, mask := range []string{"bogusField", "locationId", "location_id", "name", "delete_protection_state,bogus"} {
-		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
+	// Unknown mask paths on databases.patch fail with 400 "invalid updateMask path".
+	for _, mask := range []string{"bogusField", "delete_protection_state,bogus"} {
+		out := expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
 			`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
 			http.StatusBadRequest, "INVALID_ARGUMENT")
+		if !strings.Contains(out, "invalid updateMask path") {
+			t.Errorf("mask=%q expected invalid updateMask path message, got %s", mask, out)
+		}
+	}
+
+	// Known output-only and immutable schema fields fail with 400, explaining
+	// why they cannot be updated rather than claiming the path does not exist.
+	for _, mask := range []string{
+		"name", "locationId", "location_id", "databaseEdition", "database_edition",
+		"tags", "cmekConfig", "cmek_config", "uid", "createTime", "create_time",
+		"updateTime", "update_time", "deleteTime", "delete_time",
+		"versionRetentionPeriod", "version_retention_period",
+		"earliestVersionTime", "earliest_version_time",
+		"keyPrefix", "key_prefix", "previousId", "previous_id",
+		"sourceInfo", "source_info", "freeTier", "free_tier",
+	} {
+		out := expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
+			`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+			http.StatusBadRequest, "INVALID_ARGUMENT")
+		if strings.Contains(out, "invalid updateMask path") {
+			t.Errorf("mask=%q should not say invalid updateMask path: %s", mask, out)
+		}
+
+		if !strings.Contains(out, "cannot update field") {
+			t.Errorf("mask=%q expected cannot update field message, got %s", mask, out)
+		}
 	}
 
 	// Database must remain unchanged after rejected patches.
 	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// etag in updateMask is accepted without failing as an invalid path and
+	// changes nothing by itself.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=etag",
+		`{}`, http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
 
 	// Valid snake_case mask path is honored on databases.patch.
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=delete_protection_state",
@@ -576,12 +607,21 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
 
 	// Valid snake_case mask path on collectionGroups.fields.patch is honored,
-	// while unknown/immutable paths fail with 400.
+	// while unknown paths fail as invalid and name fails as not updatable.
 	const fieldPath = dbPath + "/collectionGroups/chatrooms/fields/ttlField"
 
-	for _, mask := range []string{"bogusField", "name", "ttl_config,bogus"} {
-		expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask="+mask,
+	for _, mask := range []string{"bogusField", "ttl_config,bogus"} {
+		out := expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask="+mask,
 			`{"ttlConfig":{}}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+		if !strings.Contains(out, "invalid updateMask path") {
+			t.Errorf("field mask=%q expected invalid updateMask path message, got %s", mask, out)
+		}
+	}
+
+	nameOut := expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask=name",
+		`{"ttlConfig":{}}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	if strings.Contains(nameOut, "invalid updateMask path") || !strings.Contains(nameOut, "cannot update field") {
+		t.Errorf("field mask=name expected cannot update field message, got %s", nameOut)
 	}
 
 	expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask=ttl_config",
@@ -623,6 +663,12 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=deleteProtectionState",
 		`{"etag":"`+op.Response.Etag+`","deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
 		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
+
+	// Wrong etag together with a type change fails and leaves type untouched.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"etag":"wrong","type":"DATASTORE_MODE"}`,
+		http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
 
 	// An empty database may switch type and back.
 	for _, typ := range []string{"DATASTORE_MODE", "FIRESTORE_NATIVE"} {
