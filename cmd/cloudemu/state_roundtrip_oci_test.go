@@ -14,15 +14,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// ociRows are the OCI state round-trip rows (plan 6.1). An OCI-only server
-// has no listener the cloudemu verbs use, so cross-process-restore fails
-// (noCLIEndpoint).
+// ociRows are the OCI state round-trip rows (plan 6.1). They share the other
+// leg's server with the Kubernetes rows, which also runs AWS, so the cloudemu
+// snapshot verbs reach it and every mode runs. An OCI-only server still has
+// no endpoint for them (H3); the Azure rows track that gap.
 func ociRows() []servetest.Case {
-	g := noCLIEndpoint()
-
 	return []servetest.Case{
-		{Name: "oci/vcn", Gap: g, Create: ociVCNCreate, Read: ociVCNRead},
-		{Name: "oci/compartment", Gap: g, Create: ociCompartmentCreate, Read: ociCompartmentRead},
+		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead},
+		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead},
 	}
 }
 
