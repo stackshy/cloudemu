@@ -36,6 +36,7 @@ import (
 // ports, flags and volume.
 const (
 	dockerLabel        = "cloudemu.servetest"
+	labelFlag          = "--label"
 	containerRunDir    = "/run/cloudemu"
 	containerDataDir   = "/data"
 	containerStateFile = containerDataDir + "/state.json"
@@ -111,7 +112,7 @@ func (i *Instance) newDockerMode(image string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
 	defer cancel()
 
-	_, err := dockerCmd(ctx, "volume", "create", "--label", dockerLabel+"="+dockerRunID(), d.volume)
+	_, err := dockerCmd(ctx, "volume", "create", labelFlag, runLabel(), d.volume)
 
 	return err
 }
@@ -119,7 +120,8 @@ func (i *Instance) newDockerMode(image string) error {
 // dockerArgs is the docker run command line of one container.
 func (i *Instance) dockerArgs(name string) []string {
 	d := i.docker
-	args := []string{"run", "--pull", "never", "--name", name, "--label", dockerLabel + "=" + dockerRunID()}
+
+	args := append([]string{dockerRunVerb}, runFlags(name)...)
 
 	if d.volume == "" {
 		args = append(args, "--user", strconv.Itoa(os.Getuid())+":"+strconv.Itoa(os.Getgid()))
@@ -336,6 +338,15 @@ func removeName(names []string, name string) []string {
 
 // envEnginesImage names the contrib/server (:engines) image for rows that run
 // a command on both images.
+// runLabel tags every container and volume this run creates, so cleanup finds them.
+func runLabel() string { return dockerLabel + "=" + dockerRunID() }
+
+// runFlags are the docker run flags every container gets: the image must be
+// local, and the name and label let cleanup find the container.
+func runFlags(name string) []string {
+	return []string{"--pull", "never", dockerName, name, labelFlag, runLabel()}
+}
+
 const envEnginesImage = "CLOUDEMU_ENGINES_IMAGE"
 
 // answerTimeout bounds one request of Answers.
@@ -393,8 +404,7 @@ func StartDockerCommand(tb testing.TB, leg Leg, kind string, c DockerCommand) *C
 	for attempt := 1; ; attempt++ {
 		ports, published := publishAll(tb, listeners)
 
-		args := append([]string{dockerRunVerb, dockerDetach, "--pull", "never", dockerName, ctr.name,
-			"--label", dockerLabel + "=" + dockerRunID()}, published...)
+		args := append(append([]string{dockerRunVerb, dockerDetach}, runFlags(ctr.name)...), published...)
 		args = append(append(append(args, options...), image), c.Args...)
 
 		out, err := dockerBounded(args...)
@@ -522,7 +532,7 @@ func (ctr *Container) volumeOptions(opts []string) []string {
 		}
 
 		vol := ctr.name + "-" + src
-		if _, err := dockerBounded("volume", "create", "--label", dockerLabel+"="+dockerRunID(), vol); err != nil {
+		if _, err := dockerBounded("volume", "create", labelFlag, runLabel(), vol); err != nil {
 			ctr.tb.Fatalf("servetest: %v", err)
 		}
 
