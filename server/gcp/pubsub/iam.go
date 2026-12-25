@@ -21,6 +21,16 @@ import (
 const reasonAborted = "ABORTED"
 
 func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name, action string) {
+	method := http.MethodPost
+	if action == verbGetIamPolicy {
+		method = http.MethodGet
+	}
+
+	if r.Method != method {
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+		return
+	}
+
 	switch action {
 	case verbGetIamPolicy:
 		h.getIamPolicy(w, r, resType, name)
