@@ -4,9 +4,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -97,5 +102,74 @@ func TestCLIAdminCommandsUnderEnforceAuth(t *testing.T) {
 
 	if err := snapshotSave(dir, "s2", false); err != nil {
 		t.Fatalf("snapshot save with CLOUDEMU_ADMIN_TOKEN: %v", err)
+	}
+}
+
+// TestAdminEndpointOnEveryListener: the snapshot verbs reach the control
+// plane on whichever listener the daemon runs: a plain-HTTP one (AWS, GCP or
+// OCI), else the Azure HTTPS one, trusting the certificate serve wrote to the
+// run dir. Without that certificate there is no endpoint to use.
+func TestAdminEndpointOnEveryListener(t *testing.T) {
+	t.Setenv(adminTokenEnv, "")
+
+	control := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path != "/_cloudemu/snapshot":
+			http.NotFound(w, r)
+		case r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"schemaVersion":1,"providers":{}}`))
+		default:
+			_, _ = w.Write([]byte(`{"status":"restored"}`))
+		}
+	})
+
+	plain := httptest.NewServer(control)
+	t.Cleanup(plain.Close)
+
+	secure := httptest.NewTLSServer(control)
+	t.Cleanup(secure.Close)
+
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: secure.Certificate().Raw})
+
+	for name, c := range map[string]struct {
+		endpoints map[string]string
+		cert      []byte
+		want      error
+	}{
+		"oci only":                         {map[string]string{"oci": plain.URL}, nil, nil},
+		"azure only, with its certificate": {map[string]string{"azure": secure.URL}, cert, nil},
+		"azure only, no certificate":       {map[string]string{"azure": secure.URL}, nil, errSnapNoEndpoint},
+		"kubernetes only":                  {map[string]string{"kubernetes": secure.URL}, cert, errSnapNoEndpoint},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+
+			b, err := json.Marshal(c.endpoints)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(endpointsPath(dir), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if c.cert != nil {
+				if err := os.WriteFile(filepath.Join(dir, "azure-cert.pem"), c.cert, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := snapshotSave(dir, "s1", false); !errors.Is(err, c.want) {
+				t.Fatalf("snapshot save = %v, want %v", err, c.want)
+			}
+
+			if c.want != nil {
+				return
+			}
+
+			if err := snapshotLoad(dir, "s1"); err != nil {
+				t.Fatalf("snapshot load: %v", err)
+			}
+		})
 	}
 }
