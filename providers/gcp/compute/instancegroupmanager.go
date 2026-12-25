@@ -77,8 +77,8 @@ func (igm *InstanceGroupManager) Scope() string {
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
 func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
-	if igm.Name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "instance group manager name is required")
+	if err := ValidateResourceName(igm.Name); err != nil {
+		return err
 	}
 
 	if igm.Scope() == "" {

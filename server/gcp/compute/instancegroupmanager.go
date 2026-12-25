@@ -475,8 +475,21 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
+	if rp.Scope == gcprest.ScopeRegions {
+		if !checkRegion(w, rp.Project, rp.ScopeName) {
+			return
+		}
+	} else if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	req, spec, ok := decodeMIGInsert(w, r)
 	if !ok {
+		return
+	}
+
+	if err := gcecompute.ValidateResourceName(req.Name); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

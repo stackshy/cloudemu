@@ -42,8 +42,8 @@ func templateScopeLabel(region, name string) string {
 
 // CreateInstanceTemplateGCP stores a template, rejecting a duplicate name.
 func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
-	if t.Name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "instance template name is required")
+	if err := ValidateResourceName(t.Name); err != nil {
+		return err
 	}
 
 	if t.CreatedAt == "" {
