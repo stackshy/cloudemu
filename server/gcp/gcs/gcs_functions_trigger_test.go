@@ -102,7 +102,7 @@ func (e *fnTriggerEnv) createStorageTriggerFunction(t *testing.T, name, bucket, 
 	t.Helper()
 
 	_, err := e.cf.Projects.Locations.Functions.Create(fnTriggerParent(), &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Handle"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Handle"},
 		EventTrigger: &cloudfunctions2.EventTrigger{
 			EventType:    eventType,
 			EventFilters: []*cloudfunctions2.EventFilter{{Attribute: "bucket", Value: bucket}},

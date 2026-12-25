@@ -26,7 +26,7 @@ func TestGapicGen2OperationResume(t *testing.T) {
 		Parent:     gapicParent,
 		FunctionId: "resumed",
 		Function: &v2pb.Function{
-			BuildConfig: &v2pb.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+			BuildConfig: &v2pb.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 		},
 	})
 	if err != nil {

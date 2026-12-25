@@ -347,7 +347,7 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	p.name = name
 	key := p.fullName()
 
-	if err := validateGen2(&body); err != nil {
+	if err := h.validateGen2(&body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -482,7 +482,7 @@ func (h *Handler) redeployGen2(
 
 	mergeGen2(fn, body, mask)
 
-	if err := validateGen2(fn); err != nil {
+	if err := h.validateGen2(fn); err != nil {
 		return nil, err
 	}
 
@@ -498,13 +498,13 @@ func (h *Handler) redeployGen2(
 }
 
 // validateGen2 applies the v2 deploy rules to a function.
-func validateGen2(fn *gen2Function) error {
+func (h *Handler) validateGen2(fn *gen2Function) error {
 	var runtime string
 	if fn.BuildConfig != nil {
 		runtime = fn.BuildConfig.Runtime
 	}
 
-	if err := cfprov.ValidateRuntime("function.build_config.runtime", runtime); err != nil {
+	if err := h.validateRuntimeForEnv("function.build_config.runtime", runtime, cfprov.EnvironmentGen2); err != nil {
 		return err
 	}
 

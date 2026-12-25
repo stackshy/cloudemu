@@ -73,7 +73,7 @@ func TestCreateGetDeleteRoundTrip(t *testing.T) {
 
 	body := `{
         "name":"projects/demo-project/locations/us-central1/functions/hello",
-        "runtime":"go121",
+        "runtime":"python312",
         "httpsTrigger":{},
         "entryPoint":"Hello",
         "availableMemoryMb":256,
@@ -123,8 +123,8 @@ func TestCreateGetDeleteRoundTrip(t *testing.T) {
 		t.Fatalf("decode get: %v", err)
 	}
 
-	if fn.Runtime != "go121" {
-		t.Fatalf("runtime = %q, want go121", fn.Runtime)
+	if fn.Runtime != "python312" {
+		t.Fatalf("runtime = %q, want python312", fn.Runtime)
 	}
 
 	if fn.EntryPoint != "Hello" {
@@ -171,7 +171,7 @@ func TestList(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	for _, n := range []string{"a", "b"} {
-		body := `{"name":"projects/demo-project/locations/us-central1/functions/` + n + `","runtime":"go121","httpsTrigger":{}}`
+		body := `{"name":"projects/demo-project/locations/us-central1/functions/` + n + `","runtime":"python312","httpsTrigger":{}}`
 
 		resp, err := http.Post(srv.URL+functionsURL(), "application/json", strings.NewReader(body))
 		if err != nil {
@@ -206,7 +206,7 @@ func TestCallInvokesHandler(t *testing.T) {
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(srv.Close)
 
-	body := `{"name":"projects/demo-project/locations/us-central1/functions/echo","runtime":"go121","httpsTrigger":{}}`
+	body := `{"name":"projects/demo-project/locations/us-central1/functions/echo","runtime":"python312","httpsTrigger":{}}`
 	if r, _ := http.Post(srv.URL+functionsURL(), "application/json", strings.NewReader(body)); r != nil {
 		_ = r.Body.Close()
 	}
@@ -259,7 +259,7 @@ func TestOperationPoll(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	createResp, err := http.Post(srv.URL+functionsURL(), "application/json",
-		strings.NewReader(`{"name":"projects/demo-project/locations/us-central1/functions/polled","runtime":"go121","httpsTrigger":{}}`))
+		strings.NewReader(`{"name":"projects/demo-project/locations/us-central1/functions/polled","runtime":"python312","httpsTrigger":{}}`))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

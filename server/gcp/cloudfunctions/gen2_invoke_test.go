@@ -81,7 +81,7 @@ func TestGen2InvokeThroughDriver(t *testing.T) {
 
 	if _, err := svc2.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		BuildConfig: &cloudfunctions2.BuildConfig{
-			Runtime:    "go121",
+			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
 				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},
@@ -158,7 +158,7 @@ func TestGen2InvokeMissingAndAfterDelete(t *testing.T) {
 	}
 
 	if _, err := svc2.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 	}).FunctionId("g2").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create (gen2): %v", err)
 	}
@@ -196,7 +196,7 @@ func TestSDKGen2ConcurrentPatchDelete(t *testing.T) {
 		// Create must succeed every iteration. The previous iteration must have
 		// left no zombie driver entry poisoning the name.
 		if _, err := svc2.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-			BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+			BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 		}).FunctionId("g2").Context(ctx).Do(); err != nil {
 			t.Fatalf("iteration %d: Create must succeed (zombie left by prior race?): %v", i, err)
 		}

@@ -82,3 +82,34 @@ func TestRuntimesStageFollowsClock(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateRuntimeForEnv(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clock)))
+
+	for name, tc := range map[string]struct {
+		runtime string
+		env     string
+		wantErr bool
+	}{
+		"gen1 ga":             {runtime: "nodejs22", env: EnvironmentGen1},
+		"gen2 ga":             {runtime: "nodejs22", env: EnvironmentGen2},
+		"gen1 deprecated ok":  {runtime: "nodejs20", env: EnvironmentGen1},
+		"gen2 deprecated ok":  {runtime: "nodejs20", env: EnvironmentGen2},
+		"gen2 only on gen2":   {runtime: "nodejs24", env: EnvironmentGen2},
+		"gen2 only on gen1":   {runtime: "nodejs24", env: EnvironmentGen1, wantErr: true},
+		"empty":               {runtime: "", env: EnvironmentGen1, wantErr: true},
+		"unknown":             {runtime: "cobol99", env: EnvironmentGen1, wantErr: true},
+		"unknown gen2":        {runtime: "cobol99", env: EnvironmentGen2, wantErr: true},
+		"decommissioned gen1": {runtime: "nodejs18", env: EnvironmentGen1, wantErr: true},
+		"decommissioned gen2": {runtime: "nodejs18", env: EnvironmentGen2, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := m.ValidateRuntimeForEnv("function.runtime", tc.runtime, tc.env)
+			assert.Equal(t, tc.wantErr, cerrors.IsInvalidArgument(err), "got %v", err)
+		})
+	}
+
+	clock.Set(time.Date(2027, 11, 1, 0, 0, 0, 0, time.UTC))
+	assert.True(t, cerrors.IsInvalidArgument(m.ValidateRuntimeForEnv("function.runtime", "nodejs22", EnvironmentGen2)))
+}

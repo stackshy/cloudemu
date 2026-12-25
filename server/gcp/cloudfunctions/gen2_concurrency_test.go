@@ -25,7 +25,7 @@ func TestSDKGen2ConcurrentGetPatch(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		BuildConfig: &cloudfunctions2.BuildConfig{
-			Runtime:    "go121",
+			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
 				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},

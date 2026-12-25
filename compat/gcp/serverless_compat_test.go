@@ -36,7 +36,7 @@ func TestCloudFunctionsCompat(t *testing.T) {
 	const (
 		svc     = "serverless"
 		fnID    = "hello"
-		runtime = "go121"
+		runtime = "python312"
 		memoryA = 128
 		memoryB = 256
 	)
@@ -168,7 +168,7 @@ func TestGen2GenerateDownloadURL(t *testing.T) {
 	createOp, err := svc.Projects.Locations.Functions.Create(parent, &cfv2.Function{
 		Environment: "GEN_2",
 		BuildConfig: &cfv2.BuildConfig{
-			Runtime:    "go121",
+			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cfv2.Source{
 				StorageSource: &cfv2.StorageSource{Bucket: "b", Object: "o.zip"},

@@ -564,7 +564,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if err := validateGen1Create(&body); err != nil {
+	if err := h.validateGen1Create(&body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -610,10 +610,24 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
 }
 
+// runtimeValidator checks a runtime against the backend's support table,
+// generation and clock.
+type runtimeValidator interface {
+	ValidateRuntimeForEnv(field, runtime, env string) error
+}
+
+func (h *Handler) validateRuntimeForEnv(field, runtime, env string) error {
+	if v, ok := h.fn.(runtimeValidator); ok {
+		return v.ValidateRuntimeForEnv(field, runtime, env)
+	}
+
+	return cfprov.ValidateRuntime(field, runtime)
+}
+
 // validateGen1Create applies the v1 create rules before any source is staged
 // or fetched.
-func validateGen1Create(body *cloudFunction) error {
-	if err := cfprov.ValidateRuntime("function.runtime", body.Runtime); err != nil {
+func (h *Handler) validateGen1Create(body *cloudFunction) error {
+	if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
 		return err
 	}
 
@@ -753,6 +767,13 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	var body cloudFunction
 	if !decodeJSON(w, r, &body, gen1FunctionEnums) {
 		return
+	}
+
+	if body.Runtime != "" {
+		if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	if et := body.EventTrigger; et != nil {

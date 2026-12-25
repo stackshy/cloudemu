@@ -185,8 +185,8 @@ func TestSDKDeployValidation(t *testing.T) {
 
 	for _, body := range []*cloudfunctions.CloudFunction{
 		{Name: runParent + "/functions/a", HttpsTrigger: &cloudfunctions.HttpsTrigger{}},
-		{Name: runParent + "/functions/b", Runtime: "go121"},
-		{Name: runParent + "/functions/c", Runtime: "go121", EventTrigger: &cloudfunctions.EventTrigger{}},
+		{Name: runParent + "/functions/b", Runtime: "python312"},
+		{Name: runParent + "/functions/c", Runtime: "python312", EventTrigger: &cloudfunctions.EventTrigger{}},
 	} {
 		_, err := v1.Projects.Locations.Functions.Create(runParent, body).Context(ctx).Do()
 		wantAPIError(t, err, http.StatusBadRequest)
@@ -282,6 +282,62 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 			}).FunctionId("v2ok-" + name).Context(ctx).Do(); err != nil {
 				t.Fatalf("Create %s: %v", name, err)
 			}
+		})
+	}
+}
+
+func TestSDKRuntimeValidation(t *testing.T) {
+	fns, _, ts := newFunctionsAndRun(t)
+	v1 := v1Client(t, ts.URL)
+	ctx := context.Background()
+
+	for _, rt := range []string{"cobol99", "nodejs10", "nodejs24"} {
+		t.Run("v1/create/reject/"+rt, func(t *testing.T) {
+			_, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+				Name: runParent + "/functions/bad-" + rt, Runtime: rt, HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+			}).Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
+		})
+	}
+
+	v1Name := runParent + "/functions/ok-v1"
+	if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+		Name: v1Name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Create v1 nodejs22: %v", err)
+	}
+
+	for _, rt := range []string{"cobol99", "nodejs10", "nodejs24"} {
+		t.Run("v1/patch/reject/"+rt, func(t *testing.T) {
+			_, err := v1.Projects.Locations.Functions.Patch(v1Name, &cloudfunctions.CloudFunction{
+				Name: v1Name, Runtime: rt,
+			}).UpdateMask("runtime").Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
+		})
+	}
+
+	for _, rt := range []string{"cobol99", "nodejs10"} {
+		t.Run("v2/create/reject/"+rt, func(t *testing.T) {
+			_, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
+				BuildConfig: &cloudfunctions2.BuildConfig{Runtime: rt, EntryPoint: "h"},
+			}).FunctionId("bad-v2-" + rt).Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
+		})
+	}
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "nodejs24", EntryPoint: "h"},
+	}).FunctionId("ok-v2-nodejs24").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create v2 nodejs24: %v", err)
+	}
+
+	v2Name := runParent + "/functions/ok-v2-nodejs24"
+	for _, rt := range []string{"cobol99", "nodejs10"} {
+		t.Run("v2/patch/reject/"+rt, func(t *testing.T) {
+			_, err := fns.Projects.Locations.Functions.Patch(v2Name, &cloudfunctions2.Function{
+				BuildConfig: &cloudfunctions2.BuildConfig{Runtime: rt},
+			}).UpdateMask("buildConfig.runtime").Context(ctx).Do()
+			wantAPIError(t, err, http.StatusBadRequest)
 		})
 	}
 }

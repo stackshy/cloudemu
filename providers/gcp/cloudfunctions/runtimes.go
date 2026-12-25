@@ -1,6 +1,10 @@
 package cloudfunctions
 
-import "time"
+import (
+	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
 
 // Runtime generations and release stages, as ListRuntimes reports them.
 const (
@@ -139,4 +143,43 @@ func stageAt(now, deprecation, decommission time.Time) string {
 	}
 
 	return stageGA
+}
+
+// ValidateRuntimeForEnv rejects an empty, unknown, wrong-generation, or
+// decommissioned runtime, judged against the mock's clock.
+func (m *Mock) ValidateRuntimeForEnv(field, runtime, env string) error {
+	return m.validateRuntime(field, runtime, env)
+}
+
+func (m *Mock) validateRuntimeAnyEnv(field, runtime string) error {
+	return m.validateRuntime(field, runtime, "")
+}
+
+func (m *Mock) validateRuntime(field, runtime, env string) error {
+	if runtime == "" {
+		return ValidateRuntime(field, runtime)
+	}
+
+	for _, e := range runtimeTable() {
+		if e.name != runtime {
+			continue
+		}
+
+		if env == EnvironmentGen1 && !e.gen1 {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s: runtime %q is not supported in %s; use %s or a 1st gen runtime.",
+				field, runtime, EnvironmentGen1, EnvironmentGen2)
+		}
+
+		stage := stageAt(m.opts.Clock.Now(), parseDate(e.deprecation), parseDate(e.decommission))
+		if stage == stageDecommissioned {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s: runtime %q was decommissioned on %s and cannot be used for new or updated functions.",
+				field, runtime, e.decommission)
+		}
+
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "%s: unsupported runtime %q.", field, runtime)
 }

@@ -41,7 +41,7 @@ func TestSDKCloudFunctionsCreateGetListDelete(t *testing.T) {
 
 	op, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
 		Name:              parent + "/functions/hello",
-		Runtime:           "go121",
+		Runtime:           "python312",
 		EntryPoint:        "Hello",
 		AvailableMemoryMb: 128,
 		Timeout:           "60s",
@@ -60,8 +60,8 @@ func TestSDKCloudFunctionsCreateGetListDelete(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	if got.Runtime != "go121" {
-		t.Fatalf("Runtime = %q, want go121", got.Runtime)
+	if got.Runtime != "python312" {
+		t.Fatalf("Runtime = %q, want python312", got.Runtime)
 	}
 
 	if got.EntryPoint != "Hello" {
@@ -128,7 +128,7 @@ func TestSDKCloudFunctionsCreateDefaults(t *testing.T) {
 
 	op, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
 		Name:         parent + "/functions/defaults",
-		Runtime:      "go121",
+		Runtime:      "python312",
 		EntryPoint:   "Hello",
 		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do()
@@ -177,7 +177,7 @@ func TestSDKCloudFunctionsCall(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
 		Name:         parent + "/functions/echo",
-		Runtime:      "go121",
+		Runtime:      "python312",
 		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(context.Background()).Do(); err != nil {
 		t.Fatalf("Create: %v", err)

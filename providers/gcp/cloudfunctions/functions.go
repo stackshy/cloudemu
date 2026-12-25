@@ -138,7 +138,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
 	}
 
-	if err := ValidateRuntime("function.runtime", cfg.Runtime); err != nil {
+	if err := m.validateRuntimeAnyEnv("function.runtime", cfg.Runtime); err != nil {
 		return nil, err
 	}
 
@@ -252,6 +252,12 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	if cfg.Runtime != "" {
+		if err := m.validateRuntimeAnyEnv("function.runtime", cfg.Runtime); err != nil {
+			return nil, err
+		}
+	}
+
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)

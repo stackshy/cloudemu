@@ -99,7 +99,7 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 
 	v1 := v1Client(t, ts.URL)
 	if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-		Name: runParent + "/functions/old", Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		Name: runParent + "/functions/old", Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 		Description: "kept too",
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create v1: %v", err)
@@ -170,7 +170,7 @@ func TestSDKV1ListFirstGenOnly(t *testing.T) {
 
 	for parent, id := range map[string]string{runParent: "here", west: "there"} {
 		if _, err := v1.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-			Name: parent + "/functions/" + id, Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+			Name: parent + "/functions/" + id, Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 		}).Context(ctx).Do(); err != nil {
 			t.Fatalf("Create %s: %v", id, err)
 		}

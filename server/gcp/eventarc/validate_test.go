@@ -186,7 +186,7 @@ func TestSDKEventarcDestinationCloudFunctionNotFound(t *testing.T) {
 	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-fn").Context(ctx).Do()
 	wantGoogleAPIError(t, err, 404, "ghost-fn")
 
-	if _, err := cloud.CloudFunctions.CreateFunction(ctx, sdrv.FunctionConfig{Name: "ghost-fn", Runtime: "go121"}); err != nil {
+	if _, err := cloud.CloudFunctions.CreateFunction(ctx, sdrv.FunctionConfig{Name: "ghost-fn", Runtime: "python312"}); err != nil {
 		t.Fatalf("CloudFunctions.CreateFunction: %v", err)
 	}
 
