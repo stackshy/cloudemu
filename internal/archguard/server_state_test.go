@@ -11,10 +11,10 @@ import (
 )
 
 // serverStateScope is every layer that must hold no durable state of its
-// own: the Server layer (serverkit and admin included), the portable
-// services, the features and the internal packages.
+// own: the Server layer (the cmd/cloudemu process, serverkit and admin
+// included), the portable services, the features and the internal packages.
 func serverStateScope() []string {
-	return []string{"server/", "services/", "features/", "internal/"}
+	return []string{"cmd/", "server/", "services/", "features/", "internal/"}
 }
 
 // serverStateClasses are the classes a server-state line may have: debt and
@@ -24,7 +24,8 @@ func serverStateClasses() []string {
 	return []string{classDebt, classLock, "process", "static", "building-block", "interceptor"}
 }
 
-// TestGuardServerState finds state outside the Provider layer. A holder is
+// TestGuardServerState finds state outside the Provider layer, in
+// serverStateScope. A holder is
 // (1) a struct with a mutex, sync.Map, atomic, memstore.Store or channel
 // field; (2) a struct a New* function returns, or one reachable from it
 // through a field, whose methods (other than New*, Set*, With*, Register*)
