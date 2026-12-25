@@ -19,9 +19,10 @@ import (
 const dockerCommandsRow = "TestDockerDocumentedCommands"
 
 // TestGuardDocumentedDockerCommands keeps every docker run command the docs
-// show for the cloudemu image under test. Each command in README.md or
-// docs/**/*.md for ghcr.io/stackshy/cloudemu or cloudemu/cloudemu (any tag)
-// is a line of servetest.DockerCommandsFile, a command for the plain image a
+// show for the cloudemu image under test. Each command in a Markdown file of
+// the repository (README.md, docs/**/*.md, contrib/server/README.md, any
+// other) for ghcr.io/stackshy/cloudemu or cloudemu/cloudemu (any tag) is a
+// line of servetest.DockerCommandsFile, a command for the plain image a
 // "both" line, and TestDockerDocumentedCommands in cmd/cloudemu runs that
 // table on the plain and the engines image.
 func TestGuardDocumentedDockerCommands(t *testing.T) {
@@ -53,13 +54,28 @@ func TestGuardDocumentedDockerCommands(t *testing.T) {
 	}
 }
 
-// dockerDocFiles are README.md and every Markdown file under docs/.
+// dockerDocFiles are the Markdown files of the repository, the contrib
+// modules included (contrib/server/README.md documents the engines image).
+// It skips testdata, vendor, node_modules, hidden and underscore directories.
 func dockerDocFiles(root string) ([]string, error) {
-	out := []string{"README.md"}
+	var out []string
 
-	err := filepath.WalkDir(filepath.Join(root, "docs"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return err
+		}
+
+		if d.IsDir() {
+			if name := d.Name(); path != root && (name == "testdata" || name == "vendor" || name == "node_modules" ||
+				strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if !strings.HasSuffix(path, ".md") {
+			return nil
 		}
 
 		rel, err := filepath.Rel(root, path)

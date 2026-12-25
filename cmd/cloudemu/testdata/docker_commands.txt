@@ -1,13 +1,17 @@
-# The docker run commands README.md and docs/**/*.md show for the cloudemu image
-# (ghcr.io/stackshy/cloudemu or cloudemu/cloudemu, any tag), as
+# The docker run commands the Markdown files of the repository (README.md,
+# docs/**/*.md, contrib/server/README.md and any other) show for the cloudemu
+# image (ghcr.io/stackshy/cloudemu or cloudemu/cloudemu, any tag), as
 # images<TAB>options<TAB>command, "-" for none. TestDockerDocumentedCommands runs
 # each line on the plain and the engines image ("both") or on the engines image
 # only ("engines"), and TestGuardDocumentedDockerCommands fails when the docs show
 # a command that is not here. Published ports, --rm, -d, -i, -t, --name and
 # --platform are not part of a line: the row publishes every listener port itself.
-# The README turns on OCI with --providers aws,azure,gcp,oci, so its serve line
-# is here too.
+# A line with --entrypoint is a one-shot command that runs to its end. The README
+# turns on OCI with --providers aws,azure,gcp,oci, so its serve line is here too.
 both	-	-
 both	-	serve --host 0.0.0.0 --providers aws,azure,gcp,oci
 both	-v cloudemu-data:/data	serve --host 0.0.0.0 --persist --state-file /data/state.json
 engines	-	--host 0.0.0.0 --functions=subprocess --cache=redis
+engines	-e CLOUDEMU_DB=postgres -e CLOUDEMU_CACHE=redis	-
+engines	-v /var/run/docker.sock:/var/run/docker.sock -e CLOUDEMU_DB=mysql -e CLOUDEMU_CONTAINERS=docker	-
+engines	-v cloudemu-data:/data --entrypoint chown	-R 10001:10001 /data

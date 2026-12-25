@@ -344,8 +344,11 @@ func runLabel() string { return dockerLabel + "=" + dockerRunID() }
 // runFlags are the docker run flags every container gets: the image must be
 // local, and the name and label let cleanup find the container.
 func runFlags(name string) []string {
-	return []string{"--pull", "never", dockerName, name, labelFlag, runLabel()}
+	return append(noPull(), dockerName, name, labelFlag, runLabel())
 }
+
+// noPull keeps docker run on the local image: a row tests the image CI built.
+func noPull() []string { return []string{"--pull", "never"} }
 
 const envEnginesImage = "CLOUDEMU_ENGINES_IMAGE"
 
@@ -365,47 +368,64 @@ var ErrNoAnswer = errors.New("servetest: listener did not answer")
 // ErrBadServeArgs means a documented command's serve flags cannot be read.
 var ErrBadServeArgs = errors.New("servetest: bad serve flags")
 
-// Container is a documented docker run command running on an image.
+// Container is a documented docker run command on an image.
 type Container struct {
 	// URL is the host address of every listener the command selects, keyed
 	// like the endpoints file: http(s)://127.0.0.1:<port>, host:port for gRPC.
 	URL map[Cloud]string
+	// Image is the image the command runs on.
+	Image string
 
 	tb      testing.TB
 	name    string
-	volumes []string
+	cmd     DockerCommand
+	options []string          // the command's options with the test's volumes
+	volumes map[string]string // documented volume name -> volume of this test
 }
 
-// StartDockerCommand runs c on an image the way a user runs it: docker run
-// with c's options and command, every listener port published on 127.0.0.1
-// and each named volume replaced by one of this test. kind is ImagePlain
-// (CLOUDEMU_IMAGE) or ImageEngines (CLOUDEMU_ENGINES_IMAGE). In binary mode
-// the test skips with servetest-skip(other-mode); an engines run without
-// CLOUDEMU_ENGINES_IMAGE skips with servetest-skip(tool-missing), which fails
-// a Real-user leg. The test's cleanup scans the log and removes the container
-// and its volumes.
-func StartDockerCommand(tb testing.TB, leg Leg, kind string, c DockerCommand) *Container {
+// PrepareDockerCommand gets c ready to run on an image without starting it:
+// each named volume of c is replaced by a new labeled volume of this test.
+// kind is ImagePlain (CLOUDEMU_IMAGE) or ImageEngines
+// (CLOUDEMU_ENGINES_IMAGE). In binary mode the test skips with
+// servetest-skip(other-mode); an engines run without CLOUDEMU_ENGINES_IMAGE
+// skips with servetest-skip(tool-missing), which fails a Real-user leg. The
+// test's cleanup scans the log and removes the container and its volumes.
+func PrepareDockerCommand(tb testing.TB, leg Leg, kind string, c DockerCommand) *Container {
 	tb.Helper()
 
 	admit(tb, leg, false)
 
-	image := dockerImage(tb, kind)
+	ctr := &Container{
+		Image: dockerImage(tb, kind),
+		tb:    tb,
+		name:  "servetest-" + dockerRunID() + "-" + strconv.FormatInt(dockerRun.seq.Add(1), 10),
+		cmd:   c,
+	}
+	tb.Cleanup(ctr.cleanup)
+
+	ctr.options = ctr.volumeOptions(c.Options)
+
+	return ctr
+}
+
+// StartDockerCommand runs c on an image the way a user runs it: docker run
+// with c's options and command, every listener port published on 127.0.0.1
+// and each named volume replaced by one of this test (PrepareDockerCommand).
+func StartDockerCommand(tb testing.TB, leg Leg, kind string, c DockerCommand) *Container {
+	tb.Helper()
+
+	ctr := PrepareDockerCommand(tb, leg, kind, c)
 
 	listeners, err := dockerListeners(c.Args)
 	if err != nil {
 		tb.Fatalf("servetest: %v", err)
 	}
 
-	ctr := &Container{tb: tb, name: "servetest-" + dockerRunID() + "-" + strconv.FormatInt(dockerRun.seq.Add(1), 10)}
-	tb.Cleanup(ctr.cleanup)
-
-	options := ctr.volumeOptions(c.Options)
-
 	for attempt := 1; ; attempt++ {
 		ports, published := publishAll(tb, listeners)
 
 		args := append(append([]string{dockerRunVerb, dockerDetach}, runFlags(ctr.name)...), published...)
-		args = append(append(append(args, options...), image), c.Args...)
+		args = append(append(append(args, ctr.options...), ctr.Image), c.Args...)
 
 		out, err := dockerBounded(args...)
 		if err == nil {
@@ -422,6 +442,61 @@ func StartDockerCommand(tb testing.TB, leg Leg, kind string, c DockerCommand) *C
 			tb.Fatalf("servetest: %v", err)
 		}
 	}
+}
+
+// RunToExit runs a prepared one-shot command (DockerCommand.OneShot) in the
+// foreground, as a user's docker run of it does, and returns how it ended.
+func (ctr *Container) RunToExit() Exit {
+	ctr.tb.Helper()
+
+	args := append(append([]string{dockerRunVerb}, runFlags(ctr.name)...), ctr.options...)
+	args = append(append(args, ctr.Image), ctr.cmd.Args...)
+
+	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = dockerClientEnv()
+
+	out, err := cmd.CombinedOutput()
+
+	var exitErr *exec.ExitError
+
+	switch {
+	case err == nil:
+		return Exit{Output: string(out)}
+	case errors.As(err, &exitErr):
+		return Exit{Code: exitErr.ExitCode(), Output: string(out)}
+	default:
+		ctr.tb.Fatalf("servetest: docker %s: %v", strings.Join(args, " "), err)
+
+		return Exit{}
+	}
+}
+
+// Volume returns the volume of this test that stands for the documented
+// named volume name, or "" when the command mounts no such volume.
+func (ctr *Container) Volume(name string) string { return ctr.volumes[name] }
+
+// Helper runs one more container to completion with the test's label and
+// removes it, for a row's own setup or check around a documented command, and
+// returns its output. Its name is the container's with a sequence number.
+func (ctr *Container) Helper(args ...string) (string, error) {
+	name := ctr.name + "-helper-" + strconv.FormatInt(dockerRun.seq.Add(1), 10)
+	out, err := dockerBounded(append(append([]string{dockerRunVerb}, runFlags(name)...), args...)...)
+
+	if _, rmErr := dockerBounded("rm", "-f", "-v", name); rmErr != nil && err == nil {
+		err = rmErr
+	}
+
+	return string(out), err
+}
+
+// Logs returns what the container wrote so far.
+func (ctr *Container) Logs() (string, error) {
+	out, err := dockerBounded("logs", ctr.name)
+
+	return string(out), err
 }
 
 // Answers waits until every listener answers an HTTP request from the host:
@@ -536,7 +611,11 @@ func (ctr *Container) volumeOptions(opts []string) []string {
 			ctr.tb.Fatalf("servetest: %v", err)
 		}
 
-		ctr.volumes = append(ctr.volumes, vol)
+		if ctr.volumes == nil {
+			ctr.volumes = map[string]string{}
+		}
+
+		ctr.volumes[src] = vol
 		out[at] = strings.Replace(out[at], spec, vol+":"+rest, 1)
 	}
 

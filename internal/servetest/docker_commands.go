@@ -14,7 +14,7 @@ import (
 // DockerCommandsFile is the table of the docker run commands the
 // documentation shows for the cloudemu image. TestDockerDocumentedCommands
 // runs every line on the images it names, and TestGuardDocumentedDockerCommands
-// fails when README.md or docs/**/*.md shows a command the table lacks.
+// fails when a Markdown file of the repository shows a command the table lacks.
 const DockerCommandsFile = "cmd/cloudemu/testdata/docker_commands.txt"
 
 // The images a table line runs on.
@@ -42,6 +42,7 @@ const (
 	dockerName        = "--name"
 	dockerVolume      = "--volume"
 	dockerVolumeShort = "-v"
+	dockerEntrypoint  = "--entrypoint"
 	serveVerb         = "serve" // the plain image's command; the engines image accepts it too
 )
 
@@ -76,6 +77,19 @@ func (c DockerCommand) ImageKinds() []string {
 	}
 
 	return []string{ImagePlain, ImageEngines}
+}
+
+// OneShot reports whether c replaces the image's entrypoint
+// (--entrypoint): a command that runs and exits, such as the documented chown
+// of a volume an older image wrote, not a server whose listeners answer.
+func (c DockerCommand) OneShot() bool {
+	for _, o := range c.Options {
+		if name, _, _ := strings.Cut(o, "="); name == dockerEntrypoint {
+			return true
+		}
+	}
+
+	return false
 }
 
 // DockerCommands reads DockerCommandsFile. Lines are sorted and unique; a

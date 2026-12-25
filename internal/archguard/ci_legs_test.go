@@ -441,8 +441,7 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 // checkEnginesImageCI wants the image job to build the engines image from
 // contrib/server/Dockerfile with its own GitHub Actions cache scope, and the
 // classifier to run the documented docker run rows when they can change: an
-// input of the engines image, or README.md or a docs/**/*.md file with a
-// docker run line.
+// input of the engines image, or any Markdown file with a docker run line.
 func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 	var out []string
 
@@ -466,8 +465,22 @@ func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 			"they build the engines image", changesJobName))
 	}
 
-	if !strings.Contains(classify, "README.md|docs/*.md)") || !strings.Contains(classify, "grep -q 'docker run'") {
-		out = append(out, fmt.Sprintf("%q must count README.md and docs/*.md with a docker run line as root", changesJobName))
+	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) if docker_doc" || !strings.Contains(classify, "grep -q 'docker run'") {
+		out = append(out, fmt.Sprintf("%q must count every Markdown file with a docker run line as root, in one *.md arm "+
+			"(TestGuardDocumentedDockerCommands reads them all); arms %q", changesJobName, arms))
+	}
+
+	return out
+}
+
+// markdownArms returns each case arm of the classifier whose pattern names
+// *.md (as part of a longer pattern too), with what follows it up to the first
+// command word: "*.md) if docker_doc" for the arm the guard wants.
+func markdownArms(classify string) []string {
+	var out []string
+
+	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: if docker_doc)?)`).FindAllStringSubmatch(classify, -1) {
+		out = append(out, m[1])
 	}
 
 	return out
@@ -1136,9 +1149,16 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "build the engines image"},
 		"classifier-docker-docs": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "README.md|docs/*.md)", "README.md)", 1) })
+				editRunSteps(j, "case", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, "*.md) if docker_doc", "README.md|docs/*.md) if docker_doc", 1)
+				})
 			})
 		}, "with a docker run line as root"},
+		"classifier-docs-only-md": {func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "docs/*|LICENSE", "*.md|docs/*|LICENSE", 1) })
+			})
+		}, "in one *.md arm"},
 		"lint-unpinned": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
 				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, "/v2.16.0/install.sh", "/HEAD/install.sh", 1) })

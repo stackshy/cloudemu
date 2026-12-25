@@ -105,8 +105,8 @@ jobs:
             [ -z "$f" ] && continue
             case "$f" in
               docs/architecture.md|AGENTS.md) root=true ;;              # hold tables the guards parse
-              README.md|docs/*.md) if docker_doc "$f"; then root=true; fi ;;  # documented docker commands
-              *.md|docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;          # docs only
+              *.md) if docker_doc "$f"; then root=true; fi ;;           # documented docker commands, any Markdown file
+              docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;               # docs only
               .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
               contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true ;;  # build the engines image
               contrib/*/*) m="${f#contrib/}"; m="${m%%/*}"
