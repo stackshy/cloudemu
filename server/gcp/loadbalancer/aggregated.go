@@ -12,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
-var zoneScope = regexp.MustCompile(`-(?:[a-z]|ai[0-9]+[a-z])$`)
+var zoneScope = regexp.MustCompile(`-(?:[a-z]|ai\d+[a-z])$`)
 
 // aggregatedKinds maps a collection with an aggregatedList method to its list
 // kind.

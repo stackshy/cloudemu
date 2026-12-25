@@ -31,7 +31,7 @@ const (
 )
 
 // zoneName matches a zone, such as us-central1-a or the AI zone us-central1-ai1a.
-var zoneName = regexp.MustCompile(`-(?:[a-z]|ai[0-9]+[a-z])$`)
+var zoneName = regexp.MustCompile(`-(?:[a-z]|ai\d+[a-z])$`)
 
 // negTypes lists the endpoint types a group may have in the given scope.
 func negTypes(scope string) []string {
