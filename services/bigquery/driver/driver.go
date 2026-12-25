@@ -33,7 +33,7 @@ type BigQuery interface {
 	PatchDataset(ctx context.Context, project, datasetID string, patch *DatasetPatch) (*Dataset, error)
 	// UpdateDataset replaces the dataset's mutable fields with the supplied
 	// patch (the datasets.update / HTTP PUT semantics: an omitted field is
-	// cleared).
+	// cleared, except the location and the access list, which are kept).
 	UpdateDataset(ctx context.Context, project, datasetID string, ds *DatasetPatch) (*Dataset, error)
 	// DeleteDataset removes the dataset. When deleteContents is false and the
 	// dataset still holds tables, it returns FailedPrecondition.

@@ -151,6 +151,12 @@ func TestDatasetDefaultAccess(t *testing.T) {
 		t.Fatalf("access = %v, want %v", ds["access"], want)
 	}
 
+	// An update that omits access, as Terraform sends, keeps the list.
+	ds = mustDo(t, ts, http.MethodPut, datasetsPath()+"/ds1", `{"labels":{"env":"dev"}}`)
+	if !reflect.DeepEqual(ds["access"], want) {
+		t.Fatalf("access after an update without it = %v, want %v", ds["access"], want)
+	}
+
 	ds = mustDo(t, ts, http.MethodPost, datasetsPath(),
 		`{"datasetReference":{"datasetId":"ds2"},"access":[{"role":"OWNER","userByEmail":"a@example.com"}]}`)
 	if got, _ := ds["access"].([]any); len(got) != 1 {

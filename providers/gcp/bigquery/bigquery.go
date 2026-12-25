@@ -230,7 +230,9 @@ func checkLocationUnchanged(info *driver.Dataset, location *string) error {
 
 // applyDatasetFields mutates info per patch. In replace mode an omitted
 // (nil/unset) field is cleared; in merge mode an omitted field is left intact.
-// The location is immutable, so neither mode touches it.
+// The location is immutable, so neither mode touches it, and the access list
+// changes only when the request supplies one: a replace that omits it must not
+// leave the dataset without an owner.
 func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replace bool) {
 	applyString(&info.FriendlyName, patch.FriendlyName, replace)
 	applyString(&info.Description, patch.Description, replace)
@@ -238,7 +240,7 @@ func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replac
 
 	info.Labels = mergeLabels(info.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 
-	if patch.AccessSet || replace {
+	if patch.AccessSet {
 		info.Access = cloneAccess(patch.Access)
 	}
 }
