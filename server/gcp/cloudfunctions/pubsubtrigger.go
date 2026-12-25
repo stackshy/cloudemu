@@ -77,7 +77,7 @@ func (h *Handler) InvokeForTopic(ctx context.Context, project, topic string, eve
 	gen1Targets, gen2Targets := h.pubsubTargetsLocked(project, topic)
 
 	for _, name := range gen1Targets {
-		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: event, InvokeType: "Event"})
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: event, InvokeType: invokeTypeEvent})
 	}
 
 	h.invokeGen2Targets(ctx, project, topic, gen2Targets, event)
@@ -127,7 +127,7 @@ func (h *Handler) invokeGen2Targets(ctx context.Context, project, topic string, 
 			continue
 		}
 
-		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: payload, InvokeType: "Event"})
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: payload, InvokeType: invokeTypeEvent})
 	}
 }
 

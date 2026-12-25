@@ -19,6 +19,10 @@ const (
 
 	gen1LegacyStorageChange = "providers/cloud.storage/eventTypes/object.change"
 	gen1BucketResourceParts = 4 // projects/{project}/buckets/{bucket}
+
+	// invokeTypeEvent is the driver's asynchronous invocation type, the way a
+	// trigger calls its function.
+	invokeTypeEvent = "Event"
 )
 
 // storageObjectResource mirrors the JSON shape the gcs handler marshals for
@@ -89,7 +93,7 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 
 	for _, name := range gen1Targets {
 		// A handler may change its payload; each one gets its own copy.
-		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: bytes.Clone(resource), InvokeType: "Event"})
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: bytes.Clone(resource), InvokeType: invokeTypeEvent})
 	}
 
 	if len(gen2Targets) == 0 {
@@ -107,7 +111,7 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 			continue
 		}
 
-		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: payload, InvokeType: "Event"})
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: payload, InvokeType: invokeTypeEvent})
 	}
 }
 
