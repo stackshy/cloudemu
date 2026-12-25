@@ -1681,8 +1681,8 @@ func toNetworkResponse(info *netdriver.VPCInfo, rp gcprest.ResourcePath, host st
 	}
 
 	// IPv4Range belongs only to a legacy network. None can be created any more,
-	// but a snapshot saved by an older version can hold one. A modern
-	// auto/custom network omits it (emitting it would wrongly read as legacy and conflict with
+	// but a snapshot saved by an older version can hold one. A modern auto/custom
+	// network omits it (emitting it would wrongly read as legacy and conflict with
 	// autoCreateSubnetworks). Legacy networks predate routingConfig/mtu, so they
 	// carry neither; a modern network always reads back both, defaulting to
 	// REGIONAL routing and a 1460-byte MTU when the insert omitted them. Real
