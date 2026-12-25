@@ -1,0 +1,911 @@
+//go:build unix
+
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
+	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	"github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
+	rxtypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+)
+
+// awsRows are the AWS state round-trip rows (plan 6.1).
+func awsRows() []servetest.Case {
+	return []servetest.Case{
+		{Name: "aws/s3/bucket", Create: s3BucketCreate, Read: s3BucketRead, Check: s3BucketCheck, Want: s3BucketWant()},
+		{Name: "aws/iam/role", Create: iamRoleCreate, Read: iamRoleRead, Want: iamRoleWant()},
+		{Name: "aws/ec2/vpc", Create: ec2VPCCreate, Read: ec2VPCRead, Want: ec2VPCWant()},
+		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead, Want: dynamoTableWant()},
+		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
+		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
+		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
+		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
+		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
+		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheckNewFunction, Want: layerWant()},
+	}
+}
+
+const (
+	s3RowBucket = "rt-s3-bucket"
+	s3RowKey    = "kept/object.txt"
+	s3RowBody   = "body kept across the round trip"
+	s3RowPolicy = `{"Version":"2012-10-17","Statement":[{"Sid":"AllowGet","Effect":"Allow","Principal":"*",` +
+		`"Action":"s3:GetObject","Resource":"arn:aws:s3:::rt-s3-bucket/*"}]}`
+)
+
+func s3BucketCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsS3(e.Inst)
+	b := aws.String(s3RowBucket)
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: b}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutBucketTagging(ctx, &s3.PutBucketTaggingInput{Bucket: b, Tagging: &s3types.Tagging{TagSet: []s3types.Tag{
+		{Key: aws.String("env"), Value: aws.String("prod")}, {Key: aws.String("team"), Value: aws.String("storage")},
+	}}}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutBucketPolicy(ctx, &s3.PutBucketPolicyInput{Bucket: b, Policy: aws.String(s3RowPolicy)}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutBucketEncryption(ctx, &s3.PutBucketEncryptionInput{
+		Bucket: b,
+		ServerSideEncryptionConfiguration: &s3types.ServerSideEncryptionConfiguration{Rules: []s3types.ServerSideEncryptionRule{{
+			ApplyServerSideEncryptionByDefault: &s3types.ServerSideEncryptionByDefault{SSEAlgorithm: s3types.ServerSideEncryptionAes256},
+		}}},
+	}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: b, Key: aws.String(s3RowKey), Body: strings.NewReader(s3RowBody), ContentType: aws.String("text/plain"),
+		Metadata: map[string]string{"owner": "rt"},
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"bucket": s3RowBucket, "key": s3RowKey}, nil
+}
+
+// s3BucketWant is what s3BucketCreate wrote, as s3BucketRead reports it.
+func s3BucketWant() servetest.Observed {
+	return servetest.Observed{
+		"encryption.0":       "AES256",
+		"object.contentType": "text/plain",
+		"object.meta.owner":  "rt",
+		"object.size":        "31",
+		"policy":             s3RowPolicy,
+		"tags":               "env=prod,team=storage",
+	}
+}
+
+func s3BucketRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsS3(e.Inst)
+	b := aws.String(r["bucket"])
+
+	if _, err := c.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: b}); err != nil {
+		return nil, notFound(err, "NoSuchBucket", "NotFound")
+	}
+
+	obs := servetest.Observed{}
+
+	list, err := c.ListBuckets(ctx, &s3.ListBucketsInput{})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, lb := range list.Buckets {
+		if aws.ToString(lb.Name) == r["bucket"] {
+			obs["creationDate"] = aws.ToTime(lb.CreationDate).UTC().Format(time.RFC3339Nano)
+		}
+	}
+
+	tags, err := c.GetBucketTagging(ctx, &s3.GetBucketTaggingInput{Bucket: b})
+	if err != nil {
+		return nil, err
+	}
+
+	pairs := make([]string, 0, len(tags.TagSet))
+	for _, tg := range tags.TagSet {
+		pairs = append(pairs, aws.ToString(tg.Key)+"="+aws.ToString(tg.Value))
+	}
+
+	slices.Sort(pairs)
+	obs["tags"] = strings.Join(pairs, ",")
+
+	pol, err := c.GetBucketPolicy(ctx, &s3.GetBucketPolicyInput{Bucket: b})
+	if err != nil {
+		return nil, err
+	}
+
+	obs["policy"] = aws.ToString(pol.Policy)
+
+	enc, err := c.GetBucketEncryption(ctx, &s3.GetBucketEncryptionInput{Bucket: b})
+	if err != nil {
+		return nil, err
+	}
+
+	for i, rule := range enc.ServerSideEncryptionConfiguration.Rules {
+		obs["encryption."+strconv.Itoa(i)] = string(rule.ApplyServerSideEncryptionByDefault.SSEAlgorithm)
+	}
+
+	head, err := c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: b, Key: aws.String(r["key"])})
+	if err != nil {
+		return nil, err
+	}
+
+	obs["object.etag"] = aws.ToString(head.ETag)
+	obs["object.size"] = strconv.FormatInt(aws.ToInt64(head.ContentLength), 10)
+	obs["object.contentType"] = aws.ToString(head.ContentType)
+	obs["object.lastModified"] = aws.ToTime(head.LastModified).UTC().Format(time.RFC3339Nano)
+	obs["object.meta.owner"] = head.Metadata["owner"]
+
+	return obs, nil
+}
+
+// s3BucketCheck reads the object body back: a round trip must keep the bytes,
+// not only the size.
+func s3BucketCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	out, err := awsS3(e.Inst).GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(r["bucket"]), Key: aws.String(r["key"])})
+	if err != nil {
+		return err
+	}
+
+	defer out.Body.Close()
+
+	body, err := io.ReadAll(out.Body)
+	if err != nil {
+		return err
+	}
+
+	if string(body) != s3RowBody {
+		return fmt.Errorf("%w: object body %q, want %q", errMismatch, body, s3RowBody)
+	}
+
+	return nil
+}
+
+const (
+	iamRowRole   = "rt-iam-role"
+	iamRowTrust  = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
+	iamRowPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}]}`
+	iamRowInline = "rt-inline"
+)
+
+func iamRoleCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsIAM(e.Inst)
+
+	if _, err := c.CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName: aws.String(iamRowRole), AssumeRolePolicyDocument: aws.String(iamRowTrust),
+		Description: aws.String("round trip role"), Path: aws.String("/rt/"),
+		Tags: []iamtypes.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+	}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutRolePolicy(ctx, &iam.PutRolePolicyInput{
+		RoleName: aws.String(iamRowRole), PolicyName: aws.String(iamRowInline), PolicyDocument: aws.String(iamRowPolicy),
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"role": iamRowRole}, nil
+}
+
+// iamRoleWant is what iamRoleCreate wrote, as iamRoleRead reports it.
+func iamRoleWant() servetest.Observed {
+	return servetest.Observed{
+		"arn":              "arn:aws:iam::000000000000:role/rt/rt-iam-role",
+		"description":      "round trip role",
+		"inline.rt-inline": url.QueryEscape(iamRowPolicy),
+		"path":             "/rt/",
+		"tag.env":          "prod",
+		"trust":            url.QueryEscape(iamRowTrust),
+	}
+}
+
+func iamRoleRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsIAM(e.Inst)
+	name := aws.String(r["role"])
+
+	got, err := c.GetRole(ctx, &iam.GetRoleInput{RoleName: name})
+	if err != nil {
+		return nil, notFound(err, "NoSuchEntity")
+	}
+
+	role := got.Role
+	obs := servetest.Observed{
+		"roleId":      aws.ToString(role.RoleId),
+		"arn":         aws.ToString(role.Arn),
+		"path":        aws.ToString(role.Path),
+		"createDate":  aws.ToTime(role.CreateDate).UTC().Format(time.RFC3339Nano),
+		"description": aws.ToString(role.Description),
+		"trust":       aws.ToString(role.AssumeRolePolicyDocument),
+	}
+
+	for _, tg := range role.Tags {
+		obs["tag."+aws.ToString(tg.Key)] = aws.ToString(tg.Value)
+	}
+
+	pol, err := c.GetRolePolicy(ctx, &iam.GetRolePolicyInput{RoleName: name, PolicyName: aws.String(iamRowInline)})
+	if err != nil {
+		return nil, err
+	}
+
+	obs["inline."+aws.ToString(pol.PolicyName)] = aws.ToString(pol.PolicyDocument)
+
+	return obs, nil
+}
+
+func ec2VPCCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsEC2(e.Inst)
+
+	vpc, err := c.CreateVpc(ctx, &ec2.CreateVpcInput{
+		CidrBlock: aws.String("10.20.0.0/16"),
+		TagSpecifications: []ec2types.TagSpecification{{ResourceType: ec2types.ResourceTypeVpc, Tags: []ec2types.Tag{
+			{Key: aws.String("Name"), Value: aws.String("rt-vpc")},
+		}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	vpcID := vpc.Vpc.VpcId
+
+	sub, err := c.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+		VpcId: vpcID, CidrBlock: aws.String("10.20.1.0/24"), AvailabilityZone: aws.String(awsRegion + "a"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	sg, err := c.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("rt-sg"), Description: aws.String("round trip"), VpcId: vpcID,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: sg.GroupId,
+		IpPermissions: []ec2types.IpPermission{{
+			IpProtocol: aws.String("tcp"), FromPort: aws.Int32(443), ToPort: aws.Int32(443),
+			IpRanges: []ec2types.IpRange{{CidrIp: aws.String("10.0.0.0/8")}},
+		}},
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"vpc": aws.ToString(vpcID), "subnet": aws.ToString(sub.Subnet.SubnetId), "sg": aws.ToString(sg.GroupId)}, nil
+}
+
+// ec2VPCWant is what ec2VPCCreate wrote, as ec2VPCRead reports it.
+func ec2VPCWant() servetest.Observed {
+	return servetest.Observed{
+		"sg.ingress.0": "tcp 443-443 10.0.0.0/8",
+		"sg.name":      "rt-sg",
+		"subnet.az":    "us-east-1a",
+		"subnet.cidr":  "10.20.1.0/24",
+		"vpc.cidr":     "10.20.0.0/16",
+		"vpc.tag.Name": "rt-vpc",
+	}
+}
+
+func ec2VPCRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsEC2(e.Inst)
+
+	vpcs, err := c.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{VpcIds: []string{r["vpc"]}})
+	if err != nil {
+		return nil, notFound(err, "InvalidVpcID.NotFound")
+	}
+
+	if len(vpcs.Vpcs) != 1 {
+		return nil, fmt.Errorf("%w: DescribeVpcs %s returned %d VPCs", servetest.ErrNotFound, r["vpc"], len(vpcs.Vpcs))
+	}
+
+	v := vpcs.Vpcs[0]
+	obs := servetest.Observed{
+		"vpc.id": aws.ToString(v.VpcId), "vpc.cidr": aws.ToString(v.CidrBlock), "vpc.state": string(v.State),
+		"vpc.dhcp": aws.ToString(v.DhcpOptionsId), "vpc.default": strconv.FormatBool(aws.ToBool(v.IsDefault)),
+		"vpc.owner": aws.ToString(v.OwnerId),
+	}
+
+	for _, tg := range v.Tags {
+		obs["vpc.tag."+aws.ToString(tg.Key)] = aws.ToString(tg.Value)
+	}
+
+	subs, err := c.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: []string{r["subnet"]}})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, s := range subs.Subnets {
+		obs["subnet.id"], obs["subnet.cidr"] = aws.ToString(s.SubnetId), aws.ToString(s.CidrBlock)
+		obs["subnet.az"], obs["subnet.vpc"] = aws.ToString(s.AvailabilityZone), aws.ToString(s.VpcId)
+		obs["subnet.arn"] = aws.ToString(s.SubnetArn)
+	}
+
+	sgs, err := c.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{r["sg"]}})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, g := range sgs.SecurityGroups {
+		obs["sg.id"], obs["sg.name"], obs["sg.vpc"] = aws.ToString(g.GroupId), aws.ToString(g.GroupName), aws.ToString(g.VpcId)
+
+		for i, p := range g.IpPermissions {
+			cidrs := make([]string, 0, len(p.IpRanges))
+			for _, rg := range p.IpRanges {
+				cidrs = append(cidrs, aws.ToString(rg.CidrIp))
+			}
+
+			obs["sg.ingress."+strconv.Itoa(i)] = fmt.Sprintf("%s %d-%d %s",
+				aws.ToString(p.IpProtocol), aws.ToInt32(p.FromPort), aws.ToInt32(p.ToPort), strings.Join(cidrs, ","))
+		}
+	}
+
+	return obs, nil
+}
+
+const dynamoRowTable = "rt-table"
+
+func dynamoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsDynamoDB(e.Inst)
+
+	if _, err := c.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName: aws.String(dynamoRowTable),
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{
+			{AttributeName: aws.String("pk"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			{AttributeName: aws.String("owner"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+		},
+		KeySchema:   []ddbtypes.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: ddbtypes.KeyTypeHash}},
+		BillingMode: ddbtypes.BillingModePayPerRequest,
+		GlobalSecondaryIndexes: []ddbtypes.GlobalSecondaryIndex{{
+			IndexName:  aws.String("byOwner"),
+			KeySchema:  []ddbtypes.KeySchemaElement{{AttributeName: aws.String("owner"), KeyType: ddbtypes.KeyTypeHash}},
+			Projection: &ddbtypes.Projection{ProjectionType: ddbtypes.ProjectionTypeAll},
+		}},
+	}); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: aws.String(dynamoRowTable),
+		Item: map[string]ddbtypes.AttributeValue{
+			"pk":    &ddbtypes.AttributeValueMemberS{Value: "item-1"},
+			"owner": &ddbtypes.AttributeValueMemberS{Value: "alice"},
+			"count": &ddbtypes.AttributeValueMemberN{Value: "3"},
+		},
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"table": dynamoRowTable, "pk": "item-1"}, nil
+}
+
+// dynamoTableWant is what dynamoTableCreate wrote, as dynamoTableRead reports it.
+func dynamoTableWant() servetest.Observed {
+	return servetest.Observed{
+		"arn":               "arn:aws:dynamodb:us-east-1:000000000000:table/rt-table",
+		"gsi.byOwner.count": "1",
+		"item.count":        "N:3",
+		"item.owner":        "S:alice",
+		"item.pk":           "S:item-1",
+	}
+}
+
+func dynamoTableRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsDynamoDB(e.Inst)
+
+	desc, err := c.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(r["table"])})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	t := desc.Table
+	obs := servetest.Observed{
+		"arn": aws.ToString(t.TableArn), "id": aws.ToString(t.TableId), "status": string(t.TableStatus),
+		"created": aws.ToTime(t.CreationDateTime).UTC().Format(time.RFC3339Nano),
+	}
+
+	for _, g := range t.GlobalSecondaryIndexes {
+		obs["gsi."+aws.ToString(g.IndexName)] = string(g.IndexStatus) + " " + aws.ToString(g.IndexArn)
+	}
+
+	item, err := c.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String(r["table"]), ConsistentRead: aws.Bool(true),
+		Key: map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberS{Value: r["pk"]}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range item.Item {
+		obs["item."+k] = dynamoValue(v)
+	}
+
+	byOwner, err := c.Query(ctx, &dynamodb.QueryInput{
+		TableName: aws.String(r["table"]), IndexName: aws.String("byOwner"),
+		KeyConditionExpression:    aws.String("#o = :o"),
+		ExpressionAttributeNames:  map[string]string{"#o": "owner"},
+		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":o": &ddbtypes.AttributeValueMemberS{Value: "alice"}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	obs["gsi.byOwner.count"] = strconv.Itoa(int(byOwner.Count))
+
+	return obs, nil
+}
+
+// dynamoValue renders the scalar attribute types the row writes.
+func dynamoValue(v ddbtypes.AttributeValue) string {
+	switch x := v.(type) {
+	case *ddbtypes.AttributeValueMemberS:
+		return "S:" + x.Value
+	case *ddbtypes.AttributeValueMemberN:
+		return "N:" + x.Value
+	default:
+		return fmt.Sprintf("%T", v)
+	}
+}
+
+const (
+	sqsRowQueue = "rt-queue"
+	sqsRowBody  = "message kept across the round trip"
+)
+
+func sqsQueueCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsSQS(e.Inst)
+
+	q, err := c.CreateQueue(ctx, &sqs.CreateQueueInput{
+		QueueName: aws.String(sqsRowQueue),
+		Attributes: map[string]string{
+			string(sqstypes.QueueAttributeNameVisibilityTimeout):      "45",
+			string(sqstypes.QueueAttributeNameMessageRetentionPeriod): "86400",
+		},
+		Tags: map[string]string{"env": "prod"},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: q.QueueUrl, MessageBody: aws.String(sqsRowBody)}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"url": aws.ToString(q.QueueUrl)}, nil
+}
+
+// sqsQueueWant is what sqsQueueCreate wrote, as sqsQueueRead reports it.
+func sqsQueueWant() servetest.Observed {
+	return servetest.Observed{
+		"ApproximateNumberOfMessages": "1",
+		"MessageRetentionPeriod":      "86400",
+		"QueueArn":                    "arn:aws:sqs:us-east-1:000000000000:rt-queue",
+		"VisibilityTimeout":           "45",
+		"tag.env":                     "prod",
+	}
+}
+
+func sqsQueueRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsSQS(e.Inst)
+
+	attrs, err := c.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
+		QueueUrl: aws.String(r["url"]), AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameAll},
+	})
+	if err != nil {
+		return nil, notFound(err, "AWS.SimpleQueueService.NonExistentQueue", "QueueDoesNotExist")
+	}
+
+	obs := servetest.Observed{}
+
+	for _, k := range []sqstypes.QueueAttributeName{
+		sqstypes.QueueAttributeNameQueueArn, sqstypes.QueueAttributeNameVisibilityTimeout,
+		sqstypes.QueueAttributeNameMessageRetentionPeriod, sqstypes.QueueAttributeNameCreatedTimestamp,
+		sqstypes.QueueAttributeNameApproximateNumberOfMessages,
+	} {
+		obs[string(k)] = attrs.Attributes[string(k)]
+	}
+
+	tags, err := c.ListQueueTags(ctx, &sqs.ListQueueTagsInput{QueueUrl: aws.String(r["url"])})
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range tags.Tags {
+		obs["tag."+k] = v
+	}
+
+	return obs, nil
+}
+
+// sqsQueueCheck receives the message: its body and checksum survive.
+func sqsQueueCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	out, err := awsSQS(e.Inst).ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+		QueueUrl: aws.String(r["url"]), MaxNumberOfMessages: 1, WaitTimeSeconds: 1,
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(out.Messages) != 1 {
+		return fmt.Errorf("%w: received %d messages, want 1", errMismatch, len(out.Messages))
+	}
+
+	m := out.Messages[0]
+	sum := md5Hex(sqsRowBody)
+
+	if aws.ToString(m.Body) != sqsRowBody || aws.ToString(m.MD5OfBody) != sum {
+		return fmt.Errorf("%w: message %q (md5 %s), want %q (md5 %s)", errMismatch, aws.ToString(m.Body), aws.ToString(m.MD5OfBody), sqsRowBody, sum)
+	}
+
+	return nil
+}
+
+const ocmClustersPath = "/api/clusters_mgmt/v1/clusters"
+
+// ocmClusterCreate drives the OCM REST API the rosa CLI uses, on the AWS
+// listener.
+func ocmClusterCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodPost, e.Inst.URL[servetest.AWS]+ocmClustersPath,
+		`{"name":"rt-rosa","region":{"id":"us-east-1"},"cloud_provider":{"id":"aws"},"product":{"id":"rosa"}}`,
+		http.StatusCreated)
+	if err != nil {
+		return nil, err
+	}
+
+	obs, err := flatJSON(b)
+	if err != nil {
+		return nil, err
+	}
+
+	var id string
+	if err := unquote(obs["id"], &id); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": id}, nil
+}
+
+// ocmClusterWant is what ocmClusterCreate wrote, as ocmClusterRead reports it.
+func ocmClusterWant() servetest.Observed {
+	return servetest.Observed{
+		"cloud_provider.id": `"aws"`,
+		"name":              `"rt-rosa"`,
+		"product.id":        `"rosa"`,
+		"region.id":         `"us-east-1"`,
+	}
+}
+
+func ocmClusterRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet,
+		e.Inst.URL[servetest.AWS]+ocmClustersPath+"/"+r["id"], "", http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+
+	return flatJSON(b)
+}
+
+// md5Hex is the digest SQS reports for a message body.
+func md5Hex(s string) string {
+	sum := md5.Sum([]byte(s)) //nolint:gosec // SQS's own body checksum, not a security use
+
+	return hex.EncodeToString(sum[:])
+}
+
+func riCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsEC2(e.Inst)
+
+	offs, err := c.DescribeReservedInstancesOfferings(ctx, &ec2.DescribeReservedInstancesOfferingsInput{})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(offs.ReservedInstancesOfferings) == 0 {
+		return nil, fmt.Errorf("%w: no reserved instance offerings", errMismatch)
+	}
+
+	out, err := c.PurchaseReservedInstancesOffering(ctx, &ec2.PurchaseReservedInstancesOfferingInput{
+		InstanceCount: aws.Int32(2), ReservedInstancesOfferingId: offs.ReservedInstancesOfferings[0].ReservedInstancesOfferingId,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": aws.ToString(out.ReservedInstancesId)}, nil
+}
+
+// riWant is what riCreate wrote, as riRead reports it.
+func riWant() servetest.Observed {
+	return servetest.Observed{
+		"ri.InstanceCount": "2",
+	}
+}
+
+func riRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	out, err := awsEC2(e.Inst).DescribeReservedInstances(ctx, &ec2.DescribeReservedInstancesInput{
+		ReservedInstancesIds: []string{r["id"]},
+	})
+	if err != nil {
+		return nil, notFound(err, "InvalidReservedInstancesId.NotFound", "InvalidParameterValue")
+	}
+
+	if len(out.ReservedInstances) == 0 {
+		return nil, fmt.Errorf("%w: reserved instance %s", servetest.ErrNotFound, r["id"])
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "ri", out.ReservedInstances[0])
+}
+
+const spRowOffering = "sp-offering-compute-1yr-no"
+
+func spCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	out, err := awsSavingsPlans(e.Inst, awsRegion).CreateSavingsPlan(ctx, &savingsplans.CreateSavingsPlanInput{
+		SavingsPlanOfferingId: aws.String(spRowOffering), Commitment: aws.String("1.5"),
+		Tags: map[string]string{"env": "rt"},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": aws.ToString(out.SavingsPlanId)}, nil
+}
+
+// spWant is what spCreate wrote, as spRead reports it.
+func spWant() servetest.Observed {
+	return servetest.Observed{
+		"plan.Commitment": `"1.5"`,
+		"plan.OfferingId": `"sp-offering-compute-1yr-no"`,
+		"plan.Region":     `"us-east-1"`,
+		"plan.Tags.env":   `"rt"`,
+	}
+}
+
+func spRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	return spReadIn(ctx, e, r, awsRegion)
+}
+
+func spReadIn(ctx context.Context, e *servetest.Env, r servetest.Ref, region string) (servetest.Observed, error) {
+	out, err := awsSavingsPlans(e.Inst, region).DescribeSavingsPlans(ctx, &savingsplans.DescribeSavingsPlansInput{
+		SavingsPlanIds: []string{r["id"]},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(out.SavingsPlans) == 0 {
+		return nil, fmt.Errorf("%w: savings plan %s in %s", servetest.ErrNotFound, r["id"], region)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "plan", out.SavingsPlans[0])
+}
+
+// spCheckOtherRegion reads the plan through another region: Savings Plans
+// are account-wide, not regional.
+func spCheckOtherRegion(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	home, err := spReadIn(ctx, e, r, awsRegion)
+	if err != nil {
+		return err
+	}
+
+	other, err := spReadIn(ctx, e, r, "eu-west-1")
+	if err != nil {
+		return err
+	}
+
+	if home["plan.savingsPlanArn"] != other["plan.savingsPlanArn"] {
+		return fmt.Errorf("%w: plan ARN %s in eu-west-1, %s in %s", errMismatch,
+			other["plan.savingsPlanArn"], home["plan.savingsPlanArn"], awsRegion)
+	}
+
+	return nil
+}
+
+func rxCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	idx, err := c.CreateIndex(ctx, &resourceexplorer2.CreateIndexInput{Tags: map[string]string{"env": "rt"}})
+	if err != nil {
+		return nil, err
+	}
+
+	view, err := c.CreateView(ctx, &resourceexplorer2.CreateViewInput{
+		ViewName:           aws.String("rt-view"),
+		IncludedProperties: []rxtypes.IncludedProperty{{Name: aws.String("tags")}},
+		Filters:            &rxtypes.SearchFilter{FilterString: aws.String("service:s3")},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	viewARN := aws.ToString(view.View.ViewArn)
+	if _, err := c.AssociateDefaultView(ctx, &resourceexplorer2.AssociateDefaultViewInput{ViewArn: aws.String(viewARN)}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": viewARN}, nil
+}
+
+// rxWant is what rxCreate wrote, as rxRead reports it.
+func rxWant() servetest.Observed {
+	return servetest.Observed{
+		"view.Filters.FilterString":      `"service:s3"`,
+		"view.IncludedProperties.0.Name": `"tags"`,
+		"view.ViewName":                  `"rt-view"`,
+	}
+}
+
+func rxRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	view, err := c.GetView(ctx, &resourceexplorer2.GetViewInput{ViewArn: aws.String(r["view"])})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "view", view.View); err != nil {
+		return nil, err
+	}
+
+	idx, err := c.GetIndex(ctx, &resourceexplorer2.GetIndexInput{})
+	if err != nil {
+		return nil, fmt.Errorf("index: %w", err)
+	}
+
+	obs["index.arn"] = aws.ToString(idx.Arn)
+	obs["index.type"] = string(idx.Type)
+	obs["index.state"] = string(idx.State)
+	obs["index.createdAt"] = aws.ToTime(idx.CreatedAt).UTC().String()
+
+	def, err := c.GetDefaultView(ctx, &resourceexplorer2.GetDefaultViewInput{})
+	if err != nil {
+		return nil, fmt.Errorf("default view: %w", err)
+	}
+
+	obs["defaultView"] = aws.ToString(def.ViewArn)
+
+	return obs, nil
+}
+
+const (
+	layerRowName = "rt-layer"
+	layerRowFunc = "rt-layer-fn"
+)
+
+// zipOf builds a deployment package holding one file.
+func zipOf(name, body string) ([]byte, error) {
+	var buf bytes.Buffer
+
+	zw := zip.NewWriter(&buf)
+
+	w, err := zw.Create(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := w.Write([]byte(body)); err != nil {
+		return nil, err
+	}
+
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+
+	return buf.Bytes(), nil
+}
+
+func layerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	content, err := zipOf("python/helper.py", "def greet():\n    return 'kept across the round trip'\n")
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := awsLambda(e.Inst).PublishLayerVersion(ctx, &lambda.PublishLayerVersionInput{
+		LayerName: aws.String(layerRowName), Content: &lambdatypes.LayerVersionContentInput{ZipFile: content},
+		CompatibleRuntimes: []lambdatypes.Runtime{lambdatypes.RuntimePython312},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{
+		"arn": aws.ToString(out.LayerVersionArn), "version": strconv.FormatInt(out.Version, 10),
+		"size": strconv.Itoa(len(content)),
+	}, nil
+}
+
+// layerWant is what layerCreate wrote, as layerRead reports it.
+func layerWant() servetest.Observed {
+	return servetest.Observed{
+		"layer.CompatibleRuntimes.0": `"python3.12"`,
+		"layer.LayerArn":             `"arn:aws:lambda:us-east-1:000000000000:layer:rt-layer"`,
+		"layer.Version":              "1",
+	}
+}
+
+func layerRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	v, err := strconv.ParseInt(r["version"], 10, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := awsLambda(e.Inst).GetLayerVersion(ctx, &lambda.GetLayerVersionInput{
+		LayerName: aws.String(layerRowName), VersionNumber: aws.Int64(v),
+	})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "layer", out, "ResultMetadata")
+}
+
+// layerCheckNewFunction creates a function that imports the layer after the
+// round trip: its Layers entry must report the layer's real size, which only
+// the layer's saved bytes give.
+func layerCheckNewFunction(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	code, err := zipOf("index.py", "def handler(event, context):\n    return 'ok'\n")
+	if err != nil {
+		return err
+	}
+
+	out, err := awsLambda(e.Inst).CreateFunction(ctx, &lambda.CreateFunctionInput{
+		FunctionName: aws.String(layerRowFunc), Runtime: lambdatypes.RuntimePython312, Handler: aws.String("index.handler"),
+		Role:   aws.String("arn:aws:iam::000000000000:role/rt-lambda"),
+		Code:   &lambdatypes.FunctionCode{ZipFile: code},
+		Layers: []string{r["arn"]},
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(out.Layers) != 1 {
+		return fmt.Errorf("%w: function layers %d, want 1", errMismatch, len(out.Layers))
+	}
+
+	if got := strconv.FormatInt(out.Layers[0].CodeSize, 10); got != r["size"] {
+		return fmt.Errorf("%w: layer CodeSize %s, want %s", errMismatch, got, r["size"])
+	}
+
+	return nil
+}

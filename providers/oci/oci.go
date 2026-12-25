@@ -3,6 +3,7 @@ package oci
 
 import (
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	computeprovider "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/providers/oci/identity"
@@ -62,6 +63,13 @@ type Provider struct {
 	CompartmentID string
 	Realm         string
 	Region        string
+
+	// EnforceAuth mirrors config.Options.EnforceAuth: the OCI wire server then
+	// requires a request signature from a known API key.
+	EnforceAuth bool
+	// Clock is the provider clock, which the wire server checks signature
+	// dates against.
+	Clock config.Clock
 }
 
 // monitoringAware is implemented by mocks that push metrics into the
@@ -79,6 +87,8 @@ func New(opts ...config.Option) *Provider {
 		CompartmentID: o.CompartmentID,
 		Realm:         o.Realm,
 		Region:        o.OCIRegion(),
+		EnforceAuth:   o.EnforceAuth,
+		Clock:         o.Clock,
 	}
 	p.Identity = identity.New(o)
 	p.ObjectStorage = objectstorage.New(o)
@@ -140,6 +150,14 @@ func (p *Provider) wireDiscovery() {
 			Serverless: p.Functions,
 		},
 	)
+}
+
+// Close stops the background work of every service, found by
+// lifecycle.Discover like the snapshot services. A reset, a restore and
+// shutdown call it on the provider they replace. It is safe to call more than
+// once.
+func (p *Provider) Close() error {
+	return lifecycle.CloseAll(lifecycle.Discover(p)...)
 }
 
 // SnapshotServices returns the provider's services that support identity-

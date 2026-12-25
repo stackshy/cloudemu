@@ -1,0 +1,74 @@
+# Routing golden of the OCI server as serve builds it: the handler type
+# srv.Match picks for each request. Format: internal/servetest/routing.go.
+# -update rewrites rows without an expected-after value; those are pinned by
+# hand.
+
+# Work requests: registered first, GET only, with or without a version.
+GET - /20160918/workRequests -> *workrequest.Handler
+GET - /20160918/workRequests/ocid1.workrequest.oc1..x1 -> *workrequest.Handler
+GET - /20160918/workRequests/ocid1.workrequest.oc1..x1/errors -> *workrequest.Handler
+GET - /workRequests/ocid1.workrequest.oc1..x1 -> *workrequest.Handler
+GET - /20180401/workRequests/ocid1.workrequest.oc1..x1/logs -> *workrequest.Handler
+POST - /20160918/workRequests -> <nil>
+
+# Identity. Tenancies, regions and availability domains have no handler.
+GET - /20160918/compartments?compartmentId=ocid1.tenancy.oc1..x1 -> *identity.Handler
+POST - /20160918/compartments body={} -> *identity.Handler
+GET - /20160918/compartments/ocid1.compartment.oc1..x1 -> *identity.Handler
+GET - /20160918/users -> *identity.Handler
+GET - /20160918/groups -> *identity.Handler
+GET - /20160918/policies -> *identity.Handler
+GET - /20160918/tenancies/ocid1.tenancy.oc1..x1 -> <nil>
+GET - /20160918/regions -> <nil>
+GET - /20160918/availabilityDomains?compartmentId=ocid1.tenancy.oc1..x1 -> <nil>
+GET - /20181025/quotas -> *identity.Handler
+
+# Monitoring.
+POST - /20180401/metrics/actions/summarizeMetricsData body={} -> *monitoring.Handler
+POST - /20180401/metrics body={} -> *monitoring.Handler
+GET - /20180401/alarms -> *monitoring.Handler
+
+# Logging: control, ingestion and search.
+GET - /20200531/logGroups -> *logging.Handler
+GET - /20200531/logGroups/ocid1.loggroup.oc1..x1/logs -> *logging.Handler
+POST - /20200831/logs/ocid1.log.oc1..x1/actions/push body={} -> *logging.Handler
+POST - /20190909/search body={} -> *logging.Handler
+
+# Object Storage.
+GET - /n -> *objectstorage.Handler
+GET - /n/ns1 -> *objectstorage.Handler
+GET - /n/ns1/b?compartmentId=ocid1.tenancy.oc1..x1 -> *objectstorage.Handler
+PUT - /n/ns1/b/bkt1/o/key.txt body=hello -> *objectstorage.Handler
+GET - /p/token1/n/ns1/b/bkt1/o/key.txt -> *objectstorage.Handler
+
+# Networking (VCN) and Compute share /20160918 by collection.
+GET - /20160918/vcns -> *vcn.Handler
+GET - /20160918/subnets/ocid1.subnet.oc1..x1 -> *vcn.Handler
+GET - /20160918/networkSecurityGroups -> *vcn.Handler
+GET - /20160918/drgs -> *vcn.Handler
+GET - /20160918/instances -> *compute.Handler
+GET - /20160918/shapes -> *compute.Handler
+GET - /20160918/images -> *compute.Handler
+GET - /20160918/volumes -> *compute.Handler
+POST - /20160918/instances/ocid1.instance.oc1..x1?action=STOP -> *compute.Handler
+
+# Notifications.
+GET - /20181201/topics -> *notifications.Handler
+GET - /20181201/subscriptions -> *notifications.Handler
+
+# NoSQL.
+GET - /20190828/tables -> *nosql.Handler
+POST - /20190828/query body={} -> *nosql.Handler
+
+# Vault and secret bundles.
+GET - /20180608/secrets -> *vault.Handler
+GET - /20190301/secretbundles/ocid1.vaultsecret.oc1..x1 -> *vault.Handler
+
+# The Kubernetes data plane under /k8s/{uid}, as on every other cloud port.
+GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
+
+# E1: no handler claims an unknown OCI path, so it gets a plain-text 501. It
+# gets OCI's JSON NotImplemented once the router declares the cloud's
+# not-implemented route.
+GET - /20160918/frobs -> <nil> expected-after not-implemented
+GET - /frob/v1/x -> <nil> expected-after not-implemented

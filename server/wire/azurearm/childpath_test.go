@@ -193,7 +193,7 @@ func TestServeDeferredReadRule(t *testing.T) {
 	}
 }
 
-func TestGuardLeaf(t *testing.T) {
+func TestLeafRouteGuard(t *testing.T) {
 	cases := []struct {
 		path   string
 		method string

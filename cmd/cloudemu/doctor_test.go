@@ -1,10 +1,15 @@
+//go:build unix
+
 package main
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestCheckPortFree probes a port the test itself binds (expect in use) and an
@@ -154,4 +159,55 @@ func TestDefaultPortChecks(t *testing.T) {
 				p.label, p.port, p.required, exp.port, exp.required)
 		}
 	}
+}
+
+// TestCLIDoctor holds the `cloudemu doctor` rows, run as a user runs them
+// with a serve instance up.
+func TestCLIDoctor(t *testing.T) {
+	runServeRows(t, []serveRow{
+		{Name: "CL9", Leg: servetest.LegAWS, Run: cliDoctor},
+	})
+}
+
+// cliDoctor is CL9: with an instance running, doctor's verdict matches
+// whether the default ports are free; with the default AWS port held, doctor
+// reports it in use and exits non-zero.
+func cliDoctor(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	free := true
+
+	for _, p := range defaultPortChecks() {
+		if p.required && !checkPortFree(net.JoinHostPort("127.0.0.1", p.port)) {
+			free = false
+		}
+	}
+
+	exit, err := inst.CLI(ctx, "doctor")
+	if err != nil {
+		return err
+	}
+
+	if free != (exit.Code == 0) || !strings.Contains(exit.Output, "version") {
+		return fmt.Errorf("%w: doctor exited %d with default ports free=%v:\n%s", errUnexpected, exit.Code, free, exit.Output)
+	}
+
+	// The default AWS port, held for the second run. If something already
+	// holds it, it is blocked all the same.
+	aws := defaultPortChecks()[0]
+
+	if ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", aws.port)); err == nil {
+		defer ln.Close()
+	}
+
+	exit, err = inst.CLI(ctx, "doctor")
+	if err != nil {
+		return err
+	}
+
+	if exit.Code == 0 || !strings.Contains(exit.Output, markFail+" AWS") {
+		return fmt.Errorf("%w: doctor with port %s held exited %d:\n%s", errUnexpected, aws.port, exit.Code, exit.Output)
+	}
+
+	return nil
 }
