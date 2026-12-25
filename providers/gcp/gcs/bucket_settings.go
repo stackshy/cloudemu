@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // SetBucketDefaultHoldGCS sets defaultEventBasedHold: new objects get an
@@ -129,8 +131,13 @@ func validateDefaultKMSKey(raw json.RawMessage) error {
 	}
 
 	if name != "" && !kmsKeyNamePattern.MatchString(name) {
-		return cerrors.Newf(cerrors.InvalidArgument, "Bad Cloud KMS key: '%s'. encryption.defaultKmsKeyName must have the form "+
-			"projects/PROJECT/locations/LOCATION/keyRings/KEY_RING/cryptoKeys/KEY.", name)
+		message := "Bad Cloud KMS key: '" + name + "'. encryption.defaultKmsKeyName must have the form " +
+			"projects/PROJECT/locations/LOCATION/keyRings/KEY_RING/cryptoKeys/KEY."
+
+		return &driver.GCSAPIError{
+			Status: http.StatusBadRequest, Reason: "cloudKmsBadKey", Message: message,
+			Cause: cerrors.New(cerrors.InvalidArgument, message),
+		}
 	}
 
 	return nil

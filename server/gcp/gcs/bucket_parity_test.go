@@ -256,7 +256,7 @@ func TestDefaultKMSKeyNameValidation(t *testing.T) {
 	b := parityBucket(t, c, "kms-name", nil)
 
 	_, err := b.Update(ctx, storage.BucketAttrsToUpdate{Encryption: &storage.BucketEncryption{DefaultKMSKeyName: "not-a-kms-key"}})
-	wantAPIError(t, err, http.StatusBadRequest, "invalid")
+	wantAPIError(t, err, http.StatusBadRequest, "cloudKmsBadKey")
 
 	if err != nil && !strings.Contains(err.Error(), "'not-a-kms-key'") {
 		t.Errorf("message does not name the bad key: %v", err)
