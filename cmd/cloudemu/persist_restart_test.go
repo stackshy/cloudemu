@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
@@ -474,6 +475,128 @@ func persistManualSavesOnlyOnRequest(t *testing.T, on servetest.Option) error {
 	}
 
 	return nil
+}
+
+const (
+	p17Instance = "p17-grpc"
+	p17Table    = "p17-table"
+	// onRequestDebounce is serve's on-request quiet window: a save starts
+	// this long after the last write.
+	onRequestDebounce = 50 * time.Millisecond
+	// p17SaveWait bounds the wait for a save that started to finish, so the
+	// crash never cuts one short.
+	p17SaveWait = 2 * time.Second
+)
+
+// errTableMissing means a table written before a crash was not served after it.
+var errTableMissing = errors.New("table missing after crash")
+
+// TestPersistGRPCWritesAreSaved is row P17: under --persist-strategy
+// on-request a write that only reaches the gRPC listener (Bigtable admin
+// CreateTable) is saved like an HTTP write. After three debounce windows and a
+// crash, ListTables still lists the table.
+func TestPersistGRPCWritesAreSaved(t *testing.T) {
+	runPersistRows(t, []persistRow{{
+		label: "P17", leg: servetest.LegGCP, run: persistGRPCWritesSaved,
+		gap: &servetest.Gap{Issues: []string{"B4"}, Symptom: errTableMissing.Error()},
+	}})
+}
+
+func persistGRPCWritesSaved(t *testing.T, leg servetest.Leg) error {
+	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.GCPGRPC),
+		servetest.WithPersist("on-request"))
+	ctx := t.Context()
+	since := time.Now()
+
+	instance, err := createGRPCTable(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	time.Sleep(3 * onRequestDebounce)
+	settleSave(inst.StateFile, since)
+	inst.Restart(servetest.StopCrash)
+
+	names, err := grpcTableNames(ctx, inst, instance)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errTableMissing, err)
+	}
+
+	if want := instance + "/tables/" + p17Table; !slices.Contains(names, want) {
+		return fmt.Errorf("%w: ListTables = %v, want %s", errTableMissing, names, want)
+	}
+
+	return nil
+}
+
+// createGRPCTable creates a Bigtable instance and a table in it over the gRPC
+// listener only, and returns the instance name.
+func createGRPCTable(ctx context.Context, inst *servetest.Instance) (string, error) {
+	conn, err := bigtableConn(inst)
+	if err != nil {
+		return "", err
+	}
+
+	defer conn.Close()
+
+	if _, err := bigtableInstance(ctx, conn, p17Instance); err != nil {
+		return "", err
+	}
+
+	instance := bigtableParent + "/instances/" + p17Instance
+
+	_, err = btadminpb.NewBigtableTableAdminClient(conn).CreateTable(ctx, &btadminpb.CreateTableRequest{
+		Parent: instance, TableId: p17Table,
+		Table: &btadminpb.Table{ColumnFamilies: map[string]*btadminpb.ColumnFamily{"cf1": {}}},
+	})
+
+	return instance, err
+}
+
+func grpcTableNames(ctx context.Context, inst *servetest.Instance, instance string) ([]string, error) {
+	conn, err := bigtableConn(inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer conn.Close()
+
+	out, err := btadminpb.NewBigtableTableAdminClient(conn).ListTables(ctx, &btadminpb.ListTablesRequest{Parent: instance})
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, 0, len(out.GetTables()))
+	for _, tbl := range out.GetTables() {
+		names = append(names, tbl.GetName())
+	}
+
+	return names, nil
+}
+
+// settleSave waits, up to p17SaveWait, until a save that started after since
+// has finished: the state file's mtime is after since and holds over two polls.
+// It never fails: with no save the row's own check reports the loss.
+func settleSave(path string, since time.Time) {
+	const poll = 200 * time.Millisecond
+
+	var (
+		last   time.Time
+		stable int
+	)
+
+	for deadline := time.Now().Add(p17SaveWait); time.Now().Before(deadline) && stable < 2; time.Sleep(poll) {
+		fi, err := os.Stat(path)
+		if err != nil || !fi.ModTime().After(since) {
+			continue
+		}
+
+		if fi.ModTime().Equal(last) {
+			stable++
+		} else {
+			last, stable = fi.ModTime(), 0
+		}
+	}
 }
 
 func putS3Object(ctx context.Context, inst *servetest.Instance, bucket, key, body string) error {
