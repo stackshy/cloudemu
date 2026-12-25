@@ -23,6 +23,17 @@ import (
 // omits one, matching real BigQuery's default multi-region.
 const defaultLocation = "US"
 
+// creatorEmail is the user recorded as a dataset's creator. The emulator does
+// not authenticate callers, so every dataset carries this one.
+const creatorEmail = "cloudemu@example.com"
+
+// Legacy dataset roles, the form BigQuery stores and returns.
+const (
+	roleOwner  = "OWNER"
+	roleWriter = "WRITER"
+	roleReader = "READER"
+)
+
 // Compile-time check that Mock implements the BigQuery driver.
 var _ driver.BigQuery = (*Mock)(nil)
 
@@ -82,6 +93,10 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
 
+	if len(stored.Access) == 0 {
+		stored.Access = defaultAccess()
+	}
+
 	entry := &datasetEntry{info: *stored, tables: map[string]*driver.Table{}}
 
 	if !m.datasets.SetIfAbsent(dsKey(project, ds.DatasetID), entry) {
@@ -89,6 +104,16 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 	}
 
 	return cloneDataset(stored), nil
+}
+
+// defaultAccess is the access list BigQuery gives a dataset created without one.
+func defaultAccess() []driver.AccessEntry {
+	return []driver.AccessEntry{
+		{Role: roleWriter, SpecialGroup: "projectWriters"},
+		{Role: roleOwner, SpecialGroup: "projectOwners"},
+		{Role: roleOwner, UserByEmail: creatorEmail},
+		{Role: roleReader, SpecialGroup: "projectReaders"},
+	}
 }
 
 // GetDataset returns the dataset, or NotFound.

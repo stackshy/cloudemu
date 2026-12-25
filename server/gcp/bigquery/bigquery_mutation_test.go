@@ -124,3 +124,25 @@ func TestDatasetLocationImmutable(t *testing.T) {
 		}
 	}
 }
+
+func TestDatasetDefaultAccess(t *testing.T) {
+	ts := newServer(t)
+
+	ds := mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+	want := []any{
+		map[string]any{"role": "WRITER", "specialGroup": "projectWriters"},
+		map[string]any{"role": "OWNER", "specialGroup": "projectOwners"},
+		map[string]any{"role": "OWNER", "userByEmail": "cloudemu@example.com"},
+		map[string]any{"role": "READER", "specialGroup": "projectReaders"},
+	}
+
+	if !reflect.DeepEqual(ds["access"], want) {
+		t.Fatalf("access = %v, want %v", ds["access"], want)
+	}
+
+	ds = mustDo(t, ts, http.MethodPost, datasetsPath(),
+		`{"datasetReference":{"datasetId":"ds2"},"access":[{"role":"OWNER","userByEmail":"a@example.com"}]}`)
+	if got, _ := ds["access"].([]any); len(got) != 1 {
+		t.Fatalf("explicit access = %v, want it unchanged", ds["access"])
+	}
+}
