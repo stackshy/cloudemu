@@ -42,6 +42,7 @@ type ciStep struct {
 	Name             string            `yaml:"name"`
 	If               string            `yaml:"if"`
 	Uses             string            `yaml:"uses"`
+	With             map[string]any    `yaml:"with"`
 	Run              string            `yaml:"run"`
 	Env              map[string]string `yaml:"env"`
 	WorkingDirectory string            `yaml:"working-directory"`
@@ -78,6 +79,9 @@ const (
 	nightlyJobName    = "Real-user nightly (${{ matrix.leg }})"
 	raceJobName       = "Race"
 	nightlyRaceRun    = "go test -race -timeout 40m ./..."
+	changesJobName    = "Detect changes"
+	enginesDockerfile = "contrib/server/Dockerfile"
+	enginesImageEnv   = "CLOUDEMU_ENGINES_IMAGE"
 )
 
 // terraformClouds are the clouds whose Terraform legs run on every PR
@@ -106,7 +110,10 @@ func fixedSkipMarkers() []string {
 // "Real-user nightly" runs every leg with CLOUDEMU_SCALE=1, every round-trip
 // mode on the image and the load rows on a race-built serve, and Race runs
 // the whole tree with -timeout 40m. The other leg also runs the
-// contrib/server engine rows in one blocking step.
+// contrib/server engine rows in one blocking step. The image job builds the
+// engines image too, every image step names it in CLOUDEMU_ENGINES_IMAGE for
+// the documented docker run rows, and the classifier runs them when an input
+// of either image or a document with a docker run line changes.
 func TestGuardRealUserLegs(t *testing.T) {
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
@@ -183,6 +190,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 
 	out = append(out, checkTerraformCI(wf)...)
 	out = append(out, checkNightlyCI(wf, legs, imageID)...)
+	out = append(out, checkEnginesImageCI(wf, imageID)...)
 
 	return append(out, checkFailsThePR(wf, imageID)...)
 }
@@ -256,6 +264,8 @@ func checkNightlySteps(j ciJob) []string {
 			if st.Env["CLOUDEMU_DOCKER_MODES"] == "all" {
 				image++
 			}
+
+			out = append(out, checkEnginesEnv(nightlyJobName, st)...)
 		case st.Env["CLOUDEMU_BIN"] != "" && !strings.Contains(st.Run, " -run "):
 			binary++
 		}
@@ -380,6 +390,8 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 
 		if st.Env["CLOUDEMU_IMAGE"] != "" {
 			image++
+
+			out = append(out, checkEnginesEnv(realUserLegName, st)...)
 		} else {
 			binary++
 		}
@@ -400,6 +412,51 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 	}
 
 	return out
+}
+
+// checkEnginesImageCI wants the image job to build the engines image from
+// contrib/server/Dockerfile with its own GitHub Actions cache scope, and the
+// classifier to run the documented docker run rows when they can change: an
+// input of the engines image, or README.md or a docs/**/*.md file with a
+// docker run line.
+func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
+	var out []string
+
+	built := false
+
+	for _, st := range wf.Jobs[imageID].Steps {
+		if strings.HasPrefix(st.Uses, "docker/build-push-action") && st.With["file"] == enginesDockerfile &&
+			strings.Contains(fmt.Sprint(st.With["cache-from"]), "type=gha,scope=engines") {
+			built = true
+		}
+	}
+
+	if !built {
+		out = append(out, fmt.Sprintf("the %q job must build %s with cache-from type=gha,scope=engines", imageJobName, enginesDockerfile))
+	}
+
+	classify := runs(wf.Jobs[jobByName(wf, changesJobName)])
+
+	if !strings.Contains(classify, "contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true") {
+		out = append(out, fmt.Sprintf("%q must count contrib/server, contrib/realengine and contrib/dockerengine as root: "+
+			"they build the engines image", changesJobName))
+	}
+
+	if !strings.Contains(classify, "README.md|docs/*.md)") || !strings.Contains(classify, "grep -q 'docker run'") {
+		out = append(out, fmt.Sprintf("%q must count README.md and docs/*.md with a docker run line as root", changesJobName))
+	}
+
+	return out
+}
+
+// checkEnginesEnv wants an image step to name the engines image, so the
+// documented docker run rows run on both images instead of skipping.
+func checkEnginesEnv(job string, st ciStep) []string {
+	if st.Env[enginesImageEnv] == "" {
+		return []string{fmt.Sprintf("%q step %q must set %s for the documented docker run rows", job, st.Name, enginesImageEnv)}
+	}
+
+	return nil
 }
 
 // engineStepDir is where the Real-user engine step runs its tests.
@@ -837,6 +894,41 @@ func TestRealUserLegsCatches(t *testing.T) {
 				}
 			})
 		}, "whole-package binary steps"},
+		"engines-image-missing": {func(wf *ciWorkflow) {
+			editJob(wf, imageJobName, func(j *ciJob) {
+				j.Steps = slices.DeleteFunc(j.Steps, func(st ciStep) bool { return st.With["file"] == enginesDockerfile })
+			})
+		}, "must build contrib/server/Dockerfile"},
+		"engines-image-cache": {func(wf *ciWorkflow) {
+			editJob(wf, imageJobName, func(j *ciJob) {
+				for i := range j.Steps {
+					if j.Steps[i].With["file"] == enginesDockerfile {
+						j.Steps[i].With = maps.Clone(j.Steps[i].With)
+						j.Steps[i].With["cache-from"] = "type=gha,scope=image"
+					}
+				}
+			})
+		}, "scope=engines"},
+		"engines-env-missing": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Env = maps.Clone(st.Env); delete(st.Env, enginesImageEnv) })
+			})
+		}, "Real-user (${{ matrix.leg }})\" step \"image mode\" must set CLOUDEMU_ENGINES_IMAGE"},
+		"nightly-engines-env-missing": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Env = maps.Clone(st.Env); delete(st.Env, enginesImageEnv) })
+			})
+		}, "nightly (${{ matrix.leg }})\" step \"every round-trip mode on the image\" must set CLOUDEMU_ENGINES_IMAGE"},
+		"classifier-engines-inputs": {func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "contrib/server/*|", "", 1) })
+			})
+		}, "build the engines image"},
+		"classifier-docker-docs": {func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "README.md|docs/*.md)", "README.md)", 1) })
+			})
+		}, "with a docker run line as root"},
 		"nightly-skip-allowed": {func(wf *ciWorkflow) {
 			editJob(wf, nightlyJobName, func(j *ciJob) {
 				editRunSteps(j, "TestServeLoad", func(st *ciStep) {

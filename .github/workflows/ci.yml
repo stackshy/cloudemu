@@ -47,12 +47,17 @@ jobs:
   # a non-docs change can never silently skip the tests). push/schedule always
   # run the full pipeline.
   # Classifies the change so heavy jobs only run when they can be affected.
-  #   root    : the core module (anything that is not docs and not contrib/**)
+  #   root    : the core module (anything that is not docs and not contrib/**),
+  #             and the inputs of the engines image the Real-user legs run
   #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
   #   code    : root OR any contrib (kept for existing gates)
   # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
   # go.mod/go.sum or Makefile changes force everything. docs/architecture.md and
-  # AGENTS.md count as root: the guard tests parse their tables. push/schedule always run
+  # AGENTS.md count as root: the guard tests parse their tables. README.md and
+  # docs/**/*.md count as root when they show a `docker run` line:
+  # TestGuardDocumentedDockerCommands reads them and the Real-user row runs
+  # their commands. contrib/server, contrib/realengine and contrib/dockerengine
+  # count as root: they build the engines image that row runs. push/schedule always run
   # the full pipeline. If this job fails, outputs are empty and every
   # `!= 'false'` gate RUNS (a classifier hiccup never silently skips tests).
   changes:
@@ -94,12 +99,16 @@ jobs:
           files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           echo "changed files:"; echo "$files"
           root=false; all=false; touched=""
+          # docker_doc <file>: the head version shows a docker run line.
+          docker_doc() { git show "$HEAD_SHA:$1" 2>/dev/null | grep -q 'docker run'; }
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
               docs/architecture.md|AGENTS.md) root=true ;;              # hold tables the guards parse
+              README.md|docs/*.md) if docker_doc "$f"; then root=true; fi ;;  # documented docker commands
               *.md|docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;          # docs only
               .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
+              contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true ;;  # build the engines image
               contrib/*/*) m="${f#contrib/}"; m="${m%%/*}"
                            case " $mods " in *" $m "*) touched="$touched $m" ;; *) root=true ;; esac ;;
               *) root=true ;;
@@ -169,7 +178,8 @@ jobs:
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   # The Docker image, built once per run from the root Dockerfile and passed
-  # to the Real-user legs and Contrib (testcontainers) as an artifact.
+  # to the Real-user legs and Contrib (testcontainers) as an artifact, and the
+  # engines image from contrib/server/Dockerfile for the other Real-user leg.
   image:
     name: Docker image
     runs-on: ubuntu-latest
@@ -210,6 +220,25 @@ jobs:
         with:
           name: cloudemu-image
           path: ${{ runner.temp }}/cloudemu-image.tar.gz
+          retention-days: 1
+      # The engines image (contrib/server/Dockerfile) for the documented docker
+      # run rows in the other Real-user leg. It reuses the go-build and module
+      # cache mounts the root build just filled.
+      - name: build the engines image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: contrib/server/Dockerfile
+          load: true
+          tags: cloudemu-engines:ci
+          cache-from: type=gha,scope=engines
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=engines' || '' }}
+      - name: save the engines image
+        run: docker save cloudemu-engines:ci | gzip -1 > "$RUNNER_TEMP/cloudemu-engines-image.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudemu-engines-image
+          path: ${{ runner.temp }}/cloudemu-engines-image.tar.gz
           retention-days: 1
       - name: save image Go cache
         if: ${{ always() && github.event_name != 'pull_request' }}
@@ -470,9 +499,9 @@ jobs:
       - name: docker smoke build (engines image)
         if: steps.engines_paths.outputs.engines == 'true'
         run: docker build -f contrib/server/Dockerfile -t cloudemu-engines-test .
-      # Run the built image with the README's `serve` command line and reach every
-      # port, then with real Postgres: create an RDS instance and SELECT 1 (the
-      # server must run as non-root; initdb refuses root).
+      # Run the built image with real Postgres: create an RDS instance and
+      # SELECT 1 (the server must run as non-root; initdb refuses root). The
+      # documented docker run commands run in the other Real-user leg.
       - name: docker smoke run (engines image)
         if: steps.engines_paths.outputs.engines == 'true'
         run: contrib/server/smoke-engines.sh cloudemu-engines-test
@@ -774,11 +803,21 @@ jobs:
         with:
           name: cloudemu-image
           path: ${{ runner.temp }}/img
+      # The documented docker run rows (TestDockerDocumentedCommands) run in
+      # the other leg on both images.
+      - uses: actions/download-artifact@v4
+        if: matrix.leg == 'other'
+        with:
+          name: cloudemu-engines-image
+          path: ${{ runner.temp }}/img
       # runner.temp is not available in job-level env, so the path is set here.
       - name: load the binary and the image
         run: |
           echo "CLOUDEMU_BIN=$RUNNER_TEMP/bin/cloudemu" >> "$GITHUB_ENV"
           chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+      - name: load the engines image
+        if: matrix.leg == 'other'
+        run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
@@ -789,6 +828,7 @@ jobs:
       - name: image mode
         env:
           CLOUDEMU_IMAGE: cloudemu:ci
+          CLOUDEMU_ENGINES_IMAGE: ${{ matrix.leg == 'other' && 'cloudemu-engines:ci' || '' }}
           CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
         run: |
           set -o pipefail
@@ -919,8 +959,16 @@ jobs:
         with:
           name: cloudemu-image
           path: ${{ runner.temp }}/img
+      - uses: actions/download-artifact@v4
+        if: matrix.leg == 'other'
+        with:
+          name: cloudemu-engines-image
+          path: ${{ runner.temp }}/img
       - name: load the binary and the image
         run: chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+      - name: load the engines image
+        if: matrix.leg == 'other'
+        run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
       - name: large sizes on the binary
         env:
           CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
@@ -933,6 +981,7 @@ jobs:
         env:
           CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
           CLOUDEMU_IMAGE: cloudemu:ci
+          CLOUDEMU_ENGINES_IMAGE: ${{ matrix.leg == 'other' && 'cloudemu-engines:ci' || '' }}
           CLOUDEMU_DOCKER_MODES: all
           CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
         run: |
