@@ -418,4 +418,31 @@ func TestSDKInstanceTemplateAndMIGValidation(t *testing.T) {
 	if msg := errorMessage(out); !strings.Contains(msg, "fake-region-1") {
 		t.Errorf("regional MIG fake-region-1 message=%q, want fake-region-1", msg)
 	}
+
+	// Published AI zones must be accepted; fabricated AI zones must 404.
+	for _, aiZone := range []string{"us-central1-ai1a", "europe-west4-ai1a"} {
+		aiOp, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+			Project: testProject, Zone: aiZone,
+			InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+				Name: ptrStr("valid-ai-mig"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+			},
+		})
+		if err != nil {
+			t.Errorf("zonal MIG in AI zone %s: err=%v, want 200", aiZone, err)
+			continue
+		}
+
+		if err := aiOp.Wait(ctx); err != nil {
+			t.Errorf("zonal MIG in AI zone %s wait: %v", aiZone, err)
+		}
+	}
+
+	if _, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+		Project: testProject, Zone: "us-central1-ai9z",
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+			Name: ptrStr("bad-ai-mig"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+		},
+	}); err == nil || !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "us-central1-ai9z") {
+		t.Errorf("zonal MIG us-central1-ai9z: err=%v, want 404 naming us-central1-ai9z", err)
+	}
 }

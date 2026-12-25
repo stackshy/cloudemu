@@ -1230,3 +1230,26 @@ func TestSDKGCPInstanceGroupConcurrentInsertAndDelete(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKGCPInstanceGroupAIZoneAggregated verifies that a managed instance
+// group created in a published AI zone appears under zones/{zone} (not
+// regions/{zone}) in instanceGroups.aggregatedList.
+func TestSDKGCPInstanceGroupAIZoneAggregated(t *testing.T) {
+	ts := newGCPLBServer(t)
+
+	const aiZone = "us-central1-ai1a"
+
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/global/instanceTemplates",
+		`{"name":"ai-tmpl","properties":{"machineType":"e2-micro"}}`)
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/zones/"+aiZone+"/instanceGroupManagers",
+		`{"name":"ai-mig","instanceTemplate":"global/instanceTemplates/ai-tmpl","targetSize":1}`)
+
+	st, body := doJSON(t, ts, http.MethodGet, ts.URL+"/compute/v1/projects/"+testProject+"/aggregated/instanceGroups", "")
+	if st != http.StatusOK {
+		t.Fatalf("aggregated/instanceGroups = %d body=%s", st, body)
+	}
+
+	if !strings.Contains(body, `"zones/`+aiZone+`"`) || strings.Contains(body, `"regions/`+aiZone+`"`) {
+		t.Fatalf("aggregated/instanceGroups = %s, want scope zones/%s", body, aiZone)
+	}
+}
