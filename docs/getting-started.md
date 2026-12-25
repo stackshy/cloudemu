@@ -8,7 +8,7 @@ Start the server, then change the endpoint on the client your app already builds
 
 ```bash
 docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 \
-  ghcr.io/stackshy/cloudemu:latest   # Apple Silicon: add --platform linux/amd64 if needed
+  cloudemu/cloudemu   # Apple Silicon: add --platform linux/amd64 if needed
 ```
 
 ```bash

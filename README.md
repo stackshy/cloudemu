@@ -35,7 +35,7 @@
 ## Quickstart
 
 ```sh
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 ghcr.io/stackshy/cloudemu:latest
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu
 ```
 
 ```sh
@@ -53,11 +53,14 @@ Coming from LocalStack? AWS is on the same port, `4566`.
 
 ```sh
 brew install stackshy/tap/cloudemu                                                  # Homebrew
+pip install cloudemu                                                                # Linux, macOS, Windows
 curl -fsSL https://raw.githubusercontent.com/stackshy/cloudemu/HEAD/install.sh | sh # checks SHA-256
 go install github.com/stackshy/cloudemu/v2/cmd/cloudemu@latest                       # Go 1.25+
 ```
 
 Then `cloudemu serve`, or `cloudemu start` to run in the background and `eval "$(cloudemu env)"` to point your shell at it. OCI is opt-in: `--providers aws,azure,gcp,oci` (port `4571`). Apple Silicon: add `--platform linux/amd64` to `docker run` if the image does not start.
+
+The image is `cloudemu/cloudemu` on Docker Hub and `ghcr.io/stackshy/cloudemu` on GitHub. In GitHub Actions, `uses: stackshy/setup-cloudemu@v1` starts cloudemu and sets the endpoints ([setup-cloudemu](https://github.com/marketplace/actions/setup-cloudemu)).
 </details>
 
 ## Connect your code
@@ -165,7 +168,7 @@ S3 tip: use `127.0.0.1`, or turn on path-style addressing. With `localhost`, the
 
 To make an app use cloudemu:
 
-1. Run the server: `docker run -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 ghcr.io/stackshy/cloudemu:latest`.
+1. Run the server: `docker run -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu`.
 2. Change only configuration: `AWS_ENDPOINT_URL=http://127.0.0.1:4566` with `AWS_ACCESS_KEY_ID=test` and `AWS_SECRET_ACCESS_KEY=test`. GCP: `option.WithEndpoint("http://127.0.0.1:4569")`. Azure ARM: `https://127.0.0.1:4568`.
 3. Run the app as it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
 4. Check support in [`docs/coverage/coverage.json`](docs/coverage/coverage.json). Do not guess from prose.
