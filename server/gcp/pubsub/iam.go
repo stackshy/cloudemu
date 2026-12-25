@@ -27,7 +27,7 @@ func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name
 	case verbSetIamPolicy:
 		h.setIamPolicy(w, r, resType, name)
 	case verbTestIamPermissions:
-		testIamPermissions(w, r)
+		h.testIamPermissions(w, r, resType, name)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unknown IAM verb: "+action)
 	}
@@ -93,9 +93,16 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	writeJSON(w, http.StatusOK, pol)
 }
 
-func testIamPermissions(w http.ResponseWriter, r *http.Request) {
+// testIamPermissions reports the permissions held on the resource. One that does
+// not exist grants none, which is an empty set rather than a NOT_FOUND.
+func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, resType, name string) {
 	var req testIamPermissionsRequest
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if !h.resourceExists(r, resType, name) {
+		writeJSON(w, http.StatusOK, testIamPermissionsResponse{})
 		return
 	}
 

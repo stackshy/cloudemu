@@ -290,3 +290,32 @@ func TestSDKPubSubListPageSize(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKPubSubTestIamPermissionsMissingResource guards that a resource that
+// does not exist grants no permissions, and that the call is not a NOT_FOUND.
+func TestSDKPubSubTestIamPermissionsMissingResource(t *testing.T) {
+	svc := newSDKService(t)
+	req := &pubsubv1.TestIamPermissionsRequest{Permissions: []string{"pubsub.topics.publish"}}
+
+	for kind, call := range map[string]func() (*pubsubv1.TestIamPermissionsResponse, error){
+		"topic": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Topics.TestIamPermissions("projects/demo/topics/missing", req).Do()
+		},
+		"subscription": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Subscriptions.TestIamPermissions("projects/demo/subscriptions/missing", req).Do()
+		},
+		"snapshot": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Snapshots.TestIamPermissions("projects/demo/snapshots/missing", req).Do()
+		},
+	} {
+		got, err := call()
+		if err != nil {
+			t.Errorf("%s: %v, want an empty permission set", kind, err)
+			continue
+		}
+
+		if len(got.Permissions) != 0 {
+			t.Errorf("%s: permissions = %v, want none", kind, got.Permissions)
+		}
+	}
+}
