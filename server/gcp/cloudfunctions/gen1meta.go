@@ -189,6 +189,7 @@ func cloneFailurePolicy(fp *failurePolicy) *failurePolicy {
 	}
 
 	cp := *fp
+
 	if fp.Retry != nil {
 		retry := make(map[string]any, len(*fp.Retry))
 		for k, v := range *fp.Retry {
