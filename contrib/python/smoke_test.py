@@ -64,4 +64,12 @@ def main():
 
 
 if __name__ == "__main__":
+    if os.name == "nt" and "--own-console" not in sys.argv:
+        # Ctrl-C would also stop the shell that runs this test.
+        command = [sys.executable, __file__, "--own-console"]
+        sys.exit(
+            subprocess.run(
+                command, stdout=sys.stdout, stderr=sys.stderr, creationflags=subprocess.CREATE_NEW_CONSOLE
+            ).returncode
+        )
     main()
