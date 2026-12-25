@@ -43,7 +43,7 @@ func WriteError(w http.ResponseWriter, status int, errType, msg string) {
 func WriteErrorQueryCompat(w http.ResponseWriter, status int, errType, queryCode, msg string) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 	w.Header().Set("X-Amzn-Errortype", errType)
-	w.Header().Set("x-amzn-query-error", queryCode)
+	w.Header().Set("X-Amzn-Query-Error", queryCode)
 	w.WriteHeader(status)
 
 	json.NewEncoder(w).Encode(map[string]string{ //nolint:errcheck // best-effort response
