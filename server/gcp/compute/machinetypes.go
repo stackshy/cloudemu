@@ -1,10 +1,33 @@
 package compute
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
+	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+)
+
+const (
+	defaultMachineCPUs     int64 = 1
+	sharedCoreVCPUs        int64 = 2
+	memMbPerStandardVCPU   int64 = 4096
+	memMbPerHighMemVCPU    int64 = 8192
+	memMbPerHighCPUVCPU    int64 = 1024
+	memMbPerMegaMemVCPU    int64 = 14976
+	memMbPerUltraMemVCPU   int64 = 24576
+	memMbPerHyperMemVCPU   int64 = 14976
+	memMbPerN1StandardVCPU int64 = 3840
+	memMbPerN1HighMemVCPU  int64 = 6656
+	memMbPerN1HighCPUVCPU  int64 = 922
+	customMinParts               = 2
+	predefinedMinParts           = 3
+	decimalBase                  = 10
+	int64BitSize                 = 64
+	seriesN1                     = "n1"
 )
 
 // machineTypeSpec is one entry in the static machine-type catalog. gcloud and
@@ -84,7 +107,143 @@ func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourceP
 		}
 	}
 
+	if spec, ok := synthesizeMachineType(rp.ResourceName); ok {
+		gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(&spec, rp, hostFromRequest(r)))
+		return
+	}
+
 	gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown machine type: "+rp.ResourceName)
+}
+
+// synthesizeMachineType builds a machineType response for any shape accepted by
+// KnownMachineType (matching instances.insert/setMachineType) that is not in
+// the curated list catalog.
+func synthesizeMachineType(name string) (machineTypeSpec, bool) {
+	if !gcecompute.KnownMachineType(name) {
+		return machineTypeSpec{}, false
+	}
+
+	if spec, ok := parseCustomMachineType(name); ok {
+		return spec, true
+	}
+
+	return parsePredefinedMachineType(name), true
+}
+
+func parseCustomMachineType(name string) (machineTypeSpec, bool) {
+	parts := strings.Split(name, "-")
+	customIdx := -1
+
+	for i, p := range parts {
+		if p == "custom" {
+			customIdx = i
+			break
+		}
+	}
+
+	if customIdx < 0 || len(parts)-customIdx-1 < customMinParts {
+		return machineTypeSpec{}, false
+	}
+
+	rest := parts[customIdx+1:]
+
+	var (
+		cpus int64
+		mem  int64
+		err  error
+	)
+
+	if rest[0] == "micro" || rest[0] == "small" || rest[0] == "medium" {
+		cpus = sharedCoreVCPUs
+	} else {
+		cpus, err = strconv.ParseInt(rest[0], decimalBase, int64BitSize)
+		if err != nil {
+			return machineTypeSpec{}, false
+		}
+	}
+
+	mem, err = strconv.ParseInt(rest[1], decimalBase, int64BitSize)
+	if err != nil {
+		return machineTypeSpec{}, false
+	}
+
+	return machineTypeSpec{
+		name:        name,
+		guestCPUs:   cpus,
+		memoryMb:    mem,
+		description: fmt.Sprintf("Custom (%d vCPUs, %d MiB)", cpus, mem),
+	}, true
+}
+
+func parsePredefinedMachineType(name string) machineTypeSpec {
+	parts := strings.Split(name, "-")
+	cpus := defaultMachineCPUs
+	memPerVCPU := memMbPerStandardVCPU
+
+	if len(parts) >= predefinedMinParts {
+		if parsed := parseLeadingInt(parts[2]); parsed > 0 {
+			cpus = parsed
+		}
+
+		memPerVCPU = memMbPerVCPUFor(parts[0], parts[1])
+	}
+
+	return machineTypeSpec{
+		name:        name,
+		guestCPUs:   cpus,
+		memoryMb:    cpus * memPerVCPU,
+		description: name + " machine type",
+	}
+}
+
+func parseLeadingInt(s string) int64 {
+	end := 0
+	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+		end++
+	}
+
+	if end == 0 {
+		return 0
+	}
+
+	v, err := strconv.ParseInt(s[:end], decimalBase, int64BitSize)
+	if err != nil {
+		return 0
+	}
+
+	return v
+}
+
+func memMbPerVCPUFor(series, class string) int64 {
+	if series == seriesN1 {
+		return n1MemMbPerVCPU(class)
+	}
+
+	switch class {
+	case "highmem":
+		return memMbPerHighMemVCPU
+	case "highcpu":
+		return memMbPerHighCPUVCPU
+	case "megamem":
+		return memMbPerMegaMemVCPU
+	case "ultramem":
+		return memMbPerUltraMemVCPU
+	case "hypermem":
+		return memMbPerHyperMemVCPU
+	default:
+		return memMbPerStandardVCPU
+	}
+}
+
+func n1MemMbPerVCPU(class string) int64 {
+	switch class {
+	case "highmem":
+		return memMbPerN1HighMemVCPU
+	case "highcpu":
+		return memMbPerN1HighCPUVCPU
+	default:
+		return memMbPerN1StandardVCPU
+	}
 }
 
 //nolint:gocritic // rp is a request-scoped value

@@ -130,3 +130,54 @@ func TestSDKMachineTypesList(t *testing.T) {
 		t.Fatal("MachineTypes.List did not include n1-standard-1")
 	}
 }
+
+// TestSDKMachineTypesGetMatchesInsert verifies that machine types accepted by
+// instances.insert (such as c2-standard-4 and custom shapes) resolve 200 on
+// machineTypes.get with sensible specs, while invalid names still 404.
+func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
+	ts := newMachineTypesTestServer(t)
+	instances := newSDKInstancesClient(t, ts)
+	machineTypes := newSDKMachineTypesClient(t, ts)
+	ctx := context.Background()
+
+	mustInsert(t, instances, testZone, &computepb.Instance{
+		Name:        ptrStr("mt-c2-vm"),
+		MachineType: ptrStr("zones/" + testZone + "/machineTypes/c2-standard-4"),
+	})
+
+	cases := []struct {
+		name     string
+		wantCPUs int32
+		wantMem  int32
+	}{
+		{"c2-standard-4", 4, 16384},
+		{"n2-custom-4-8192", 4, 8192},
+		{"c3-standard-4-lssd", 4, 16384},
+		{"e2-custom-micro-1024", 2, 1024},
+	}
+
+	for _, tc := range cases {
+		mt, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
+			Project:     testProject,
+			Zone:        testZone,
+			MachineType: tc.name,
+		})
+		if err != nil {
+			t.Errorf("MachineTypes.Get(%s): err=%v, want 200", tc.name, err)
+			continue
+		}
+
+		if mt.GetName() != tc.name || mt.GetGuestCpus() != tc.wantCPUs || mt.GetMemoryMb() != tc.wantMem {
+			t.Errorf("MachineTypes.Get(%s): got name=%q cpus=%d mem=%d, want cpus=%d mem=%d",
+				tc.name, mt.GetName(), mt.GetGuestCpus(), mt.GetMemoryMb(), tc.wantCPUs, tc.wantMem)
+		}
+	}
+
+	if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
+		Project:     testProject,
+		Zone:        testZone,
+		MachineType: "nope-99",
+	}); err == nil {
+		t.Error("MachineTypes.Get(nope-99) returned nil, want 404")
+	}
+}
