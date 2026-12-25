@@ -24,9 +24,7 @@ import (
 // `cloudemu serve` and points an app at it. It exercises the HTTP path (AWS)
 // and the HTTPS path (Azure) end to end.
 func TestServeOutOfProcess(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and execs a binary; skipped in -short")
-	}
+	servetest.SkipInShort(t, "builds and execs a binary")
 
 	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther))
 	admin := inst.Admin()

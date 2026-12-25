@@ -2,6 +2,7 @@ package servetest
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,7 @@ const (
 	markerRealUserJob = "servetest-skip(real-user-job)"
 	markerHeavy       = "servetest-skip(heavy)"
 	markerToolMissing = "servetest-skip(tool-missing)"
+	markerShort       = "servetest-skip(short)"
 )
 
 func skipf(tb testing.TB, marker, format string, args ...any) {
@@ -82,6 +84,18 @@ func Heavy(tb testing.TB) {
 	}
 }
 
+// SkipInShort skips the test under go test -short with
+// servetest-skip(short), for a test that builds and runs serve. The
+// Real-user legs never pass -short, and their skip check fails on this
+// marker.
+func SkipInShort(tb testing.TB, what string) {
+	tb.Helper()
+
+	if testing.Short() {
+		skipf(tb, markerShort, "%s; skipped in -short", what)
+	}
+}
+
 // Size returns large under CLOUDEMU_SCALE=1 (nightly and manual dispatch) and
 // pr otherwise.
 func Size(pr, large int) int {
@@ -100,13 +114,34 @@ func admit(tb testing.TB, leg Leg, inTestJob bool) {
 		tb.Fatalf("servetest: declare the CI leg with servetest.WithLeg(...)")
 	}
 
+	// An unknown leg would skip as another leg's in every job.
+	if !slices.Contains(Legs(), leg) {
+		tb.Fatalf("servetest: leg %q is not a CI leg %v", leg, Legs())
+	}
+
+	want := jobLeg(tb)
+
 	if os.Getenv(envServe) == serveGuardsValue && !inTestJob {
 		skipf(tb, markerRealUserJob, "runs in the Real-user job, not the Test job")
 	}
 
-	if want := Leg(os.Getenv(envLeg)); want != "" && want != leg {
+	if want != "" && want != leg {
 		skipf(tb, markerOtherLeg, "leg %s, this job runs %s", leg, want)
 	}
+}
+
+// jobLeg returns the leg this job runs (CLOUDEMU_LEG), "" for every leg. A
+// value that is not a CI leg fails the test: every row would skip as another
+// leg's and the job would pass on nothing.
+func jobLeg(tb testing.TB) Leg {
+	tb.Helper()
+
+	want := Leg(os.Getenv(envLeg))
+	if want != "" && !slices.Contains(Legs(), want) {
+		tb.Fatalf("servetest: %s=%s is not a CI leg %v", envLeg, want, Legs())
+	}
+
+	return want
 }
 
 // requiredTools returns the tools CLOUDEMU_REQUIRE_TOOLS lists.

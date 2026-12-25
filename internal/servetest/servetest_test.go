@@ -268,6 +268,24 @@ func TestStartWithoutLegFails(t *testing.T) {
 	}
 }
 
+// An unknown leg, or an unknown CLOUDEMU_LEG, would skip as another leg's in
+// every job; both fail.
+func TestStartUnknownLegFails(t *testing.T) {
+	t.Setenv(envLeg, "")
+
+	f := runFake(t, func(tb testing.TB) { Start(tb, WithLeg("k8s"), InTestJob()) })
+	if !strings.Contains(f.fatal, `leg "k8s" is not a CI leg`) {
+		t.Fatalf("fatal = %q, want the unknown leg named", f.fatal)
+	}
+
+	t.Setenv(envLeg, "Other")
+
+	f = runFake(t, func(tb testing.TB) { Start(tb, WithLeg(LegOther), InTestJob()) })
+	if !strings.Contains(f.fatal, envLeg+"=Other is not a CI leg") || f.skipped != "" {
+		t.Fatalf("fatal %q skip %q, want the unknown %s named", f.fatal, f.skipped, envLeg)
+	}
+}
+
 func TestLegAndJobSkips(t *testing.T) {
 	t.Run("other-leg", func(t *testing.T) {
 		t.Setenv(envLeg, string(LegAWS))
@@ -295,6 +313,13 @@ func TestLegAndJobSkips(t *testing.T) {
 		f := runFake(t, Heavy)
 		if !strings.HasPrefix(f.skipped, markerHeavy+": ") {
 			t.Fatalf("skip = %q, want the %s marker", f.skipped, markerHeavy)
+		}
+	})
+
+	t.Run("short", func(t *testing.T) {
+		f := runFake(t, func(tb testing.TB) { SkipInShort(tb, "builds a binary") })
+		if testing.Short() != strings.HasPrefix(f.skipped, markerShort+": builds a binary") {
+			t.Fatalf("skip = %q under -short=%v, want the %s marker only in -short", f.skipped, testing.Short(), markerShort)
 		}
 	})
 

@@ -14,6 +14,6 @@
 //
 // Skips always print one of the fixed markers servetest-skip(other-leg),
 // servetest-skip(other-mode), servetest-skip(real-user-job),
-// servetest-skip(heavy) or servetest-skip(tool-missing), so CI can tell an
-// allowed skip from a hidden one.
+// servetest-skip(heavy), servetest-skip(tool-missing) or
+// servetest-skip(short), so CI can tell an allowed skip from a hidden one.
 package servetest

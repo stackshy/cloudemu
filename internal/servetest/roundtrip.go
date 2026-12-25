@@ -269,6 +269,8 @@ func defaultModes() []Mode {
 func (r *runner) run(t *testing.T) {
 	t.Helper()
 
+	jobLeg(t)
+
 	for _, m := range r.modes {
 		t.Run(m.String(), func(t *testing.T) { r.runMode(t, m) })
 	}
@@ -863,7 +865,7 @@ func (n nesting) top() bool { return n.brackets == 0 && n.parens == 0 }
 func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 	t.Helper()
 
-	if want := Leg(os.Getenv(envLeg)); want != "" && want != leg {
+	if want := jobLeg(t); want != "" && want != leg {
 		skipf(t, markerOtherLeg, "leg %s, this job runs %s", leg, want)
 	}
 

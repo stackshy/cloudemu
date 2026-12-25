@@ -25,9 +25,7 @@ var errMismatch = errors.New("value changed across the round trip")
 // TestServeStateRoundTrip/<mode>/<cloud>/<service>/<resource>; one row in
 // every mode: go test -run 'TestServeStateRoundTrip//aws/s3/bucket'.
 func TestServeStateRoundTrip(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and execs a binary; skipped in -short")
-	}
+	servetest.SkipInShort(t, "builds and execs a binary")
 
 	servetest.Run(t, stateRows())
 }
@@ -43,9 +41,7 @@ const keysWithoutRow = "testdata/snapshot_keys_without_row.txt"
 // be in keysWithoutRow, and a listed key that changed fails until it is
 // removed. It needs every row of the leg, so it runs in the Real-user legs.
 func TestGuardStateRowsCoverSnapshotKeys(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and execs a binary; skipped in -short")
-	}
+	servetest.SkipInShort(t, "builds and execs a binary")
 
 	root, err := servetest.RepoRoot()
 	if err != nil {

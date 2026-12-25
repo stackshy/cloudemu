@@ -96,8 +96,12 @@ func allowedCISkips() []string { return []string{"other-leg", "other-mode"} }
 
 // fixedSkipMarkers are the only skip reasons servetest may print.
 func fixedSkipMarkers() []string {
-	return []string{"heavy", "other-leg", "other-mode", "real-user-job", "tool-missing"}
+	return []string{"heavy", "other-leg", "other-mode", "real-user-job", "short", "tool-missing"}
 }
+
+// realUserTestDir holds the real-user tests outside servetest. Its skips go
+// through servetest too, so the leg's skip check sees each of them.
+const realUserTestDir = "cmd/cloudemu/"
 
 // TestGuardRealUserLegs keeps CI running every real-user test and failing on
 // a broken one. The Real-user matrix runs exactly servetest.Legs(), each leg
@@ -131,13 +135,20 @@ func TestGuardRealUserLegs(t *testing.T) {
 	markers := map[string]string{}
 
 	for _, rel := range s.files {
-		if !strings.HasPrefix(rel, "internal/servetest/") || strings.HasSuffix(rel, "_test.go") {
+		servetestSrc := strings.HasPrefix(rel, "internal/servetest/") && !strings.HasSuffix(rel, "_test.go")
+		if !servetestSrc && !strings.HasPrefix(rel, realUserTestDir) {
 			continue
 		}
 
 		f, err := s.parse(rel)
 		if err != nil {
 			t.Fatal(err)
+		}
+
+		if !servetestSrc {
+			problems = append(problems, checkBareSkips(s.fset, f)...)
+
+			continue
 		}
 
 		problems = append(problems, checkSkipCalls(s.fset, f)...)
@@ -877,6 +888,31 @@ func checkSkipCalls(fset *token.FileSet, f *ast.File) []string {
 	return out
 }
 
+// checkBareSkips flags a Skip, Skipf or SkipNow call in a real-user test
+// file: it prints no servetest marker, so the leg's skip check cannot see it.
+// servetest.SkipInShort, SkipOtherLeg, ToolUnusable, RequireTool and Heavy
+// skip with a marker.
+func checkBareSkips(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && slices.Contains([]string{"Skip", "Skipf", "SkipNow"}, sel.Sel.Name) {
+			pos := fset.Position(call.Pos())
+			out = append(out, fmt.Sprintf("%s:%d: a real-user test skips only through servetest, so every skip carries a marker "+
+				"(SkipInShort, ToolUnusable, RequireTool, Heavy, SkipOtherLeg)", pos.Filename, pos.Line))
+		}
+
+		return true
+	})
+
+	return out
+}
+
 func isMarkerIdent(e ast.Expr) bool {
 	id, ok := e.(*ast.Ident)
 
@@ -1270,5 +1306,36 @@ func literal(tb TB) { skipf(tb, "servetest-skip(heavy)", "x") }
 
 	if p := checkMarkerSet(map[string]string{"markerX": "skip(heavy)"}); len(p) != 1 {
 		t.Fatalf("a marker without the prefix = %v, want one problem", p)
+	}
+}
+
+// TestBareSkipsCatches proves a real-user test's bare Skip, Skipf or
+// SkipNow is reported, and a skip through servetest is not.
+func TestBareSkipsCatches(t *testing.T) {
+	const src = `package main
+
+func TestA(t *testing.T) {
+	servetest.SkipInShort(t, "x")
+	servetest.SkipOtherLeg(t, "x", "y")
+	servetest.ToolUnusable(t, "proc", "x")
+	if testing.Short() {
+		t.Skip("bare")
+	}
+	t.Skipf("%s", "bare")
+	t.SkipNow()
+}
+`
+
+	fset := token.NewFileSet()
+
+	f, err := parser.ParseFile(fset, "x_test.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := checkBareSkips(fset, f)
+	if len(got) != 3 || !strings.Contains(got[0], "x_test.go:8") || !strings.Contains(got[1], "x_test.go:10") ||
+		!strings.Contains(got[2], "x_test.go:11") {
+		t.Fatalf("problems = %v, want the Skip (line 8), Skipf (line 10) and SkipNow (line 11)", got)
 	}
 }

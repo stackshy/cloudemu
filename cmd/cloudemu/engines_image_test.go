@@ -18,9 +18,7 @@ import (
 // --persist, loses a user's data there while the plain image keeps it.
 // Binary mode skips it with servetest-skip(other-mode).
 func TestServeEnginesImage(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs the engines image; skipped in -short")
-	}
+	servetest.SkipInShort(t, "runs the engines image")
 
 	engines := servetest.WithImage(servetest.ImageEngines)
 

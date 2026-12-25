@@ -110,9 +110,7 @@ type persistRow struct {
 func runPersistRows(t *testing.T, rows []persistRow, extra ...servetest.Option) {
 	t.Helper()
 
-	if testing.Short() {
-		t.Skip("builds and execs a binary; skipped in -short")
-	}
+	servetest.SkipInShort(t, "builds and execs a binary")
 
 	for _, r := range rows {
 		t.Run(r.label, func(t *testing.T) {

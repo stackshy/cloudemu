@@ -34,7 +34,7 @@ func TestRunDir(t *testing.T) {
 	// Empty falls back to ~/.cloudemu.
 	home, err := os.UserHomeDir()
 	if err != nil {
-		t.Skipf("no home dir: %v", err)
+		servetest.ToolUnusable(t, "home", err.Error())
 	}
 
 	got, err = runDir("")
@@ -94,7 +94,7 @@ func TestProcessAlive(t *testing.T) {
 // A daemon in a container without an init stays a zombie after it exits.
 func TestProcessAliveIgnoresZombies(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("needs /proc")
+		servetest.ToolUnusable(t, "proc", "zombie detection reads /proc, which only Linux has")
 	}
 
 	cmd := exec.Command("true")
@@ -256,7 +256,7 @@ func TestWaitExit(t *testing.T) {
 func TestKillChildReaps(t *testing.T) {
 	cmd := exec.Command("sleep", "30")
 	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot start sleep: %v", err)
+		servetest.ToolUnusable(t, "sleep", err.Error())
 	}
 	if !processAlive(cmd.Process.Pid) {
 		t.Fatal("child not alive after start")
