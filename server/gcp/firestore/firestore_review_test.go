@@ -100,12 +100,14 @@ func TestReviewDeletedDatabaseForgetsIndexes(t *testing.T) {
 	ts := newParityServer(t)
 	db := "/v1/projects/par/databases/gone"
 
-	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=gone", `{}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=gone",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPost, db+"/collectionGroups/c/indexes",
 		`{"fields":[{"fieldPath":"a","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPatch, db+"/collectionGroups/c/fields/ts", `{"ttlConfig":{}}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodDelete, db, "", http.StatusOK, `"done":true`)
-	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=gone", `{}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=gone",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 
 	if out := expectREST(t, ts, http.MethodGet, db+"/collectionGroups/c/indexes", "", http.StatusOK, ""); strings.Contains(out, "indexes/") {
 		t.Errorf("indexes survived database deletion: %s", out)

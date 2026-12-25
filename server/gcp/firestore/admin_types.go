@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -49,15 +50,53 @@ var (
 	deleteProtectionByInt = map[int32]string{1: deleteProtectionDisabled, 2: deleteProtectionEnabled}
 )
 
+//nolint:gochecknoglobals // compiled database ID validation patterns from firestore_admin.proto.
+var (
+	databaseIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{2,61}[a-z0-9]$`)
+	uuidLikeDBID      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// validateDatabaseID enforces the Firestore database ID rules from
+// google.firestore.admin.v1.CreateDatabaseRequest: "(default)" or 4-63
+// lowercase letters, digits, and hyphens starting with a letter, ending with
+// a letter or digit, and not UUID-like.
+func validateDatabaseID(id string) error {
+	if id == defaultDatabaseID {
+		return nil
+	}
+
+	if !databaseIDPattern.MatchString(id) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"databaseId %q must be %q or 4-63 lowercase letters, digits, or hyphens, "+
+				"starting with a letter and ending with a letter or digit",
+			id, defaultDatabaseID)
+	}
+
+	if uuidLikeDBID.MatchString(id) {
+		return cerrors.Newf(cerrors.InvalidArgument, "databaseId %q must not be UUID-like", id)
+	}
+
+	return nil
+}
+
 // buildDBRecord constructs a new database record from a create body, filling
-// defaults for omitted fields and validating enum values.
+// defaults for omitted fields and validating id, locationId, and enum values.
 func buildDBRecord(project, databaseID string, body map[string]any) (dbRecord, error) {
+	if err := validateDatabaseID(databaseID); err != nil {
+		return dbRecord{}, err
+	}
+
+	locationID := strings.TrimSpace(stringField(body, "locationId"))
+	if locationID == "" {
+		return dbRecord{}, cerrors.New(cerrors.InvalidArgument, "locationId is required")
+	}
+
 	now := time.Now().UTC()
 
 	rec := dbRecord{
 		project:             project,
 		databaseID:          databaseID,
-		locationID:          stringField(body, "locationId"),
+		locationID:          locationID,
 		dbType:              dbTypeNative,
 		concurrencyMode:     concurrencyOptimistic,
 		appEngineMode:       appEngineDisabled,

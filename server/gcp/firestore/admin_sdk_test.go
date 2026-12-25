@@ -56,7 +56,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 
 	op, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
 		Parent:     "projects/p1",
-		DatabaseId: "db1",
+		DatabaseId: "dbone",
 		Database: &adminpb.Database{
 			Type:       adminpb.Database_FIRESTORE_NATIVE,
 			LocationId: "us-central1",
@@ -71,7 +71,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("CreateDatabase Wait: %v", err)
 	}
 
-	if db.GetName() != "projects/p1/databases/db1" {
+	if db.GetName() != "projects/p1/databases/dbone" {
 		t.Errorf("name=%q", db.GetName())
 	}
 
@@ -93,7 +93,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 	}
 
 	// Get.
-	got, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/db1"})
+	got, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/dbone"})
 	if err != nil {
 		t.Fatalf("GetDatabase: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("ListDatabases: %v", err)
 	}
 
-	if len(list.GetDatabases()) != 1 || list.GetDatabases()[0].GetName() != "projects/p1/databases/db1" {
+	if len(list.GetDatabases()) != 1 || list.GetDatabases()[0].GetName() != "projects/p1/databases/dbone" {
 		t.Fatalf("list=%v", list.GetDatabases())
 	}
 
@@ -117,7 +117,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 
 	// Delete is now blocked.
 	if _, err := client.DeleteDatabase(ctx, &adminpb.DeleteDatabaseRequest{
-		Name: "projects/p1/databases/db1",
+		Name: "projects/p1/databases/dbone",
 	}); err == nil {
 		t.Fatal("DeleteDatabase should be blocked by delete protection")
 	}
@@ -125,7 +125,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 	// Disable protection, then delete succeeds.
 	patchDeleteProtection(t, client, adminpb.Database_DELETE_PROTECTION_DISABLED)
 
-	delOp, err := client.DeleteDatabase(ctx, &adminpb.DeleteDatabaseRequest{Name: "projects/p1/databases/db1"})
+	delOp, err := client.DeleteDatabase(ctx, &adminpb.DeleteDatabaseRequest{Name: "projects/p1/databases/dbone"})
 	if err != nil {
 		t.Fatalf("DeleteDatabase: %v", err)
 	}
@@ -134,12 +134,12 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("DeleteDatabase Wait: %v", err)
 	}
 
-	if _, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/db1"}); err == nil {
+	if _, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/dbone"}); err == nil {
 		t.Fatal("GetDatabase after delete should 404")
 	}
 }
 
-// patchDeleteProtection updates db1's delete-protection state via UpdateDatabase.
+// patchDeleteProtection updates dbone's delete-protection state via UpdateDatabase.
 func patchDeleteProtection(t *testing.T, client *admin.FirestoreAdminClient, state adminpb.Database_DeleteProtectionState) {
 	t.Helper()
 
@@ -147,7 +147,7 @@ func patchDeleteProtection(t *testing.T, client *admin.FirestoreAdminClient, sta
 
 	op, err := client.UpdateDatabase(ctx, &adminpb.UpdateDatabaseRequest{
 		Database: &adminpb.Database{
-			Name:                  "projects/p1/databases/db1",
+			Name:                  "projects/p1/databases/dbone",
 			DeleteProtectionState: state,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"delete_protection_state"}},
@@ -181,7 +181,7 @@ func TestSDKFirestoreAdminVersionRetention(t *testing.T) {
 
 	// PITR disabled -> 1 hour.
 	op, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/rp", DatabaseId: "off",
+		Parent: "projects/rp", DatabaseId: "pitr-off",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "nam5"},
 	})
 	if err != nil {
@@ -205,7 +205,7 @@ func TestSDKFirestoreAdminVersionRetention(t *testing.T) {
 
 	// PITR enabled -> 7 days.
 	op2, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/rp", DatabaseId: "on",
+		Parent: "projects/rp", DatabaseId: "pitr-on",
 		Database: &adminpb.Database{
 			Type:                          adminpb.Database_FIRESTORE_NATIVE,
 			LocationId:                    "nam5",
@@ -251,7 +251,7 @@ func TestSDKFirestoreAdminAndDataPlaneCoexist(t *testing.T) {
 	t.Cleanup(func() { _ = adminClient.Close() })
 
 	op, err := adminClient.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/p1", DatabaseId: "db1",
+		Parent: "projects/p1", DatabaseId: "dbone",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "us-central1"},
 	})
 	if err != nil {
@@ -286,7 +286,7 @@ func TestSDKFirestoreAdminAndDataPlaneCoexist(t *testing.T) {
 	}
 
 	// And the admin database is still gettable (data-plane traffic didn't shadow it).
-	if _, err := adminClient.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/db1"}); err != nil {
+	if _, err := adminClient.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/dbone"}); err != nil {
 		t.Fatalf("GetDatabase after doc ops: %v", err)
 	}
 }
@@ -299,7 +299,7 @@ func TestSDKFirestoreAdminIndexLifecycle(t *testing.T) {
 
 	// A database must exist for the index create.
 	dbOp, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/p1", DatabaseId: "db1",
+		Parent: "projects/p1", DatabaseId: "dbone",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "us-central1"},
 	})
 	if err != nil {
@@ -311,7 +311,7 @@ func TestSDKFirestoreAdminIndexLifecycle(t *testing.T) {
 	}
 
 	idxOp, err := client.CreateIndex(ctx, &adminpb.CreateIndexRequest{
-		Parent: "projects/p1/databases/db1/collectionGroups/cities",
+		Parent: "projects/p1/databases/dbone/collectionGroups/cities",
 		Index: &adminpb.Index{
 			QueryScope: adminpb.Index_COLLECTION,
 			Fields: []*adminpb.Index_IndexField{
@@ -349,7 +349,7 @@ func TestSDKFirestoreAdminIndexLifecycle(t *testing.T) {
 
 	// List.
 	it := client.ListIndexes(ctx, &adminpb.ListIndexesRequest{
-		Parent: "projects/p1/databases/db1/collectionGroups/cities",
+		Parent: "projects/p1/databases/dbone/collectionGroups/cities",
 	})
 
 	first, err := it.Next()
@@ -380,7 +380,7 @@ func TestSDKFirestoreAdminFieldLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	dbOp, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/p1", DatabaseId: "db1",
+		Parent: "projects/p1", DatabaseId: "dbone",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "us-central1"},
 	})
 	if err != nil {
@@ -391,7 +391,7 @@ func TestSDKFirestoreAdminFieldLifecycle(t *testing.T) {
 		t.Fatalf("CreateDatabase Wait: %v", err)
 	}
 
-	name := "projects/p1/databases/db1/collectionGroups/chatrooms/fields/basic"
+	name := "projects/p1/databases/dbone/collectionGroups/chatrooms/fields/basic"
 
 	fieldOp, err := client.UpdateField(ctx, &adminpb.UpdateFieldRequest{
 		Field: &adminpb.Field{
@@ -443,7 +443,7 @@ func TestSDKFirestoreAdminFieldLifecycle(t *testing.T) {
 
 	// List returns the explicitly configured field.
 	it := client.ListFields(ctx, &adminpb.ListFieldsRequest{
-		Parent: "projects/p1/databases/db1/collectionGroups/chatrooms",
+		Parent: "projects/p1/databases/dbone/collectionGroups/chatrooms",
 	})
 
 	first, err := it.Next()
@@ -642,4 +642,45 @@ func TestSDKFirestoreAdminPatchMissingDatabaseMessage(t *testing.T) {
 
 	expectREST(t, ts, http.MethodPatch, "/v1/projects/missproj/databases/does-not-exist-b12",
 		`{}`, http.StatusNotFound, `database \"does-not-exist-b12\" not found`)
+}
+
+// TestSDKFirestoreAdminCreateDatabaseValidation checks that databases.create
+// enforces the Firestore databaseId format (or "(default)"), rejects UUID-like
+// IDs, and requires locationId.
+func TestSDKFirestoreAdminCreateDatabaseValidation(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	invalidIDs := []string{
+		"BAD_ID!!",
+		"ab",
+		"abc",
+		"1abc",
+		"abc-",
+		"a" + strings.Repeat("b", 63),
+		"abcdef12-3456-7890-abcd-ef1234567890",
+	}
+
+	for _, id := range invalidIDs {
+		expectREST(t, ts, http.MethodPost, "/v1/projects/valproj/databases?databaseId="+id,
+			`{"locationId":"us-central1"}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	}
+
+	// Missing or blank locationId must be rejected even for a valid databaseId.
+	for _, body := range []string{`{}`, `{"locationId":"   "}`} {
+		expectREST(t, ts, http.MethodPost, "/v1/projects/valproj/databases?databaseId=good-db",
+			body, http.StatusBadRequest, "locationId is required")
+	}
+
+	// Valid boundary IDs with locationId succeed.
+	validIDs := []string{
+		"(default)",
+		"abcd",
+		"a1-b",
+		"a" + strings.Repeat("b", 61) + "9",
+	}
+
+	for _, id := range validIDs {
+		expectREST(t, ts, http.MethodPost, "/v1/projects/valproj/databases?databaseId="+id,
+			`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+	}
 }
