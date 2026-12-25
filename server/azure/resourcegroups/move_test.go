@@ -278,16 +278,6 @@ func TestMoveRoutes(t *testing.T) {
 	}
 }
 
-// TestCollectMovers keeps only handlers that implement ResourceMover, in order.
-func TestCollectMovers(t *testing.T) {
-	a, b := newFakeMover(), newFakeMover()
-	got := resourcegroups.CollectMovers([]any{a, "not a mover", b})
-
-	if len(got) != 2 || got[0] != a || got[1] != b {
-		t.Fatalf("CollectMovers = %v", got)
-	}
-}
-
 // TestConcurrentMovesAreSerialized runs moves of distinct resources at once;
 // under -race this proves the move path is free of data races.
 func TestConcurrentMovesAreSerialized(t *testing.T) {
@@ -474,19 +464,5 @@ func TestGroupDeleteWaitsForMove(t *testing.T) {
 
 	if code := <-deleted; code != http.StatusAccepted {
 		t.Errorf("delete after the move: %d, want 202", code)
-	}
-}
-
-type fakeRekeyer struct{}
-
-func (fakeRekeyer) MoveTree(scope.Move) {}
-
-// TestCollectRekeyers keeps only handlers that implement IDRekeyer, in order.
-func TestCollectRekeyers(t *testing.T) {
-	a, b := fakeRekeyer{}, fakeRekeyer{}
-	got := resourcegroups.CollectRekeyers([]any{a, newFakeMover(), b})
-
-	if len(got) != 2 {
-		t.Fatalf("CollectRekeyers = %v, want 2", got)
 	}
 }

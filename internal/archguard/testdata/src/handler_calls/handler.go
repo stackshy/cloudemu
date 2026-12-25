@@ -1,6 +1,8 @@
 package handlercalls
 
 import (
+	"slices"
+
 	"github.com/stackshy/cloudemu/v2/server"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -78,4 +80,117 @@ func strs(vs []any) int {
 	}
 
 	return n
+}
+
+func assembled() ([]server.Handler, error) { return nil, nil }
+
+type closer interface{ Close() error }
+
+// The list is a call result.
+func fromCall() int {
+	hs, _ := assembled()
+	n := 0
+
+	for i := range hs {
+		if _, ok := hs[i].(closer); ok { // want
+			n++
+		}
+	}
+
+	for _, h := range hs {
+		if _, ok := any(h).(closer); ok { // want
+			n++
+		}
+	}
+
+	return n
+}
+
+func variadic(hs ...server.Handler) bool {
+	_, ok := hs[0].(closer) // want
+
+	return ok
+}
+
+type listed struct{ hs []server.Handler }
+
+// The list is a field, a copy or a part of another list.
+func (l listed) reach() bool {
+	rest := append([]server.Handler{}, l.hs[1:]...)
+	_, first := l.hs[0].(closer)  // want
+	_, second := rest[0].(closer) // want
+
+	return first && second
+}
+
+// A single handler is no list: a gate asks the handler that serves its own
+// request.
+func one(h server.Handler) bool {
+	_, ok := h.(closer)
+
+	return ok
+}
+
+func inspect(v any) bool {
+	_, ok := v.(closer)
+
+	return ok
+}
+
+func first() server.Handler {
+	hs, _ := assembled()
+
+	return hs[0] // want
+}
+
+func searched() int {
+	hs, _ := assembled()
+
+	return slices.IndexFunc(hs, func(h server.Handler) bool {
+		_, ok := h.(closer) // want
+
+		return ok
+	})
+}
+
+// Every call that hands an element on, or the list to code that forgets its
+// type, is a site.
+func passes() bool {
+	hs, _ := assembled()
+	collect(hs)                     // want
+	collect[server.Handler](hs[1:]) // want
+	inspect(hs)                     // want
+	inspect(hs[0])                  // want
+	one(hs[0])                      // want
+
+	v := any(hs[0])
+	w := v
+	_, ok := w.(closer) // want
+
+	return ok
+}
+
+// Handing the list on as a handler list, or to package server, is fine.
+func assembles() *server.Server {
+	hs, _ := assembled()
+	variadic(hs...)
+	count(hs)
+
+	hs = append(hs, hs[0])
+
+	return server.MustNew(server.Gates{}, hs...)
+}
+
+// So is calling the methods every handler has.
+func matches(hs []server.Handler) bool { return hs[0].Matches(nil) }
+
+// A lookup by name routes a request; a walk over the map is a reach.
+func byName(hs map[string]server.Handler) server.Handler {
+	for _, h := range hs {
+		if _, ok := h.(closer); ok { // want
+			return nil
+		}
+	}
+
+	return hs["name"]
 }

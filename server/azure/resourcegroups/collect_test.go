@@ -28,28 +28,28 @@ type phasedPurger struct{ stubPurger }
 
 func (p *phasedPurger) PurgePhase() int { return p.phase }
 
-// notPurger is a registered handler that owns no resource-group state.
-type notPurger struct{}
-
-func TestCollectPurgersOrdersByPhase(t *testing.T) {
+func TestSortPurgersOrdersByPhase(t *testing.T) {
 	var log []string
 
-	handlers := []any{
+	given := []resourcegroups.ResourceGroupPurger{
 		&stubPurger{name: "default-a", log: &log},
 		&phasedPurger{stubPurger{name: "network", phase: resourcegroups.PhaseNetwork, log: &log}},
-		notPurger{},
 		&phasedPurger{stubPurger{name: "consumer", phase: resourcegroups.PhaseNetworkConsumers, log: &log}},
 		&phasedPurger{stubPurger{name: "compute", phase: resourcegroups.PhaseCompute, log: &log}},
 		&stubPurger{name: "default-b", log: &log},
 	}
 
-	purgers := resourcegroups.CollectPurgers(handlers)
+	purgers := resourcegroups.SortPurgers(given)
 	if len(purgers) != 5 {
-		t.Fatalf("collected %d purgers, want 5", len(purgers))
+		t.Fatalf("sorted %d purgers, want 5", len(purgers))
 	}
 
 	for _, p := range purgers {
 		_ = p.PurgeResourceGroup(context.Background(), "s", "g")
+	}
+
+	if first := given[0].(*stubPurger); first.name != "default-a" {
+		t.Errorf("SortPurgers reordered its argument: %s is first", first.name)
 	}
 
 	want := "compute:g,default-a:g,default-b:g,consumer:g,network:g"

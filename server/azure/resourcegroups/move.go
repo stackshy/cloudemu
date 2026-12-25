@@ -48,9 +48,8 @@ type MoveTarget struct {
 // location and properties stay as they are, and its child resources move with
 // it.
 //
-// Every registered handler that implements it is collected by CollectMovers,
-// so a new service joins the move by implementing the methods. A resource no
-// mover owns is reported as ResourceMoveNotSupported rather than silently
+// A handler joins the move where server/azure lists it. A resource no mover
+// owns is reported as ResourceMoveNotSupported rather than silently
 // skipped.
 type ResourceMover interface {
 	// CheckMove reports whether id names an existing top-level resource this
@@ -101,21 +100,8 @@ type IDRekeyer interface {
 	MoveTree(mv scope.Move)
 }
 
-// CollectRekeyers returns every handler in handlers that implements
-// IDRekeyer, in list order.
-func CollectRekeyers[H any](handlers []H) []IDRekeyer {
-	return Collect[IDRekeyer](handlers)
-}
-
-// CollectMovers returns every handler in handlers that implements
-// ResourceMover, in list order.
-func CollectMovers[H any](handlers []H) []ResourceMover {
-	return Collect[ResourceMover](handlers)
-}
-
 // SetMovers replaces the movers a moveResources request is dispatched to. The
-// server calls it once every handler is registered, with CollectMovers'
-// result.
+// server calls it once every handler is registered.
 func (h *Handler) SetMovers(movers []ResourceMover) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

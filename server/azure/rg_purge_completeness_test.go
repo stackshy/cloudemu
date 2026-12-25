@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,6 +217,48 @@ func TestEveryHandlerPurgesOrIsExempt(t *testing.T) {
 	}
 }
 
+// TestEveryHookHandlerIsWired fails when a listed handler implements a
+// cross-handler hook without having joined it in handlers, joined twice, or
+// joined out of list order. The list may be searched here because a test is
+// not a handler.
+func TestEveryHookHandlerIsWired(t *testing.T) {
+	listed, wired := handlers(driversWithEverything(t))
+
+	checkJoined(t, listed, wired.purgers)
+	checkJoined(t, listed, wired.movers)
+	checkJoined(t, listed, wired.rekeyers)
+	checkJoined(t, listed, wired.evicters)
+	checkJoined(t, listed, wired.observers)
+}
+
+func checkJoined[T any](t *testing.T, listed []server.Handler, joined []T) {
+	t.Helper()
+
+	hook := reflect.TypeFor[T]().Name()
+
+	var want, got []string
+
+	for _, h := range listed {
+		if _, ok := h.(T); ok {
+			want = append(want, handlerKey(h))
+		}
+	}
+
+	for _, j := range joined {
+		h, ok := any(j).(server.Handler)
+		if !ok {
+			t.Fatalf("%T joined %s and is not a handler", j, hook)
+		}
+
+		got = append(got, handlerKey(h))
+	}
+
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("%s: joined in handlers:\n%s\nhandlers that implement it, in list order:\n%s", hook,
+			strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // TestPurgeDriversImplementNarrowInterfaces checks the provider side of every
 // handler that reaches its purge through a type assertion: a production driver
 // that lost the method would turn the handler's purge into an error.
@@ -247,8 +290,8 @@ func TestPurgeDriversImplementNarrowInterfaces(t *testing.T) {
 // before auto-collection, and the dependency order between compute, network
 // consumers and the network itself.
 func TestPurgerSetSupersetOfLegacy(t *testing.T) {
-	_, handlers := assembledServer(t, driversWithEverything(t))
-	purgers := purgerKeys(handlers)
+	listed, wired := handlers(driversWithEverything(t))
+	purgers := purgerKeys(listed)
 
 	legacy := []string{
 		"virtualmachines", "vnet", "loadbalancer", "applicationgateway", "firewall", "bastion", "frontdoor",
@@ -266,7 +309,7 @@ func TestPurgerSetSupersetOfLegacy(t *testing.T) {
 	}
 
 	order := map[string]int{}
-	for i, p := range resourcegroups.CollectPurgers(handlers) {
+	for i, p := range resourcegroups.SortPurgers(wired.purgers) {
 		order[strings.TrimSuffix(strings.TrimPrefix(handlerKey(p.(server.Handler)), "server/azure/"), ".Handler")] = i
 	}
 

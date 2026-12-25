@@ -20,6 +20,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,10 +56,10 @@ const (
 // ResourceGroupPurger deletes every resource one service handler owns in a given
 // resource group. It backs the resource-group cascade delete: an RG is a pure
 // container, so deleting it must delete the resources created under it rather
-// than leaving them as globally addressable orphans. Every registered handler
-// that implements it is collected by CollectPurgers, so a new service joins the
-// cascade by implementing the method; server/azure's completeness test fails
-// for a handler that neither implements it nor has a recorded exemption.
+// than leaving them as globally addressable orphans. A handler joins the
+// cascade where server/azure lists it; the completeness tests there fail for a
+// handler that implements it without joining, or that neither implements it nor
+// has a recorded exemption.
 type ResourceGroupPurger interface {
 	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
@@ -87,26 +88,10 @@ const (
 	PhaseNetwork = 90
 )
 
-// Collect returns every element of handlers that implements T, in their
-// order. It is the one place a server's handler list is searched for the
-// handlers that join a cross-handler hook (purge, move, property overlay).
-func Collect[T, H any](handlers []H) []T {
-	var out []T
-
-	for _, h := range handlers {
-		if x, ok := any(h).(T); ok {
-			out = append(out, x)
-		}
-	}
-
-	return out
-}
-
-// CollectPurgers returns every handler in handlers that implements
-// ResourceGroupPurger, stably sorted by PurgePhase. Ties keep the list
-// order, so the result is deterministic.
-func CollectPurgers[H any](handlers []H) []ResourceGroupPurger {
-	out := Collect[ResourceGroupPurger](handlers)
+// SortPurgers returns purgers stably sorted by PurgePhase. Ties keep the
+// given order, so the result is deterministic.
+func SortPurgers(purgers []ResourceGroupPurger) []ResourceGroupPurger {
+	out := slices.Clone(purgers)
 
 	sort.SliceStable(out, func(i, j int) bool { return purgePhase(out[i]) < purgePhase(out[j]) })
 
@@ -192,7 +177,7 @@ func NewWithStore(store Store, engine *resourcediscovery.Engine, purgers ...Reso
 }
 
 // SetPurgers replaces the purgers a group delete cascades into. The server
-// calls it once every handler is registered, with CollectPurgers' result.
+// calls it once every handler is registered, with SortPurgers' result.
 func (h *Handler) SetPurgers(purgers []ResourceGroupPurger) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
