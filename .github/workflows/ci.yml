@@ -53,11 +53,16 @@ jobs:
   #   code    : root OR any contrib (kept for existing gates)
   # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
   # go.mod/go.sum or Makefile changes force everything. docs/architecture.md and
-  # AGENTS.md count as root: the guard tests parse their tables. README.md and
-  # docs/**/*.md count as root when they show a `docker run` line:
+  # AGENTS.md count as root: the guard tests parse their tables. Generated docs
+  # (docs/compat/**, docs/coverage/**) and every testdata/** file count as
+  # root: the Compat matrix, the go generate check and the tests read them.
+  # A *.md file counts as root when it shows a `docker run` line:
   # TestGuardDocumentedDockerCommands reads them and the Real-user row runs
   # their commands. contrib/server, contrib/realengine and contrib/dockerengine
-  # count as root: they build the engines image that row runs. push/schedule always run
+  # count as root: they build the engines image that row runs. contrib/terraform
+  # counts as root: the archguard guards scan it and the Real-user legs run its
+  # fixtures on the image. TestGuardChangesClassifier runs this script on sample
+  # diffs. push/schedule always run
   # the full pipeline. If this job fails, outputs are empty and every
   # `!= 'false'` gate RUNS (a classifier hiccup never silently skips tests).
   changes:
@@ -105,10 +110,12 @@ jobs:
             [ -z "$f" ] && continue
             case "$f" in
               docs/architecture.md|AGENTS.md) root=true ;;              # hold tables the guards parse
+              docs/compat/*|docs/coverage/*|*/testdata/*) root=true ;;  # generated docs and test inputs
               *.md) if docker_doc "$f"; then root=true; fi ;;           # documented docker commands, any Markdown file
               docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;               # docs only
               .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
               contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true ;;  # build the engines image
+              contrib/terraform/*) root=true ;;                          # scanned by archguard, run on the image
               contrib/*/*) m="${f#contrib/}"; m="${m%%/*}"
                            case " $mods " in *" $m "*) touched="$touched $m" ;; *) root=true ;; esac ;;
               *) root=true ;;
@@ -258,10 +265,12 @@ jobs:
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.contrib_testcontainers != 'false' }}
     # Separate Go module (keeps testcontainers-go out of the core module), so
-    # the root build/vet doesn't cover it. Its container tests run against the
-    # image the image job built.
+    # the root build/vet/lint doesn't cover it. Its container tests run
+    # against the image the image job built.
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # golangci-lint --new-from-rev diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -288,6 +297,13 @@ jobs:
         run: |
           go build ./...
           go vet ./...
+      - name: install golangci-lint v2.16.0
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+      - name: golangci-lint run (new code)
+        working-directory: contrib/testcontainers
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-image
@@ -317,11 +333,14 @@ jobs:
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.contrib_realengine != 'false' }}
-    # Separate Go module (keeps embedded-postgres out of the core module). Build
-    # + vet only — the real-Postgres tests fetch a Postgres binary and run it,
-    # so they are executed on demand (go test ./...), not on every CI run.
+    # Separate Go module (keeps embedded-postgres out of the core module), so
+    # the root jobs don't cover it. Its tests run the real engines in process
+    # (an embedded Postgres binary, Redis, the function runtimes); runcheck
+    # fails the step if a test skips or fewer rows pass than rows.txt lists.
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # golangci-lint --new-from-rev diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -348,6 +367,41 @@ jobs:
         run: |
           go build ./...
           go vet ./...
+      - name: install golangci-lint v2.16.0
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+      - name: golangci-lint run (new code)
+        working-directory: contrib/realengine
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+      - name: go test
+        working-directory: contrib/realengine
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 30m ./... | tee "$RUNNER_TEMP/realengine.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "contrib-realengine/all" "$RUNNER_TEMP/realengine.json"
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contrib-realengine-json
+          path: ${{ runner.temp }}/realengine.json
+          retention-days: 7
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -367,10 +421,10 @@ jobs:
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.contrib_dockerengine != 'false' }}
     # Separate Go module (keeps the docker-CLI-oriented deps out of the core
-    # module). Build + vet + lint here; the real-container e2es (MySQL, compute,
-    # containers, the Azure Functions host) shell out to the docker CLI and pull
-    # multi-hundred-MB images, so — like realengine — they run on demand
-    # (go test ./...), not on every CI run. ubuntu-latest ships Docker for that.
+    # module), so the root jobs don't cover it. Its e2es (MySQL, compute,
+    # containers, the Azure Functions host) run real containers through the
+    # docker CLI that ubuntu-latest ships; runcheck fails the step if a test
+    # skips (no Docker) or fewer rows pass than rows.txt lists.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -408,6 +462,34 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+      - name: go test
+        working-directory: contrib/dockerengine
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 40m ./... | tee "$RUNNER_TEMP/dockerengine.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "contrib-dockerengine/all" "$RUNNER_TEMP/dockerengine.json"
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contrib-dockerengine-json
+          path: ${{ runner.temp }}/dockerengine.json
+          retention-days: 7
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -427,10 +509,9 @@ jobs:
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.contrib_server != 'false' }}
     # Separate Go module: the batteries-included wire server that composes the
-    # real engines onto the wire servers. Build + vet + lint here; the real-engine
-    # e2e (embedded Postgres + miniredis + real AWS SDK) fetches a Postgres binary
-    # and runs it, so — like realengine/dockerengine — it runs on demand
-    # (go test ./...), not on every CI run.
+    # real engines onto the wire servers. Build, vet, lint and its tests (the
+    # real-engine e2e on embedded Postgres and miniredis with the real AWS SDK,
+    # and the --enforce-auth rows) on every run; a failing test fails the PR.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -470,12 +551,11 @@ jobs:
         with:
           path: ~/.embedded-postgres-go
           key: embedded-postgres-${{ runner.os }}
-      # Advisory (report-only), matching the contrib-* convention: these tests
-      # need no docker socket but the embedded-Postgres binary download can flake;
-      # promote to blocking once proven stable.
-      - name: go test (report-only)
+      # Blocking (owner decision 10): these tests need no docker socket; the
+      # embedded-Postgres binary comes from the cache above.
+      - name: go test
         working-directory: contrib/server
-        run: "go test -count=1 ./... || echo '::warning::contrib/server go test reported findings (advisory)'"
+        run: go test -count=1 ./...
       - name: install golangci-lint v2.16.0
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
       - name: golangci-lint run (new code)
@@ -521,8 +601,9 @@ jobs:
   # in-process server and on cloudemu serve. The leg's rows come from
   # CLOUDEMU_TF_LEG; TestGuardEveryFixtureRuns keeps every fixture in a leg.
   # The aws rows run in two legs, one per backend (aws-inprocess, aws-serve),
-  # so each finishes well inside the timeout. A skip other than a test of
-  # another leg fails the step, like a Real-user mode step.
+  # so each finishes well inside the timeout. Like a Real-user mode step,
+  # runcheck fails the step on a skip other than a test of another leg and on
+  # fewer rows than internal/servetest/runcheck/rows.txt lists for the leg.
   terraform:
     name: Terraform (${{ matrix.leg }})
     runs-on: ubuntu-latest
@@ -601,7 +682,7 @@ jobs:
           set -o pipefail
           # Rows run 4 at a time; each has its own server and work directory.
           go test -count=1 -json -parallel 4 -timeout 40m ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/terraform.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "terraform/$CLOUDEMU_TF_LEG" "$RUNNER_TEMP/terraform.json"
       # go test -json keeps the log short; on a failure, print the output of
       # each failed test and any build error, so the log shows what broke.
       - name: show the failed tests
@@ -615,9 +696,21 @@ jobs:
               | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
               | .Output' "$f"
           done
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-${{ matrix.leg }}-json
+          path: ${{ runner.temp }}/terraform.json
+          retention-days: 7
+      # The module is linted once, in the shortest leg.
       - name: install golangci-lint v2.16.0
+        if: matrix.leg == 'gcp'
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
       - name: golangci-lint run (new code)
+        if: matrix.leg == 'gcp'
         working-directory: contrib/terraform
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -650,7 +743,7 @@ jobs:
           exit 1
 
   test:
-    name: Test (${{ matrix.shard }}/6)
+    name: Test (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     needs: changes
     # Fail-safe: run unless the change was a genuine docs-only skip
@@ -663,9 +756,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 6 package shards. `total` in the run step MUST equal this list's
-        # length. The heavy packages get one slot each and the rest go by
-        # modulo, so every package lands in exactly one shard.
+        # The package shards, numbered 1..n. The run step takes its shard and
+        # the shard count from the strategy, so this list is the only place
+        # that sets them; TestGuardShardsCoverEveryPackage runs the step's
+        # script for every shard and wants each package in exactly one.
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
@@ -690,15 +784,15 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-test-${{ matrix.shard }}-
-      - name: vet + test (shard ${{ matrix.shard }}/6)
+      - name: vet + test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         # Only guards and harness self-tests start serve here; the real-user
         # tests run in the Real-user legs.
         env:
           CLOUDEMU_SERVE: guards
         run: |
           set -euo pipefail
-          shard=${{ matrix.shard }}
-          total=6
+          shard=$(( ${{ strategy.job-index }} + 1 ))
+          total=${{ strategy.job-total }}
           # The slowest test packages are spread one per shard first; every
           # other package goes by line number modulo total. Each package lands
           # in exactly one shard either way.
@@ -707,19 +801,19 @@ jobs:
             BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
             { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }')"
           if [ -z "$pkgs" ]; then
-            echo "shard $shard/$total is empty — nothing to test"
-            exit 0
+            echo "::error::shard $shard/$total has no package: the matrix lists more shards than there are packages"
+            exit 1
           fi
           echo "shard $shard/$total: $(echo "$pkgs" | wc -l | tr -d ' ') packages"
           # shellcheck disable=SC2086 # word-splitting the newline package list is intended
-          count=""; [ "${{ github.event_name }}" = "schedule" ] && count="-count=1"
-          # shellcheck disable=SC2086 # word-splitting the newline package list is intended
           # vet only this shard's packages, reusing what the test build compiles
           go vet $pkgs
+          # -count=1: many guards read files through git or go list, which the
+          # test cache cannot see, so a cached pass could hide a new violation.
           # -w drops DWARF from the test binaries: much faster links, same results
           # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
-          go test $count -vet=off -ldflags=-w -coverprofile=coverage.out $pkgs
-      - name: upload coverage (shard ${{ matrix.shard }}/6)
+          go test -count=1 -vet=off -ldflags=-w -coverprofile=coverage.out $pkgs
+      - name: upload coverage (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         uses: codecov/codecov-action@v5
         with:
@@ -728,14 +822,6 @@ jobs:
           # Fork PRs get no OIDC token; Codecov accepts their uploads tokenless.
           use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
           fail_ci_if_error: false
-
-  # Aggregating gate: keeps the required-check name "Test" stable after
-  # sharding. Branch protection should keep requiring "Test" (NOT the per-shard
-  # "Test (n/4)" names). This gate is fail-CLOSED — a skipped matrix only passes
-  # when it is a *genuine* docs-only skip (classifier succeeded AND said
-  # code=='false'). If the `changes` classifier itself failed/was cancelled, or
-  # the shards were skipped while code=='true', the gate goes RED — so a
-  # classifier hiccup can never green "Test" having run zero tests.
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -746,6 +832,14 @@ jobs:
             ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
+  # Aggregating gate: keeps the required-check name "Test" stable after
+  # sharding. Branch protection should require "Test", not the per-shard
+  # "Test (n/m)" names. The gate fails closed: skipped shards pass only on a
+  # docs-only change (the classifier succeeded and said root=='false'). A
+  # failed or cancelled classifier, or shards skipped while root=='true', turn
+  # it red, so "Test" never goes green with zero tests run.
+  # TestGuardGatesFailClosed runs this gate and the other two for every
+  # combination of results.
   test-gate:
     name: Test
     runs-on: ubuntu-latest
@@ -774,8 +868,10 @@ jobs:
   # Real-user tests (cmd/cloudemu and the harness self-tests in
   # internal/servetest) against the binary and then the Docker image, one leg
   # per cloud (servetest.Legs(); TestGuardRealUserLegs keeps the two equal).
-  # A skip other than a test of another leg or another mode fails the step,
-  # so no test can drop out silently.
+  # After each go test, runcheck fails the step on a skip other than a test of
+  # another leg or another mode, and on fewer rows than
+  # internal/servetest/runcheck/rows.txt lists for the step and leg, so no test
+  # can drop out silently.
   realuser:
     name: Real-user (${{ matrix.leg }})
     runs-on: ubuntu-latest
@@ -843,7 +939,7 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/binary.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
       - name: image mode
         env:
           CLOUDEMU_IMAGE: cloudemu:ci
@@ -852,11 +948,11 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/image.json"
       # The engine rows of contrib/server (RDS on embedded Postgres), in the
-      # other leg only. Blocking, unlike the advisory full run of the
-      # Contrib (server) job. The module and embedded-Postgres caches use that
-      # job's keys, so the two jobs share them.
+      # other leg only, against this leg's binary. The module and
+      # embedded-Postgres caches use the Contrib (server) job's keys, so the
+      # two jobs share them.
       - name: Go module cache (contrib/server)
         if: matrix.leg == 'other'
         uses: actions/cache@v4
@@ -876,9 +972,30 @@ jobs:
         working-directory: contrib/server
         env:
           CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
-        run: go test -count=1 -timeout 20m -run 'TestRDSEmbeddedPostgresRoundTrip' ./...
-      # The leg's Terraform fixture on the image (OCI runs in its
-      # Terraform (oci) job, so the other leg runs k8s-core).
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 20m -run 'TestRDSEmbeddedPostgresRoundTrip' ./... | tee "$RUNNER_TEMP/engine.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-engine/$CLOUDEMU_LEG" "$RUNNER_TEMP/engine.json"
+      # Real kubectl and the real OpenShift oc CLI against the Kubernetes and
+      # OpenShift API server, in the other leg only. ubuntu-latest ships
+      # kubectl; oc comes from the pinned, checksummed OpenShift client.
+      - name: install oc
+        if: matrix.leg == 'other'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/oc.tar.gz" https://mirror.openshift.com/pub/openshift-v4/x86_64/clients/ocp/4.17.10/openshift-client-linux-4.17.10.tar.gz
+          echo "d826c272dff763ffe9f3162f149cc9cb09b8a486c55e6c59cb987b0501218974  $RUNNER_TEMP/oc.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/oc" && tar -xzf "$RUNNER_TEMP/oc.tar.gz" -C "$RUNNER_TEMP/oc" oc
+          echo "$RUNNER_TEMP/oc" >> "$GITHUB_PATH"
+      - name: kubectl and oc
+        if: matrix.leg == 'other'
+        env:
+          CLOUDEMU_REQUIRE_TOOLS: kubectl,oc
+        run: |
+          set -o pipefail
+          go test -count=1 -json -tags kubectl -timeout 10m -run '^(TestKubectl.*|TestOpenShift_OcLoginE2E)$' ./providers/kubernetes | tee "$RUNNER_TEMP/kubectl.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-kubectl/$CLOUDEMU_LEG" "$RUNNER_TEMP/kubectl.json"
+      # The leg's Terraform fixtures on the image; the other leg runs the
+      # Kubernetes and the OCI fixtures.
       - name: Terraform on the image
         working-directory: contrib/terraform
         env:
@@ -887,13 +1004,13 @@ jobs:
         run: |
           set -o pipefail
           case "$CLOUDEMU_LEG" in
-            aws) fixture=core-services ;;
-            azure) fixture=azure-core ;;
-            gcp) fixture=gcp-core ;;
-            other) fixture=k8s-core ;;
+            aws) fixture='core-services' ;;
+            azure) fixture='azure-core' ;;
+            gcp) fixture='gcp-core' ;;
+            other) fixture='k8s-core|oci-core' ;;
           esac
-          go test -count=1 -json -timeout 20m -run "TestTerraformLifecycle/^${fixture}\$/serve/" . | tee "$RUNNER_TEMP/terraform.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/terraform.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go test -count=1 -json -timeout 20m -run "TestTerraformLifecycle/^(${fixture})\$/serve/" . | tee "$RUNNER_TEMP/terraform.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-terraform/$CLOUDEMU_LEG" "$RUNNER_TEMP/terraform.json"
       # go test -json keeps the log short; on a failure, print the output of
       # each failed test and any build error, so the log shows what broke.
       - name: show the failed tests
@@ -907,8 +1024,10 @@ jobs:
               | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
               | .Output' "$f"
           done
-      - name: keep the test output of a failed leg
-        if: failure()
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: realuser-${{ matrix.leg }}-json
@@ -945,7 +1064,7 @@ jobs:
   # sizes of the scale rows (CLOUDEMU_SCALE=1) on the binary and on the image,
   # every round-trip mode on the image (CLOUDEMU_DOCKER_MODES=all), and the
   # load rows on a serve the harness builds with -race (CLOUDEMU_SERVE_RACE=1,
-  # so no CLOUDEMU_BIN). The same skip rule as the Real-user mode steps.
+  # so no CLOUDEMU_BIN). The same runcheck rule as the Real-user mode steps.
   realuser-nightly:
     name: Real-user nightly (${{ matrix.leg }})
     runs-on: ubuntu-latest
@@ -1006,7 +1125,7 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-binary.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-binary.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "nightly-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/nightly-binary.json"
       - name: every round-trip mode on the image
         env:
           CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
@@ -1017,14 +1136,16 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-image.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "nightly-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/nightly-image.json"
+      # TestServeLoad has rows in the aws and other legs only.
       - name: load rows on a race-built serve
+        if: matrix.leg == 'aws' || matrix.leg == 'other'
         env:
           CLOUDEMU_SERVE_RACE: "1"
         run: |
           set -o pipefail
           go test -count=1 -json -timeout 30m -run '^TestServeLoad$' ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-race.json" > /dev/null
-          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-race.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "nightly-race/$CLOUDEMU_LEG" "$RUNNER_TEMP/nightly-race.json"
       # go test -json keeps the log short; on a failure, print the output of
       # each failed test and any build error, so the log shows what broke.
       - name: show the failed tests
@@ -1038,8 +1159,8 @@ jobs:
               | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
               | .Output' "$f"
           done
-      - name: keep the test output of a failed leg
-        if: failure()
+      - name: keep the test output
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: realuser-nightly-${{ matrix.leg }}-json
@@ -1056,6 +1177,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the PR's changed packages come from a diff with its base
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -1077,10 +1200,12 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-race-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-race-
-      # On PRs: a fast race signal over the concurrency-heavy Bedrock packages
-      # (guardrail versions, evaluation-job stop, etc.) — the same subset that
-      # previously rode along in the Test job — plus the real-user harness
-      # (internal/servetest) and the static guards. Nightly (schedule) and on
+      # On PRs: every root-module package the PR changes (a .go file in its
+      # directory; contract 3: -race on changed packages), plus a fast race
+      # signal over the concurrency-heavy Bedrock packages (guardrail versions,
+      # evaluation-job stop, etc.), the real-user harness (internal/servetest)
+      # and the static guards. TestGuardRaceOnChangedPackages runs this script
+      # on a sample diff. Nightly (schedule) and on
       # manual dispatch: the whole-tree race detector. The per-entity-mutex
       # idiom (see SQS queueData.mu / EC2 instanceData.mu; use memstore.Update,
       # never Get+Set) keeps the tree race-clean; -race is 2-10x slower, hence
@@ -1088,20 +1213,37 @@ jobs:
       # As in the Test job, serve starts only for guards and harness
       # self-tests: the real-user rows run in Real-user nightly, which runs the
       # load rows on a race-built serve.
-      - name: race (fast subset on PRs, full tree nightly)
+      - name: race (changed packages and a fast subset on PRs, full tree nightly)
         env:
           CLOUDEMU_SERVE: guards
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "nightly: full-tree race detector"
-            go test -race -timeout 40m ./...
-          else
-            echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute, background workers)"
-            go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
-            go test -race ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
-            go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestProviderClosedOnResetAndRestore' ./server/serverkit
+            go test -race -count=1 -timeout 40m ./...
+            exit 0
           fi
+          if [ -n "${BASE_SHA:-}" ]; then
+            # The root-module directories with a changed .go file, kept when
+            # they still hold a package with tests.
+            dirs="$(git diff --name-only "$BASE_SHA...HEAD" -- '*.go' | awk '!/^contrib\// && !/\/testdata\//' | sed -e '/\//!s|.*|.|' -e 's|/[^/]*$||' | sort -u)"
+            changed=""
+            for d in $dirs; do [ -d "$d" ] && changed="$changed ./$d"; done
+            if [ -n "$changed" ]; then
+              # shellcheck disable=SC2086 # word-splitting the package list is intended
+              pkgs="$(go list -e -f '{{if and (not .Error) (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' $changed)"
+              if [ -n "$pkgs" ]; then
+                echo "PR: race on the $(echo "$pkgs" | wc -l | tr -d ' ') changed packages"
+                # shellcheck disable=SC2086 # word-splitting the package list is intended
+                go test -race -count=1 -timeout 40m $pkgs
+              fi
+            fi
+          fi
+          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute, background workers)"
+          go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
+          go test -race -count=1 ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
+          go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestProviderClosedOnResetAndRestore' ./server/serverkit
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -1121,10 +1263,50 @@ jobs:
         with:
           go-version: "1.25"
           cache: true
+      # Every module: the root and each contrib module with its own go.mod.
       - name: go mod tidy is clean
         run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+          for mod in go.mod contrib/*/go.mod; do
+            (cd "$(dirname "$mod")" && go mod tidy)
+          done
+          changed="$(git status --porcelain -- go.mod go.sum 'contrib/*/go.mod' 'contrib/*/go.sum')"
+          if [ -n "$changed" ]; then
+            echo "::error::go mod tidy changes these files; run it in each module and commit the result:"
+            echo "$changed"
+            git diff
+            exit 1
+          fi
+
+  # docs/coverage and the other generated files come from go generate
+  # (contract 3): a driver change without a regenerated tree fails here.
+  generate:
+    name: Generate
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: generated files are up to date
+        run: |
+          go generate ./...
+          changed="$(git status --porcelain)"
+          if [ -n "$changed" ]; then
+            echo "::error::go generate ./... changes these files; run it and commit the result:"
+            echo "$changed"
+            git diff --stat
+            exit 1
+          fi
 
   compat:
     name: Compat matrix
@@ -1226,10 +1408,10 @@ jobs:
         with:
           go-version: "1.25"
           cache: true
-      - name: ratchets only shrink
+      - name: ratchets only shrink, row minimums only rise
         env:
           CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || github.ref_name }}
-        run: go test -count=1 -run '^TestGuardRatchetsOnlyShrink$' ./internal/archguard
+        run: go test -count=1 -run '^(TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
 
   lint:
     name: Lint

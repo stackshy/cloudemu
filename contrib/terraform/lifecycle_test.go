@@ -1291,29 +1291,30 @@ func checkRow(r lifecycleRow, dirs []string) []string {
 	return out
 }
 
-// checkImageFixtures wants the fixture each Real-user leg runs on the image
-// (ci.yml's "<leg>) fixture=<row> ;;" lines) to be a row of that leg with the
-// serve backend: the step runs TestTerraformLifecycle/^<row>$/serve/, which
-// passes with nothing run when the row or its serve backend is missing.
-func checkImageFixtures(rows []lifecycleRow, fixtures map[string]string) []string {
+// checkImageFixtures wants every fixture each Real-user leg runs on the
+// image (ci.yml's "<leg>) fixture='<row>|<row>' ;;" lines) to be a row of
+// that leg with the serve backend: the step runs
+// TestTerraformLifecycle/^(<rows>)$/serve/, which passes with nothing run
+// when a row or its serve backend is missing.
+func checkImageFixtures(rows []lifecycleRow, fixtures map[string][]string) []string {
 	if len(fixtures) == 0 {
-		return []string{"ci.yml: the Real-user Terraform step names no <leg>) fixture=<row> ;; line"}
+		return []string{"ci.yml: the Real-user Terraform step names no <leg>) fixture='<row>' ;; line"}
 	}
 
 	var out []string
 
 	for _, leg := range slices.Sorted(maps.Keys(fixtures)) {
-		name := fixtures[leg]
+		for _, name := range fixtures[leg] {
+			i := slices.IndexFunc(rows, func(r lifecycleRow) bool { return r.Name == name })
 
-		i := slices.IndexFunc(rows, func(r lifecycleRow) bool { return r.Name == name })
-
-		switch {
-		case i < 0:
-			out = append(out, fmt.Sprintf("the Real-user %s leg runs fixture %s on the image, which is not a row", leg, name))
-		case !slices.Contains(rows[i].Backends, backendServe):
-			out = append(out, fmt.Sprintf("the Real-user %s leg runs row %s on the image, which has no serve backend", leg, name))
-		case string(serveLeg(rows[i].Leg)) != leg:
-			out = append(out, fmt.Sprintf("the Real-user %s leg runs row %s, which belongs to the %s leg", leg, name, serveLeg(rows[i].Leg)))
+			switch {
+			case i < 0:
+				out = append(out, fmt.Sprintf("the Real-user %s leg runs fixture %s on the image, which is not a row", leg, name))
+			case !slices.Contains(rows[i].Backends, backendServe):
+				out = append(out, fmt.Sprintf("the Real-user %s leg runs row %s on the image, which has no serve backend", leg, name))
+			case string(serveLeg(rows[i].Leg)) != leg:
+				out = append(out, fmt.Sprintf("the Real-user %s leg runs row %s, which belongs to the %s leg", leg, name, serveLeg(rows[i].Leg)))
+			}
 		}
 	}
 
@@ -1414,7 +1415,7 @@ const terraformMatrixJob = "name: Terraform (${{ matrix.leg }})"
 
 var (
 	matrixLeg    = regexp.MustCompile(`^\s+leg:\s*\[([^\]]*)\]\s*$`)
-	imageFixture = regexp.MustCompile(`^\s+([a-z0-9]+)\) fixture=([A-Za-z0-9_-]+) ;;\s*$`)
+	imageFixture = regexp.MustCompile(`^\s+([a-z0-9]+)\) fixture='([A-Za-z0-9_|-]+)' ;;\s*$`)
 	topLevelJob  = regexp.MustCompile(`^  [A-Za-z0-9_-]+:\s*$`)
 )
 
@@ -1459,14 +1460,14 @@ func terraformMatrixLegs(t *testing.T, lines []string) []string {
 	return nil
 }
 
-// realUserImageFixtures maps each Real-user leg to the fixture its Terraform
-// step runs on the image.
-func realUserImageFixtures(lines []string) map[string]string {
-	out := map[string]string{}
+// realUserImageFixtures maps each Real-user leg to the fixtures its
+// Terraform step runs on the image.
+func realUserImageFixtures(lines []string) map[string][]string {
+	out := map[string][]string{}
 
 	for _, l := range lines {
 		if m := imageFixture.FindStringSubmatch(l); m != nil {
-			out[m[1]] = m[2]
+			out[m[1]] = strings.Split(m[2], "|")
 		}
 	}
 
@@ -1521,16 +1522,18 @@ func TestEveryFixtureRunsCatches(t *testing.T) {
 	t.Run("image-fixtures", func(t *testing.T) {
 		inproc := lifecycleRow{Name: "i", Leg: legAWS, Backends: []backend{backendInProcess}}
 		k8s := lifecycleRow{Name: "k", Leg: legK8s, Backends: []backend{backendServe}}
-		rows := []lifecycleRow{ok, inproc, k8s}
+		oci := lifecycleRow{Name: "o", Leg: legOCI, Backends: []backend{backendServe}}
+		rows := []lifecycleRow{ok, inproc, k8s, oci}
 
-		require.Empty(t, checkImageFixtures(rows, map[string]string{"aws": "a", "other": "k"}))
+		require.Empty(t, checkImageFixtures(rows, map[string][]string{"aws": {"a"}, "other": {"k", "o"}}))
+		require.Equal(t, map[string][]string{"other": {"k", "o"}}, realUserImageFixtures([]string{"    other) fixture='k|o' ;;"}))
 
-		for want, fixtures := range map[string]map[string]string{
+		for want, fixtures := range map[string]map[string][]string{
 			"names no":             {},
-			"which is not a row":   {"aws": "gone"},
-			"has no serve":         {"aws": "i"},
-			"belongs to the aws":   {"other": "a"},
-			"belongs to the other": {"aws": "k"},
+			"which is not a row":   {"aws": {"gone"}},
+			"has no serve":         {"aws": {"i"}},
+			"belongs to the aws":   {"other": {"k", "a"}},
+			"belongs to the other": {"aws": {"k"}},
 		} {
 			require.Contains(t, strings.Join(checkImageFixtures(rows, fixtures), "\n"), want)
 		}
