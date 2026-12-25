@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Smoke test for the engines image: start it with the real Postgres engine,
-# create an RDS instance through the AWS CLI and run SELECT 1 against it.
-# Guards #1819 (initdb refused to run as root while the banner said "real").
+# Smoke test for the engines image. First run it with the README's `serve`
+# command line and reach every cloud from the host. Then start it with the real
+# Postgres engine, create an RDS instance through the AWS CLI and run SELECT 1
+# against it. Guards #1819 (initdb refused to run as root while the banner said
+# "real").
 #
 #   contrib/server/smoke-engines.sh [image]    (default image: cloudemu-engines-test)
 #
@@ -26,6 +28,25 @@ cleanup() {
 	exit "$status"
 }
 trap cleanup EXIT
+
+# serve_command runs the image as the README runs the plain one. Any HTTP answer
+# will do: a port nobody listens on, or only inside the container, gives none.
+serve_command() {
+	docker run -d --name "$name" -p 127.0.0.1::4566 -p 127.0.0.1::4568 -p 127.0.0.1::4569 -p 127.0.0.1::4570 -p 127.0.0.1::4571 \
+		"$image" serve --host 0.0.0.0 --providers aws,azure,gcp,oci >/dev/null
+
+	for target in http:4566:AWS https:4568:Azure http:4569:GCP https:4570:Kubernetes http:4571:OCI; do
+		IFS=: read -r scheme inner cloud <<<"$target"
+		url="${scheme}://$(docker port "$name" "$inner" | head -1)"
+
+		if ! curl -sk -o /dev/null --retry 20 --retry-delay 1 --retry-all-errors "$url"; then
+			echo "FAIL (serve command): $cloud does not answer on port $inner"
+			exit 1
+		fi
+	done
+
+	echo "PASS (serve command): AWS, Azure, GCP, Kubernetes and OCI answer"
+}
 
 # smoke runs one server container with the extra docker run arguments given and
 # checks the banner, an RDS create and SELECT 1.
@@ -65,6 +86,7 @@ smoke() {
 	echo "PASS ($label): engines image provisioned real Postgres and answered SELECT 1"
 }
 
+serve_command
 smoke "default user"
 # A uid with no passwd entry in the image: Docker sets HOME=/ unless the image
 # sets it, embedded-postgres keeps its files under $HOME, and initdb refuses a

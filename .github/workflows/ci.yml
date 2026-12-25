@@ -380,12 +380,14 @@ jobs:
               - 'contrib/realengine/**'
               - 'contrib/dockerengine/**'
               - 'server/serverkit/**'
+              - 'server/serveflags/**'
       - name: docker smoke build (engines image)
         if: steps.engines_paths.outputs.engines == 'true'
         run: docker build -f contrib/server/Dockerfile -t cloudemu-engines-test .
-      # Run the built image with real Postgres: create an RDS instance and
-      # SELECT 1 (the server must run as non-root; initdb refuses root).
-      - name: docker smoke run (engines image, real postgres)
+      # Run the built image with the README's `serve` command line and reach every
+      # port, then with real Postgres: create an RDS instance and SELECT 1 (the
+      # server must run as non-root; initdb refuses root).
+      - name: docker smoke run (engines image)
         if: steps.engines_paths.outputs.engines == 'true'
         run: contrib/server/smoke-engines.sh cloudemu-engines-test
       # PRs only restore; development pushes and the nightly run save a fresh

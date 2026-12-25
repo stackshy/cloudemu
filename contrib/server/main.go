@@ -99,7 +99,17 @@ func parseFlags(args []string, getenv func(string) string, out io.Writer) (appCo
 	registerEngineFlags(fs, &cfg.engines, &allReal, getenv)
 	serveflags.RegisterCommon(fs, &cfg.CommonConfig, getenv)
 
+	// The plain image runs `cloudemu serve <flags>`. Accept the same command here,
+	// so a docker run line works on both images.
+	if len(args) > 0 && args[0] == "serve" {
+		args = args[1:]
+	}
+
 	if err := fs.Parse(args); err != nil {
+		return appConfig{}, err
+	}
+
+	if err := serveflags.RejectArgs(fs); err != nil {
 		return appConfig{}, err
 	}
 
