@@ -2,6 +2,8 @@ package pubsub
 
 import (
 	"encoding/json"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -37,22 +39,34 @@ const (
 	maxAttrKeyBytes    = 256
 	maxAttrValueBytes  = 1024
 	maxOrderingKeySize = 1024
+
+	// maxDurationSeconds is the largest protobuf Duration, about 10,000 years.
+	maxDurationSeconds = 315_576_000_000
 )
+
+// durationSeconds is the number in a non-negative protobuf JSON duration:
+// seconds with up to nine fractional digits.
+var durationSeconds = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,9})?$`)
 
 func invalidArg(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
-// parseDuration reads a protobuf JSON duration such as "600s" or "1.5s".
+// parseDuration reads a non-negative protobuf JSON duration such as "600s" or
+// "1.5s". One longer than a time.Duration can hold is capped to its maximum.
 func parseDuration(s string) (time.Duration, bool) {
 	secs, ok := strings.CutSuffix(s, "s")
-	if !ok {
+	if !ok || !durationSeconds.MatchString(secs) {
 		return 0, false
 	}
 
 	f, err := strconv.ParseFloat(secs, 64)
-	if err != nil || f < 0 || f > float64(maxRetention*12/time.Second) {
+	if err != nil || f > maxDurationSeconds {
 		return 0, false
+	}
+
+	if f >= time.Duration(math.MaxInt64).Seconds() {
+		return math.MaxInt64, true
 	}
 
 	return time.Duration(f * float64(time.Second)), true
@@ -214,15 +228,11 @@ func checkExpiration(raw json.RawMessage, retention string) error {
 	}
 
 	ttl, ok := parseDuration(p.TTL)
-	if !ok && !strings.HasSuffix(p.TTL, "s") {
-		return invalidArg("invalid expirationPolicy.ttl %q", p.TTL)
+	if !ok || ttl < minExpirationTTL {
+		return invalidArg("invalid expirationPolicy.ttl %q: it must be a duration of at least 1 day, such as \"86400s\"", p.TTL)
 	}
 
-	if ok && ttl < minExpirationTTL {
-		return invalidArg("expirationPolicy.ttl must be at least 1 day")
-	}
-
-	if ok && ttl < durationOr(retention, defaultSubRetained) {
+	if ttl < durationOr(retention, defaultSubRetained) {
 		return invalidArg("expirationPolicy.ttl must be at least the message retention duration")
 	}
 
