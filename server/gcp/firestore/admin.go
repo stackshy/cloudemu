@@ -438,7 +438,7 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 
 	key := dbKey(p.project, p.database)
 
-	updated, applyErr := h.applyDatabasePatch(key, body, mask)
+	updated, applyErr := h.applyDatabasePatch(key, p.database, body, mask)
 	if applyErr != nil {
 		writeAdminErr(w, applyErr)
 		return
@@ -462,18 +462,32 @@ func writeAdminErr(w http.ResponseWriter, err error) {
 // applyDatabasePatch mutates the stored record under key per body+mask and
 // returns the new record. It is a single store Update so concurrent patches
 // don't lose writes.
-func (h *AdminHandler) applyDatabasePatch(key string, body map[string]any, mask map[string]bool) (dbRecord, error) {
-	current, ok := h.databases.Get(key)
-	if !ok {
-		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", current.databaseID)
+func (h *AdminHandler) applyDatabasePatch(
+	key, databaseID string, body map[string]any, mask map[string]bool,
+) (dbRecord, error) {
+	var (
+		next     dbRecord
+		patchErr error
+	)
+
+	found := h.databases.Update(key, func(cur dbRecord) dbRecord {
+		updated, err := patchDBRecord(&cur, body, mask)
+		if err != nil {
+			patchErr = err
+			return cur
+		}
+
+		next = updated
+
+		return updated
+	})
+	if !found {
+		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", databaseID)
 	}
 
-	next, err := patchDBRecord(&current, body, mask)
-	if err != nil {
-		return dbRecord{}, err
+	if patchErr != nil {
+		return dbRecord{}, patchErr
 	}
-
-	h.databases.Set(key, next)
 
 	return next, nil
 }

@@ -634,3 +634,12 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
 		`{"type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
 }
+
+// TestSDKFirestoreAdminPatchMissingDatabaseMessage checks that patching a
+// missing database returns a 404 naming the requested database id.
+func TestSDKFirestoreAdminPatchMissingDatabaseMessage(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	expectREST(t, ts, http.MethodPatch, "/v1/projects/missproj/databases/does-not-exist-b12",
+		`{}`, http.StatusNotFound, `database \"does-not-exist-b12\" not found`)
+}
