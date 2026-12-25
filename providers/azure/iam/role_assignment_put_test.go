@@ -154,7 +154,7 @@ func TestRoleAssignmentStoreLifecycle(t *testing.T) {
 		{ID: "0f0f0f0f-0000-0000-0000-00000000000a", RoleDefinitionID: putTestRole, PrincipalID: putTestUser, Scope: putTestScope},
 		{ID: "0f0f0f0f-0000-0000-0000-00000000000b", RoleDefinitionID: putTestRole, PrincipalID: putTestUser,
 			Scope: putTestScope + "/providers/Microsoft.KeyVault/vaults/kv"},
-		{ID: "0f0f0f0f-0000-0000-0000-00000000000c", RoleDefinitionID: "/providers/x/roleDefinitions/other",
+		{ID: "0f0f0f0f-0000-0000-0000-00000000000c", RoleDefinitionID: "/providers/x/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
 			PrincipalID: putTestUser, Scope: "//subscriptions/s1/"},
 	}
 

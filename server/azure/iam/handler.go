@@ -17,19 +17,17 @@
 // management-group: anything that appears before /providers/Microsoft.Authorization
 // in the URL. The handler treats it as an opaque string.
 //
-// RoleDefinitions back through the shared iamdriver.IAM (each Azure role
-// definition is stored as a driver Role with AssumeRolePolicyDoc holding the
-// ARM properties JSON). RoleAssignments back through the Azure IAM mock's
-// RoleAssignment* methods (see Driver below): Azure's RoleAssignment shape
-// (principal + role + scope) does not map onto the AWS-shaped driver
-// interface, so those methods live on the concrete mock instead.
+// RoleDefinitions back through iamdriver.AzureRoleDefinitions, which owns the
+// built-in roles, the write rules and the times. RoleAssignments back through
+// the Azure IAM mock's RoleAssignment* methods (see Driver below): Azure's
+// RoleAssignment shape (principal + role + scope) does not map onto the
+// AWS-shaped driver interface, so those methods live on the concrete mock.
 package iam
 
 import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -37,20 +35,18 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Driver is what this handler needs from its backing IAM mock: the
-// AWS-shaped RoleDefinition surface (iamdriver.IAM, shared across all three
-// clouds) plus the Azure-specific RoleAssignment surface that has no
-// AWS-shaped equivalent. The only production implementation is
+// Driver is what this handler needs from its backing IAM mock: the role
+// definition capability plus the role assignment methods, which no driver
+// interface has yet. The only production implementation is
 // *azureiam.Mock (providers/azure/iam), which persists role assignments
 // alongside every other IAM state so they survive a snapshot/restore.
 type Driver interface {
-	iamdriver.IAM
+	iamdriver.AzureRoleDefinitions
 
 	PutRoleAssignment(ctx context.Context, cfg *azureiam.RoleAssignmentConfig) (*azureiam.RoleAssignmentInfo, bool, error)
 	GetRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
 	DeleteRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
 	ListRoleAssignments(ctx context.Context) ([]azureiam.RoleAssignmentInfo, error)
-	RoleAssignmentsForRoleDefinition(ctx context.Context, roleDefinitionGUID string) ([]azureiam.RoleAssignmentInfo, error)
 	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
@@ -97,22 +93,13 @@ type Handler struct {
 	// through (SetRouter); nil skips the scope-existence check.
 	router http.Handler
 
-	// defMu serializes role definition writes so the roleName uniqueness check
-	// and the write are one step.
-	defMu sync.Mutex
-
-	iam      Driver
-	builtins map[string]roleDefinitionProperties
+	iam Driver
 }
 
 // New returns a handler backed by drv for both role definitions and role
-// assignments, with the well-known built-in role definitions seeded so
-// RoleAssignments can reference them by their fixed GUIDs.
+// assignments.
 func New(drv Driver) *Handler {
-	return &Handler{
-		iam:      drv,
-		builtins: builtInRoleDefinitions(),
-	}
+	return &Handler{iam: drv}
 }
 
 // Matches reports whether the handler serves r.

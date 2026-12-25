@@ -12,6 +12,7 @@
 package azurearm
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -188,6 +189,9 @@ func WriteCErr(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
 	case cerrors.IsFailedPrecondition(err):
 		WriteError(w, http.StatusConflict, "PreconditionFailed", msg)
+	case cerrors.IsPermissionDenied(err):
+		// The reason is the documented ARM code, such as LinkedAuthorizationFailed.
+		WriteError(w, http.StatusForbidden, cmp.Or(cerrors.ReasonOf(err), "AuthorizationFailed"), msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
 		// e.g. a subnet with no free private IP: ARM answers 400, not 500.
 		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)

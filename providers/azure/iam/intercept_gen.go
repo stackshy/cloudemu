@@ -233,6 +233,18 @@ func (a *API) DeleteRoleAssignment(ctx context.Context, id string) (*RoleAssignm
 		func(ctx context.Context) (*RoleAssignmentInfo, error) { return a.Mock.DeleteRoleAssignment(ctx, id) })
 }
 
+func (a *API) DeleteRoleDefinition(ctx context.Context, id string) (*driver.AzureRoleDefinition, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteRoleDefinition(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DeleteRoleDefinition", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.AzureRoleDefinition, error) {
+			return a.Mock.DeleteRoleDefinition(ctx, id)
+		})
+}
+
 func (a *API) DeleteUser(ctx context.Context, name string) error {
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, name)
@@ -325,6 +337,18 @@ func (a *API) GetRoleAssignment(ctx context.Context, id string) (*RoleAssignment
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetRoleAssignment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*RoleAssignmentInfo, error) { return a.Mock.GetRoleAssignment(ctx, id) })
+}
+
+func (a *API) GetRoleDefinition(ctx context.Context, at string, id string) (*driver.AzureRoleDefinition, error) {
+	if a.chain == nil {
+		return a.Mock.GetRoleDefinition(ctx, at, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetRoleDefinition", CanFail: true},
+		func() map[string]any { return map[string]any{"at": at, "id": id} },
+		func(ctx context.Context) (*driver.AzureRoleDefinition, error) {
+			return a.Mock.GetRoleDefinition(ctx, at, id)
+		})
 }
 
 func (a *API) GetUser(ctx context.Context, name string) (*driver.UserInfo, error) {
@@ -431,6 +455,18 @@ func (a *API) ListRoleAssignments(ctx context.Context) ([]RoleAssignmentInfo, er
 		func(ctx context.Context) ([]RoleAssignmentInfo, error) { return a.Mock.ListRoleAssignments(ctx) })
 }
 
+func (a *API) ListRoleDefinitions(ctx context.Context, at string, filter driver.AzureRoleDefinitionFilter) ([]driver.AzureRoleDefinition, error) {
+	if a.chain == nil {
+		return a.Mock.ListRoleDefinitions(ctx, at, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListRoleDefinitions", CanFail: true},
+		func() map[string]any { return map[string]any{"at": at, "filter": filter} },
+		func(ctx context.Context) ([]driver.AzureRoleDefinition, error) {
+			return a.Mock.ListRoleDefinitions(ctx, at, filter)
+		})
+}
+
 func (a *API) ListRoles(ctx context.Context) ([]driver.RoleInfo, error) {
 	if a.chain == nil {
 		return a.Mock.ListRoles(ctx)
@@ -517,4 +553,16 @@ func (a *API) SetDefaultPolicyVersion(ctx context.Context, policyARN string, ver
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "SetDefaultPolicyVersion", CanFail: true},
 		func() map[string]any { return map[string]any{"policyARN": policyARN, "versionID": versionID} },
 		func(ctx context.Context) error { return a.Mock.SetDefaultPolicyVersion(ctx, policyARN, versionID) })
+}
+
+func (a *API) UpsertRoleDefinition(ctx context.Context, cfg *driver.AzureRoleDefinitionConfig) (*driver.AzureRoleDefinition, error) {
+	if a.chain == nil {
+		return a.Mock.UpsertRoleDefinition(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UpsertRoleDefinition", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.AzureRoleDefinition, error) {
+			return a.Mock.UpsertRoleDefinition(ctx, cfg)
+		})
 }

@@ -57,9 +57,11 @@ type roleData struct {
 	Path                string
 	AssumeRolePolicyDoc string
 	Tags                map[string]string
-	// CreatedAt is the write time, with sub-second precision so two writes in
-	// one second differ (azurerm waits for a role's updatedOn to move).
-	CreatedAt string
+	CreatedAt           string
+	// UpdatedAt is the last write of the role definition, "" before the first
+	// one. Both times have sub-second precision, so two writes in one second
+	// differ (azurerm waits for a role's updatedOn to move).
+	UpdatedAt string
 }
 
 type policyData struct {
@@ -190,46 +192,55 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		return nil, cerrors.New(cerrors.InvalidArgument, "role name is required")
 	}
 
-	if m.roles.Has(cfg.Name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "role %q already exists", cfg.Name)
-	}
-
 	path := cfg.Path
 	if path == "" {
 		path = "/"
 	}
 
-	id := idgen.GenerateID("azure-role-")
-	arn := idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.Authorization", "roleDefinitions", cfg.Name)
-	tags := copyTags(cfg.Tags)
-
 	r := &roleData{
 		Name:                cfg.Name,
-		ID:                  id,
-		ARN:                 arn,
+		ID:                  idgen.GenerateID("azure-role-"),
+		ARN:                 m.roleARN(cfg.Name),
 		Path:                path,
 		AssumeRolePolicyDoc: cfg.AssumeRolePolicyDoc,
-		Tags:                tags,
+		Tags:                copyTags(cfg.Tags),
 		CreatedAt:           m.opts.Clock.Now().UTC().Format(time.RFC3339Nano),
 	}
-	m.roles.Set(cfg.Name, r)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.roles.SetIfAbsent(cfg.Name, r) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "role %q already exists", cfg.Name)
+	}
 
 	info := toRoleInfo(r)
 
 	return &info, nil
 }
 
+func (m *Mock) roleARN(name string) string {
+	return idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.Authorization", "roleDefinitions", name)
+}
+
 // DeleteRole deletes the Azure role definition with the given name.
 func (m *Mock) DeleteRole(_ context.Context, name string) error {
-	if !m.roles.Delete(name) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.deleteRoleLocked(name) {
 		return cerrors.Newf(cerrors.NotFound, "role %q not found", name)
 	}
 
-	m.mu.Lock()
-	delete(m.rolePolicies, name)
-	m.mu.Unlock()
-
 	return nil
+}
+
+// deleteRoleLocked removes the role and its policy attachments and reports
+// whether it was there.
+func (m *Mock) deleteRoleLocked(name string) bool {
+	delete(m.rolePolicies, name)
+
+	return m.roles.Delete(name)
 }
 
 // GetRole returns the Azure role definition with the given name.

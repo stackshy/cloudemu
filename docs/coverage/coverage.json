@@ -11629,6 +11629,28 @@
         ]
       },
       {
+        "name": "AzureRoleDefinitions",
+        "doc": "AzureRoleDefinitions is an optional capability: Azure RBAC role definitions.",
+        "operations": [
+          {
+            "name": "DeleteRoleDefinition",
+            "doc": "DeleteRoleDefinition removes a custom role that has no role assignments."
+          },
+          {
+            "name": "GetRoleDefinition",
+            "doc": "GetRoleDefinition returns the custom or built-in role with the id."
+          },
+          {
+            "name": "ListRoleDefinitions",
+            "doc": "ListRoleDefinitions returns the roles available at a scope."
+          },
+          {
+            "name": "UpsertRoleDefinition",
+            "doc": "UpsertRoleDefinition creates a custom role or replaces the one it names."
+          }
+        ]
+      },
+      {
         "name": "AzureTokens",
         "doc": "AzureTokens is an optional capability: Entra ID access tokens on the clock.",
         "operations": [
