@@ -208,7 +208,7 @@ type Drivers struct {
 	// (alerts, action groups, autoscale, query rules, data collection rules, web
 	// tests, solutions) and diagnostic settings. Nil gives a private one.
 	Insights  *insightsprov.Mock
-	ScopeTags *tagsatscope.Mock
+	ScopeTags ScopeTagStore
 	// PredefinedTags holds the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames). Nil gives the handler a private store.
 	PredefinedTags *predefinedtags.Mock
@@ -379,6 +379,15 @@ type Drivers struct {
 // verifying an account always sees a well-formed tenant GUID.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 
+// ScopeTagStore is the tags-at-scope store as the server uses it: the tags
+// handler's reads and writes, plus the move and delete cascades. The
+// provider's *tagsatscope.API satisfies it.
+type ScopeTagStore interface {
+	tagssrv.Store
+	MoveTree(mv scope.Move)
+	EvictTree(id string)
+}
+
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
 // non-nil driver in d. Routing is path-based on
 //
@@ -511,7 +520,7 @@ type wiring struct {
 	deployments *deploymentssrv.Handler
 	iam         *iam.Handler
 	routed      []interface{ SetRouter(router http.Handler) }
-	scopeTags   *tagsatscope.Mock
+	scopeTags   ScopeTagStore
 	hooks
 }
 

@@ -14,7 +14,6 @@ import (
 	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
-	gkeprov "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -151,7 +150,7 @@ type Drivers struct {
 	// control plane against the bigquery driver.
 	BigQuery bqdriver.BigQuery
 	CloudSQL rdbdriver.RelationalDB
-	GKE      *gkeprov.Mock
+	GKE      gke.Backend
 	// AlloyDB serves the alloydb.googleapis.com v1 REST API against a
 	// relationaldb driver that also implements the AlloyDB capability. Its
 	// paths (/v1/projects/{p}/locations/{l}/clusters…) are identical to GKE's,

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden intercept_gen.go files under testdata")
@@ -120,7 +122,7 @@ func TestInterceptgenRejects(t *testing.T) {
 		{"subclient", errSubClient, "Mock.Embedded"},
 		{"subiface", errSubClient, "[]client.Session"},
 		{"subgeneric", errSubClient, "map[string]*Pager[string]"},
-		{"noreason", errNoReason, "Mock.Get"},
+		{"noreason", driverscan.ErrNoInterceptReason, "Mock.Get"},
 		{"badarity", errArity, "Mock.Triple"},
 		{"declared", errDeclared, "NewAPI"},
 	}
@@ -266,8 +268,8 @@ func TestInterceptgenRunOne(t *testing.T) {
 		t.Errorf("runOne on an empty directory = %v, want %v", err, errNoGoFiles)
 	}
 
-	if err := runOne(fixture(t, "noreason"), "x"); !errors.Is(err, errNoReason) {
-		t.Errorf("runOne on a bad marker = %v, want %v", err, errNoReason)
+	if err := runOne(fixture(t, "noreason"), "x"); !errors.Is(err, driverscan.ErrNoInterceptReason) {
+		t.Errorf("runOne on a bad marker = %v, want %v", err, driverscan.ErrNoInterceptReason)
 	}
 }
 

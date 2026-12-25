@@ -434,7 +434,7 @@ func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
 }
 
 // alarmActions returns the backing alarm's AlarmActions for the given policy id.
-func alarmActions(t *testing.T, mon *gcpmonitoring.Mock, id string) []string {
+func alarmActions(t *testing.T, mon *gcpmonitoring.API, id string) []string {
 	t.Helper()
 
 	alarms, err := mon.DescribeAlarms(context.Background(), []string{id})

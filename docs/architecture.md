@@ -41,7 +41,7 @@ flowchart LR
 ```
 
 - Standalone / SDK path. A real `aws-sdk-go-v2`, `azure-sdk-for-go` or `cloud.google.com/go` client (or a CLI, or an IaC tool) sends an HTTP request in the cloud's native wire format. The matching wire handler decodes it and calls the driver. You only change the client's endpoint. See [sdk-server.md](sdk-server.md) and [standalone-server.md](standalone-server.md).
-- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls a provider mock (a driver implementation) directly. Wrap it in the portable API first (`storage.New(mock, …)`) if you want recording, metrics, rate limiting, injection or latency on those calls.
+- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls the service's API, which runs the provider's interceptors and then the mock (the driver implementation). Wrap it in the portable API first (`storage.New(mock, …)`) if you want recording, metrics, rate limiting, injection or latency on those calls.
 
 In both cases the request reaches the driver interface, the provider mock handles it, and state lives in `memstore` unless a real engine is wired in.
 
@@ -78,7 +78,7 @@ flowchart LR
 
 ## Provider factory and cross-service wiring
 
-Each provider has a factory (`New()` in `providers/aws/aws.go`, etc.). It reads the `config.Option` values, creates every service mock with the shared options, wires up the cross-service dependencies, and returns a `Provider` struct whose services are public fields.
+Each provider has a factory (`New()` in `providers/aws/aws.go`, etc.). It reads the `config.Option` values, creates every service mock with the shared options, wires up the cross-service dependencies, and returns a `Provider` struct whose services are public fields. Each field is the service's generated API (`intercept_gen.go`): it embeds the mock and runs the interceptors set with `config.WithInterceptors` around every driver call.
 
 ```go
 aws := cloudemu.NewAWS(config.WithRegion("us-west-2"))
@@ -91,10 +91,12 @@ aws.EC2.RunInstances(ctx, instanceConfig, 1)
 The main piece of wiring is auto-metrics. `SetMonitoring()` connects a service to its monitoring backend at construction time, so a launched VM pushes metrics into CloudWatch, Azure Monitor or Cloud Monitoring.
 
 ```go
-p.EC2.SetMonitoring(p.CloudWatch)          // AWS
-p.VirtualMachines.SetMonitoring(p.Monitor) // Azure
-p.GCE.SetMonitoring(p.CloudMonitoring)     // GCP
+p.EC2.SetMonitoring(p.CloudWatch.Mock)          // AWS
+p.VirtualMachines.SetMonitoring(p.Monitor.Mock) // Azure
+p.GCE.SetMonitoring(p.CloudMonitoring.Mock)     // GCP
 ```
+
+Wiring takes the raw mock (`.Mock`), so a call one service makes on another does not run the interceptors a second time.
 
 On every provider, Compute, Storage, Database, Serverless, Message Queue, Cache, Logging, Notification, Container Registry and Event Bus push auto-metrics this way. Some services beyond these are wired too (on AWS, for example, RDS, Redshift, EKS and SageMaker). The factory files have the full list.
 
@@ -154,7 +156,7 @@ OCI (`providers/oci/`) has the same three-layer shape: a `memstore`-backed mock 
 
 Until every service is in, OCI differs in two documented ways:
 
-- The provider is only partly populated. `providers/oci.Provider` declares each service as a bare driver interface, so a service that hasn't been added yet is `nil` instead of a compile error. The generated [capability coverage](coverage/README.md) is the source of truth for what exists.
+- The provider is only partly populated. `providers/oci.Provider` declares each service that hasn't been added yet as a bare driver interface, so it is `nil` instead of a compile error; the services that exist are their API, like the other clouds. The generated [capability coverage](coverage/README.md) is the source of truth for what exists.
 - Resource discovery has no OCI branch. The ARN/ID formatters in `services/resourcediscovery` fall through to a default for OCI, so discovery doesn't return native OCIDs yet. This will be filled in as services that produce discoverable resources are added.
 
 ## Open architecture issues
@@ -258,6 +260,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardDriversFromSetsClock` | every `DriversFrom` in `server/{aws,azure,gcp,oci}` returns a `Drivers` literal that sets `Clock`, and `server/serverkit` builds no `Drivers` literal of a cloud server package. Strict, no ratchet | `internal/archguard/drivers_clock_test.go` | WS3-15a |
 | `TestGuardEncodeIsDeterministic` | every service of the golden state (`cmd/cloudemu/testdata/state_golden.json`), restored into AWS, Azure, GCP and OCI providers and the Kubernetes data plane, encodes to the same bytes on every pass with no write in between. Ratchet `persist/testdata/encode_determinism.txt`, keyed `<provider>/<snapshot key>` (empty) | `persist/encode_determinism_test.go` | WS1-P13 |
 | `TestGuardEnginesImageRows` | the engines image runs the same persistence and `--enforce-auth` rows as the plain image: `TestServeEnginesImage` in `cmd/cloudemu` calls `servetest.RunOn` on `servetest.ImageEngines` and runs the volume restart, the `--persist` policy rows and the `--enforce-auth` rows with `servetest.WithImage(servetest.ImageEngines)`; every Real-user leg downloads and loads the engines image and names it in `CLOUDEMU_ENGINES_IMAGE` (`TestGuardRealUserLegs`) | `internal/archguard/docker_commands_test.go` | W0-14 |
+| `TestGuardEveryDriverCallIsIntercepted` | in `providers/{aws,azure,gcp,oci,openshift}`, every exported context-first `Mock` method is a method of the package's generated `API` (`intercept_gen.go`), lifecycle plumbing (`Snapshot`, `Restore`, `Close`, `Tick`, `Generation`) or marked `//cloudemu:nointercept <reason>`; no `Provider` or `GlobalServices` field holds the `*Mock` of a package that has an `API` | `internal/archguard/intercept_test.go` | WS4-02c |
 | `TestGuardEveryFixtureRuns` | every directory under `contrib/terraform/fixtures/` is a row of `TestTerraformLifecycle`, or a special fixture another test runs; rows name an existing directory, valid backends (in-process only for AWS rows without serve flags) and steps, and gaps only on steps they run; each backend of a row runs in exactly one leg of the `Terraform (<leg>)` matrix in `ci.yml` (`<cloud>`, or `<cloud>-<backend>` for a cloud split by backend); every matrix leg runs a row; the fixture each Real-user leg runs on the image (`<leg>) fixture=<row> ;;` in `ci.yml`) is a row of that leg with the `serve` backend; no test of the package calls `Skip`, `Skipf` or `SkipNow` except through `servetest` (`SkipOtherLeg`, `ToolUnusable`, `RequireTool`), so every skip carries a marker the CI step checks | `contrib/terraform/lifecycle_test.go` | W0-15 |
 | `TestGuardEveryListenerEnforcesAuth` | under `--enforce-auth`, every listener serve writes in its endpoints file refuses an unauthenticated write: 401 or 403 in that listener's own error format, or gRPC `Unauthenticated`; a listener with no probe fails. `cmd/cloudemu/testdata/listener_auth.txt` lists the listeners that accept the write today (`listener<TAB>issue<TAB>owner<TAB>symptom`); each runs as a known gap of its open issue, and the fix removes its line | `cmd/cloudemu/enforce_auth_test.go` | W0-11 |
 | `TestGuardEveryListenerRunsEveryStage` | every listener serve can start (a `servetest.Cloud` constant) has a line in `testdata/gate_stages.txt` for each gate stage of contract 1 (authenticate, scope, authorize, parent, lock, audit), keyed `<listener>:<stage>`: a `stage` line names the function that runs it (`<dir>.<Func>` or `<dir>.<Type>.<Method>`), declared in a non-test file of that package and used there outside its own declaration; a missing stage is a debt line. Owner-edited allow-list: `stage`. | `internal/archguard/gate_stages_test.go` | W0-06 |
@@ -304,8 +307,9 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardServerImportsDriver` | every package under `server/{aws,azure,gcp,oci,openshift}` and `server/grpc` imports a `services/*/driver` or `providers/**` package, or has a line (codec helpers are `allow`). Ratchet `testdata/driver_import.txt`, keyed by package directory. Owner-edited allow-list: `allow`. | `internal/archguard/driver_import_test.go` | W0-06 |
 | `TestGuardServerImportsNoProvider` | no non-test file under `server/{aws,azure,gcp,oci,openshift}`, `server/grpc` or `server/kubernetes` imports a `providers/**` package or type-asserts to one of its types (a type assertion or a type switch case); handlers call a `services/*/driver` interface or a portable wrapper. The cloud's root package may import its own `providers/<cloud>` to read the driver set. Ratchet `testdata/provider_import.txt`, keyed `path:import <pkg>` or `path:Func` | `internal/archguard/provider_import_test.go` | W0-06 |
 | `TestGuardServerState` | in `cmd/**`, `server/**`, `services/**`, `features/**` and `internal/**` (except test support), no state holder: a struct with a lock, store, atomic, `sync.Map` or channel field, a constructor-reachable struct whose methods write its fields, an escaping closure that writes captured state, or a call in `server/**` of a `features/**` or `internal/**` constructor that returns a holder. Ratchet `testdata/server_state.txt`, keyed `<dir>.<Type>.<field>`, `path:Func:<var>` or `path:Func:<pkg>.<ctor>`. Owner-edited allow-list: `building-block`, `interceptor`, `process`, `static`. | `internal/archguard/server_state_test.go` | W0-07 |
+| `TestGuardServerWiringPassesAPI` | no non-test file in `server/**` or `cmd/**` selects `.Mock` from a value, except serverkit's seed targets, identity resolver and auth gate (`allow`); no non-test file in `server/**` calls a `New*` function of a `providers/**` package. Ratchet `testdata/server_wiring.txt`, keyed `path:Func:.Mock` or `path:Func:<package>.<constructor>` | `internal/archguard/intercept_test.go` | WS4-02c |
 | `TestGuardShardsCoverEveryPackage` | the Test matrix lists the shards `1..n`, and its vet and test step, run by bash for every shard with the `strategy.job-index` and `strategy.job-total` GitHub gives it, vets and tests every package of `go list ./...` in exactly one shard; every `go test` command in `ci.yml` has `-count=1` | `internal/archguard/ci_shards_test.go` | W0-04 |
-| `TestGuardSnapshotCompleteness` | every exported field of the AWS, Azure, GCP and OCI providers (interface fields resolved to their value), the OCM mock and the Kubernetes API server that holds state within four struct hops (a memstore, `sync.Map`, atomic, or a struct with a mutex plus a map or slice) is `Snapshottable`; `guardExclude` stays empty. Ratchet `persist/testdata/completeness.txt` | `persist/completeness_test.go` | W0-07 |
+| `TestGuardSnapshotCompleteness` | every exported field of the AWS, Azure, GCP and OCI providers (interface fields resolved to their value, an API walked from the mock it embeds), the OCM mock and the Kubernetes API server that holds state within four struct hops (a memstore, `sync.Map`, atomic, or a struct with a mutex plus a map or slice) is `Snapshottable`; `guardExclude` stays empty. Ratchet `persist/testdata/completeness.txt` | `persist/completeness_test.go` | W0-07 |
 | `TestGuardSnapshotCoverage` | every state field of a provider type with `Snapshot` and `Restore`, and every unexported state field of a package struct a saved field holds, is read in the `Snapshot` call graph (every `MarshalJSON` of the package included) or has a line: `transient`, `derived` (names the Restore function), `static`, `callback`, `covered` or `debt`. Ratchet `testdata/snapshot_coverage.txt`, keyed `<dir>.<Type>.<field>`. Owner-edited allow-list: `callback`, `covered`, `derived`, `static`, `transient`. | `internal/archguard/snapshot_coverage_test.go` | W0-07 |
 | `TestGuardSnapshotImports` | `internal/snapshot` imports only the standard library and `internal/memstore`; `persist` imports no `providers/` or `server/` package | `internal/archguard/snapshot_imports_test.go` | WS1-P09 |
 | `TestGuardSnapshotKeys` | the snapshot section names, read from the `snapshot` struct tags through `snapshot.Discover` (`aws/<service>` for the `,global` services, OCM among them, `aws@<region>/<service>`, `azure/<service>`, `gcp/<service>`, `oci/<service>`, `kubernetes`), equal `persist/testdata/snapshot_keys.golden`; `-update` rewrites it | `persist/snapshot_keys_test.go` | W0-07 |
@@ -317,7 +321,11 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardWiringParityAWS` | every cross-service `Set<X>` injector an AWS mock exposes is called by `providers/aws` `New()`, or is a listed exemption | `providers/wiring_parity_test.go` | W0-06 |
 | `TestGuardWiringParityAzure` | the same for `providers/azure` `New()` | `providers/wiring_parity_test.go` | W0-06 |
 | `TestGuardWiringParityGCP` | the same for `providers/gcp` `New()` | `providers/wiring_parity_test.go` | W0-06 |
-| `TestGuardWiringParityOCI` | the same for `providers/oci` `New()`, whose fields are driver interfaces holding the mocks | `providers/wiring_parity_test.go` | W0-06 |
+| `TestGuardWiringParityOCI` | the same for `providers/oci` `New()` | `providers/wiring_parity_test.go` | W0-06 |
+| `TestGuardWiringUsesRawMocksAWS` | no value reachable from an AWS mock, nor from any other provider field, is a service's `*API`: cross-service wiring, discovery and taggers take the raw mock, so one caller request runs the interceptors once | `providers/aws/intercept_test.go` | WS4-02c |
+| `TestGuardWiringUsesRawMocksAzure` | the same for `providers/azure` | `providers/azure/intercept_test.go` | WS4-02c |
+| `TestGuardWiringUsesRawMocksGCP` | the same for `providers/gcp` | `providers/gcp/intercept_test.go` | WS4-02c |
+| `TestGuardWiringUsesRawMocksOCI` | the same for `providers/oci` | `providers/oci/intercept_test.go` | WS4-02c |
 
 ## Owner-edited allow lines
 
@@ -336,7 +344,7 @@ Guards that later commits add. This list is not parsed. Each guard moves to the 
 - WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
 - WS3: `TestGuardCodecCoversEveryCode`, `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.
 - The PR 1 ratchets these replace or extend: `TestGuardStagesPerCloud` replaces `TestGuardEveryListenerRunsEveryStage` and `TestGuardHandlersRunNoGateStage`, `TestGuardRoutesDeclared` extends the `TestGuardNoCatchAll<Cloud>` probes, `TestGuardFeaturesOnlyThroughChain` replaces `TestGuardInterceptorsOncePerDriver`, and `TestGuardServerWiringPassesAPI` takes `TestGuardServerImportsNoProvider` to zero lines.
-- WS4: `TestGuardEveryDriverCallIsIntercepted`, `TestGuardWiringUsesRawMocks`, `TestGuardServerWiringPassesAPI`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInjectReachesEveryListener`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardMetricsThroughStore`.
+- WS4: `TestGuardFeaturesOnlyThroughChain`, `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInjectReachesEveryListener`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardMetricsThroughStore`.
 
 ## Rules this PR enforces
 
@@ -357,6 +365,7 @@ One line per rule, with the guards that enforce it.
 - Folders and files follow [STRUCTURE.md](STRUCTURE.md), including the fixed list of top-level folders, no `misc`, `common`, `e2e_` or `audit_` files and the same file name in every layer: `TestGuardStructure`.
 - A request a handler does not serve gets that cloud's not-implemented answer; it never falls through to another operation, and no handler claims a request for a service, namespace or API that does not exist. S3 runs bucket CRUD only for the query keys CreateBucket, DeleteBucket and ListObjects take, and any other bucket sub-resource answers 501 `NotImplemented`: `TestGuardBucketSubresourcesNeverHitBucketCRUD`, `TestGuardNoCatchAllAWS` and its Azure, GCP and OCI siblings.
 - Every ratchet only shrinks, by line and by sites per line, and the required "Test" check fails when one grows: `TestGuardRatchetsOnlyShrink`, `TestGuardGatesFailClosed`.
+- Every driver call made through a provider field runs the provider's interceptor chain, from the library and from serve alike. Wiring between services, discovery, seeding and identity lookups use the raw mock, so one caller request runs the chain once: `TestGuardEveryDriverCallIsIntercepted`, `TestGuardServerWiringPassesAPI`, `TestGuardWiringUsesRawMocksAWS` and its Azure, GCP and OCI siblings.
 
 ## Breaking changes
 
@@ -385,10 +394,15 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Workers: reset, restore and shutdown stop the background work of the state they replace: EventBridge API destination deliveries, Lambda drains, Live Tail sessions and Azure resource-event deliveries. Each provider's `Close` does this, and the OCI provider now has one. EventBridge runs API destination deliveries on 64 workers with a queue of 10,000; when the queue is full the event counts as a failed invocation and goes to the dead-letter queue, as on EventBridge (CRIT-I1).
 - CLI: the new serve flag `--azure-cert-file <path>` writes the certificate of the Azure HTTPS endpoint as PEM. `cloudemu start` sets it to `azure-cert.pem` in the run directory (`~/.cloudemu/azure-cert.pem` by default), so `cloudemu snapshot save` and `load` also work on a daemon that runs only Azure or only OCI (W0-09).
 - Go library: the Kubernetes data plane moved from `services/kubernetes` to `providers/kubernetes`, with the same package name. `kubernetes.StubToken` is gone, and `RenderKubeconfig` takes the cluster token as a fourth argument (CRIT-D2).
-- Go library: a server built from hand-made `Drivers` serves these services only when it gets their store. In `awsserver.Drivers`: `SavingsPlans` (now a `*savingsplans.Mock`, it was a bool) and `ResourceExplorer`. In `gcpserver.Drivers`: `Filestore`, `CloudBilling`, `ServiceNetworking` and `CloudAsset`. `NewFromProvider` sets them (CRIT-A2).
+- Go library: a server built from hand-made `Drivers` serves these services only when it gets their store. In `awsserver.Drivers`: `SavingsPlans` (now the `SavingsPlansStore` interface, which the provider's field satisfies; it was a bool) and `ResourceExplorer`. In `gcpserver.Drivers`: `Filestore`, `CloudBilling`, `ServiceNetworking` and `CloudAsset`. `NewFromProvider` sets them (CRIT-A2).
 - Go library: EC2 Reserved Instances are the compute driver's optional `ReservedInstances` capability, which `cloud.EC2` implements: `PurchaseReservedInstancesOffering(ctx, driver.PurchaseReservedInstancesOfferingInput)` and the matching describe and modify calls, with their types in `services/compute/driver`. `cloud.EC2` is also the `cost.Commitments` feed. `EC2.ReservedInstances()`, the `ec2.ReservedInstances` type and its `RI...` types, and `awsserver.Drivers.ReservedInstances` are gone (WS2-21).
 - Go library: the OCI server's `New` panics when `EnforceAuth` is on and `Drivers.Identity` does not implement the IAM driver capability `OCIAPIKeys` (CRIT-D2).
 - Go library: `SnapshotServices` of the AWS, Azure, GCP and OCI providers returns `(snapshot.Services, error)`, keyed by the `snapshot` struct tags, and the AWS `GlobalSnapshotServices` and `RegionalSnapshotServices` are gone: `snapshot.Discover` splits the global and regional services. The AWS provider holds the ROSA/OCM mock as `OCM`, a global service, and `serverkit.App.Rebuild` returns the build error (WS1-P08).
+- Go library: provider service fields are the generated `*<pkg>.API` instead of `*<pkg>.Mock`. The API embeds the mock, so every method and setter still works, and every context-first call runs the interceptors set with `config.WithInterceptors`. Code that needs the mock itself, for example a function that takes `*s3.Mock`, passes `p.S3.Mock`, which bypasses the interceptors. ROSA cluster calls (`OCM`) carry the cloud `openshift` (WS4-02c).
+- Go library: a field whose mock has no context-first method keeps the mock: AWS `EMR` and `ResourceExplorer`; Azure `AppInsights`, `Insights`, `ManagementLocks`, `ARMDeployments`, `PredefinedTags`, `ResourceGroups`, `RPRegistration`, `HandlerState` and `PropertyOverlay`; GCP `KMS`, `Filestore`, `CloudBilling`, `ServiceNetworking`, `CloudAsset`, `ResourceIAM` and `ResourceManager` (WS4-02c).
+- Go library: OCI's implemented services (`ObjectStorage`, `Compute`, `NoSQL`, `VCN`, `Monitoring`, `Identity`, `Vault`, `Logging`, `Notifications`) are concrete `*<pkg>.API` fields instead of driver interfaces. Services not built yet stay driver interfaces (WS4-02c).
+- Go library: `server/azure.Drivers.ScopeTags` is the `ScopeTagStore` interface and `server/gcp.Drivers.GKE` the `gke.Backend` interface; `server/azure/tags.New`, `server/gcp/gke.New` and `server/aws/savingsplans.New` take interfaces. Each accepts the provider's API or the raw mock (WS4-02c).
+- Go library: `server/aws.Drivers` gains `Authorizer`, the IAM backend of the `--enforce-auth` gate. Nil uses `IAM` (WS4-02c).
 - Internal: `memstore` `Update`, `UpdateOrDelete` and `Mutate` give the callback a clone when the stored type is a `Cloner` (the types in `internal/clonegen/types.txt`), so a write through a value from `Get` is lost at the next update; `TestGuardCloneStoresNoWriteThroughGet` fails such a write (WS4-20).
 
 ## Testing like a real user

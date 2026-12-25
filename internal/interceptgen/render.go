@@ -21,10 +21,6 @@ const (
 	configPath    = driverscan.ModulePath + "/config"
 	interceptPath = driverscan.ModulePath + "/features/intercept"
 
-	// markerNoIntercept keeps a method, or with a marker on Mock the whole
-	// package, off the chain; its argument is the reason.
-	markerNoIntercept = "nointercept"
-
 	// recv is the receiver name of every generated method.
 	recv = "a"
 
@@ -37,27 +33,15 @@ const (
 var (
 	errSubClient      = errors.New("returns a sub-client the chain cannot wrap")
 	errArity          = errors.New("result list has no intercept helper")
-	errNoReason       = errors.New("//cloudemu:nointercept needs a reason")
 	errDeclared       = errors.New("already declared in the package")
 	errUnknownPackage = errors.New("names a package the declaring file does not import")
 )
-
-// excludedMethod reports the Mock methods that are lifecycle plumbing, not
-// driver calls, so they are never wrapped whatever their signature.
-func excludedMethod(name string) bool {
-	switch name {
-	case "Snapshot", "Restore", "Close", "Tick", "Generation":
-		return true
-	}
-
-	return false
-}
 
 // generate returns the intercept_gen.go source for one package, or nil when
 // its Mock is marked //cloudemu:nointercept. A method or package the chain
 // would silently miss is an error.
 func generate(t target) ([]byte, error) {
-	methods, err := interceptable(t.dir)
+	methods, err := driverscan.InterceptableMethods(t.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -86,55 +70,6 @@ func generate(t target) ([]byte, error) {
 	}
 
 	return render(pkg, t.service, methods)
-}
-
-// interceptable returns the exported ctx-first Mock methods of dir that are
-// neither plumbing nor marked //cloudemu:nointercept, sorted by name.
-func interceptable(dir string) ([]driverscan.Method, error) {
-	methods, err := driverscan.MockMethodsWithSignatures(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	skip, err := noIntercept(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	var out []driverscan.Method
-
-	for _, m := range methods {
-		if m.CtxFirst && !excludedMethod(m.Name) && !skip[m.Name] {
-			out = append(out, m)
-		}
-	}
-
-	return out, nil
-}
-
-// noIntercept returns the Mock methods marked //cloudemu:nointercept. The
-// marker must say why.
-func noIntercept(dir string) (map[string]bool, error) {
-	markers, err := driverscan.MethodMarkers(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	out := map[string]bool{}
-
-	for _, mk := range markers {
-		if mk.Recv != "Mock" || mk.Kind != markerNoIntercept {
-			continue
-		}
-
-		if mk.Arg == "" {
-			return nil, fmt.Errorf("%s:%d: Mock.%s: %w", filepath.Join(dir, mk.File), mk.Line, mk.Method, errNoReason)
-		}
-
-		out[mk.Method] = true
-	}
-
-	return out, nil
 }
 
 // pkgInfo is what rendering needs to know about the target package.

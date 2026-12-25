@@ -25,17 +25,20 @@ import (
 // provisioner that realizes it by calling the matching AWS service driver. Like
 // the resourcediscovery adapters, these live in the provider package so the
 // orchestrator (services/cloudformation) stays free of concrete mock imports and
-// consumes only the shared driver interfaces.
+// consumes only the shared driver interfaces. Each provisioner holds the raw
+// mock: a stack operation is one caller request, already intercepted.
+//
+//nolint:goconst // the resource type names key this table and the two below, each read on its own
 func cloudformationRegistry(p *Provider) cfn.Registry {
 	return cfn.Registry{
-		"AWS::S3::Bucket":             s3BucketProvisioner{p.S3},
-		"AWS::DynamoDB::Table":        dynamoTableProvisioner{p.DynamoDB},
-		"AWS::SQS::Queue":             sqsQueueProvisioner{p.SQS},
-		"AWS::SNS::Topic":             snsTopicProvisioner{p.SNS},
-		"AWS::Lambda::Function":       lambdaFunctionProvisioner{p.Lambda},
-		"AWS::IAM::Role":              iamRoleProvisioner{p.IAM},
-		"AWS::SecretsManager::Secret": secretProvisioner{p.SecretsManager},
-		"AWS::SSM::Parameter":         ssmParameterProvisioner{p.SSM},
+		"AWS::S3::Bucket":             s3BucketProvisioner{p.S3.Mock},
+		"AWS::DynamoDB::Table":        dynamoTableProvisioner{p.DynamoDB.Mock},
+		"AWS::SQS::Queue":             sqsQueueProvisioner{p.SQS.Mock},
+		"AWS::SNS::Topic":             snsTopicProvisioner{p.SNS.Mock},
+		"AWS::Lambda::Function":       lambdaFunctionProvisioner{p.Lambda.Mock},
+		"AWS::IAM::Role":              iamRoleProvisioner{p.IAM.Mock},
+		"AWS::SecretsManager::Secret": secretProvisioner{p.SecretsManager.Mock},
+		"AWS::SSM::Parameter":         ssmParameterProvisioner{p.SSM.Mock},
 	}
 }
 
@@ -85,9 +88,9 @@ func cloudformationTemplateFetcher(p *Provider) cfnprovider.TemplateFetcher {
 		)
 
 		if versionID != "" {
-			obj, err = p.S3.GetObjectVersion(ctx, bucket, key, versionID)
+			obj, err = p.S3.Mock.GetObjectVersion(ctx, bucket, key, versionID)
 		} else {
-			obj, err = p.S3.GetObject(ctx, bucket, key)
+			obj, err = p.S3.Mock.GetObject(ctx, bucket, key)
 		}
 
 		if err != nil {
@@ -102,7 +105,7 @@ func cloudformationTemplateFetcher(p *Provider) cfnprovider.TemplateFetcher {
 // AWS::SSM::Parameter::Value<T> parameter types.
 func cloudformationParameterReader(p *Provider) cfnprovider.ParameterReader {
 	return func(ctx context.Context, name string) (value, paramType string, err error) {
-		param, err := p.SSM.GetParameter(ctx, name, false)
+		param, err := p.SSM.Mock.GetParameter(ctx, name, false)
 		if err != nil {
 			return "", "", err
 		}

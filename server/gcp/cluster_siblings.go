@@ -3,7 +3,6 @@ package gcp
 import (
 	"context"
 
-	gkeprov "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
 	gkesrv "github.com/stackshy/cloudemu/v2/server/gcp/gke"
 	managedkafkasrv "github.com/stackshy/cloudemu/v2/server/gcp/managedkafka"
@@ -26,7 +25,7 @@ var (
 	_ alloydbsrv.GKENamer            = gkeNamer{}
 )
 
-type gkeClusterSibling struct{ m *gkeprov.Mock }
+type gkeClusterSibling struct{ m gkesrv.Backend }
 
 func (s gkeClusterSibling) HasClusters(ctx context.Context, _, location string) bool {
 	all, err := s.m.ListClusters(ctx, location)
@@ -71,7 +70,7 @@ func (s kafkaSibling) OwnsCluster(ctx context.Context, project, location, id str
 }
 
 // gkeNamer gives AlloyDB the same any-location GKE name check GKE itself uses.
-type gkeNamer struct{ m *gkeprov.Mock }
+type gkeNamer struct{ m gkesrv.ClusterLister }
 
 func (n gkeNamer) HasClusterNamed(ctx context.Context, id string) bool {
 	return gkesrv.HasClusterNamed(ctx, n.m, id)

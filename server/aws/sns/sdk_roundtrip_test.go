@@ -63,7 +63,7 @@ func newSDKServer(t *testing.T) (*awssns.Client, *snsprovider.Mock) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
 
-	return client, cloud.SNS
+	return client, cloud.SNS.Mock
 }
 
 func TestSDKSNSTopicLifecycle(t *testing.T) {

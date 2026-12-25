@@ -200,7 +200,7 @@ func cpuAlert(scopeURI, agID string, threshold float64) armmonitor.MetricAlertRe
 
 // pushCPU publishes one Percentage CPU datapoint for resourceURI at the clock's
 // now, so it lands inside the alarm's evaluation window.
-func pushCPU(t *testing.T, mon *azmonitor.Mock, clock *config.FakeClock, resourceURI string, value float64) {
+func pushCPU(t *testing.T, mon *azmonitor.API, clock *config.FakeClock, resourceURI string, value float64) {
 	t.Helper()
 
 	if err := mon.PutMetricData(context.Background(), []mondriver.MetricDatum{{
@@ -338,7 +338,7 @@ func TestSDKAlarmBreachUnreachableWebhookBestEffort(t *testing.T) {
 }
 
 // alarmState returns the current state of the named alarm.
-func alarmState(t *testing.T, mon *azmonitor.Mock, name string) string {
+func alarmState(t *testing.T, mon *azmonitor.API, name string) string {
 	t.Helper()
 
 	alarms, err := mon.DescribeAlarms(context.Background(), []string{name})

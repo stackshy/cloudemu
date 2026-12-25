@@ -8,7 +8,7 @@ var _ driver.AzureTokens = (*Mock)(nil)
 
 // IssueToken mints an Entra ID access token for g on the provider's clock.
 //
-//cloudemu:nointercept H1-def-driverless-providers: the driver method takes no context
+//cloudemu:nointercept the Entra sign-in every client makes before its calls; no Azure operation
 func (m *Mock) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 	return m.tokens.IssueToken(g)
 }

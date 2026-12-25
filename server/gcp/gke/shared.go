@@ -23,9 +23,14 @@ type ClusterOwner interface {
 // clusters rules. Nil (the default) keeps GKE claiming every clusters path.
 func (h *Handler) SetAlloyDBOwner(o ClusterOwner) { h.alloy = o }
 
+// ClusterLister lists the GKE clusters of a location ("-" for all).
+type ClusterLister interface {
+	ListClusters(ctx context.Context, location string) ([]gke.Cluster, error)
+}
+
 // HasClusterNamed reports whether m holds a cluster named id in any location.
 // GKE and AlloyDB both use it, so a create can never fall between the two.
-func HasClusterNamed(ctx context.Context, m *gke.Mock, id string) bool {
+func HasClusterNamed(ctx context.Context, m ClusterLister, id string) bool {
 	if id == "" {
 		return false
 	}

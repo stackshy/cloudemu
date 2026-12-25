@@ -54,7 +54,7 @@ func newConfigClientWithDriver(t *testing.T) (*cfgsdk.Client, *cfgprovider.Mock)
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
 
-	return client, cloud.Config
+	return client, cloud.Config.Mock
 }
 
 func TestSDKRecorderAndChannelLifecycle(t *testing.T) {

@@ -14,7 +14,6 @@ import (
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
-	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/aws/acm"
@@ -167,6 +166,14 @@ import (
 	vpclatticedriver "github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 	wafv2driver "github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
+
+// SavingsPlansStore is the account's Savings Plans as the server uses them:
+// the Savings Plans handler's store and Cost Explorer's commitment source. The
+// provider's *savingsplans.API satisfies it.
+type SavingsPlansStore interface {
+	savingsplanssrv.Store
+	cost.RangeCommitments
+}
 
 // Drivers bundles the driver interfaces the AWS server can expose. Leave a
 // field nil to omit that service; the server returns 501 Not Implemented for
@@ -401,7 +408,7 @@ type Drivers struct {
 	// Plans REST-JSON API (path-based operation dispatch, api 2019-06-28) and
 	// read by Cost Explorer's Savings Plans coverage and utilization. Leave nil
 	// to omit the handler.
-	SavingsPlans *spprov.Mock
+	SavingsPlans SavingsPlansStore
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server. It is
 	// shared with azureserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
@@ -488,6 +495,10 @@ type Drivers struct {
 	// so credentials minted in one region resolve in all of them. Leave nil
 	// and New creates one for this server.
 	Identities *awsidentity.Resolver
+	// Authorizer is the IAM backend the EnforceAuth gate resolves access keys
+	// and evaluates policies with. serve passes the raw IAM mock, so a gate
+	// check is never a recorded, injected or throttled IAM call. Nil uses IAM.
+	Authorizer iamdriver.IAM
 	// ResourceExplorerLister overrides the inventory the Resource Explorer 2
 	// handler queries. The region mux sets it to a cross-region aggregator so
 	// Search fans out over every live region (the aggregator-index behavior);
@@ -672,8 +683,13 @@ func newServer(d Drivers, hs []server.Handler, sets authzSets) *server.Server {
 	// on, and adds no request-path change beyond a context value.
 	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
 	if d.EnforceAuth {
+		authorizer := d.Authorizer
+		if authorizer == nil {
+			authorizer = d.IAM
+		}
+
 		authGate = newAuthGate(&gateConfig{
-			iam:       d.IAM,
+			iam:       authorizer,
 			scope:     serverScope(&d),
 			sessions:  d.STSSessions,
 			clock:     d.Clock,

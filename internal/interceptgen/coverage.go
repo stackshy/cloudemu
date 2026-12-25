@@ -62,12 +62,12 @@ func mockReason(dir string) (reason string, marked bool, err error) {
 	}
 
 	for _, mk := range list {
-		if mk.Kind != markerNoIntercept {
+		if mk.Kind != driverscan.MarkerNoIntercept {
 			continue
 		}
 
 		if mk.Arg == "" {
-			return "", false, fmt.Errorf("%s:%d: Mock: %w", filepath.Join(dir, mk.File), mk.Line, errNoReason)
+			return "", false, fmt.Errorf("%s:%d: Mock: %w", filepath.Join(dir, mk.File), mk.Line, driverscan.ErrNoInterceptReason)
 		}
 
 		return mk.Arg, true, nil
@@ -84,7 +84,7 @@ func unwrappable(dir string) ([]string, error) {
 		return nil, err
 	}
 
-	skip, err := noIntercept(dir)
+	skip, err := driverscan.NoInterceptMethods(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func unwrappable(dir string) ([]string, error) {
 	var out []string
 
 	for _, m := range methods {
-		if !skip[m.Name] && !excludedMethod(m.Name) {
+		if !skip[m.Name] && !driverscan.LifecycleMethod(m.Name) {
 			out = append(out, m.File+": Mock."+m.Name)
 		}
 	}

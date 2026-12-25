@@ -26,14 +26,27 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+// Store is the Savings Plans provider surface the handler calls. The
+// provider's *savingsplans.API satisfies it.
+type Store interface {
+	Create(in *spprov.CreateInput) (string, error)
+	DeleteQueued(id string) error
+	Describe(f *spprov.PlanFilter) []*spprov.Plan
+	DescribeOfferings(f *spprov.OfferingFilter) ([]*spprov.Offering, error)
+	Offerings() []spprov.Offering
+	Tags(arn string) (map[string]string, bool)
+	Tag(arn string, tags map[string]string) error
+	Untag(arn string, keys []string) error
+}
+
 // Handler serves Savings Plans REST-JSON requests over the account's plans.
 type Handler struct {
-	sp     *spprov.Mock
+	sp     Store
 	routes map[string]http.HandlerFunc
 }
 
 // New returns a Savings Plans handler over the account's plans in sp.
-func New(sp *spprov.Mock) *Handler {
+func New(sp Store) *Handler {
 	h := &Handler{sp: sp}
 	h.routes = map[string]http.HandlerFunc{
 		"/CreateSavingsPlan":                 h.createSavingsPlan,

@@ -6,6 +6,7 @@ import (
 	"maps"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	acmprov "github.com/stackshy/cloudemu/v2/providers/gcp/accesscontextmanager"
@@ -94,62 +95,65 @@ func (a gkeDiscovery) DiscoverClusters(ctx context.Context) ([]resourcediscovery
 	return out, nil
 }
 
-// Provider holds all GCP mock services.
+// Provider holds all GCP services. Each service field with driver calls is
+// the service's API: every driver call made through it runs the provider's
+// interceptor chain. A field whose mock has no context-first method keeps
+// the mock.
 type Provider struct {
-	GCS                  *gcs.Mock                     `snapshot:"gcs"`
-	GCE                  *compute.Mock                 `snapshot:"gce"`
-	Firestore            *firestore.Mock               `snapshot:"firestore"`
-	CloudFunctions       *cloudfunctions.Mock          `snapshot:"cloudfunctions"`
-	CloudRun             *cloudrun.Mock                `snapshot:"cloudrun"`
-	VPC                  *vpc.Mock                     `snapshot:"vpc"`
-	CloudMonitoring      *monitoring.Mock              `snapshot:"cloudmonitoring"`
-	IAM                  *iam.Mock                     `snapshot:"iam"`
-	CloudDNS             *clouddns.Mock                `snapshot:"clouddns"`
-	LB                   *loadbalancer.Mock            `snapshot:"lb"`
-	PubSub               *pubsub.Mock                  `snapshot:"pubsub"`
-	Memorystore          *memorystore.Mock             `snapshot:"memorystore"`
-	SecretManager        *secretmanager.Mock           `snapshot:"secretmanager"`
-	CloudLogging         *cloudlogging.Mock            `snapshot:"cloudlogging"`
-	FCM                  *fcm.Mock                     `snapshot:"fcm"`
-	ArtifactRegistry     *artifactregistry.Mock        `snapshot:"artifactregistry"`
-	Eventarc             *eventarc.Mock                `snapshot:"eventarc"`
-	Bigtable             *bigtable.Mock                `snapshot:"bigtable"`
-	BigQuery             *bigquery.Mock                `snapshot:"bigquery"`
-	CloudSQL             *cloudsql.Mock                `snapshot:"cloudsql"`
-	AlloyDB              *alloydb.Mock                 `snapshot:"alloydb"`
-	GKE                  *gke.Mock                     `snapshot:"gke"`
-	VertexAI             *vertexai.Mock                `snapshot:"vertexai"`
-	Spanner              *spannerprov.Mock             `snapshot:"spanner"`
-	Dataproc             *dataproc.Mock                `snapshot:"dataproc"`
-	Datastream           *datastream.Mock              `snapshot:"datastream"`
-	CertificateManager   *certmanagerprov.Mock         `snapshot:"certificatemanager"`
-	AccessContextManager *acmprov.Mock                 `snapshot:"accesscontextmanager"`
-	PrivateCA            *privatecaprov.Mock           `snapshot:"privateca"`
-	KMS                  *kmsprov.Mock                 `snapshot:"kms"`
-	Dataplex             *dataplexprov.Mock            `snapshot:"dataplex"`
-	Metastore            *metastoreprov.Mock           `snapshot:"metastore"`
-	VPCAccess            *vpcaccessprov.Mock           `snapshot:"vpcaccess"`
-	CloudIDS             *cloudidsprov.Mock            `snapshot:"cloudids"` //nolint:revive // renaming breaks library users
-	ManagedKafka         *managedkafkaprov.Mock        `snapshot:"managedkafka"`
-	BackupDR             *backupdrprov.Mock            `snapshot:"backupdr"`
-	SecureSourceManager  *securesourcemanagerprov.Mock `snapshot:"securesourcemanager"`
-	NetworkConnectivity  *networkconnectivity.Mock     `snapshot:"networkconnectivity"`
-	Composer             *composer.Mock                `snapshot:"composer"`
-	CloudDeploy          *clouddeploy.Mock             `snapshot:"clouddeploy"`
-	Workflows            *workflows.Mock               `snapshot:"workflows"`
-	Scheduler            *scheduler.Mock               `snapshot:"scheduler"`
-	CloudTasks           *cloudtasks.Mock              `snapshot:"cloudtasks"`
-	BinaryAuthorization  *binaryauthorization.Mock     `snapshot:"binaryauthorization"`
-	ServiceDirectory     *servicedirectory.Mock        `snapshot:"servicedirectory"`
-	Dataform             *dataform.Mock                `snapshot:"dataform"`
-	APIGateway           *apigatewayprov.Mock          `snapshot:"apigateway"`
-	DataCatalog          *datacatalog.Mock             `snapshot:"datacatalog"`
-	GKEBackup            *gkebackupprov.Mock           `snapshot:"gkebackup"`
-	GKEHub               *gkehubprov.Mock              `snapshot:"gkehub"`
-	DataFusion           *datafusionprov.Mock          `snapshot:"datafusion"`
-	Filestore            *filestoreprov.Mock           `snapshot:"filestore"`
-	CloudBilling         *cloudbillingprov.Mock        `snapshot:"cloudbilling"`
-	ServiceNetworking    *servicenetworkingprov.Mock   `snapshot:"servicenetworking"`
+	GCS                  *gcs.API                     `snapshot:"gcs"`
+	GCE                  *compute.API                 `snapshot:"gce"`
+	Firestore            *firestore.API               `snapshot:"firestore"`
+	CloudFunctions       *cloudfunctions.API          `snapshot:"cloudfunctions"`
+	CloudRun             *cloudrun.API                `snapshot:"cloudrun"`
+	VPC                  *vpc.API                     `snapshot:"vpc"`
+	CloudMonitoring      *monitoring.API              `snapshot:"cloudmonitoring"`
+	IAM                  *iam.API                     `snapshot:"iam"`
+	CloudDNS             *clouddns.API                `snapshot:"clouddns"`
+	LB                   *loadbalancer.API            `snapshot:"lb"`
+	PubSub               *pubsub.API                  `snapshot:"pubsub"`
+	Memorystore          *memorystore.API             `snapshot:"memorystore"`
+	SecretManager        *secretmanager.API           `snapshot:"secretmanager"`
+	CloudLogging         *cloudlogging.API            `snapshot:"cloudlogging"`
+	FCM                  *fcm.API                     `snapshot:"fcm"`
+	ArtifactRegistry     *artifactregistry.API        `snapshot:"artifactregistry"`
+	Eventarc             *eventarc.API                `snapshot:"eventarc"`
+	Bigtable             *bigtable.API                `snapshot:"bigtable"`
+	BigQuery             *bigquery.API                `snapshot:"bigquery"`
+	CloudSQL             *cloudsql.API                `snapshot:"cloudsql"`
+	AlloyDB              *alloydb.API                 `snapshot:"alloydb"`
+	GKE                  *gke.API                     `snapshot:"gke"`
+	VertexAI             *vertexai.API                `snapshot:"vertexai"`
+	Spanner              *spannerprov.API             `snapshot:"spanner"`
+	Dataproc             *dataproc.API                `snapshot:"dataproc"`
+	Datastream           *datastream.API              `snapshot:"datastream"`
+	CertificateManager   *certmanagerprov.API         `snapshot:"certificatemanager"`
+	AccessContextManager *acmprov.API                 `snapshot:"accesscontextmanager"`
+	PrivateCA            *privatecaprov.API           `snapshot:"privateca"`
+	KMS                  *kmsprov.Mock                `snapshot:"kms"`
+	Dataplex             *dataplexprov.API            `snapshot:"dataplex"`
+	Metastore            *metastoreprov.API           `snapshot:"metastore"`
+	VPCAccess            *vpcaccessprov.API           `snapshot:"vpcaccess"`
+	CloudIDS             *cloudidsprov.API            `snapshot:"cloudids"` //nolint:revive // renaming breaks library users
+	ManagedKafka         *managedkafkaprov.API        `snapshot:"managedkafka"`
+	BackupDR             *backupdrprov.API            `snapshot:"backupdr"`
+	SecureSourceManager  *securesourcemanagerprov.API `snapshot:"securesourcemanager"`
+	NetworkConnectivity  *networkconnectivity.API     `snapshot:"networkconnectivity"`
+	Composer             *composer.API                `snapshot:"composer"`
+	CloudDeploy          *clouddeploy.API             `snapshot:"clouddeploy"`
+	Workflows            *workflows.API               `snapshot:"workflows"`
+	Scheduler            *scheduler.API               `snapshot:"scheduler"`
+	CloudTasks           *cloudtasks.API              `snapshot:"cloudtasks"`
+	BinaryAuthorization  *binaryauthorization.API     `snapshot:"binaryauthorization"`
+	ServiceDirectory     *servicedirectory.API        `snapshot:"servicedirectory"`
+	Dataform             *dataform.API                `snapshot:"dataform"`
+	APIGateway           *apigatewayprov.API          `snapshot:"apigateway"`
+	DataCatalog          *datacatalog.API             `snapshot:"datacatalog"`
+	GKEBackup            *gkebackupprov.API           `snapshot:"gkebackup"`
+	GKEHub               *gkehubprov.API              `snapshot:"gkehub"`
+	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
+	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
+	CloudBilling         *cloudbillingprov.Mock       `snapshot:"cloudbilling"`
+	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
 	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
@@ -180,58 +184,59 @@ type Provider struct {
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
+	chain := intercept.New(o, "gcp")
 	p := &Provider{
-		GCS:                  gcs.New(o),
-		GCE:                  compute.New(o),
-		Firestore:            firestore.New(o),
-		CloudFunctions:       cloudfunctions.New(o),
-		CloudRun:             cloudrun.New(o),
-		VPC:                  vpc.New(o),
-		CloudMonitoring:      monitoring.New(o),
-		IAM:                  iam.New(o),
-		CloudDNS:             clouddns.New(o),
-		LB:                   loadbalancer.New(o),
-		PubSub:               pubsub.New(o),
-		Memorystore:          memorystore.New(o),
-		SecretManager:        secretmanager.New(o),
-		CloudLogging:         cloudlogging.New(o),
-		FCM:                  fcm.New(o),
-		ArtifactRegistry:     artifactregistry.New(o),
-		Eventarc:             eventarc.New(o),
-		Bigtable:             bigtable.New(o),
-		BigQuery:             bigquery.New(o),
-		CloudSQL:             cloudsql.New(o),
-		AlloyDB:              alloydb.New(o),
-		GKE:                  gke.New(o),
-		VertexAI:             vertexai.New(o),
-		Spanner:              spannerprov.New(o),
-		Dataproc:             dataproc.New(o),
-		Datastream:           datastream.New(o),
-		CertificateManager:   certmanagerprov.New(o),
-		AccessContextManager: acmprov.New(o),
-		PrivateCA:            privatecaprov.New(o),
+		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
+		GCE:                  compute.NewAPI(compute.New(o), chain, "compute"),
+		Firestore:            firestore.NewAPI(firestore.New(o), chain, "firestore"),
+		CloudFunctions:       cloudfunctions.NewAPI(cloudfunctions.New(o), chain, "cloudfunctions"),
+		CloudRun:             cloudrun.NewAPI(cloudrun.New(o), chain, "cloudrun"),
+		VPC:                  vpc.NewAPI(vpc.New(o), chain, "vpc"),
+		CloudMonitoring:      monitoring.NewAPI(monitoring.New(o), chain, "monitoring"),
+		IAM:                  iam.NewAPI(iam.New(o), chain, "iam"),
+		CloudDNS:             clouddns.NewAPI(clouddns.New(o), chain, "clouddns"),
+		LB:                   loadbalancer.NewAPI(loadbalancer.New(o), chain, "loadbalancer"),
+		PubSub:               pubsub.NewAPI(pubsub.New(o), chain, "pubsub"),
+		Memorystore:          memorystore.NewAPI(memorystore.New(o), chain, "memorystore"),
+		SecretManager:        secretmanager.NewAPI(secretmanager.New(o), chain, "secretmanager"),
+		CloudLogging:         cloudlogging.NewAPI(cloudlogging.New(o), chain, "cloudlogging"),
+		FCM:                  fcm.NewAPI(fcm.New(o), chain, "fcm"),
+		ArtifactRegistry:     artifactregistry.NewAPI(artifactregistry.New(o), chain, "artifactregistry"),
+		Eventarc:             eventarc.NewAPI(eventarc.New(o), chain, "eventarc"),
+		Bigtable:             bigtable.NewAPI(bigtable.New(o), chain, "bigtable"),
+		BigQuery:             bigquery.NewAPI(bigquery.New(o), chain, "bigquery"),
+		CloudSQL:             cloudsql.NewAPI(cloudsql.New(o), chain, "cloudsql"),
+		AlloyDB:              alloydb.NewAPI(alloydb.New(o), chain, "alloydb"),
+		GKE:                  gke.NewAPI(gke.New(o), chain, "gke"),
+		VertexAI:             vertexai.NewAPI(vertexai.New(o), chain, "vertexai"),
+		Spanner:              spannerprov.NewAPI(spannerprov.New(o), chain, "spanner"),
+		Dataproc:             dataproc.NewAPI(dataproc.New(o), chain, "dataproc"),
+		Datastream:           datastream.NewAPI(datastream.New(o), chain, "datastream"),
+		CertificateManager:   certmanagerprov.NewAPI(certmanagerprov.New(o), chain, "certificatemanager"),
+		AccessContextManager: acmprov.NewAPI(acmprov.New(o), chain, "accesscontextmanager"),
+		PrivateCA:            privatecaprov.NewAPI(privatecaprov.New(o), chain, "privateca"),
 		KMS:                  kmsprov.New(o),
-		Dataplex:             dataplexprov.New(o),
-		Metastore:            metastoreprov.New(o),
-		VPCAccess:            vpcaccessprov.New(o),
-		CloudIDS:             cloudidsprov.New(o),
-		ManagedKafka:         managedkafkaprov.New(o),
-		BackupDR:             backupdrprov.New(o),
-		SecureSourceManager:  securesourcemanagerprov.New(o),
-		NetworkConnectivity:  networkconnectivity.New(o),
-		Composer:             composer.New(o),
-		CloudDeploy:          clouddeploy.New(o),
-		Workflows:            workflows.New(o),
-		Scheduler:            scheduler.New(o),
-		CloudTasks:           cloudtasks.New(o),
-		BinaryAuthorization:  binaryauthorization.New(o),
-		ServiceDirectory:     servicedirectory.New(o),
-		Dataform:             dataform.New(o),
-		APIGateway:           apigatewayprov.New(o),
-		DataCatalog:          datacatalog.New(o),
-		GKEBackup:            gkebackupprov.New(o),
-		GKEHub:               gkehubprov.New(o),
-		DataFusion:           datafusionprov.New(o),
+		Dataplex:             dataplexprov.NewAPI(dataplexprov.New(o), chain, "dataplex"),
+		Metastore:            metastoreprov.NewAPI(metastoreprov.New(o), chain, "metastore"),
+		VPCAccess:            vpcaccessprov.NewAPI(vpcaccessprov.New(o), chain, "vpcaccess"),
+		CloudIDS:             cloudidsprov.NewAPI(cloudidsprov.New(o), chain, "cloudids"),
+		ManagedKafka:         managedkafkaprov.NewAPI(managedkafkaprov.New(o), chain, "managedkafka"),
+		BackupDR:             backupdrprov.NewAPI(backupdrprov.New(o), chain, "backupdr"),
+		SecureSourceManager:  securesourcemanagerprov.NewAPI(securesourcemanagerprov.New(o), chain, "securesourcemanager"),
+		NetworkConnectivity:  networkconnectivity.NewAPI(networkconnectivity.New(o), chain, "networkconnectivity"),
+		Composer:             composer.NewAPI(composer.New(o), chain, "composer"),
+		CloudDeploy:          clouddeploy.NewAPI(clouddeploy.New(o), chain, "clouddeploy"),
+		Workflows:            workflows.NewAPI(workflows.New(o), chain, "workflows"),
+		Scheduler:            scheduler.NewAPI(scheduler.New(o), chain, "scheduler"),
+		CloudTasks:           cloudtasks.NewAPI(cloudtasks.New(o), chain, "cloudtasks"),
+		BinaryAuthorization:  binaryauthorization.NewAPI(binaryauthorization.New(o), chain, "binaryauthorization"),
+		ServiceDirectory:     servicedirectory.NewAPI(servicedirectory.New(o), chain, "servicedirectory"),
+		Dataform:             dataform.NewAPI(dataform.New(o), chain, "dataform"),
+		APIGateway:           apigatewayprov.NewAPI(apigatewayprov.New(o), chain, "apigateway"),
+		DataCatalog:          datacatalog.NewAPI(datacatalog.New(o), chain, "datacatalog"),
+		GKEBackup:            gkebackupprov.NewAPI(gkebackupprov.New(o), chain, "gkebackup"),
+		GKEHub:               gkehubprov.NewAPI(gkehubprov.New(o), chain, "gkehub"),
+		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
 		CloudBilling:         cloudbillingprov.New(),
 		ServiceNetworking:    servicenetworkingprov.New(),
@@ -245,61 +250,61 @@ func New(opts ...config.Option) *Provider {
 	}
 	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
-	p.GCE.SetMonitoring(p.CloudMonitoring)
+	p.GCE.SetMonitoring(p.CloudMonitoring.Mock)
 	// Instances and internal forwarding rules lease their IPs in the VPC's
 	// subnetworks, the same store internal addresses lease from.
-	p.GCE.SetSubnetIPs(p.VPC)
-	p.LB.SetSubnetIPs(p.VPC)
-	p.GCS.SetMonitoring(p.CloudMonitoring)
-	p.Firestore.SetMonitoring(p.CloudMonitoring)
-	p.CloudFunctions.SetMonitoring(p.CloudMonitoring)
+	p.GCE.SetSubnetIPs(p.VPC.Mock)
+	p.LB.SetSubnetIPs(p.VPC.Mock)
+	p.GCS.SetMonitoring(p.CloudMonitoring.Mock)
+	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock)
+	p.CloudFunctions.SetMonitoring(p.CloudMonitoring.Mock)
 	// Cloud Functions invocations write execution logs (and captured stdout/
 	// stderr on the real-engine path) to Cloud Logging.
-	p.CloudFunctions.SetLogSink(p.CloudLogging)
-	p.PubSub.SetMonitoring(p.CloudMonitoring)
-	p.Memorystore.SetMonitoring(p.CloudMonitoring)
-	p.Memorystore.SetStorage(p.GCS)
-	p.CloudLogging.SetMonitoring(p.CloudMonitoring)
+	p.CloudFunctions.SetLogSink(p.CloudLogging.Mock)
+	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock)
+	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock)
+	p.Memorystore.SetStorage(p.GCS.Mock)
+	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock)
 	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
-	p.FCM.SetMonitoring(p.CloudMonitoring)
-	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring)
-	p.Eventarc.SetMonitoring(p.CloudMonitoring)
+	p.FCM.SetMonitoring(p.CloudMonitoring.Mock)
+	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock)
+	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock)
 	// Eventarc -> destinations: a matching published event fires the trigger's
 	// Cloud Function (in-process Invoke) or Cloud Run service (HTTP delivery at
 	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
-	p.Eventarc.SetFunctionInvoker(p.CloudFunctions)
-	p.Eventarc.SetCloudRunInvoker(p.CloudRun)
-	p.CloudRun.SetSecretSource(p.SecretManager)
+	p.Eventarc.SetFunctionInvoker(p.CloudFunctions.Mock)
+	p.Eventarc.SetCloudRunInvoker(p.CloudRun.Mock)
+	p.CloudRun.SetSecretSource(p.SecretManager.Mock)
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.
-	p.CloudRun.SetFunctionInvoker(p.CloudFunctions)
-	p.CloudSQL.SetMonitoring(p.CloudMonitoring)
-	p.AlloyDB.SetMonitoring(p.CloudMonitoring)
-	p.GKE.SetMonitoring(p.CloudMonitoring)
-	p.VertexAI.SetMonitoring(p.CloudMonitoring)
+	p.CloudRun.SetFunctionInvoker(p.CloudFunctions.Mock)
+	p.CloudSQL.SetMonitoring(p.CloudMonitoring.Mock)
+	p.AlloyDB.SetMonitoring(p.CloudMonitoring.Mock)
+	p.GKE.SetMonitoring(p.CloudMonitoring.Mock)
+	p.VertexAI.SetMonitoring(p.CloudMonitoring.Mock)
 
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderGCP, o.ProjectID, o.Region,
 		&resourcediscovery.Drivers{
-			Compute:      p.GCE,
-			Networking:   p.VPC,
-			Storage:      p.GCS,
-			Database:     p.Firestore,
-			Serverless:   p.CloudFunctions,
-			Kubernetes:   gkeDiscovery{p.GKE},
-			RelationalDB: gcpRelationalDiscovery{sql: p.CloudSQL, alloy: p.AlloyDB},
-			Secrets:      p.SecretManager,
-			ContainerReg: p.ArtifactRegistry,
-			MessageQueue: p.PubSub,
-			Notification: p.FCM,
-			DNS:          p.CloudDNS,
-			Logging:      p.CloudLogging,
-			Cache:        p.Memorystore,
-			LoadBalancer: p.LB,
-			Monitoring:   p.CloudMonitoring,
-			IAM:          p.IAM,
+			Compute:      p.GCE.Mock,
+			Networking:   p.VPC.Mock,
+			Storage:      p.GCS.Mock,
+			Database:     p.Firestore.Mock,
+			Serverless:   p.CloudFunctions.Mock,
+			Kubernetes:   gkeDiscovery{p.GKE.Mock},
+			RelationalDB: gcpRelationalDiscovery{sql: p.CloudSQL.Mock, alloy: p.AlloyDB.Mock},
+			Secrets:      p.SecretManager.Mock,
+			ContainerReg: p.ArtifactRegistry.Mock,
+			MessageQueue: p.PubSub.Mock,
+			Notification: p.FCM.Mock,
+			DNS:          p.CloudDNS.Mock,
+			Logging:      p.CloudLogging.Mock,
+			Cache:        p.Memorystore.Mock,
+			LoadBalancer: p.LB.Mock,
+			Monitoring:   p.CloudMonitoring.Mock,
+			IAM:          p.IAM.Mock,
 			Extra: []resourcediscovery.GenericResources{
-				vertexDiscovery{p.VertexAI},
+				vertexDiscovery{p.VertexAI.Mock},
 			},
 		},
 	)

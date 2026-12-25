@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/azure/acr"
@@ -158,79 +159,82 @@ func aksNodeGroups(pools []aks.AgentPool) []resourcediscovery.DiscoveredNodeGrou
 	return out
 }
 
-// Provider holds all Azure mock services.
+// Provider holds all Azure services. Each service field with driver calls is
+// the service's API: every driver call made through it runs the provider's
+// interceptor chain. A field whose mock has no context-first method keeps
+// the mock.
 type Provider struct {
-	BlobStorage      *blobstorage.Mock        `snapshot:"blobstorage"`
-	VirtualMachines  *virtualmachines.Mock    `snapshot:"virtualmachines"`
-	CosmosDB         *cosmosdb.Mock           `snapshot:"cosmosdb"`
-	ManagedCassandra *managedcassandra.Mock   `snapshot:"managedcassandra"`
-	CosmosPostgreSQL *cosmospostgresql.Mock   `snapshot:"cosmospostgresql"`
-	Functions        *functions.Mock          `snapshot:"functions"`
-	VNet             *vnet.Mock               `snapshot:"vnet"`
-	Monitor          *monitor.Mock            `snapshot:"monitor"`
-	IAM              *iam.Mock                `snapshot:"iam"`
-	DNS              *dns.Mock                `snapshot:"dns"`
-	LB               *loadbalancer.Mock       `snapshot:"lb"`
-	AppGateway       *applicationgateway.Mock `snapshot:"appgateway"`
-	Firewall         *firewall.Mock           `snapshot:"firewall"`
-	Bastion          *bastion.Mock            `snapshot:"bastion"`
-	FrontDoor        *frontdoor.Mock          `snapshot:"frontdoor"`
-	PrivateDNS       *privatedns.Mock         `snapshot:"privatedns"`
-	ServiceBus       *servicebus.Mock         `snapshot:"servicebus"`
+	BlobStorage      *blobstorage.API        `snapshot:"blobstorage"`
+	VirtualMachines  *virtualmachines.API    `snapshot:"virtualmachines"`
+	CosmosDB         *cosmosdb.API           `snapshot:"cosmosdb"`
+	ManagedCassandra *managedcassandra.API   `snapshot:"managedcassandra"`
+	CosmosPostgreSQL *cosmospostgresql.API   `snapshot:"cosmospostgresql"`
+	Functions        *functions.API          `snapshot:"functions"`
+	VNet             *vnet.API               `snapshot:"vnet"`
+	Monitor          *monitor.API            `snapshot:"monitor"`
+	IAM              *iam.API                `snapshot:"iam"`
+	DNS              *dns.API                `snapshot:"dns"`
+	LB               *loadbalancer.API       `snapshot:"lb"`
+	AppGateway       *applicationgateway.API `snapshot:"appgateway"`
+	Firewall         *firewall.API           `snapshot:"firewall"`
+	Bastion          *bastion.API            `snapshot:"bastion"`
+	FrontDoor        *frontdoor.API          `snapshot:"frontdoor"`
+	PrivateDNS       *privatedns.API         `snapshot:"privatedns"`
+	ServiceBus       *servicebus.API         `snapshot:"servicebus"`
 	// QueueStorage backs the Azure Queue Storage data-plane handler. It reuses
 	// the messagequeue provider, but is a distinct instance from ServiceBus so
 	// the two services keep separate queue namespaces.
-	QueueStorage *servicebus.Mock `snapshot:"queuestorage"`
+	QueueStorage *servicebus.API `snapshot:"queuestorage"`
 	// TableStorage backs the Azure Table Storage data-plane handler.
-	TableStorage       *tablestorage.Mock
-	Cache              *cache.Mock              `snapshot:"cache"`
-	KeyVault           *keyvault.Mock           `snapshot:"keyvault"`
-	LogAnalytics       *loganalytics.Mock       `snapshot:"loganalytics"`
-	NotificationHubs   *notificationhubs.Mock   `snapshot:"notificationhubs"`
-	ACR                *acr.Mock                `snapshot:"acr"`
-	ContainerInstances *containerinstances.Mock `snapshot:"containerinstances"`
-	EventGrid          *eventgrid.Mock          `snapshot:"eventgrid"`
-	SQL                *sql.Mock                `snapshot:"sql"`
-	PostgresFlex       *postgresflex.Mock       `snapshot:"postgresflex"`
-	MySQLFlex          *mysqlflex.Mock          `snapshot:"mysqlflex"`
-	AKS                *aks.Mock                `snapshot:"aks"`
-	ARO                *aro.Mock                `snapshot:"aro"`
-	Databricks         *databricks.Mock         `snapshot:"databricks"`
-	DataFactory        *datafactory.Mock        `snapshot:"datafactory"`
-	AI                 *ai.Mock                 `snapshot:"ai"`
-	Search             *search.Mock             `snapshot:"search"`
-	ManagedIdentity    *managedidentity.Mock    `snapshot:"managedidentity"`
-	SQLVirtualMachine  *sqlvirtualmachine.Mock  `snapshot:"sqlvirtualmachine"`
-	ContainerApps      *containerapps.Mock      `snapshot:"containerapps"`
-	LoadTesting        *loadtesting.Mock        `snapshot:"loadtesting"`
-	SignalR            *signalr.Mock            `snapshot:"signalr"`
-	WebPubSub          *webpubsub.Mock          `snapshot:"webpubsub"`
-	Communication      *communication.Mock      `snapshot:"communication"`
-	DigitalTwins       *digitaltwins.Mock       `snapshot:"digitaltwins"`
-	ManagedGrafana     *managedgrafana.Mock     `snapshot:"managedgrafana"`
+	TableStorage       *tablestorage.API
+	Cache              *cache.API               `snapshot:"cache"`
+	KeyVault           *keyvault.API            `snapshot:"keyvault"`
+	LogAnalytics       *loganalytics.API        `snapshot:"loganalytics"`
+	NotificationHubs   *notificationhubs.API    `snapshot:"notificationhubs"`
+	ACR                *acr.API                 `snapshot:"acr"`
+	ContainerInstances *containerinstances.API  `snapshot:"containerinstances"`
+	EventGrid          *eventgrid.API           `snapshot:"eventgrid"`
+	SQL                *sql.API                 `snapshot:"sql"`
+	PostgresFlex       *postgresflex.API        `snapshot:"postgresflex"`
+	MySQLFlex          *mysqlflex.API           `snapshot:"mysqlflex"`
+	AKS                *aks.API                 `snapshot:"aks"`
+	ARO                *aro.API                 `snapshot:"aro"`
+	Databricks         *databricks.API          `snapshot:"databricks"`
+	DataFactory        *datafactory.API         `snapshot:"datafactory"`
+	AI                 *ai.API                  `snapshot:"ai"`
+	Search             *search.API              `snapshot:"search"`
+	ManagedIdentity    *managedidentity.API     `snapshot:"managedidentity"`
+	SQLVirtualMachine  *sqlvirtualmachine.API   `snapshot:"sqlvirtualmachine"`
+	ContainerApps      *containerapps.API       `snapshot:"containerapps"`
+	LoadTesting        *loadtesting.API         `snapshot:"loadtesting"`
+	SignalR            *signalr.API             `snapshot:"signalr"`
+	WebPubSub          *webpubsub.API           `snapshot:"webpubsub"`
+	Communication      *communication.API       `snapshot:"communication"`
+	DigitalTwins       *digitaltwins.API        `snapshot:"digitaltwins"`
+	ManagedGrafana     *managedgrafana.API      `snapshot:"managedgrafana"`
 	AppInsights        *insightscomponents.Mock `snapshot:"appinsights"`
 	Insights           *insights.Mock           `snapshot:"insights"`
 	ManagementLocks    *managementlocks.Mock    `snapshot:"managementlocks"`
 	ARMDeployments     *armdeployments.Mock     `snapshot:"armdeployments"`
-	ScopeTags          *tagsatscope.Mock        `snapshot:"scopetags"`
+	ScopeTags          *tagsatscope.API         `snapshot:"scopetags"`
 	PredefinedTags     *predefinedtags.Mock     `snapshot:"predefinedtags"`
 	RPRegistration     *rpregistration.Mock     `snapshot:"rpregistration"`
 	HandlerState       *handlerstate.Mock       `snapshot:"handlerstate"`
-	DevCenter          *devcenter.Mock          `snapshot:"devcenter"`
-	Purview            *purview.Mock            `snapshot:"purview"`
-	ChaosStudio        *chaosstudio.Mock        `snapshot:"chaosstudio"`
-	ElasticSan         *elasticsan.Mock         `snapshot:"elasticsan"`
-	ManagedLustre      *managedlustre.Mock      `snapshot:"managedlustre"`
-	AppConfiguration   *appconfiguration.Mock   `snapshot:"appconfiguration"`
-	RedisEnterprise    *redisenterprise.Mock    `snapshot:"redisenterprise"`
-	MongoCluster       *mongocluster.Mock       `snapshot:"mongocluster"`
-	Batch              *batch.Mock              `snapshot:"batch"`
-	StreamAnalytics    *streamanalytics.Mock    `snapshot:"streamanalytics"`
-	RecoveryServices   *recoveryservices.Mock   `snapshot:"recoveryservices"`
-	IoTHub             *iothub.Mock             `snapshot:"iothub"`
-	Logic              *logic.Mock              `snapshot:"logic"`
-	HealthcareApis     *healthcareapis.Mock     `snapshot:"healthcareapis"`
-	APIManagement      *apimanagement.Mock      `snapshot:"apimanagement"`
+	DevCenter          *devcenter.API           `snapshot:"devcenter"`
+	Purview            *purview.API             `snapshot:"purview"`
+	ChaosStudio        *chaosstudio.API         `snapshot:"chaosstudio"`
+	ElasticSan         *elasticsan.API          `snapshot:"elasticsan"`
+	ManagedLustre      *managedlustre.API       `snapshot:"managedlustre"`
+	AppConfiguration   *appconfiguration.API    `snapshot:"appconfiguration"`
+	RedisEnterprise    *redisenterprise.API     `snapshot:"redisenterprise"`
+	MongoCluster       *mongocluster.API        `snapshot:"mongocluster"`
+	Batch              *batch.API               `snapshot:"batch"`
+	StreamAnalytics    *streamanalytics.API     `snapshot:"streamanalytics"`
+	RecoveryServices   *recoveryservices.API    `snapshot:"recoveryservices"`
+	IoTHub             *iothub.API              `snapshot:"iothub"`
+	Logic              *logic.API               `snapshot:"logic"`
+	HealthcareApis     *healthcareapis.API      `snapshot:"healthcareapis"`
+	APIManagement      *apimanagement.API       `snapshot:"apimanagement"`
 	ResourceGroups     *resourcegroups.Mock     `snapshot:"resourcegroups"`
 	PropertyOverlay    *armoverlay.Mock         `snapshot:"propertyoverlay"`
 
@@ -257,74 +261,75 @@ type Provider struct {
 // New creates a new Azure provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
+	chain := intercept.New(o, "azure")
 	p := &Provider{
-		BlobStorage:        blobstorage.New(o),
-		VirtualMachines:    virtualmachines.New(o),
-		CosmosDB:           cosmosdb.New(o),
-		ManagedCassandra:   managedcassandra.New(o),
-		CosmosPostgreSQL:   cosmospostgresql.New(o),
-		Functions:          functions.New(o),
-		VNet:               vnet.New(o),
-		Monitor:            monitor.New(o),
-		IAM:                iam.New(o),
-		DNS:                dns.New(o),
-		LB:                 loadbalancer.New(o),
-		AppGateway:         applicationgateway.New(o),
-		Firewall:           firewall.New(o),
-		Bastion:            bastion.New(o),
-		FrontDoor:          frontdoor.New(o),
-		PrivateDNS:         privatedns.New(o),
-		ServiceBus:         servicebus.New(o),
-		QueueStorage:       servicebus.New(o),
-		TableStorage:       tablestorage.New(o),
-		Cache:              cache.New(o),
-		KeyVault:           keyvault.New(o),
-		LogAnalytics:       loganalytics.New(o),
-		NotificationHubs:   notificationhubs.New(o),
-		ACR:                acr.New(o),
-		ContainerInstances: containerinstances.New(o),
-		EventGrid:          eventgrid.New(o),
-		SQL:                sql.New(o),
-		PostgresFlex:       postgresflex.New(o),
-		MySQLFlex:          mysqlflex.New(o),
-		AKS:                aks.New(o),
-		ARO:                aro.New(o),
-		Databricks:         databricks.New(o),
-		DataFactory:        datafactory.New(o),
-		AI:                 ai.New(o),
-		Search:             search.New(o),
-		ManagedIdentity:    managedidentity.New(o),
-		SQLVirtualMachine:  sqlvirtualmachine.New(o),
-		ContainerApps:      containerapps.New(o),
-		LoadTesting:        loadtesting.New(o),
-		SignalR:            signalr.New(o),
-		WebPubSub:          webpubsub.New(o),
-		Communication:      communication.New(o),
-		DigitalTwins:       digitaltwins.New(o),
-		ManagedGrafana:     managedgrafana.New(o),
+		BlobStorage:        blobstorage.NewAPI(blobstorage.New(o), chain, "blobstorage"),
+		VirtualMachines:    virtualmachines.NewAPI(virtualmachines.New(o), chain, "virtualmachines"),
+		CosmosDB:           cosmosdb.NewAPI(cosmosdb.New(o), chain, "cosmosdb"),
+		ManagedCassandra:   managedcassandra.NewAPI(managedcassandra.New(o), chain, "managedcassandra"),
+		CosmosPostgreSQL:   cosmospostgresql.NewAPI(cosmospostgresql.New(o), chain, "cosmospostgresql"),
+		Functions:          functions.NewAPI(functions.New(o), chain, "functions"),
+		VNet:               vnet.NewAPI(vnet.New(o), chain, "vnet"),
+		Monitor:            monitor.NewAPI(monitor.New(o), chain, "monitor"),
+		IAM:                iam.NewAPI(iam.New(o), chain, "iam"),
+		DNS:                dns.NewAPI(dns.New(o), chain, "dns"),
+		LB:                 loadbalancer.NewAPI(loadbalancer.New(o), chain, "loadbalancer"),
+		AppGateway:         applicationgateway.NewAPI(applicationgateway.New(o), chain, "applicationgateway"),
+		Firewall:           firewall.NewAPI(firewall.New(o), chain, "firewall"),
+		Bastion:            bastion.NewAPI(bastion.New(o), chain, "bastion"),
+		FrontDoor:          frontdoor.NewAPI(frontdoor.New(o), chain, "frontdoor"),
+		PrivateDNS:         privatedns.NewAPI(privatedns.New(o), chain, "privatedns"),
+		ServiceBus:         servicebus.NewAPI(servicebus.New(o), chain, "servicebus"),
+		QueueStorage:       servicebus.NewAPI(servicebus.New(o), chain, "queuestorage"),
+		TableStorage:       tablestorage.NewAPI(tablestorage.New(o), chain, "tablestorage"),
+		Cache:              cache.NewAPI(cache.New(o), chain, "cache"),
+		KeyVault:           keyvault.NewAPI(keyvault.New(o), chain, "keyvault"),
+		LogAnalytics:       loganalytics.NewAPI(loganalytics.New(o), chain, "loganalytics"),
+		NotificationHubs:   notificationhubs.NewAPI(notificationhubs.New(o), chain, "notificationhubs"),
+		ACR:                acr.NewAPI(acr.New(o), chain, "acr"),
+		ContainerInstances: containerinstances.NewAPI(containerinstances.New(o), chain, "containerinstances"),
+		EventGrid:          eventgrid.NewAPI(eventgrid.New(o), chain, "eventgrid"),
+		SQL:                sql.NewAPI(sql.New(o), chain, "sql"),
+		PostgresFlex:       postgresflex.NewAPI(postgresflex.New(o), chain, "postgresflex"),
+		MySQLFlex:          mysqlflex.NewAPI(mysqlflex.New(o), chain, "mysqlflex"),
+		AKS:                aks.NewAPI(aks.New(o), chain, "aks"),
+		ARO:                aro.NewAPI(aro.New(o), chain, "aro"),
+		Databricks:         databricks.NewAPI(databricks.New(o), chain, "databricks"),
+		DataFactory:        datafactory.NewAPI(datafactory.New(o), chain, "datafactory"),
+		AI:                 ai.NewAPI(ai.New(o), chain, "ai"),
+		Search:             search.NewAPI(search.New(o), chain, "search"),
+		ManagedIdentity:    managedidentity.NewAPI(managedidentity.New(o), chain, "managedidentity"),
+		SQLVirtualMachine:  sqlvirtualmachine.NewAPI(sqlvirtualmachine.New(o), chain, "sqlvirtualmachine"),
+		ContainerApps:      containerapps.NewAPI(containerapps.New(o), chain, "containerapps"),
+		LoadTesting:        loadtesting.NewAPI(loadtesting.New(o), chain, "loadtesting"),
+		SignalR:            signalr.NewAPI(signalr.New(o), chain, "signalr"),
+		WebPubSub:          webpubsub.NewAPI(webpubsub.New(o), chain, "webpubsub"),
+		Communication:      communication.NewAPI(communication.New(o), chain, "communication"),
+		DigitalTwins:       digitaltwins.NewAPI(digitaltwins.New(o), chain, "digitaltwins"),
+		ManagedGrafana:     managedgrafana.NewAPI(managedgrafana.New(o), chain, "managedgrafana"),
 		AppInsights:        insightscomponents.New(o.Clock),
 		Insights:           insights.New(o),
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),
-		ScopeTags:          tagsatscope.New(),
+		ScopeTags:          tagsatscope.NewAPI(tagsatscope.New(), chain, "tagsatscope"),
 		PredefinedTags:     predefinedtags.New(),
 		RPRegistration:     rpregistration.New(),
 		HandlerState:       handlerstate.New(),
-		DevCenter:          devcenter.New(o),
-		Purview:            purview.New(o),
-		ChaosStudio:        chaosstudio.New(o),
-		ElasticSan:         elasticsan.New(o),
-		ManagedLustre:      managedlustre.New(o),
-		AppConfiguration:   appconfiguration.New(o),
-		RedisEnterprise:    redisenterprise.New(o),
-		MongoCluster:       mongocluster.New(o),
-		Batch:              batch.New(o),
-		StreamAnalytics:    streamanalytics.New(o),
-		RecoveryServices:   recoveryservices.New(o),
-		IoTHub:             iothub.New(o),
-		Logic:              logic.New(o),
-		HealthcareApis:     healthcareapis.New(o),
-		APIManagement:      apimanagement.New(o),
+		DevCenter:          devcenter.NewAPI(devcenter.New(o), chain, "devcenter"),
+		Purview:            purview.NewAPI(purview.New(o), chain, "purview"),
+		ChaosStudio:        chaosstudio.NewAPI(chaosstudio.New(o), chain, "chaosstudio"),
+		ElasticSan:         elasticsan.NewAPI(elasticsan.New(o), chain, "elasticsan"),
+		ManagedLustre:      managedlustre.NewAPI(managedlustre.New(o), chain, "managedlustre"),
+		AppConfiguration:   appconfiguration.NewAPI(appconfiguration.New(o), chain, "appconfiguration"),
+		RedisEnterprise:    redisenterprise.NewAPI(redisenterprise.New(o), chain, "redisenterprise"),
+		MongoCluster:       mongocluster.NewAPI(mongocluster.New(o), chain, "mongocluster"),
+		Batch:              batch.NewAPI(batch.New(o), chain, "batch"),
+		StreamAnalytics:    streamanalytics.NewAPI(streamanalytics.New(o), chain, "streamanalytics"),
+		RecoveryServices:   recoveryservices.NewAPI(recoveryservices.New(o), chain, "recoveryservices"),
+		IoTHub:             iothub.NewAPI(iothub.New(o), chain, "iothub"),
+		Logic:              logic.NewAPI(logic.New(o), chain, "logic"),
+		HealthcareApis:     healthcareapis.NewAPI(healthcareapis.New(o), chain, "healthcareapis"),
+		APIManagement:      apimanagement.NewAPI(apimanagement.New(o), chain, "apimanagement"),
 		ResourceGroups:     resourcegroups.New(o),
 		PropertyOverlay:    armoverlay.New(o),
 		SubscriptionID:     o.AccountID,
@@ -337,56 +342,56 @@ func New(opts ...config.Option) *Provider {
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderAzure, o.AccountID, o.Region,
 		&resourcediscovery.Drivers{
-			Compute:         p.VirtualMachines,
-			Networking:      p.VNet,
-			Storage:         p.BlobStorage,
-			Database:        p.CosmosDB,
-			Serverless:      p.Functions,
-			Databricks:      p.Databricks,
-			Kubernetes:      aksDiscovery{p.AKS},
-			RelationalDB:    sqlDiscovery{sql: p.SQL, mysql: p.MySQLFlex, pg: p.PostgresFlex},
-			ScaleSets:       vmssDiscovery{p.VirtualMachines},
-			AppServicePlans: appServicePlanDiscovery{p.Functions},
-			Secrets:         p.KeyVault,
-			KeyVaults:       p.KeyVault,
-			ContainerReg:    p.ACR,
-			MessageQueue:    p.ServiceBus,
-			Notification:    p.NotificationHubs,
-			DNS:             p.DNS,
-			Logging:         p.LogAnalytics,
-			Cache:           p.Cache,
-			LoadBalancer:    p.LB,
-			Monitoring:      p.Monitor,
-			IAM:             p.IAM,
+			Compute:         p.VirtualMachines.Mock,
+			Networking:      p.VNet.Mock,
+			Storage:         p.BlobStorage.Mock,
+			Database:        p.CosmosDB.Mock,
+			Serverless:      p.Functions.Mock,
+			Databricks:      p.Databricks.Mock,
+			Kubernetes:      aksDiscovery{p.AKS.Mock},
+			RelationalDB:    sqlDiscovery{sql: p.SQL.Mock, mysql: p.MySQLFlex.Mock, pg: p.PostgresFlex.Mock},
+			ScaleSets:       vmssDiscovery{p.VirtualMachines.Mock},
+			AppServicePlans: appServicePlanDiscovery{p.Functions.Mock},
+			Secrets:         p.KeyVault.Mock,
+			KeyVaults:       p.KeyVault.Mock,
+			ContainerReg:    p.ACR.Mock,
+			MessageQueue:    p.ServiceBus.Mock,
+			Notification:    p.NotificationHubs.Mock,
+			DNS:             p.DNS.Mock,
+			Logging:         p.LogAnalytics.Mock,
+			Cache:           p.Cache.Mock,
+			LoadBalancer:    p.LB.Mock,
+			Monitoring:      p.Monitor.Mock,
+			IAM:             p.IAM.Mock,
 			Extra: []resourcediscovery.GenericResources{
-				azureMLDiscovery{p.AI},
-				managedIdentityDiscovery{p.ManagedIdentity},
-				sqlVirtualMachineDiscovery{p.SQLVirtualMachine},
-				computePlacementDiscovery{p.VirtualMachines},
-				computeHostGalleryDiscovery{p.VirtualMachines},
-				containerAppsDiscovery{p.ContainerApps},
-				loadTestDiscovery{p.LoadTesting},
-				signalRDiscovery{p.SignalR},
-				webPubSubDiscovery{p.WebPubSub},
-				aroDiscovery{p.ARO},
-				communicationDiscovery{p.Communication},
-				digitalTwinsDiscovery{p.DigitalTwins},
-				managedGrafanaDiscovery{p.ManagedGrafana},
-				devCenterDiscovery{p.DevCenter},
-				purviewDiscovery{p.Purview},
-				chaosStudioDiscovery{p.ChaosStudio},
-				elasticSanDiscovery{p.ElasticSan},
-				managedLustreDiscovery{p.ManagedLustre},
-				appConfigurationDiscovery{p.AppConfiguration},
-				redisEnterpriseDiscovery{p.RedisEnterprise},
-				mongoClusterDiscovery{p.MongoCluster},
-				batchDiscovery{p.Batch},
-				streamAnalyticsDiscovery{p.StreamAnalytics},
-				recoveryServicesDiscovery{p.RecoveryServices},
-				iotHubDiscovery{p.IoTHub},
-				logicWorkflowDiscovery{p.Logic},
-				healthcareApisDiscovery{p.HealthcareApis},
-				apiManagementDiscovery{p.APIManagement},
+				azureMLDiscovery{p.AI.Mock},
+				managedIdentityDiscovery{p.ManagedIdentity.Mock},
+				sqlVirtualMachineDiscovery{p.SQLVirtualMachine.Mock},
+				computePlacementDiscovery{p.VirtualMachines.Mock},
+				computeHostGalleryDiscovery{p.VirtualMachines.Mock},
+				containerAppsDiscovery{p.ContainerApps.Mock},
+				loadTestDiscovery{p.LoadTesting.Mock},
+				signalRDiscovery{p.SignalR.Mock},
+				webPubSubDiscovery{p.WebPubSub.Mock},
+				aroDiscovery{p.ARO.Mock},
+				communicationDiscovery{p.Communication.Mock},
+				digitalTwinsDiscovery{p.DigitalTwins.Mock},
+				managedGrafanaDiscovery{p.ManagedGrafana.Mock},
+				devCenterDiscovery{p.DevCenter.Mock},
+				purviewDiscovery{p.Purview.Mock},
+				chaosStudioDiscovery{p.ChaosStudio.Mock},
+				elasticSanDiscovery{p.ElasticSan.Mock},
+				managedLustreDiscovery{p.ManagedLustre.Mock},
+				appConfigurationDiscovery{p.AppConfiguration.Mock},
+				redisEnterpriseDiscovery{p.RedisEnterprise.Mock},
+				mongoClusterDiscovery{p.MongoCluster.Mock},
+				batchDiscovery{p.Batch.Mock},
+				streamAnalyticsDiscovery{p.StreamAnalytics.Mock},
+				recoveryServicesDiscovery{p.RecoveryServices.Mock},
+				iotHubDiscovery{p.IoTHub.Mock},
+				logicWorkflowDiscovery{p.Logic.Mock},
+				healthcareApisDiscovery{p.HealthcareApis.Mock},
+				apiManagementDiscovery{p.APIManagement.Mock},
 			},
 		},
 	)
@@ -398,42 +403,42 @@ func New(opts ...config.Option) *Provider {
 // sinks, native trigger delivery and event publishing) after every service has
 // been constructed.
 func wireCrossService(p *Provider) {
-	p.VirtualMachines.SetMonitoring(p.Monitor)
-	p.VirtualMachines.SetNICAttacher(p.VNet)
-	p.BlobStorage.SetMonitoring(p.Monitor)
-	p.CosmosDB.SetMonitoring(p.Monitor)
-	p.Functions.SetMonitoring(p.Monitor)
+	p.VirtualMachines.SetMonitoring(p.Monitor.Mock)
+	p.VirtualMachines.SetNICAttacher(p.VNet.Mock)
+	p.BlobStorage.SetMonitoring(p.Monitor.Mock)
+	p.CosmosDB.SetMonitoring(p.Monitor.Mock)
+	p.Functions.SetMonitoring(p.Monitor.Mock)
 	// Azure Functions invocations write execution logs (and captured stdout/
 	// stderr on the real-engine path) to Log Analytics.
-	p.Functions.SetLogSink(p.LogAnalytics)
-	p.ServiceBus.SetMonitoring(p.Monitor)
-	p.Cache.SetMonitoring(p.Monitor)
-	p.LogAnalytics.SetMonitoring(p.Monitor)
-	p.NotificationHubs.SetMonitoring(p.Monitor)
-	p.ACR.SetMonitoring(p.Monitor)
-	p.EventGrid.SetMonitoring(p.Monitor)
-	p.EventGrid.SetServiceBusDeliverer(p.ServiceBus)
-	p.EventGrid.SetFunctionInvoker(p.Functions)
-	p.EventGrid.SetStorageQueueDeliverer(p.QueueStorage)
+	p.Functions.SetLogSink(p.LogAnalytics.Mock)
+	p.ServiceBus.SetMonitoring(p.Monitor.Mock)
+	p.Cache.SetMonitoring(p.Monitor.Mock)
+	p.LogAnalytics.SetMonitoring(p.Monitor.Mock)
+	p.NotificationHubs.SetMonitoring(p.Monitor.Mock)
+	p.ACR.SetMonitoring(p.Monitor.Mock)
+	p.EventGrid.SetMonitoring(p.Monitor.Mock)
+	p.EventGrid.SetServiceBusDeliverer(p.ServiceBus.Mock)
+	p.EventGrid.SetFunctionInvoker(p.Functions.Mock)
+	p.EventGrid.SetStorageQueueDeliverer(p.QueueStorage.Mock)
 	// Native trigger delivery: a message enqueued to a Storage queue or Service
 	// Bus queue invokes any function whose function.json declares the matching
 	// trigger binding (queueTrigger / serviceBusTrigger) for that queue.
-	p.QueueStorage.SetFunctionTriggerSink(p.Functions, "queueTrigger")
-	p.ServiceBus.SetFunctionTriggerSink(p.Functions, "serviceBusTrigger")
-	p.BlobStorage.SetEventGridPublisher(p.EventGrid)
+	p.QueueStorage.SetFunctionTriggerSink(p.Functions.Mock, "queueTrigger")
+	p.ServiceBus.SetFunctionTriggerSink(p.Functions.Mock, "serviceBusTrigger")
+	p.BlobStorage.SetEventGridPublisher(p.EventGrid.Mock)
 	// A blob created/updated in a bound container invokes any function whose
 	// function.json declares a blobTrigger binding on that container.
-	p.BlobStorage.SetFunctionTriggerSink(p.Functions)
+	p.BlobStorage.SetFunctionTriggerSink(p.Functions.Mock)
 	// A Cosmos DB document created/updated in a bound (database, container)
 	// invokes any function whose function.json declares a cosmosDBTrigger
 	// binding on it, mirroring Cosmos's change feed.
-	p.CosmosDB.SetFunctionTriggerSink(p.Functions)
-	p.SQL.SetMonitoring(p.Monitor)
-	p.PostgresFlex.SetMonitoring(p.Monitor)
-	p.MySQLFlex.SetMonitoring(p.Monitor)
-	p.AKS.SetMonitoring(p.Monitor)
-	p.AI.SetMonitoring(p.Monitor)
-	p.Search.SetMonitoring(p.Monitor)
+	p.CosmosDB.SetFunctionTriggerSink(p.Functions.Mock)
+	p.SQL.SetMonitoring(p.Monitor.Mock)
+	p.PostgresFlex.SetMonitoring(p.Monitor.Mock)
+	p.MySQLFlex.SetMonitoring(p.Monitor.Mock)
+	p.AKS.SetMonitoring(p.Monitor.Mock)
+	p.AI.SetMonitoring(p.Monitor.Mock)
+	p.Search.SetMonitoring(p.Monitor.Mock)
 }
 
 // Tickables returns the services that do time-driven work. The serve

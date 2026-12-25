@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,6 +60,7 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/in-process-azure", libInProcessAzure},
 		{"library/in-process-gcp", libInProcessGCP},
 		{"library/in-process-oci", libInProcessOCI},
+		{"library/interceptor-sees-sdk-call", libInterceptorSeesSDKCall},
 	}
 
 	for _, r := range rows {
@@ -277,8 +279,10 @@ func wantInProcessBody(t *testing.T, cloud string, r io.Reader) {
 
 // libInProcessAWS: NewAWS behind awsserver.NewFromProvider; aws-sdk-go-v2
 // PutObject then GetObject returns the bytes.
-func libInProcessAWS(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS()))
+func libInProcessAWS(t *testing.T, ctx context.Context) { roundTripS3(t, ctx) }
+
+func roundTripS3(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS(opts...)))
 	t.Cleanup(ts.Close)
 
 	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
@@ -306,13 +310,15 @@ func libInProcessAWS(t *testing.T, ctx context.Context) {
 
 // libInProcessAzure: NewAzure behind azureserver.NewFromProvider; azblob
 // upload then download returns the bytes.
-func libInProcessAzure(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(azureserver.NewFromProvider(NewAzure()))
+func libInProcessAzure(t *testing.T, ctx context.Context) { roundTripBlob(t, ctx) }
+
+func roundTripBlob(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(azureserver.NewFromProvider(NewAzure(opts...)))
 	t.Cleanup(ts.Close)
 
-	opts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(ts.URL, ts.Client()).ClientOptions}
+	clientOpts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(ts.URL, ts.Client()).ClientOptions}
 
-	c, err := azblob.NewClientWithNoCredential(ts.URL+"/", opts)
+	c, err := azblob.NewClientWithNoCredential(ts.URL+"/", clientOpts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +342,10 @@ func libInProcessAzure(t *testing.T, ctx context.Context) {
 
 // libInProcessGCP: NewGCP behind gcpserver.NewFromProvider; the GCS client
 // writes an object to a bucket in an existing project and reads it back.
-func libInProcessGCP(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP()))
+func libInProcessGCP(t *testing.T, ctx context.Context) { roundTripGCS(t, ctx) }
+
+func roundTripGCS(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(opts...)))
 	t.Cleanup(ts.Close)
 
 	if err := sdkconfig.EnsureGCPProject(ctx, sdkconfig.GCP(ts.URL+"/", ts.Client(), ""), inProcessGCP); err != nil {
@@ -377,8 +385,10 @@ func libInProcessGCP(t *testing.T, ctx context.Context) {
 
 // libInProcessOCI: NewOCI behind ociserver.New(ociserver.DriversFrom(p));
 // oci-go-sdk PutObject then GetObject returns the bytes.
-func libInProcessOCI(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(NewOCI())))
+func libInProcessOCI(t *testing.T, ctx context.Context) { roundTripObjectStorage(t, ctx) }
+
+func roundTripObjectStorage(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(NewOCI(opts...))))
 	t.Cleanup(ts.Close)
 
 	cfg, err := sdkconfig.OCI()
@@ -431,4 +441,75 @@ func libInProcessOCI(t *testing.T, ctx context.Context) {
 	defer out.Content.Close()
 
 	wantInProcessBody(t, "oci", out.Content)
+}
+
+// callSpy records the cloud and operation of every call it sees and lets the
+// call through.
+type callSpy struct {
+	mu    sync.Mutex
+	calls []config.Call
+}
+
+func (s *callSpy) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
+	s.mu.Lock()
+	s.calls = append(s.calls, config.Call{Op: c.Op, Cloud: c.Cloud})
+	s.mu.Unlock()
+
+	return next(ctx)
+}
+
+func (s *callSpy) count(cloud string, op config.Op) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n := 0
+
+	for _, c := range s.calls {
+		if c.Cloud == cloud && c.Op == op {
+			n++
+		}
+	}
+
+	return n
+}
+
+func (s *callSpy) operations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]string, 0, len(s.calls))
+	for _, c := range s.calls {
+		out = append(out, c.Native+"."+c.Operation)
+	}
+
+	return out
+}
+
+// libInterceptorSeesSDKCall is C05: an interceptor set with
+// config.WithInterceptors on a library provider sees the upload a real SDK
+// sends through the wire server, once, labeled with the cloud, the storage
+// capability, the native service and the provider method the upload handler
+// calls.
+func libInterceptorSeesSDKCall(t *testing.T, ctx context.Context) {
+	rows := []struct {
+		cloud, native, op string
+		roundTrip         func(t *testing.T, ctx context.Context, opts ...config.Option)
+	}{
+		{"aws", "s3", "PutObject", roundTripS3},
+		{"azure", "blobstorage", "PutBlockBlob", roundTripBlob},
+		{"gcp", "gcs", "PutObjectGCS", roundTripGCS},
+		{"oci", "objectstorage", "PutObjectWith", roundTripObjectStorage},
+	}
+
+	for _, r := range rows {
+		t.Run(r.cloud, func(t *testing.T) {
+			spy := &callSpy{}
+			r.roundTrip(t, ctx, config.WithInterceptors(spy))
+
+			want := config.Op{Service: "storage", Native: r.native, Operation: r.op, CanFail: true}
+			if n := spy.count(r.cloud, want); n != 1 {
+				t.Fatalf("interceptor saw %+v on %s %d times, want 1; it saw %v", want, r.cloud, n, spy.operations())
+			}
+		})
+	}
 }

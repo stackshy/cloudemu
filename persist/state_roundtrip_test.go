@@ -770,7 +770,7 @@ func iscsiWrite(t *testing.T, src *oci.Provider) (libraryRead[*oci.Provider], er
 
 // ociInstance launches one instance in a new VCN subnet.
 func ociInstance(ctx context.Context, p *oci.Provider) (string, error) {
-	c := p.Compute.(*ocicompute.Mock)
+	c := p.Compute
 
 	vcn, err := p.VCN.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	if err != nil {
@@ -799,7 +799,7 @@ func ociInstance(ctx context.Context, p *oci.Provider) (string, error) {
 
 // iscsiAttach creates a volume and attaches it to instanceID over iSCSI.
 func iscsiAttach(ctx context.Context, p *oci.Provider, instanceID string) (*ocicompute.VolumeAttachment, error) {
-	c := p.Compute.(*ocicompute.Mock)
+	c := p.Compute
 
 	vol, err := c.CreateVolume(ctx, computedriver.VolumeConfig{Size: 50})
 	if err != nil {

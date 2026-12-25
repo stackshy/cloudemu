@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	computeprovider "github.com/stackshy/cloudemu/v2/providers/oci/compute"
@@ -17,42 +18,34 @@ import (
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
-	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
-	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
-	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
-	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// Provider holds all OCI mock services. Fields are driver interfaces rather
-// than concrete mocks, so a service not yet implemented is simply nil.
+// Provider holds all OCI services. An implemented service is its API: every
+// driver call made through it runs the provider's interceptor chain. A
+// service not yet implemented is a driver interface that stays nil.
 type Provider struct {
-	ObjectStorage     storagedriver.Bucket  `snapshot:"objectstorage"`
-	Compute           computedriver.Compute `snapshot:"compute"`
-	NoSQL             dbdriver.Database     `snapshot:"nosql"`
+	ObjectStorage     *objectstorage.API   `snapshot:"objectstorage"`
+	Compute           *computeprovider.API `snapshot:"compute"`
+	NoSQL             *nosql.API           `snapshot:"nosql"`
 	Functions         serverlessdriver.Serverless
-	VCN               netdriver.Networking `snapshot:"vcn"`
-	Monitoring        mondriver.Monitoring `snapshot:"monitoring"`
-	Identity          iamdriver.IAM        `snapshot:"identity"`
+	VCN               *vcnprovider.API `snapshot:"vcn"`
+	Monitoring        *monitoring.API  `snapshot:"monitoring"`
+	Identity          *identity.API    `snapshot:"identity"`
 	DNS               dnsdriver.DNS
 	LoadBalancer      lbdriver.LoadBalancer
 	Queue             mqdriver.MessageQueue
 	Cache             cachedriver.Cache
-	Vault             secretsdriver.Secrets    `snapshot:"vault"`
-	Logging           logdriver.Logging        `snapshot:"logging"`
-	Notifications     notifdriver.Notification `snapshot:"notifications"`
+	Vault             *vaultprovider.API `snapshot:"vault"`
+	Logging           *logprovider.API   `snapshot:"logging"`
+	Notifications     *notifprovider.API `snapshot:"notifications"`
 	ContainerRegistry crdriver.ContainerRegistry
 	Events            ebdriver.EventBus
 	Database          rdbdriver.RelationalDB
@@ -74,17 +67,34 @@ type Provider struct {
 	Clock config.Clock
 }
 
-// monitoringAware is implemented by mocks that push metrics into the
-// monitoring service, discovered by type assertion since the portable driver
-// interfaces do not declare it.
-type monitoringAware interface {
-	SetMonitoring(mon mondriver.Monitoring)
-}
-
-// New creates a new OCI provider with all mock services.
+// New creates a new OCI provider with all implemented services. The mocks
+// are wired to one another directly, so a call one service makes to another
+// never runs the interceptor chain.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
+	chain := intercept.New(o, "oci")
+
+	// Built in this order so generated ids stay as they were.
+	identityMock := identity.New(o)
+	objectStorageMock := objectstorage.New(o)
+	vcnMock := vcnprovider.New(o)
+	computeMock := computeprovider.New(o)
+	notificationsMock := notifprovider.New(o)
+	nosqlMock := nosql.New(o)
+	vaultMock := vaultprovider.New(o)
+	monitoringMock := monitoring.New(o)
+	loggingMock := logprovider.New(o)
+
 	p := &Provider{
+		ObjectStorage: objectstorage.NewAPI(objectStorageMock, chain, "objectstorage"),
+		Compute:       computeprovider.NewAPI(computeMock, chain, "compute"),
+		NoSQL:         nosql.NewAPI(nosqlMock, chain, "nosql"),
+		VCN:           vcnprovider.NewAPI(vcnMock, chain, "vcn"),
+		Monitoring:    monitoring.NewAPI(monitoringMock, chain, "monitoring"),
+		Identity:      identity.NewAPI(identityMock, chain, "identity"),
+		Vault:         vaultprovider.NewAPI(vaultMock, chain, "vault"),
+		Logging:       logprovider.NewAPI(loggingMock, chain, "logging"),
+		Notifications: notifprovider.NewAPI(notificationsMock, chain, "notifications"),
 		TenancyOCID:   o.TenancyOCID,
 		CompartmentID: o.CompartmentID,
 		Realm:         o.Realm,
@@ -92,66 +102,29 @@ func New(opts ...config.Option) *Provider {
 		EnforceAuth:   o.EnforceAuth,
 		Clock:         o.Clock,
 	}
-	p.Identity = identity.New(o)
-	p.ObjectStorage = objectstorage.New(o)
-	p.VCN = vcnprovider.New(o)
-	p.Compute = computeprovider.New(o)
-	p.Notifications = notifprovider.New(o)
-	p.NoSQL = nosql.New(o)
-	p.Vault = vaultprovider.New(o)
 
-	p.Monitoring = monitoring.New(o)
-	p.Logging = logprovider.New(o)
+	// Launching an instance creates a VNIC in a VCN subnet rather than
+	// modeling an interface of its own.
+	p.Compute.SetNetworking(vcnMock)
 
-	p.wireNetworking()
-	p.wireMonitoring()
-	p.wireDiscovery()
+	// Every metric-producing service reports to the monitoring service.
+	p.ObjectStorage.SetMonitoring(monitoringMock)
+	p.Compute.SetMonitoring(monitoringMock)
+	p.NoSQL.SetMonitoring(monitoringMock)
+	p.Logging.SetMonitoring(monitoringMock)
+	p.Notifications.SetMonitoring(monitoringMock)
 
-	return p
-}
-
-// wireNetworking points Compute at VCN: launching an instance creates a VNIC
-// in a subnet rather than modeling an interface of its own.
-func (p *Provider) wireNetworking() {
-	c, ok := p.Compute.(*computeprovider.Mock)
-	if !ok {
-		return
-	}
-
-	if n, ok := p.VCN.(*vcnprovider.Mock); ok {
-		c.SetNetworking(n)
-	}
-}
-
-// wireMonitoring points every metric-producing mock at the monitoring service.
-func (p *Provider) wireMonitoring() {
-	if p.Monitoring == nil {
-		return
-	}
-
-	for _, svc := range []any{
-		p.ObjectStorage, p.Compute, p.NoSQL, p.Functions, p.Queue,
-		p.Cache, p.Logging, p.Notifications, p.ContainerRegistry,
-		p.Events, p.Database,
-	} {
-		if aware, ok := svc.(monitoringAware); ok {
-			aware.SetMonitoring(p.Monitoring)
-		}
-	}
-}
-
-// wireDiscovery builds the resource discovery engine over the mock services.
-func (p *Provider) wireDiscovery() {
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderOCI, p.CompartmentID, p.Region,
 		&resourcediscovery.Drivers{
-			Compute:    p.Compute,
-			Networking: p.VCN,
-			Storage:    p.ObjectStorage,
-			Database:   p.NoSQL,
-			Serverless: p.Functions,
+			Compute:    computeMock,
+			Networking: vcnMock,
+			Storage:    objectStorageMock,
+			Database:   nosqlMock,
 		},
 	)
+
+	return p
 }
 
 // Close stops the background work of every service, found by

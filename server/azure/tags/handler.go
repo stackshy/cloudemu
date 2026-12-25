@@ -46,13 +46,25 @@ const (
 // resource scopes go to the resource itself through router, in the order store
 // gives them; subscription scopes use store.
 type Handler struct {
-	store  *tagsatscope.Mock
+	store  Store
 	router http.Handler
+}
+
+// Store is the tags-at-scope store the handler reads and writes. The
+// provider's *tagsatscope.API satisfies it.
+type Store interface {
+	Get(scope string) map[string]string
+	Apply(ctx context.Context, scope string, op tagsatscope.Op, tags map[string]string) map[string]string
+	ApplyToResource(
+		ctx context.Context, scope string, op tagsatscope.Op, tags map[string]string, res tagsatscope.ResourceTags,
+	) (map[string]string, error)
+	Delete(scope string)
+	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // New returns a tags-at-scope handler over store. A nil store gives the handler
 // a private one.
-func New(store *tagsatscope.Mock) *Handler {
+func New(store Store) *Handler {
 	if store == nil {
 		store = tagsatscope.New()
 	}

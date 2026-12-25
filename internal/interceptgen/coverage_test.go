@@ -169,7 +169,7 @@ func noInterceptMarkers(t *testing.T, dir string) []driverscan.Marker {
 	var out []driverscan.Marker
 
 	for _, mk := range append(onMock, onMethods...) {
-		if mk.Kind == markerNoIntercept {
+		if mk.Kind == driverscan.MarkerNoIntercept {
 			out = append(out, mk)
 		}
 	}

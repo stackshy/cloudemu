@@ -127,7 +127,7 @@ func unpersistedFields(t *testing.T, name string, p any) map[string]string {
 		}
 
 		key := name + "/" + f.Name
-		if _, excluded := guardExclude[key]; excluded || !holdsState(ft, 0) || ft.Implements(snapshottable) {
+		if _, excluded := guardExclude[key]; excluded || !holdsState(unwrapAPI(ft), 0) || ft.Implements(snapshottable) {
 			continue
 		}
 
@@ -174,6 +174,25 @@ func readDebtRatchet(t *testing.T, file string) map[string]string {
 	}
 
 	return out
+}
+
+// unwrapAPI returns the mock type a provider's generated API embeds, so the
+// state walk counts its hops from the mock, or t itself for any other type.
+func unwrapAPI(t reflect.Type) reflect.Type {
+	e := t
+	for e.Kind() == reflect.Pointer {
+		e = e.Elem()
+	}
+
+	if e.Kind() != reflect.Struct || e.Name() != "API" {
+		return t
+	}
+
+	if m, ok := e.FieldByName("Mock"); ok && m.Anonymous {
+		return m.Type
+	}
+
+	return t
 }
 
 // holdsState reports whether state is reachable from type t within
@@ -226,4 +245,35 @@ func isStateType(t reflect.Type) bool {
 	}
 
 	return strings.Contains(t.String(), "memstore.Store") || t == reflect.TypeFor[sync.Map]() || t.PkgPath() == "sync/atomic"
+}
+
+// TestCompletenessUnwrapsAPI: a provider field is the generated API that
+// embeds the mock, one hop above it. The walk starts at the mock, so a store
+// four hops below the mock is still found.
+func TestCompletenessUnwrapsAPI(t *testing.T) {
+	type hop4 struct{ store sync.Map }
+
+	type hop3 struct{ next *hop4 }
+
+	type hop2 struct{ next *hop3 }
+
+	type hop1 struct{ next *hop2 }
+
+	type Mock struct{ next *hop1 }
+
+	type API struct {
+		*Mock
+
+		native string
+	}
+
+	api := reflect.TypeFor[*API]()
+
+	if holdsState(api, 0) {
+		t.Fatal("fixture: the store must be out of reach from the API itself")
+	}
+
+	if !holdsState(unwrapAPI(api), 0) {
+		t.Fatal("a store four hops below the mock is not found through the API")
+	}
 }

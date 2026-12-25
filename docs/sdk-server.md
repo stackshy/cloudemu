@@ -129,7 +129,7 @@ project your provider or SDK uses.
 
 ## Quick start (Databricks)
 
-The Azure server also speaks the `databricks-sdk-go` `WorkspaceClient` wire protocol. Wire the same `*databricks.Mock` into both `Databricks` (ARM workspace control plane) and `DatabricksDataPlane` (the `/api/2.x` workspace data plane).
+The Azure server also speaks the `databricks-sdk-go` `WorkspaceClient` wire protocol. Wire the same provider field (`cp.Databricks`) into both `Databricks` (ARM workspace control plane) and `DatabricksDataPlane` (the `/api/2.x` workspace data plane).
 
 ```go
 import (

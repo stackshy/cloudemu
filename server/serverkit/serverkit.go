@@ -700,7 +700,7 @@ func (a *App) swapFresh() (*providerSet, error) {
 // engines, and the closer that stops its background work).
 type builtProvider struct {
 	handler   http.Handler
-	target    seed.Target
+	target    seed.Target // raw mocks: seeding is never recorded or injected
 	snap      persist.Services
 	discovery *resourcediscovery.Engine // nil for oci and aws (aws cost fans out over the mux)
 	engine    *topology.Engine          // non-nil only for aws (network topology, default region)
@@ -783,7 +783,8 @@ func (a *App) buildProvider(
 		return builtProvider{
 			handler: a.wrapListener(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS),
 			target: seed.Target{
-				Storage: base.S3, Database: base.DynamoDB, Secrets: base.SecretsManager, Compute: base.EC2, IAM: base.IAM,
+				Storage: base.S3.Mock, Database: base.DynamoDB.Mock, Secrets: base.SecretsManager.Mock, Compute: base.EC2.Mock,
+				IAM: base.IAM.Mock,
 			},
 			engine: topology.New(base.EC2, base.VPC, base.Route53),
 			mux:    mux,
@@ -802,8 +803,10 @@ func (a *App) buildProvider(
 		}
 
 		return builtProvider{
-			handler:   a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
-			target:    seed.Target{Storage: cloud.GCS, Database: cloud.Firestore, Secrets: cloud.SecretManager, Compute: cloud.GCE},
+			handler: a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
+			target: seed.Target{
+				Storage: cloud.GCS.Mock, Database: cloud.Firestore.Mock, Secrets: cloud.SecretManager.Mock, Compute: cloud.GCE.Mock,
+			},
 			snap:      snap,
 			discovery: cloud.ResourceDiscovery,
 			provider:  cloud,
@@ -829,8 +832,11 @@ func (a *App) buildProvider(
 		}
 
 		return builtProvider{
-			handler:   a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
-			target:    seed.Target{Storage: cloud.BlobStorage, Database: cloud.CosmosDB, Secrets: cloud.KeyVault, Compute: cloud.VirtualMachines},
+			handler: a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
+			target: seed.Target{
+				Storage: cloud.BlobStorage.Mock, Database: cloud.CosmosDB.Mock, Secrets: cloud.KeyVault.Mock,
+				Compute: cloud.VirtualMachines.Mock,
+			},
 			snap:      snap,
 			discovery: cloud.ResourceDiscovery,
 			provider:  cloud,
@@ -852,8 +858,8 @@ func (a *App) buildProvider(
 		return builtProvider{
 			handler: a.wrapListener(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI),
 			target: seed.Target{
-				Storage: cloud.ObjectStorage, Database: cloud.NoSQL,
-				Secrets: cloud.Vault, Compute: cloud.Compute,
+				Storage: cloud.ObjectStorage.Mock, Database: cloud.NoSQL.Mock,
+				Secrets: cloud.Vault.Mock, Compute: cloud.Compute.Mock,
 			},
 			snap:     snap,
 			provider: cloud,
@@ -918,8 +924,10 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 	sharedSTS := stssrv.NewSessionStore(base.Clock)
 
 	// One identity resolver too, so a session minted in one region resolves
-	// to the same caller in every region.
-	sharedIdentities := awsidentity.New(base.AccountID, base.IAM)
+	// to the same caller in every region. Identity lookups and the auth gate
+	// read the raw IAM mock: they are not caller requests, so interceptors
+	// never record, fail or throttle them.
+	sharedIdentities := awsidentity.New(base.AccountID, base.IAM.Mock)
 
 	// The aggregator fans cost / Resource-Explorer queries out over every live
 	// region's engine, resolved at call time so newly-created regions are
@@ -949,6 +957,7 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 			d.OCM = ocmHandler
 			d.STSSessions = sharedSTS
 			d.Identities = sharedIdentities
+			d.Authorizer = prov.IAM.Mock
 			d.CostExplorer = aggregator
 			d.ResourceExplorerLister = aggregator
 
