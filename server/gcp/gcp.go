@@ -839,6 +839,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		if d.BackupDR != nil {
 			gkebackupH.SetSharedPath()
 		}
+
 		hs = append(hs, gkebackupH)
 	}
 
@@ -912,6 +913,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		if d.VertexAI != nil {
 			cloudidsH.SetSharedPath()
 		}
+
 		hs = append(hs, cloudidsH)
 	}
 

@@ -1519,57 +1519,47 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 		return nil
 	}
 
-	hs := []server.Handler{databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(), queryhistory.New()}
-
 	secretsHandler := secrets.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/secrets", secretsHandler)
-	hs = append(hs, secretsHandler)
 
 	tokenHandler := token.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/token", tokenHandler)
-	hs = append(hs, tokenHandler)
 
 	gitCredHandler := gitcredentials.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/gitcredentials", gitCredHandler)
-	hs = append(hs, gitCredHandler)
 
 	reposHandler := repos.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/repos", reposHandler)
-	hs = append(hs, reposHandler)
 
 	dbfsHandler := dbfs.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/dbfs", dbfsHandler)
-	hs = append(hs, dbfsHandler)
 
 	wsfsHandler := wsfs.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/wsfs", wsfsHandler)
-	hs = append(hs, wsfsHandler)
 
 	warehousesHandler := sqlwarehouses.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
-	hs = append(hs, warehousesHandler)
 
 	pipelinesHandler := pipelines.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/pipelines", pipelinesHandler)
-	hs = append(hs, pipelinesHandler)
 
 	servingHandler := serving.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
-	hs = append(hs, servingHandler)
 
 	catalogHandler := unitycatalog.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/unitycatalog", catalogHandler)
-	hs = append(hs, catalogHandler)
 
 	ucStorageHandler := ucstorage.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/ucstorage", ucStorageHandler)
-	hs = append(hs, ucStorageHandler)
 
 	scimHandler := scim.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
-	hs = append(hs, scimHandler)
 
-	return hs
+	return []server.Handler{
+		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(), queryhistory.New(),
+		secretsHandler, tokenHandler, gitCredHandler, reposHandler, dbfsHandler, wsfsHandler,
+		warehousesHandler, pipelinesHandler, servingHandler, catalogHandler, ucStorageHandler, scimHandler,
+	}
 }
 
 // persistHandlerState registers h with the handler-state store so a snapshot

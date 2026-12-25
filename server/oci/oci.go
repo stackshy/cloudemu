@@ -121,7 +121,7 @@ func New(d Drivers) *server.Server {
 // handlers returns the OCI handlers for every non-nil driver in d, in
 // dispatch order. d.WorkRequests must be set.
 //
-//nolint:gocritic // Drivers is all interface fields, passed by value like New's.
+//nolint:gocritic,gocyclo // Drivers is all interface fields, passed by value like New's; one if-per-driver grows with the bundle.
 func handlers(d Drivers) []server.Handler {
 	checker := compartmentChecker(d.Identity)
 
