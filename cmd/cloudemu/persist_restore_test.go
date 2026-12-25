@@ -3,13 +3,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"cloud.google.com/go/storage"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
@@ -128,4 +134,168 @@ func TestRestoreEmptyDataPlaneSection(t *testing.T) {
 	if _, err := awsS3(dst).HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(emptyDataPlaneBucket)}); err != nil {
 		t.Fatalf("bucket after the restore: %v", err)
 	}
+}
+
+const (
+	sameBodyBucket = "same-body"
+	sameBodySize   = 1 << 20
+)
+
+// TestSameBodyStoredOnce: two S3 objects and one GCS object with the same
+// 1 MiB content take the room of one in GET /_cloudemu/snapshot, and all of
+// them come back from it.
+func TestSameBodyStoredOnce(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"B5"}, Symptom: "3 copies, want 1"}, "same-body", func() error {
+		return sameBodyStoredOnce(t)
+	})
+}
+
+func sameBodyStoredOnce(t *testing.T) error {
+	t.Helper()
+
+	ctx := t.Context()
+	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.GCP))
+
+	body := make([]byte, sameBodySize)
+	if _, err := rand.Read(body); err != nil {
+		return err
+	}
+
+	if err := putS3Object(ctx, inst, sameBodyBucket, "one", string(body)); err != nil {
+		return err
+	}
+
+	if _, err := awsS3(inst).PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(sameBodyBucket), Key: aws.String("two"), Body: bytes.NewReader(body),
+	}); err != nil {
+		return err
+	}
+
+	gcs := gcpStorage(t, inst).Bucket(sameBodyBucket)
+	if err := gcs.Create(ctx, "demo-project", nil); err != nil {
+		return err
+	}
+
+	if err := writeGCSObject(ctx, gcs.Object("three"), body); err != nil {
+		return err
+	}
+
+	bundle, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	if n := bytes.Count(bundle, []byte(base64.StdEncoding.EncodeToString(body))); n != 1 {
+		return fmt.Errorf("%w: the snapshot holds %d copies, want 1", errMismatch, n)
+	}
+
+	return sameBodyRestores(t, inst, bundle, body)
+}
+
+// sameBodyRestores resets inst, restores bundle and reads the three objects.
+func sameBodyRestores(t *testing.T, inst *servetest.Instance, bundle, body []byte) error {
+	t.Helper()
+
+	ctx := t.Context()
+
+	if code, msg, err := inst.Admin().Restore(ctx, bundle); err != nil || code != http.StatusOK {
+		return fmt.Errorf("%w: restore = %d: %s: %w", errStatus, code, msg, err)
+	}
+
+	for _, key := range []string{"one", "two"} {
+		if err := s3ObjectHasBody(ctx, inst, sameBodyBucket, key, string(body)); err != nil {
+			return err
+		}
+	}
+
+	r, err := gcpStorage(t, inst).Bucket(sameBodyBucket).Object("three").NewReader(ctx)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+
+	got, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(got, body) {
+		return fmt.Errorf("%w: the GCS object has other bytes after the restore", errBodyChanged)
+	}
+
+	return nil
+}
+
+func writeGCSObject(ctx context.Context, obj *storage.ObjectHandle, body []byte) error {
+	w := obj.NewWriter(ctx)
+	if _, err := w.Write(body); err != nil {
+		return err
+	}
+
+	return w.Close()
+}
+
+const (
+	metadataOnlyBucket = "metadata-only"
+	metadataOnlyKey    = "object"
+	metadataOnlySize   = 1 << 10
+	emptyBodyETag      = `"d41d8cd98f00b204e9800998ecf8427e"`
+)
+
+// TestMetadataOnlyRestoreIsConsistent: with --persist-metadata-only an object
+// comes back empty, and HEAD, GET, the list and the ETag all say so. A size
+// with no bytes behind it makes a client that reads the body fail.
+func TestMetadataOnlyRestoreIsConsistent(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"B5"}, Symptom: "head size 1024, body 0"}, "metadata-only", func() error {
+		return metadataOnlyRestoreIsConsistent(t)
+	})
+}
+
+func metadataOnlyRestoreIsConsistent(t *testing.T) error {
+	t.Helper()
+
+	ctx := t.Context()
+	inst := servetest.Start(t, servetest.WithLeg(servetest.LegAWS), servetest.WithProviders(servetest.AWS),
+		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-metadata-only"))
+
+	if err := putS3Object(ctx, inst, metadataOnlyBucket, metadataOnlyKey, strings.Repeat("m", metadataOnlySize)); err != nil {
+		return err
+	}
+
+	inst.Restart(servetest.StopGraceful)
+
+	c := awsS3(inst)
+
+	head, err := c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(metadataOnlyBucket), Key: aws.String(metadataOnlyKey)})
+	if err != nil {
+		return fmt.Errorf("object after the restart: %w", err)
+	}
+
+	body, err := s3ObjectBody(ctx, inst, metadataOnlyBucket, metadataOnlyKey)
+	if err != nil {
+		return err
+	}
+
+	if aws.ToInt64(head.ContentLength) != 0 || body != "" {
+		return fmt.Errorf("%w: head size %d, body %d", errMismatch, aws.ToInt64(head.ContentLength), len(body))
+	}
+
+	list, err := c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(metadataOnlyBucket)})
+	if err != nil {
+		return err
+	}
+
+	if len(list.Contents) != 1 || aws.ToInt64(list.Contents[0].Size) != 0 {
+		return fmt.Errorf("%w: list %+v, want one object of size 0", errMismatch, list.Contents)
+	}
+
+	if etag := aws.ToString(head.ETag); etag != emptyBodyETag || aws.ToString(list.Contents[0].ETag) != etag {
+		return fmt.Errorf("%w: ETag %s, list %s, want %s", errMismatch, etag, aws.ToString(list.Contents[0].ETag), emptyBodyETag)
+	}
+
+	return nil
 }
