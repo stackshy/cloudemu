@@ -10,9 +10,10 @@
 // Beyond moving serve's proven assembly, serverkit adds one capability the old
 // inline code lacked: it tracks the current live *Provider set and Close()es the
 // outgoing providers after every rebuild swap (reset/restore) and on final
-// shutdown after the snapshot, so real data-plane engines (embedded Postgres,
-// miniredis, Docker containers) are torn down rather than leaked. For the
-// engineless in-process providers cmd/cloudemu builds, Close is a no-op.
+// shutdown after the snapshot, so the background work of the replaced state
+// (deliveries, drains, Live Tail sessions) stops and real data-plane engines
+// (embedded Postgres, miniredis, Docker containers) are torn down rather than
+// leaked.
 package serverkit
 
 import (
@@ -92,9 +93,9 @@ const (
 const ocmSnapshotKey = "ocm"
 
 // closer is the Close() surface of a *Provider, cascaded across rebuild swaps
-// and on shutdown to free the real engines (embedded Postgres, miniredis, Docker
-// containers) it wired. Close is idempotent and a no-op for engineless
-// providers, so tracking it is safe for cmd/cloudemu and correct for contrib.
+// and on shutdown to stop its services' background work and free the real
+// engines (embedded Postgres, miniredis, Docker containers) it wired. Close is
+// idempotent.
 type closer interface{ Close() error }
 
 // Config is the flat data seam serverkit assembles a server from. Both
@@ -476,8 +477,8 @@ func (a *App) applyBootState() error {
 // Rebuild reconstructs a fresh Kubernetes server and every selected provider
 // from scratch and swaps them in atomically: this is what /_cloudemu/reset
 // calls to hand a test suite a clean slate without restarting the process. After
-// the swap it Close()es the providers it replaced (a no-op when no engine is
-// wired) so their real engines are freed rather than leaked.
+// the swap it Close()es the providers it replaced, so their background work
+// stops and their real engines are freed rather than leaked.
 func (a *App) Rebuild() {
 	outgoing := a.swapFresh()
 	// Swap-then-close: the fresh handlers already serve new requests before the
@@ -628,7 +629,7 @@ type builtProvider struct {
 	snap      persist.Services
 	discovery *resourcediscovery.Engine // nil for oci and aws (aws cost fans out over the mux)
 	engine    *topology.Engine          // non-nil only for aws (network topology, default region)
-	provider  closer                    // nil for oci (no Close/engine teardown) and aws (the mux is the closer)
+	provider  closer                    // nil for aws (the mux is the closer)
 	bigtable  btdriver.Admin            // non-nil only for gcp (gRPC BigtableAdmin store)
 	mux       *awsserver.RegionMux      // non-nil only for aws (per-region dispatch + enumeration)
 	ocm       *ocm.Mock                 // non-nil only for aws (account-wide ROSA/OCM, persisted with the aws globals)
@@ -709,15 +710,16 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		d.K8sAPI = k8s
 		d.KMSEndpointDomain = a.cfg.OCIKMSEndpointDomain
 		d.AdminToken = a.adminToken
-		// OCI has no managed-Kubernetes service, so no SetK8sAPI here, and its
-		// *Provider carries no engines to close.
+		// OCI has no managed-Kubernetes service, so no SetK8sAPI here. Its
+		// provider is closed like the others, which stops any background work.
 		return builtProvider{
 			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(ociserver.New(d), providerOCI, a.cfg.LogRequests)), providerOCI)),
 			target: seed.Target{
 				Storage: cloud.ObjectStorage, Database: cloud.NoSQL,
 				Secrets: cloud.Vault, Compute: cloud.Compute,
 			},
-			snap: cloud.SnapshotServices(),
+			snap:     cloud.SnapshotServices(),
+			provider: cloud,
 		}
 	}
 

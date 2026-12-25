@@ -16,7 +16,6 @@ import (
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 const (
@@ -47,37 +46,42 @@ func TestRebuildStopsBackgroundWork(t *testing.T) {
 	eb := awseb.NewFromConfig(sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", ""))
 	base := runtime.NumGoroutine()
 
-	gap := &servetest.Gap{Issues: []string{"I1"}, Symptom: "goroutines .* after|after the last reset"}
+	if err := resetWithBackgroundWork(t, app, eb, sink, base); err != nil {
+		t.Fatal(err)
+	}
+}
 
-	servetest.Expect(t, gap, "rebuild-stops-background-work", func() error {
-		var lastReset time.Time
+// resetWithBackgroundWork runs the resets and checks what is left after them.
+func resetWithBackgroundWork(t *testing.T, app *App, eb *awseb.Client, sink *hangingSink, base int) error {
+	t.Helper()
 
-		for round := range workerResets {
-			since := time.Now()
+	var lastReset time.Time
 
-			if err := putAPIDestinationEvents(t.Context(), eb, sink.srv.URL, workerEventsRound); err != nil {
-				return fmt.Errorf("round %d: %w", round, err)
-			}
+	for round := range workerResets {
+		since := time.Now()
 
-			if !sink.waitArrival(since, workerSettle) {
-				return fmt.Errorf("round %d: no delivery reached the endpoint", round)
-			}
-
-			app.Rebuild()
-			lastReset = time.Now()
+		if err := putAPIDestinationEvents(t.Context(), eb, sink.srv.URL, workerEventsRound); err != nil {
+			return fmt.Errorf("round %d: %w", round, err)
 		}
 
-		if got := waitGoroutines(base+workerSlack, workerSettle); got > base+workerSlack {
-			return fmt.Errorf("%d goroutines %v after %d resets, want at most %d (baseline %d)",
-				got, workerSettle, workerResets, base+workerSlack, base)
+		if !sink.waitArrival(since, workerSettle) {
+			return fmt.Errorf("round %d: no delivery reached the endpoint", round)
 		}
 
-		if n := sink.arrivedAfter(lastReset.Add(workerSinkGrace)); n > 0 {
-			return fmt.Errorf("%d deliveries reached the endpoint after the last reset", n)
-		}
+		app.Rebuild()
+		lastReset = time.Now()
+	}
 
-		return nil
-	})
+	if got := waitGoroutines(base+workerSlack, workerSettle); got > base+workerSlack {
+		return fmt.Errorf("%d goroutines %v after %d resets, want at most %d (baseline %d)",
+			got, workerSettle, workerResets, base+workerSlack, base)
+	}
+
+	if n := sink.arrivedAfter(lastReset.Add(workerSinkGrace)); n > 0 {
+		return fmt.Errorf("%d deliveries reached the endpoint after the last reset", n)
+	}
+
+	return nil
 }
 
 // waitGoroutines waits up to limit for the goroutine count to drop to want

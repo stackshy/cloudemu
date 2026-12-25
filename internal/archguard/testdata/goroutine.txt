@@ -1,6 +1,4 @@
-providers/aws/cloudwatchlogs/live_tail.go:Mock.StartLiveTail	debt	I1	WS4-10
-providers/aws/eventbridge/api_destination_delivery.go:Mock.goDeliverAPIDestination	debt	I1	WS4-10
-providers/aws/lambda/drain.go:Mock.drainDeployments	debt	I1	WS4-10
+internal/lifecycle/group.go:Group.goLocked	allow	-	the lifecycle package: every goroutine runs under its Group context, and Close cancels it and waits
 providers/aws/sfn/asl/service_task.go:callWithTimeout	debt	I1	WS4-10
 providers/aws/sfn/background.go:Mock.launch	debt	I1	WS4-10
 providers/aws/sns/http_dispatch.go:Mock.requeueAfter	debt	I1	WS4-10
@@ -8,7 +6,6 @@ providers/aws/sns/http_dispatch.go:Mock.sendHTTP	debt	I1	WS4-10
 providers/kubernetes/pod_exec.go:runSyntheticExecSession	debt	I1	WS4-10
 providers/kubernetes/watch.go:subscriber.push	debt	I1	WS4-10
 server/aws/cloudwatchlogs/live_tail.go:endOnShutdown	debt	I1	WS4-10
-server/azure/eventgrid/resource_events.go:Handler.ObserveResourceWrite	debt	I1	WS2-45
 server/gcp/pubsub/eventarc.go:Handler.scheduleRetryLocked	debt	I1	WS2-52
 server/gcp/pubsub/eventarc.go:Handler.startTriggerWorkersLocked	debt	I1	WS2-52
 server/serverkit/flusher.go:flusher.Start	allow	-	serve's persist save loop: joined by a WaitGroup and stopped at shutdown before the final save

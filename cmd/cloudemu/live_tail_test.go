@@ -26,7 +26,6 @@ func TestServeLiveTail(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{
 			Name: "serve/live-tail-ends-on-reset", Leg: servetest.LegAWS,
-			Gap: &servetest.Gap{Issues: []string{"I1"}, Symptom: "session open after reset"},
 			Run: serveLiveTailEndsOnReset,
 		},
 	})

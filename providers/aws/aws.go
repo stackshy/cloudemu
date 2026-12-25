@@ -3,12 +3,12 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"io"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/acm"
 	"github.com/stackshy/cloudemu/v2/providers/aws/aoss"
@@ -696,34 +696,13 @@ func (p *Provider) Tickables() []config.Tickable {
 	}
 }
 
-// Close tears down any real engines wired into the provider via
-// config.With<X>Engine, stopping the Docker containers or subprocesses they
-// own. It is a no-op when no engine is wired (the in-memory default) and is
-// safe to call more than once, since engine Close is idempotent.
+// Close stops the background work of every service (found by
+// lifecycle.Discover, like the snapshot services) and then tears down any real
+// engines wired in via config.With<X>Engine. A reset, a restore and shutdown
+// call it on the provider they replace, so no delivery, drain or session of
+// the old state keeps running. It is safe to call more than once.
 func (p *Provider) Close() error {
-	var errs []error
-
-	// Stop SNS http(s) deliveries so none is POSTed after a reset or shutdown.
-	if p.SNS != nil {
-		if err := p.SNS.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	// Stop Step Functions executions parked on a callback, activity or .sync wait.
-	if p.SFN != nil {
-		if err := p.SFN.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	for _, c := range p.engineClosers {
-		if err := c.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
+	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
 // SnapshotServices returns the provider's services that support identity-

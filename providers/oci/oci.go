@@ -3,6 +3,7 @@ package oci
 
 import (
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	computeprovider "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/providers/oci/identity"
@@ -149,6 +150,14 @@ func (p *Provider) wireDiscovery() {
 			Serverless: p.Functions,
 		},
 	)
+}
+
+// Close stops the background work of every service, found by
+// lifecycle.Discover like the snapshot services. A reset, a restore and
+// shutdown call it on the provider they replace. It is safe to call more than
+// once.
+func (p *Provider) Close() error {
+	return lifecycle.CloseAll(lifecycle.Discover(p)...)
 }
 
 // SnapshotServices returns the provider's services that support identity-

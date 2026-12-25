@@ -23,6 +23,11 @@ internal/idempotency.Store.entries	building-block	-	storage building block; the 
 internal/idempotency.Store.locks	building-block	-	storage building block; the provider that holds it saves it
 internal/idempotency.Store.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/idempotency.tokenLock.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/lifecycle.Group.closed	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Group.mu	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Group.wg	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Pool.queue	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Pool.started	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/memstore.Cell.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Cell.v	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Store.items	building-block	-	storage building block; the provider that holds it saves it

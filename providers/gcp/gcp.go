@@ -3,10 +3,10 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	acmprov "github.com/stackshy/cloudemu/v2/providers/gcp/accesscontextmanager"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
@@ -302,25 +302,13 @@ func (p *Provider) Tickables() []config.Tickable {
 	return []config.Tickable{p.CloudMonitoring, p.PubSub}
 }
 
-// Close tears down any real engines wired into the provider via
-// config.With<X>Engine, stopping the Docker containers or subprocesses they
-// own. It is a no-op when no engine is wired (the in-memory default), and is
-// safe to call more than once, since engine Close is idempotent.
+// Close stops the background work of every service (found by
+// lifecycle.Discover, like the snapshot services) and then tears down any real
+// engines wired in via config.With<X>Engine. A reset, a restore and shutdown
+// call it on the provider they replace, so no delivery, drain or session of
+// the old state keeps running. It is safe to call more than once.
 func (p *Provider) Close() error {
-	var errs []error
-
-	// Pub/Sub delivers to Eventarc triggers in the background.
-	if err := p.PubSub.Close(); err != nil {
-		errs = append(errs, err)
-	}
-
-	for _, c := range p.engineClosers {
-		if err := c.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
+	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
 // SnapshotServices returns the provider's services that support identity-

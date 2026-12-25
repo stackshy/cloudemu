@@ -25,6 +25,7 @@ providers/aws/cloudfront.Mock.distSettle	transient	-	settle window; a restored r
 providers/aws/cloudfront.Mock.invSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/cloudfront.Mock.managed	static	-	AWS managed policies
 providers/aws/cloudwatchlogs.Mock.liveTails	transient	-	open Live Tail streams
+providers/aws/cloudwatchlogs.Mock.sessions	transient	-	Live Tail session goroutines of this process
 providers/aws/cloudwatchlogs.accountPolicy.criteria	derived	-	restoreAccountPolicies parses the saved policy
 providers/aws/cloudwatchlogs.accountPolicy.sub	derived	-	restoreAccountPolicies parses the saved policy
 providers/aws/cognito.Mock.sessions	transient	-	auth challenge sessions, minutes long
@@ -72,6 +73,7 @@ providers/aws/emr.Mock.groups	derived	-	Restore indexes the saved clusters' grou
 providers/aws/emr.Mock.lastSample	transient	-	metric sample clock
 providers/aws/emr.Mock.region	static	-	set from options at construction
 providers/aws/eventbridge.Mock.activeReplays	transient	-	replays running in this process
+providers/aws/eventbridge.Mock.deliveries	transient	-	API destination calls in flight in this process
 providers/aws/eventbridge.Mock.endpointSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/eventbridge.Mock.limiter	transient	-	API destination rate window
 providers/aws/eventbridge.Mock.tokens	transient	-	cached API destination OAuth tokens
@@ -95,6 +97,7 @@ providers/aws/kinesis.streamData.updateWin	transient	-	settle window; a restored
 providers/aws/kms.keyData.importToken	debt	A6	WS2-42
 providers/aws/kms.keyData.importWrappingKey	debt	A6	WS2-42
 providers/aws/lambda.Mock.createSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/lambda.Mock.drains	transient	-	deployment removals waiting in this process
 providers/aws/lambda.Mock.engineOps	transient	-	engine calls in flight
 providers/aws/lambda.Mock.engineSeq	transient	-	engine calls in flight
 providers/aws/lambda.Mock.inflight	transient	-	invocations in flight
@@ -153,6 +156,7 @@ providers/azure/chaosstudio.Mock.tenantID	static	-	set from options at construct
 providers/azure/communication.Mock.tenantID	static	-	set from options at construction
 providers/azure/devcenter.Mock.tenantID	static	-	set from options at construction
 providers/azure/digitaltwins.Mock.tenantID	static	-	set from options at construction
+providers/azure/eventgrid.Mock.background	transient	-	background publishes in flight in this process
 providers/azure/eventgrid.ruleData.dest	derived	-	restoreBus parses the saved rule description
 providers/azure/eventgrid.ruleData.filter	derived	-	restoreBus parses the saved rule description
 providers/azure/healthcareapis.Mock.tenantID	static	-	set from options at construction

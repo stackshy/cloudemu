@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,12 +36,10 @@ func TestServeWorkers(t *testing.T) {
 		},
 		{
 			Name: "serve/workers-stop-on-reset", Leg: servetest.LegAWS,
-			Gap: &servetest.Gap{Issues: []string{"I1"}, Symptom: "reached the sink after reset"},
 			Run: serveWorkersStopOnReset,
 		},
 		{
 			Name: "serve/workers-stop-on-repeated-reset", Leg: servetest.LegAWS,
-			Gap: &servetest.Gap{Issues: []string{"I1"}, Symptom: "still open at the sink|reached the sink after reset"},
 			Run: serveWorkersStopOnRepeatedReset,
 		},
 	})
@@ -264,6 +263,9 @@ func newSlowSink(t *testing.T, hold time.Duration) *slowSink {
 func (s *slowSink) url() string { return s.srv.URL + "/w01" }
 
 func (s *slowSink) serve(w http.ResponseWriter, r *http.Request) {
+	// Read the body first: the server sees the caller hang up only then.
+	_, _ = io.Copy(io.Discard, r.Body)
+
 	s.mu.Lock()
 	s.arrivals = append(s.arrivals, time.Now())
 	s.open++
