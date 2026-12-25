@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
 const (
@@ -361,6 +363,9 @@ func stripFlag(args []string, name string, takesValue bool) []string {
 }
 
 // readEndpoints loads and prunes the endpoints file serve writes on startup.
+// Each endpoint comes back as the URL to dial: serve records its listen
+// address, and one bound to all interfaces (a container, --host 0.0.0.0) is
+// reached on loopback, the address its certificate names.
 func readEndpoints(path string) (map[string]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -376,11 +381,32 @@ func readEndpoints(path string) (map[string]string, error) {
 
 	for k, v := range raw {
 		if v != "" {
-			out[k] = v
+			out[k] = dialURL(v)
 		}
 	}
 
 	return out, nil
+}
+
+// dialURL turns a listen endpoint (scheme://host:port, or host:port for gRPC)
+// into the one a client on this machine dials, through serverkit.DialHost.
+func dialURL(endpoint string) string {
+	if u, err := url.Parse(endpoint); err == nil && u.Host != "" {
+		host := serverkit.DialHost(u.Hostname())
+		if u.Port() != "" {
+			host = net.JoinHostPort(host, u.Port())
+		}
+
+		u.Host = host
+
+		return u.String()
+	}
+
+	if host, port, err := net.SplitHostPort(endpoint); err == nil {
+		return net.JoinHostPort(serverkit.DialHost(host), port)
+	}
+
+	return endpoint
 }
 
 // waitForEndpoints polls the endpoints file until serve has written it. It

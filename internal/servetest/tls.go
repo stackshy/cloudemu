@@ -107,6 +107,12 @@ func (i *Instance) writeAzureCert() {
 	i.AzureCA = string(certPEM)
 }
 
+// AzureCertFiles are the harness certificate and key the Azure listener
+// serves, for a row that starts its own daemon with them; both are "" with
+// WithDefaultTLS or without Azure. The certificate names 127.0.0.1 and
+// localhost, not 0.0.0.0.
+func (i *Instance) AzureCertFiles() (cert, key string) { return i.certFile, i.keyFile }
+
 // selfSignedCert returns a CA certificate that is also the serving certificate
 // for 127.0.0.1 and hosts.
 func selfSignedCert(hosts []string) (certPEM, keyPEM []byte, err error) {

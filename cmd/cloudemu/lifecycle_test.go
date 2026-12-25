@@ -178,6 +178,45 @@ func TestReadEndpointsPrunesEmpty(t *testing.T) {
 	}
 }
 
+// A daemon or container bound to all interfaces records 0.0.0.0 or :: in its
+// endpoints file; every verb must dial loopback, which its certificate names.
+func TestDialURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://0.0.0.0:4566":      "http://127.0.0.1:4566",
+		"https://0.0.0.0:45747":    "https://127.0.0.1:45747",
+		"https://[::]:4568":        "https://127.0.0.1:4568",
+		"http://:4569":             "http://127.0.0.1:4569",
+		"http://0.0.0.0":           "http://127.0.0.1",
+		"0.0.0.0:50004":            "127.0.0.1:50004",
+		"[::]:50004":               "127.0.0.1:50004",
+		"http://127.0.0.1:4566":    "http://127.0.0.1:4566",
+		"https://[::1]:4568":       "https://[::1]:4568",
+		"https://myhost:4568/base": "https://myhost:4568/base",
+		"http://192.168.1.5:4566":  "http://192.168.1.5:4566",
+	} {
+		if got := dialURL(in); got != want {
+			t.Errorf("dialURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestReadEndpointsDialsLoopback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "eps.json")
+	if err := os.WriteFile(path, []byte(`{"aws":"http://0.0.0.0:1","azure":"https://[::]:2","gcpGrpc":"0.0.0.0:3"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	eps, err := readEndpoints(path)
+	if err != nil {
+		t.Fatalf("readEndpoints: %v", err)
+	}
+
+	want := map[string]string{"aws": "http://127.0.0.1:1", "azure": "https://127.0.0.1:2", "gcpGrpc": "127.0.0.1:3"}
+	if fmt.Sprint(eps) != fmt.Sprint(want) {
+		t.Fatalf("readEndpoints = %v, want %v", eps, want)
+	}
+}
+
 func TestWaitForEndpointsTimeout(t *testing.T) {
 	if _, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), 200*time.Millisecond, nil); err == nil {
 		t.Fatal("waitForEndpoints(absent) = nil, want timeout")
