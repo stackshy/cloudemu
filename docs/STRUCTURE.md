@@ -244,8 +244,12 @@ little at a time, not all at once:
 The `Structure` CI job runs `TestGuardStructure` (`internal/archguard`). It fails on
 a cloud-prefixed directory under any of the five cloud trees (aws, azure, gcp, oci,
 openshift), on a directory under `providers/` or `server/` that is not a cloud or a
-listed shared package, and on a new top-level folder. An advisory step flags a
-feature whose filename differs between the provider and wire layers.
+listed shared package, on a new top-level folder, on any file left at a moved package
+path, on a new file named `misc` or `common` or starting with `e2e_` or `audit_`, and
+on a new provider file with no same-named file in its cloud's wire layer. The files
+that predate the last two rules are `drift` lines in
+`internal/archguard/testdata/file_names.txt` and `same_file_name.txt`; the lists only
+shrink, so a rename removes its line and no line is added.
 
 ---
 
