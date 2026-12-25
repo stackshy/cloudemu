@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,6 +120,72 @@ func runPersistRows(t *testing.T, rows []persistRow, extra ...servetest.Option) 
 			servetest.Expect(t, r.gap, r.label, func() error { return r.run(t, on) })
 		})
 	}
+}
+
+// schema5State is a state file the last schema 5 build (3bbdfec2) saved with
+// an S3 bucket, an Azure resource group, a GCS bucket, an OCI VCN and an EKS
+// cluster holding one ConfigMap.
+const schema5State = "testdata/state_schema5.json"
+
+var (
+	errStartedOnOlderFile = errors.New("exit 0: serve kept running on a state file from an older build")
+	errOlderFileExit0     = errors.New("exit 0: serve exited 0 on a state file from an older build")
+	errOlderFileMessage   = errors.New("the start error does not name the file and \"older build\"")
+	errOlderFileSlow      = errors.New("serve took more than 5s to refuse the state file")
+	errOlderFileChanged   = errors.New("the state file changed")
+)
+
+// TestServeExitsOnDevelopmentStateFile: a state file an older build wrote
+// stops serve at start within 5 s, with an error that names the file and
+// says "older build", and the file is not changed.
+func TestServeExitsOnDevelopmentStateFile(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	fixture, err := os.ReadFile(schema5State)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(state, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}, "older state file stops start", func() error {
+		return olderStateFileStopsStart(t, state, sha256.Sum256(fixture))
+	})
+}
+
+func olderStateFileStopsStart(t *testing.T, state string, want [sha256.Size]byte) error {
+	const limit = 5 * time.Second
+
+	began := time.Now()
+
+	exit := servetest.StartExpectExit(t, servetest.WithLeg(servetest.LegOther),
+		servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI),
+		servetest.WithPersist("scheduled"), servetest.WithStateFile(state))
+
+	switch {
+	case exit.Stopped:
+		return fmt.Errorf("%w: %s", errStartedOnOlderFile, exitText(exit))
+	case exit.Code == 0:
+		return fmt.Errorf("%w: %s", errOlderFileExit0, exit.Output)
+	case !strings.Contains(exit.Output, state) || !strings.Contains(exit.Output, "older build"):
+		return fmt.Errorf("%w: %s", errOlderFileMessage, exit.Output)
+	case time.Since(began) > limit:
+		return fmt.Errorf("%w: %s", errOlderFileSlow, time.Since(began))
+	}
+
+	got, err := os.ReadFile(state)
+	if err != nil {
+		return err
+	}
+
+	if sha256.Sum256(got) != want {
+		return errOlderFileChanged
+	}
+
+	return nil
 }
 
 // TestPersistRestartPolicy holds the rows that restart serve with --persist.
