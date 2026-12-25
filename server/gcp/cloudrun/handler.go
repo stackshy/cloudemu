@@ -464,6 +464,11 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
+	if p.location == wildcardID || p.name == wildcardID || p.subName == wildcardID {
+		h.listTasksWildcard(w, r, p)
+		return
+	}
+
 	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
@@ -477,6 +482,35 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 	}
 
 	items, next := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+
+	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
+}
+
+func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *crPath) {
+	execs, err := h.cr.ListExecutions(r.Context(), p.jobName(p.name))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if p.subName != wildcardID {
+		execs = slices.DeleteFunc(execs, func(e driver.Execution) bool { return e.Name != p.subName })
+		if len(execs) == 0 {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", `execution "`+p.subName+`" not found`)
+			return
+		}
+	}
+
+	var all []taskResource
+
+	for i := range execs {
+		e := &execs[i]
+		for j := range e.Tasks {
+			all = append(all, toTaskResource(&e.Tasks[j], e, p.at(e.Location)))
+		}
+	}
+
+	items, next := pageConvert(r, all, func(t *taskResource) taskResource { return *t })
 
 	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
 }
@@ -496,7 +530,7 @@ func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPa
 
 	listPaged(w, r,
 		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), job) },
-		func(e *driver.Execution) executionResource { return toExecutionResource(e, p) },
+		func(e *driver.Execution) executionResource { return toExecutionResource(e, p.at(e.Location)) },
 		func(items []executionResource, next string) listExecutionsResponse {
 			return listExecutionsResponse{Executions: items, NextPageToken: next}
 		})

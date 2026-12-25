@@ -140,3 +140,45 @@ func revisionKey(r *driver.Revision) string { return resourceRef{r.Project, r.Lo
 func revisionServiceKey(r *driver.Revision) string {
 	return resourceRef{r.Project, r.Location, r.Service}.key()
 }
+
+const wildcardID = "-"
+
+// parseParentSegment returns the parent resource id ({job} or {service}) from a
+// full child resource name of shape
+// projects/{p}/locations/{l}/{parentKind}/{parent}/{childKind}/{id}, or "".
+func parseParentSegment(name, parentKind string) string {
+	const (
+		parentKindAt = 4
+		parentIDAt   = 5
+		minParts     = 8
+	)
+
+	parts := strings.Split(name, "/")
+	if len(parts) >= minParts && parts[0] == "projects" && parts[2] == "locations" && parts[parentKindAt] == parentKind {
+		return parts[parentIDAt]
+	}
+
+	return ""
+}
+
+func segMatches(have, want string) bool {
+	return want == "" || want == wildcardID || have == want
+}
+
+func parentMatches(child, want resourceRef) bool {
+	return segMatches(child.project, want.project) &&
+		segMatches(child.location, want.location) &&
+		segMatches(child.id, want.id)
+}
+
+func collectMatching[T any](values []*T, want resourceRef, parentOf func(*T) string, clone func(*T) *T) []T {
+	out := make([]T, 0, len(values))
+
+	for _, v := range values {
+		if parentMatches(splitKey(parentOf(v)), want) {
+			out = append(out, *clone(v))
+		}
+	}
+
+	return out
+}

@@ -275,10 +275,12 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPat
 	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
 }
 
+const wildcardID = "-"
+
 func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, p *crPath) {
 	listPaged(w, r,
 		func() ([]driver.Revision, error) { return h.cr.ListRevisions(r.Context(), p.serviceName(p.name)) },
-		func(rev *driver.Revision) revisionResource { return toRevisionResource(rev, p) },
+		func(rev *driver.Revision) revisionResource { return toRevisionResource(rev, p.at(rev.Location)) },
 		func(items []revisionResource, next string) listRevisionsResponse {
 			return listRevisionsResponse{Revisions: items, NextPageToken: next}
 		})

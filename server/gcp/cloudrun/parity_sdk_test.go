@@ -478,3 +478,67 @@ func TestSDKResourcesAreScopedToProjectAndLocation(t *testing.T) {
 		t.Fatalf("executions = %+v, %v", execs, err)
 	}
 }
+
+func TestSDKWildcardParentLists(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	const (
+		europe = "projects/" + project + "/locations/europe-west1"
+		other  = "projects/other/locations/" + location
+	)
+
+	for _, at := range []string{parent, europe, other} {
+		if _, err := svcs.Create(at, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+			t.Fatalf("create service in %s: %v", at, err)
+		}
+
+		if _, err := jobs.Create(at, jobWith(2, 0, "busybox")).JobId("batch").Context(ctx).Do(); err != nil {
+			t.Fatalf("create job in %s: %v", at, err)
+		}
+
+		if _, err := jobs.Run(at+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do(); err != nil {
+			t.Fatalf("run job in %s: %v", at, err)
+		}
+	}
+
+	revs, err := svcs.Revisions.List(parent + "/services/-").Context(ctx).Do()
+	if err != nil || len(revs.Revisions) != 1 || !strings.HasPrefix(revs.Revisions[0].Name, parent+"/services/web/revisions/") {
+		t.Fatalf("revisions services/- = %+v, err=%v", revs, err)
+	}
+
+	revsAll, err := svcs.Revisions.List("projects/" + project + "/locations/-/services/-").Context(ctx).Do()
+	if err != nil || len(revsAll.Revisions) != 2 || strings.Contains(revsAll.Revisions[0].Name, "locations/-") {
+		t.Fatalf("revisions locations/-/services/- = %+v, err=%v", revsAll, err)
+	}
+
+	execs, err := jobs.Executions.List(parent + "/jobs/-").Context(ctx).Do()
+	if err != nil || len(execs.Executions) != 1 || !strings.HasPrefix(execs.Executions[0].Name, parent+"/jobs/batch/executions/") {
+		t.Fatalf("executions jobs/- = %+v, err=%v", execs, err)
+	}
+
+	execsAll, err := jobs.Executions.List("projects/" + project + "/locations/-/jobs/-").Context(ctx).Do()
+	if err != nil || len(execsAll.Executions) != 2 || strings.Contains(execsAll.Executions[0].Name, "locations/-") {
+		t.Fatalf("executions locations/-/jobs/- = %+v, err=%v", execsAll, err)
+	}
+
+	tasks, err := jobs.Executions.Tasks.List(parent + "/jobs/batch/executions/-").Context(ctx).Do()
+	if err != nil || len(tasks.Tasks) != 2 || !strings.HasPrefix(tasks.Tasks[0].Name, parent+"/jobs/batch/executions/") {
+		t.Fatalf("tasks executions/- = %+v, err=%v", tasks, err)
+	}
+
+	tasksAll, err := jobs.Executions.Tasks.List("projects/" + project + "/locations/-/jobs/-/executions/-").Context(ctx).Do()
+	if err != nil || len(tasksAll.Tasks) != 4 || strings.Contains(tasksAll.Tasks[0].Name, "locations/-") {
+		t.Fatalf("tasks locations/-/jobs/-/executions/- = %+v, err=%v", tasksAll, err)
+	}
+
+	_, err = jobs.Executions.Tasks.List(parent + "/jobs/missing/executions/-").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+
+	_, err = svcs.Revisions.List(parent + "/services/missing").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+
+	_, err = jobs.Executions.List(parent + "/jobs/missing").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+}

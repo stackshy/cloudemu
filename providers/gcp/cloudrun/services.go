@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -366,9 +367,19 @@ func (m *Mock) DeleteServiceWithOptions(
 }
 
 // ListRevisions returns every stored revision of the named service, sorted by id.
+// A "-" segment in place of the location or service name lists across that scope.
 func (m *Mock) ListRevisions(ctx context.Context, serviceName string) ([]driver.Revision, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	ref := parseRef(serviceName, "", "")
+	if ref.id == wildcardID || ref.location == wildcardID {
+		if ref.project == "" {
+			ref.project, _ = projectctx.Lookup(ctx)
+		}
+
+		return collectMatching(m.revisions.SortedValues(), ref, revisionServiceKey, cloneRevision), nil
+	}
 
 	_, key, ok := find(ctx, m, m.services, serviceName)
 	if !ok {

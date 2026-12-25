@@ -23,6 +23,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -207,9 +208,19 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 }
 
 // ListExecutions returns every stored execution of the named job.
+// A "-" segment in place of the location or job name lists across that scope.
 func (m *Mock) ListExecutions(ctx context.Context, jobName string) ([]driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	ref := parseRef(jobName, "", "")
+	if ref.id == wildcardID || ref.location == wildcardID {
+		if ref.project == "" {
+			ref.project, _ = projectctx.Lookup(ctx)
+		}
+
+		return collectMatching(m.executions.SortedValues(), ref, executionJobKey, cloneExecution), nil
+	}
 
 	_, key, ok := find(ctx, m, m.jobs, jobName)
 	if !ok {

@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -188,11 +189,19 @@ func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execut
 }
 
 // ListTasks returns the tasks of the named execution in index order.
+// A "-" segment in place of the location, job or execution name lists across that scope.
 func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Task, error) {
 	id := lastSegment(executionName)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	ref := parseRef(executionName, "", "")
+	jobSeg := parseParentSegment(executionName, "jobs")
+
+	if ref.location == wildcardID || jobSeg == wildcardID || ref.id == wildcardID {
+		return m.listTasksWildcardLocked(ctx, ref, jobSeg)
+	}
 
 	exec, _, ok := find(ctx, m, m.executions, executionName)
 	if !ok {
@@ -200,6 +209,39 @@ func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Ta
 	}
 
 	return cloneExecution(exec).Tasks, nil
+}
+
+func (m *Mock) listTasksWildcardLocked(ctx context.Context, ref resourceRef, jobSeg string) ([]driver.Task, error) {
+	if ref.project == "" {
+		ref.project, _ = projectctx.Lookup(ctx)
+	}
+
+	if jobSeg != "" && jobSeg != wildcardID && ref.location != wildcardID {
+		jobRef := resourceRef{project: ref.project, location: ref.location, id: jobSeg}
+		if !m.jobs.Has(m.resolve(ctx, m.jobs.Keys(), jobRef)) {
+			return nil, notFound("job", jobSeg)
+		}
+	}
+
+	var out []driver.Task
+
+	matchedExec := false
+
+	for _, exec := range m.executions.SortedValues() {
+		if !segMatches(exec.Project, ref.project) || !segMatches(exec.Location, ref.location) ||
+			!segMatches(exec.JobName, jobSeg) || !segMatches(exec.Name, ref.id) {
+			continue
+		}
+
+		matchedExec = true
+		out = append(out, cloneExecution(exec).Tasks...)
+	}
+
+	if ref.id != "" && ref.id != wildcardID && !matchedExec {
+		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", ref.id)
+	}
+
+	return out, nil
 }
 
 // GetTask returns a task by id ({execution}-{index}) or resource name.

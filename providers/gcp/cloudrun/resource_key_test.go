@@ -162,3 +162,65 @@ func TestRestoreLegacySnapshot(t *testing.T) {
 		t.Fatalf("stopped = %v", eng.stopped)
 	}
 }
+
+func TestWildcardParentLists(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	for _, at := range [][2]string{{"p1", "us-central1"}, {"p1", "europe-west1"}, {"p2", "us-central1"}} {
+		svc := webIn(at[0], at[1])
+		svc.Name = "svc-" + at[1]
+		_, err := m.CreateService(ctx, svc)
+		requireNoError(t, err)
+
+		job := jobCfg()
+		job.Name = "job-" + at[1]
+		job.Project, job.Location = at[0], at[1]
+		job.TaskCount = 2
+		_, err = m.CreateJob(ctx, job)
+		requireNoError(t, err)
+
+		_, err = m.RunJob(ctx, "projects/"+at[0]+"/locations/"+at[1]+"/jobs/"+job.Name)
+		requireNoError(t, err)
+	}
+
+	revs, err := m.ListRevisions(ctx, "projects/p1/locations/us-central1/services/-")
+	requireNoError(t, err)
+	if len(revs) != 1 || revs[0].Location != "us-central1" || revs[0].Project != "p1" {
+		t.Fatalf("revisions in us-central1 = %+v, want 1", revs)
+	}
+
+	revsAll, err := m.ListRevisions(ctx, "projects/p1/locations/-/services/-")
+	requireNoError(t, err)
+	if len(revsAll) != 2 {
+		t.Fatalf("revisions across locations = %+v, want 2", revsAll)
+	}
+
+	execs, err := m.ListExecutions(ctx, "projects/p1/locations/us-central1/jobs/-")
+	requireNoError(t, err)
+	if len(execs) != 1 || execs[0].Location != "us-central1" || execs[0].Project != "p1" {
+		t.Fatalf("executions in us-central1 = %+v, want 1", execs)
+	}
+
+	execsAll, err := m.ListExecutions(ctx, "projects/p1/locations/-/jobs/-")
+	requireNoError(t, err)
+	if len(execsAll) != 2 {
+		t.Fatalf("executions across locations = %+v, want 2", execsAll)
+	}
+
+	tasks, err := m.ListTasks(ctx, "projects/p1/locations/us-central1/jobs/job-us-central1/executions/-")
+	requireNoError(t, err)
+	if len(tasks) != 2 {
+		t.Fatalf("tasks for job executions/- = %+v, want 2", tasks)
+	}
+
+	tasksAll, err := m.ListTasks(ctx, "projects/p1/locations/-/jobs/-/executions/-")
+	requireNoError(t, err)
+	if len(tasksAll) != 4 {
+		t.Fatalf("tasks across all = %+v, want 4", tasksAll)
+	}
+
+	if _, err := m.ListTasks(ctx, "projects/p1/locations/us-central1/jobs/missing/executions/-"); !cerrors.IsNotFound(err) {
+		t.Fatalf("missing job wildcard tasks err = %v, want NotFound", err)
+	}
+}
