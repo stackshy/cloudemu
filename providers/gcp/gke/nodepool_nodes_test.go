@@ -11,7 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 const nodeZoneRegion = "us-central1"

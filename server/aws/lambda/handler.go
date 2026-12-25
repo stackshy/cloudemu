@@ -24,7 +24,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -249,12 +248,6 @@ type Handler struct {
 	// backend. Nil when no S3 backend is wired; an S3-sourced deploy then fails
 	// loudly rather than silently falling back to the echo stub.
 	objects ObjectStore
-	// mu guards layerContent.
-	mu sync.Mutex
-	// layerContent stages each published layer version's zip bytes, keyed by
-	// "name:version", so a function importing the layer can have its files
-	// overlaid into the deployment package.
-	layerContent map[string][]byte
 	// enforce is set under EnforceAuth (WithEnforceAuth).
 	enforce bool
 	// accountID and region are the scope the handler serves (WithScope).
@@ -272,7 +265,7 @@ func WithObjectStore(s ObjectStore) Option {
 
 // New returns a Lambda handler backed by fn.
 func New(fn sdrv.Serverless, opts ...Option) *Handler {
-	h := &Handler{fn: fn, layerContent: make(map[string][]byte)}
+	h := &Handler{fn: fn}
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -1329,7 +1322,7 @@ func (h *Handler) validateLayers(ctx context.Context, arns []string) error {
 }
 
 // resolveLayers maps the requested layer ARNs to the echoed Layers list,
-// resolving each layer version's CodeSize from its staged content when the layer
+// resolving each layer version's CodeSize from its published content when the layer
 // was published to this emulator, or a sane default otherwise.
 func (h *Handler) resolveLayers(arns []string) []sdrv.FunctionLayer {
 	if len(arns) == 0 {

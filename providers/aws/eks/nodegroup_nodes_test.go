@@ -12,7 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -125,8 +125,8 @@ func TestNodegroupNodesCreatedWithEKSShape(t *testing.T) {
 		}
 
 		want := map[string]string{
-			"eks.amazonaws.com/nodegroup":    "workers",
-			"eks.amazonaws.com/capacityType": "SPOT",
+			"eks.amazonaws.com/nodegroup":      "workers",
+			"eks.amazonaws.com/capacityType":   "SPOT",
 			"node.kubernetes.io/instance-type": "m5.large",
 			"topology.kubernetes.io/region":    "eu-west-1",
 			"kubernetes.io/os":                 "linux",

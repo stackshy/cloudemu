@@ -9,6 +9,7 @@ package eventgrid_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,6 +91,7 @@ func (rc *egWebhookReceiver) events() []deliveredBlobEvent {
 // Event Grid + azblob data plane) mounted on one server, so a blob write routes
 // through the same in-memory Event Grid the subscriptions were created against.
 type blobEGServer struct {
+	closer     io.Closer // the provider; Close stops its background work
 	serviceBus sbQueueReader
 	systems    *armeventgrid.SystemTopicsClient
 	subs       *armeventgrid.SystemTopicEventSubscriptionsClient
@@ -152,6 +154,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 	}
 
 	return &blobEGServer{
+		closer:     cloudP,
 		serviceBus: cloudP.ServiceBus,
 		systems:    cf.NewSystemTopicsClient(),
 		subs:       cf.NewSystemTopicEventSubscriptionsClient(),

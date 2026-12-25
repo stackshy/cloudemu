@@ -21,7 +21,7 @@ type legacyResource struct {
 
 // ExportState writes nothing: the resources are persisted by the insights
 // store. The handler stays registered so older snapshots still load.
-func (*Handler) ExportState() (json.RawMessage, error) {
+func (*Handler) ExportState(_ bool) (json.RawMessage, error) {
 	return json.RawMessage("[]"), nil
 }
 
@@ -50,7 +50,7 @@ func (h *Handler) ImportState(raw json.RawMessage) error {
 
 // ExportState writes nothing: diagnostic settings are persisted by the insights
 // store. The handler stays registered so older snapshots still load.
-func (*DiagnosticSettingsHandler) ExportState() (json.RawMessage, error) {
+func (*DiagnosticSettingsHandler) ExportState(_ bool) (json.RawMessage, error) {
 	return json.RawMessage("[]"), nil
 }
 

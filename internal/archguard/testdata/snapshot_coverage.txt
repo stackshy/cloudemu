@@ -1,0 +1,230 @@
+providers/aws/acm.Mock.requestTokens	transient	-	client-token retry window, per process
+providers/aws/acm.certData.settle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/apigateway.Mock.templates	transient	-	compiled template cache
+providers/aws/apigateway.apiExt.authCache	transient	-	authorizer result cache with a TTL
+providers/aws/apigateway.regionExt.buckets	transient	-	throttle token buckets
+providers/aws/apigatewayv2.Mock.region	static	-	set from options at construction
+providers/aws/apprunner.Mock.settling	transient	-	settle window; a restored resource reports its settled state
+providers/aws/appsync.Mock.assocSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/appsync.Mock.cacheSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/aps.Mock.rgTokens	transient	-	client-token retry window, per process
+providers/aws/aps.Mock.workspaceTokens	transient	-	client-token retry window, per process
+providers/aws/athena.localCatalog.accountID	static	-	set from options at construction
+providers/aws/bedrock.Mock.foundation	static	-	built-in model catalog
+providers/aws/bedrock.Mock.sysProfiles	static	-	built-in system inference profiles
+providers/aws/bedrockagent.Mock.jobSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/bedrockagentruntime.Mock.execSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/bedrockagentruntime.Mock.turnLocks	transient	-	per-session lock table
+providers/aws/cloudformation.Mock.accountID	static	-	set from options at construction
+providers/aws/cloudformation.Mock.region	static	-	set from options at construction
+providers/aws/cloudformation.Mock.settleWindow	static	-	set from options at construction
+providers/aws/cloudformation.pendingOp.plan	transient	-	in-flight stack operation
+providers/aws/cloudformation.stackData.busy	transient	-	in-flight stack operation
+providers/aws/cloudformation.stackData.cursor	transient	-	in-flight stack operation event clock
+providers/aws/cloudfront.Mock.distSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/cloudfront.Mock.invSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/cloudfront.Mock.managed	static	-	AWS managed policies
+providers/aws/cloudwatchlogs.Mock.liveTails	transient	-	open Live Tail streams
+providers/aws/cloudwatchlogs.Mock.sessions	transient	-	Live Tail session goroutines of this process
+providers/aws/cloudwatchlogs.accountPolicy.criteria	derived	-	restoreAccountPolicies parses the saved policy
+providers/aws/cloudwatchlogs.accountPolicy.sub	derived	-	restoreAccountPolicies parses the saved policy
+providers/aws/cognito.Mock.sessions	transient	-	auth challenge sessions, minutes long
+providers/aws/dynamodb.Mock.gsiSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/dynamodb.Mock.pendingStream	transient	-	stream records queued until the lock is released
+providers/aws/dynamodb.Mock.tableSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/dynamodb.Mock.txIdempotency	debt	A2	WS2-02
+providers/aws/ec2.Mock.clientTokenInflight	transient	-	launches in flight
+providers/aws/ec2.Mock.sm	derived	-	restoreInstances sets each state
+providers/aws/ec2.Mock.volSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/ec2.ReservedInstances.offerings	static	-	built-in offering catalog	2
+providers/aws/ec2.ReservedInstances.region	static	-	set from options at construction	2
+providers/aws/ec2.instanceData.disableAPIStop	debt	A2	WS2-02
+providers/aws/ec2.instanceData.settle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/ec2.instanceData.shutdownBehavior	debt	A2	WS2-02
+providers/aws/ecr.Mock.previewWindows	transient	-	settle window; a restored resource reports its settled state
+providers/aws/ecr.Mock.scanWindows	transient	-	settle window; a restored resource reports its settled state
+providers/aws/ecr.uploadSession.buf	debt	A6	WS2-42
+providers/aws/ecr.uploadSession.repo	debt	A6	WS2-42
+providers/aws/ecr.uploadSession.repository	debt	A6	WS2-42
+providers/aws/ecs.Mock.deploymentLock	transient	-	per-service lock table
+providers/aws/ecs.Mock.deploymentSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/ecs.Mock.reconcileLock	transient	-	per-service lock table
+providers/aws/ecs.Mock.taskSetLock	transient	-	per-service lock table
+providers/aws/ecs.Mock.taskSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/eks.Mock.clusterOldVersions	transient	-	versions shown during an update window; Restore clears it
+providers/aws/eks.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/eks.Mock.nodegroupOldVersions	transient	-	versions shown during an update window; Restore clears it
+providers/aws/eks.Mock.nodegroupSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/eks.Mock.updateSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elasticache.Mock.cacheRes	transient	-	ids held while an engine call runs
+providers/aws/elasticache.Mock.cacheSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elasticache.Mock.failovers	transient	-	failover test rate window
+providers/aws/elasticache.Mock.rgRes	transient	-	ids held while an engine call runs
+providers/aws/elasticache.Mock.rgSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elasticache.Mock.serverlessSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elbv2.Mock.capSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elbv2.Mock.drainSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elbv2.Mock.healthArmed	transient	-	health check timers
+providers/aws/elbv2.Mock.healthSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elbv2.Mock.lbSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/elbv2.Mock.sampler	transient	-	metric sample clock
+providers/aws/elbv2.Mock.sslPolicies	static	-	AWS predefined SSL policies
+providers/aws/elbv2.Mock.trustSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/emr.Mock.accountID	static	-	set from options at construction
+providers/aws/emr.Mock.groups	derived	-	Restore indexes the saved clusters' groups
+providers/aws/emr.Mock.lastSample	transient	-	metric sample clock
+providers/aws/emr.Mock.region	static	-	set from options at construction
+providers/aws/eventbridge.Mock.activeReplays	transient	-	replays running in this process
+providers/aws/eventbridge.Mock.deliveries	transient	-	API destination calls in flight in this process
+providers/aws/eventbridge.Mock.endpointSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/eventbridge.Mock.limiter	transient	-	API destination rate window
+providers/aws/eventbridge.Mock.tokens	transient	-	cached API destination OAuth tokens
+providers/aws/eventbridgescheduler.Mock.defaultGroupTime	static	-	pinned once at construction
+providers/aws/eventbridgescheduler.Mock.scheduleTokens	transient	-	client-token retry window, per process
+providers/aws/fis.Mock.experimentTokens	transient	-	client-token retry window, per process
+providers/aws/fis.Mock.templateTokens	transient	-	client-token retry window, per process
+providers/aws/globalaccelerator.Mock.acceleratorTokens	transient	-	client-token retry window, per process
+providers/aws/globalaccelerator.Mock.endpointGroupTokens	transient	-	client-token retry window, per process
+providers/aws/globalaccelerator.Mock.listenerTokens	transient	-	client-token retry window, per process
+providers/aws/grafana.Mock.status	transient	-	settle window; a restored resource reports its settled state
+providers/aws/healthlake.Mock.createTokens	transient	-	client-token retry window, per process
+providers/aws/kendra.Mock.settling	transient	-	settle window; a restored resource reports its settled state
+providers/aws/kendra.Mock.syncSeq	derived	-	Restore takes the highest saved sync job seq
+providers/aws/kendra.Mock.tokenKey	transient	-	per-process pagination token key
+providers/aws/keyspaces.Mock.tableSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/kinesis.Mock.lastConsumerUnix	transient	-	keeps consumer timestamps increasing within a process
+providers/aws/kinesis.streamData.createWin	transient	-	settle window; a restored resource reports its settled state
+providers/aws/kinesis.streamData.lastSubscribe	transient	-	SubscribeToShard rate window
+providers/aws/kinesis.streamData.updateWin	transient	-	settle window; a restored resource reports its settled state
+providers/aws/kms.keyData.importToken	debt	A6	WS2-42
+providers/aws/kms.keyData.importWrappingKey	debt	A6	WS2-42
+providers/aws/lambda.Mock.createSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/lambda.Mock.drains	transient	-	deployment removals waiting in this process
+providers/aws/lambda.Mock.engineOps	transient	-	engine calls in flight
+providers/aws/lambda.Mock.engineSeq	transient	-	engine calls in flight
+providers/aws/lambda.Mock.inflight	transient	-	invocations in flight
+providers/aws/lambda.Mock.pins	transient	-	deployments in flight
+providers/aws/lambda.Mock.updateSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/lambda.priorRevision.window	transient	-	settle window; a restored resource reports its settled state
+providers/aws/lambda.versionData.cutWhilePending	transient	-	reports Pending during creation; a restored function is settled
+providers/aws/lambda.versionData.updateWindow	transient	-	settle window; a restored resource reports its settled state
+providers/aws/memorydb.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/rds.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/rds.Mock.lastSample	transient	-	metric sample clock
+providers/aws/rds.Mock.snapSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/rds.eventState.pending	transient	-	event deliveries queued until the lock is released
+providers/aws/redshift.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/resourceexplorer2.Mock.accountID	static	-	set from options at construction
+providers/aws/resourceexplorer2.Mock.region	static	-	set from options at construction
+providers/aws/route53resolver.Mock.fwDomSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/s3.bucketMeta.multiparts	debt	A6	WS2-42
+providers/aws/s3.bucketMeta.removed	transient	-	listing resume marks for versions deleted mid-listing
+providers/aws/sagemaker.Mock.clTrans	transient	-	cluster transitions in flight
+providers/aws/sagemaker.Mock.epDue	transient	-	endpoint transitions in flight
+providers/aws/sagemaker.Mock.invFailures	transient	-	seeded test failures
+providers/aws/sagemaker.Mock.monSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/sagemaker.Mock.nbSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/sagemaker.Mock.projSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/sagemaker.Mock.settledEmitted	transient	-	events already sent in this process
+providers/aws/sagemaker.Mock.wfSettle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/sagemaker.endpointTransition.prev	transient	-	endpoint transitions in flight
+providers/aws/sagemaker.endpointTransition.prevConfig	transient	-	endpoint transitions in flight
+providers/aws/sagemaker.endpointTransition.readyAt	transient	-	endpoint transitions in flight
+providers/aws/sagemaker.endpointTransition.settledPublished	transient	-	endpoint transitions in flight
+providers/aws/sagemaker.endpointTransition.startedAt	transient	-	endpoint transitions in flight
+providers/aws/savingsplans.Mock.accountID	static	-	set from options at construction
+providers/aws/savingsplans.Mock.offerings	static	-	built-in offering catalog
+providers/aws/savingsplans.Mock.region	static	-	set from options at construction
+providers/aws/sfn.Mock.activityPoll	static	-	set from options at construction
+providers/aws/sfn.Mock.activityQueue	debt	I1	WS4-10
+providers/aws/sfn.Mock.pending	debt	I1	WS4-10
+providers/aws/sfn.Mock.runs	transient	-	running execution goroutines
+providers/aws/sfn.execData.closeEmitted	transient	-	events already sent in this process
+providers/aws/sfn.execData.running	transient	-	running execution goroutines
+providers/aws/sfn.execData.settle	transient	-	settle window; a restored resource reports its settled state
+providers/aws/sfn.runHandle.set	transient	-	running execution goroutines
+providers/aws/sns.httpState.disp	callback	-	delivery dispatcher wired by the factory
+providers/aws/sns.httpState.signer	transient	-	per-process signing key; the cert URL serves the current one
+providers/aws/sqs.Mock.policyEval	callback	-	policy evaluator wired by the factory
+providers/aws/ssm.Mock.catalog	static	-	AWS-owned documents embedded in the binary
+providers/aws/ssm.docVersion.meta	derived	-	restoreDocuments parses the saved content
+providers/aws/ssm.paramData.deleted	transient	-	marks an expiring parameter being removed
+providers/aws/ssm.policy.at	derived	-	restorePolicies parses the saved text
+providers/aws/ssm.policy.offset	derived	-	restorePolicies parses the saved text
+providers/aws/ssm.policy.period	derived	-	restorePolicies parses the saved text
+providers/aws/vpclattice.Mock.statusSettle	transient	-	settle window; a restored resource reports its settled state
+providers/azure/appconfiguration.Mock.tenantID	static	-	set from options at construction
+providers/azure/blobstorage.Mock.blobEventSeq	debt	A3	WS2-02
+providers/azure/blobstorage.blobObject.committedBlockData	debt	A6	WS2-42
+providers/azure/blobstorage.containerMeta.deleting	transient	-	container delete in flight
+providers/azure/blobstorage.containerMeta.multiparts	debt	A6	WS2-42
+providers/azure/blobstorage.containerMeta.staging	debt	A6	WS2-42
+providers/azure/chaosstudio.Mock.tenantID	static	-	set from options at construction
+providers/azure/communication.Mock.tenantID	static	-	set from options at construction
+providers/azure/devcenter.Mock.tenantID	static	-	set from options at construction
+providers/azure/digitaltwins.Mock.tenantID	static	-	set from options at construction
+providers/azure/eventgrid.Mock.background	transient	-	background publishes in flight in this process
+providers/azure/eventgrid.ruleData.dest	derived	-	restoreBus parses the saved rule description
+providers/azure/eventgrid.ruleData.filter	derived	-	restoreBus parses the saved rule description
+providers/azure/healthcareapis.Mock.tenantID	static	-	set from options at construction
+providers/azure/loadtesting.Mock.tenantID	static	-	set from options at construction
+providers/azure/logic.Mock.tenantID	static	-	set from options at construction
+providers/azure/managedgrafana.Mock.tenantID	static	-	set from options at construction
+providers/azure/managedlustre.Mock.tenantID	static	-	set from options at construction
+providers/azure/monitor.Mock.activityLog	debt	A2	WS2-02
+providers/azure/mysqlflex.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/azure/postgresflex.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/azure/purview.Mock.tenantID	static	-	set from options at construction
+providers/azure/redisenterprise.Mock.tenantID	static	-	set from options at construction
+providers/azure/servicebus.Mock.triggerBinding	callback	-	function trigger binding wired by the factory
+providers/azure/servicebus.queueData.deadLetterSources	derived	-	Restore relinks dead-letter queues (linkDeadLetter)
+providers/azure/servicebus.queueData.peekLock	derived	-	Restore relinks dead-letter queues (linkDeadLetter)
+providers/azure/signalr.Mock.tenantID	static	-	set from options at construction
+providers/azure/sql.Mock.dbSettle	transient	-	settle window; a restored resource reports its settled state
+providers/azure/sql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/azure/virtualmachines.Mock.sm	derived	-	restoreInstances sets each state
+providers/azure/vnet.Mock.nextPrefixBlock	debt	A3	WS2-02
+providers/azure/webpubsub.Mock.tenantID	static	-	set from options at construction
+providers/gcp/cloudlogging.Mock.filters	transient	-	compiled filter cache
+providers/gcp/cloudsql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/compute.Mock.sm	derived	-	restoreInstances sets each state
+providers/gcp/gcs.bucketMeta.multiparts	debt	A6	WS2-42
+providers/gcp/gcs.bucketMeta.softExpiry	derived	-	restoreBucket re-adds each soft-deleted generation
+providers/gcp/gke.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/gke.Mock.nodePoolSettle	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/gke.Mock.opSettle	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/gke.Mock.syncs	transient	-	node syncs in flight
+providers/gcp/managedkafka.Mock.creating	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/memorystore.Mock.creating	transient	-	creates in flight
+providers/gcp/memorystore.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
+providers/gcp/monitoring.Mock.latest	transient	-	per-series write rate window
+providers/gcp/pubsub.Mock.pendingWire	transient	-	restored wire state held until the handler attaches
+providers/kubernetes.APIServer.admissionEnabled	static	-	config re-injected at registration
+providers/kubernetes.APIServer.baseURL	static	-	set by the server at registration
+providers/kubernetes.APIServer.lifecycleProgression	static	-	config re-injected at registration
+providers/kubernetes.APIServer.nodeCount	static	-	config re-injected at registration
+providers/kubernetes.ClusterState.admissionEnabled	static	-	config re-injected at registration
+providers/kubernetes.ClusterState.eventIndex	derived	-	rebuildEventIndex
+providers/kubernetes.ClusterState.foregroundMayPend	transient	-	deletes in flight
+providers/kubernetes.ClusterState.gc	derived	-	reindexLocked rebuilds it from the restored stores
+providers/kubernetes.ClusterState.graceMayPend	transient	-	deletes in flight
+providers/kubernetes.ClusterState.heldNodes	transient	-	scheduler test hold
+providers/kubernetes.ClusterState.holdNodes	transient	-	scheduler test hold
+providers/kubernetes.ClusterState.lifecycleProgression	static	-	config re-injected at registration
+providers/kubernetes.ClusterState.nodeCount	static	-	config re-injected at registration
+providers/kubernetes.ClusterState.taintEvictions	transient	-	eviction timers
+providers/kubernetes.ClusterState.wConfigMaps	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wDeployments	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wEndpoints	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wNamespaces	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wPods	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wSecrets	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wServiceAccounts	transient	-	watch fan-out
+providers/kubernetes.ClusterState.wServices	transient	-	watch fan-out
+providers/kubernetes.ClusterState.watchFloor	derived	-	restoreClusterLocked starts watch history at the saved rv
+providers/kubernetes.registryStore.def	derived	-	restoreRegistryStores rebuilds defs from the restored CRDs
+providers/kubernetes.registryStore.watch	transient	-	watch fan-out
+providers/oci/compute.Mock.iscsiCounter	debt	A3	WS2-02
+providers/oci/identity.policy.parsed	derived	-	restorePolicies parses the saved statements
+providers/oci/objectstorage.bucketData.multiparts	debt	A6	WS2-42
+providers/oci/vault.Mock.keySettle	transient	-	settle window; a restored resource reports its settled state

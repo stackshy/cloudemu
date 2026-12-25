@@ -256,7 +256,7 @@ func (m *Mock) DeleteBucketIf(_ context.Context, name, ifMatch string) error {
 
 	bkt, ok := m.buckets.Get(name)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", name)
+		return bucketNotFound(m.namespace, name)
 	}
 
 	if err := checkETag(bkt.ETag, ifMatch, ""); err != nil {
@@ -310,21 +310,22 @@ func (m *Mock) bucketInfosLocked(compartmentID string) []driver.BucketInfo {
 	return out
 }
 
-// bucketLocked fetches a bucket or the NotFound error naming it.
+// bucketLocked fetches a bucket or the BucketNotFound error naming it.
 func (m *Mock) bucketLocked(name string) (*bucketData, error) {
 	bkt, ok := m.buckets.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", name)
+		return nil, bucketNotFound(m.namespace, name)
 	}
 
 	return bkt, nil
 }
 
-// objectLocked fetches an object's current version or the NotFound error.
+// objectLocked fetches an object's current version or the ObjectNotFound
+// error.
 func objectLocked(bkt *bucketData, name string) (*objectData, error) {
 	obj, ok := bkt.objects.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", name, bkt.Name)
+		return nil, objectNotFound(bkt.Name, name)
 	}
 
 	return obj, nil

@@ -1,0 +1,42 @@
+cloudemu: serving
+==================
+WARNING: DATA RACE
+Write at 0x00c000123456 by goroutine 12:
+  github.com/stackshy/cloudemu/v2/providers/aws/s3.(*Mock).PutBucketTagging()
+      /src/providers/aws/s3/s3.go:2361 +0x2a8
+  net/http.(*conn).serve()
+      /go/src/net/http/server.go:2137 +0xa84
+
+Previous read at 0x00c000123456 by goroutine 9:
+  github.com/stackshy/cloudemu/v2/providers/aws/s3.snapshotBucket()
+      /src/providers/aws/s3/snapshot.go:207 +0x64
+
+Goroutine 12 (running) created at:
+  net/http.(*Server).Serve()
+      /go/src/net/http/server.go:3581 +0x654
+==================
+==================
+WARNING: DATA RACE
+Write at 0x00c000999999 by goroutine 31:
+  github.com/stackshy/cloudemu/v2/providers/aws/s3.(*Mock).PutBucketTagging()
+      /src/providers/aws/s3/s3.go:2361 +0x2a8
+  net/http.(*conn).serve()
+      /go/src/net/http/server.go:2137 +0xa84
+  net/http.(*conn).serve()
+      /go/src/net/http/server.go:2137 +0xa84
+
+Previous read at 0x00c000999999 by goroutine 30:
+  github.com/stackshy/cloudemu/v2/providers/aws/s3.snapshotBucket()
+      /src/providers/aws/s3/snapshot.go:207 +0x64
+==================
+==================
+WARNING: DATA RACE
+Read at 0x00c000777777 by goroutine 40:
+  github.com/stackshy/cloudemu/v2/providers/aws/s3.(*Mock).GetBucketTagging()
+      /src/providers/aws/s3/s3.go:2373 +0x50
+
+Previous write at 0x00c000777777 by goroutine 41:
+  github.com/stackshy/cloudemu/v2/providers/aws/s3.(*Mock).PutBucketTagging()
+      /src/providers/aws/s3/s3.go:2361 +0x2a8
+==================
+cloudemu: shutting down

@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
@@ -222,6 +223,9 @@ type layerData struct {
 	versions    *memstore.Store[*driver.LayerVersion]
 	nextVer     int
 	permissions map[int]*layerVersionPolicy
+	// content holds each version's zip bytes, so a function that imports the
+	// layer gets its files and its real CodeSize. Guarded by mu.
+	content map[int][]byte
 }
 
 // layerVersionPolicy is one layer version's resource-based policy: the set of
@@ -334,6 +338,8 @@ type Mock struct {
 	// pins counts the invocations running on each engine deployment, so a
 	// deployment a code update retired is removed only once they have finished.
 	pins *deployPins
+	// drains runs the removals that wait for those invocations; Close stops them.
+	drains *lifecycle.Group
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -387,6 +393,7 @@ func New(opts *config.Options) *Mock {
 		updateSettle: settle.NewSet(),
 		cscs:         memstore.New[driver.CodeSigningConfig](),
 		pins:         newDeployPins(),
+		drains:       lifecycle.NewGroup(),
 	}
 }
 

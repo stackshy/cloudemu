@@ -24,7 +24,7 @@ func noEnv(string) string { return "" }
 //nolint:gochecknoglobals // test fixture: the pinned common-flag name set
 var commonFlagNames = []string{
 	"account-id", "admin", "admin-token", "admin-token-file", "advertise-host", "async-settle",
-	"aws-port", "azure-port", "azure-subscription",
+	"aws-port", "azure-cert-file", "azure-port", "azure-subscription",
 	"endpoints-file", "enforce-auth", "gcp-grpc-port", "gcp-port", "host", "init-dir", "k8s-nodes", "k8s-port",
 	"k8s-progression", "k8s-progression-interval", "latency", "log-requests", "oci-kms-endpoint-domain",
 	"oci-port", "oci-tenancy",
@@ -180,7 +180,7 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 		"--account-id", "210987654321", "--region", "eu-west-2", "--project-id", "proj-x",
 		"--azure-subscription", "11111111-1111-1111-1111-111111111111",
 		"--latency", "20ms",
-		"--tls-cert", "/c.pem", "--tls-key", "/k.pem", "--tls-host", "a", "--tls-host", "b",
+		"--tls-cert", "/c.pem", "--tls-key", "/k.pem", "--tls-host", "a", "--tls-host", "b", "--azure-cert-file", "/az.pem",
 		"--endpoints-file", "/eps.json", "--admin-token", "tok-1", "--admin-token-file", "/tok",
 		"--admin=false", "--log-requests", "--quiet", "--enforce-auth", "--async-settle",
 		"--shutdown-timeout", "3s",
@@ -217,6 +217,7 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 	assertEqual(t, "latency", sk.Latency, 20*time.Millisecond)
 	assertEqual(t, "tls-cert", sk.TLSCert, "/c.pem")
 	assertEqual(t, "tls-key", sk.TLSKey, "/k.pem")
+	assertEqual(t, "azure-cert-file", sk.AzureCertFile, "/az.pem")
 	assertEqual(t, "endpoints-file", sk.EndpointsFile, "/eps.json")
 	assertEqual(t, "admin", sk.Admin, false)
 	assertEqual(t, "admin-token", sk.AdminToken, "tok-1")

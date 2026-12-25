@@ -72,17 +72,20 @@ func (m *Mock) drainDeployments(ctx context.Context, keys []string) {
 			continue
 		}
 
-		// The request that retired the deployment ends before the removal runs.
-		bg := context.WithoutCancel(ctx)
-
-		go func() {
-			m.pins.wait(key)
-
-			if !m.keepRestored(key) {
-				m.removeDrained(bg, key)
+		// The request that retired the deployment ends before the removal runs,
+		// so the removal waits on the provider's drain group, which Close ends.
+		m.drains.Start(func(ctx context.Context) {
+			if m.pins.wait(ctx, key) && !m.keepRestored(key) {
+				m.removeDrained(ctx, key)
 			}
-		}()
+		})
 	}
+}
+
+// Close stops the removals still waiting for invocations to finish. The
+// engine they would remove from is closed with the provider.
+func (m *Mock) Close() error {
+	return m.drains.Close()
 }
 
 // keepRestored ends the drain of key without a removal, and reports true, when
