@@ -174,6 +174,14 @@ type ClusterState struct {
 	// written by the OpenShift OAuth server (openshift_oauth.go). Guarded by mu.
 	oauthTokens map[string]string
 
+	// token is the bearer token the cluster's kubeconfigs carry, minted at
+	// registration. distribution and name are the managed control plane that
+	// created the cluster and its name there (SetClusterOwner). All three pick
+	// how the authenticate stage treats a request. Guarded by mu.
+	token        string
+	distribution Distribution
+	name         string
+
 	// Per-resource Watch broadcasters. Handlers publish on Create/Update/
 	// Patch/Delete; ?watch=true requests subscribe via streamWatch.
 	wNamespaces      *broadcaster
@@ -242,6 +250,8 @@ func newClusterState(
 		admissionEnabled:     admissionEnabled,
 		admissionClient:      admissionClient,
 		oauthTokens:          make(map[string]string),
+		token:                newClusterToken(),
+		distribution:         DistributionUpstream,
 		wNamespaces:          newBroadcaster(),
 		wConfigMaps:          newBroadcaster(),
 		wPods:                newBroadcaster(),
@@ -363,6 +373,10 @@ func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 // prefix by APIServer.ServeHTTP, so r.URL.Path here starts with /api/v1/...
 // or /apis/<group>/<version>/...
 func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if serveHealth(w, r) {
+		return
+	}
+
 	// OpenShift-only pseudo-endpoints (whoami, project requests, build
 	// instantiate, processed templates, authorization reviews) have no registry
 	// store or Route shape, so they are intercepted before discovery/routing.

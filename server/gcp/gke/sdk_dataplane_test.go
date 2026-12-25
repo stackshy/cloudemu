@@ -182,14 +182,14 @@ func TestSDKGKEDataPlane_FullWorkloadStack(t *testing.T) {
 }
 
 // mustClientset builds a client-go Clientset talking plain HTTP to host with
-// the kubernetes.StubToken bearer, mirroring what clientcmd would build from
+// a static bearer, mirroring what clientcmd would build from
 // a kubeconfig that has insecure-skip-tls-verify=true and a static token.
 func mustClientset(t *testing.T, host string) *kubernetes.Clientset {
 	t.Helper()
 
 	cs, err := kubernetes.NewForConfig(&rest.Config{
 		Host:        host,
-		BearerToken: cloudkube.StubToken,
+		BearerToken: "static-token",
 		ContentConfig: rest.ContentConfig{
 			ContentType:          "application/json",
 			AcceptContentTypes:   "application/json",

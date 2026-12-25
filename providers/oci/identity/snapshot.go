@@ -25,6 +25,7 @@ type identitySnapshot struct {
 	Compartments  json.RawMessage            `json:"compartments,omitempty"`
 	DynamicGroups json.RawMessage            `json:"dynamicGroups,omitempty"`
 	AuthTokens    json.RawMessage            `json:"authTokens,omitempty"`
+	APIKeys       json.RawMessage            `json:"apiKeys,omitempty"`
 	Policies      map[string]*policySnapshot `json:"policies,omitempty"`
 }
 
@@ -63,6 +64,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Compartments, m.compartments.Snapshot},
 		{&snap.DynamicGroups, m.dynamicGroups.Snapshot},
 		{&snap.AuthTokens, m.authTokens.Snapshot},
+		{&snap.APIKeys, m.apiKeys.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -131,6 +133,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Compartments, m.compartments.LoadSnapshot},
 		{snap.DynamicGroups, m.dynamicGroups.LoadSnapshot},
 		{snap.AuthTokens, m.authTokens.LoadSnapshot},
+		{snap.APIKeys, m.apiKeys.LoadSnapshot},
 	}
 
 	for _, l := range loads {

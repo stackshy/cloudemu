@@ -63,8 +63,14 @@ func TestKubeconfig_RealURLWhenWired(t *testing.T) {
 		t.Fatalf("kubeconfig server URL missing real prefix:\n%s", kc)
 	}
 
-	if !strings.Contains(kc, "token: "+kubernetes.StubToken) {
-		t.Fatalf("kubeconfig missing stub token:\n%s", kc)
+	uid := m.k8sUIDs[clusterKey("rg-1", "c1")]
+
+	if token := api.ClusterToken(uid); token == "" || !strings.Contains(kc, "token: "+token) {
+		t.Fatalf("kubeconfig missing the cluster token %q:\n%s", token, kc)
+	}
+
+	if creds, _ := api.Credentials(uid); creds.Distribution != kubernetes.DistributionAKS || creds.Name != "c1" {
+		t.Fatalf("cluster owner = %+v, want AKS c1", creds)
 	}
 }
 

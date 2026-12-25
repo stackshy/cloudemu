@@ -62,6 +62,13 @@ type Provider struct {
 	CompartmentID string
 	Realm         string
 	Region        string
+
+	// EnforceAuth mirrors config.Options.EnforceAuth: the OCI wire server then
+	// requires a request signature from a known API key.
+	EnforceAuth bool
+	// Clock is the provider clock, which the wire server checks signature
+	// dates against.
+	Clock config.Clock
 }
 
 // monitoringAware is implemented by mocks that push metrics into the
@@ -79,6 +86,8 @@ func New(opts ...config.Option) *Provider {
 		CompartmentID: o.CompartmentID,
 		Realm:         o.Realm,
 		Region:        o.OCIRegion(),
+		EnforceAuth:   o.EnforceAuth,
+		Clock:         o.Clock,
 	}
 	p.Identity = identity.New(o)
 	p.ObjectStorage = objectstorage.New(o)

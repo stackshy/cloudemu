@@ -77,31 +77,26 @@ func TestServeEnforceAuth(t *testing.T) {
 		{
 			Name: "oci/auth/unsigned",
 			Opts: append(auth, servetest.WithProviders(servetest.OCI)),
-			Gap:  &servetest.Gap{Issues: []string{"D2"}, Symptom: "status 200"},
 			Run:  ociUnsignedRejected,
 		},
 		{
 			Name: "oci/auth/signed-key",
 			Opts: append(auth, servetest.WithProviders(servetest.OCI)),
-			Gap:  &servetest.Gap{Issues: []string{"D2"}, Symptom: "UploadApiKey"},
 			Run:  ociSignedKeyWorks,
 		},
 		{
 			Name: "k8s/auth/anonymous",
 			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.K8s)),
-			Gap:  &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "status 20[01]"},
 			Run:  k8sAnonymousRefused,
 		},
 		{
 			Name: "k8s/auth/kubeconfig-token",
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
-			Gap:  &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "status 200"},
 			Run:  k8sKubeconfigToken,
 		},
 		{
 			Name: "k8s/auth/kubectl",
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
-			Gap:  &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "garbage token succeeded"},
 			Run:  k8sKubectlToken,
 		},
 	})

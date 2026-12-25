@@ -128,6 +128,7 @@ type Mock struct {
 	compartments  *memstore.Store[*compartment]
 	dynamicGroups *memstore.Store[*dynamicGroup]
 	authTokens    *memstore.Store[*authToken]
+	apiKeys       *memstore.Store[*apiKey]
 
 	opts *config.Options
 }
@@ -142,6 +143,7 @@ func New(opts *config.Options) *Mock {
 		compartments:  memstore.New[*compartment](),
 		dynamicGroups: memstore.New[*dynamicGroup](),
 		authTokens:    memstore.New[*authToken](),
+		apiKeys:       memstore.New[*apiKey](),
 		opts:          opts,
 	}
 }
@@ -354,13 +356,15 @@ func (m *Mock) DeleteOCIUser(_ context.Context, id string) error {
 	return m.deleteUser(id)
 }
 
-// deleteUser deletes a user and its group memberships. Callers hold m.mu.
+// deleteUser deletes a user, its group memberships and its API keys. Callers
+// hold m.mu.
 func (m *Mock) deleteUser(id string) error {
 	if !m.users.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "user %q not found", id)
 	}
 
 	m.dropMemberships(func(mem *membership) bool { return mem.UserID == id })
+	m.dropAPIKeys(id)
 
 	return nil
 }

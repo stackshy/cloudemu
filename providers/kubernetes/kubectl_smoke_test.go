@@ -81,7 +81,7 @@ func writeSmokeKubeconfig(t *testing.T, baseURL, uid string) string {
 		"users:\n" +
 		"- name: cloudemu\n" +
 		"  user:\n" +
-		"    token: " + kubernetes.StubToken + "\n" +
+		"    token: smoke-token\n" +
 		"contexts:\n" +
 		"- name: cloudemu\n" +
 		"  context:\n" +

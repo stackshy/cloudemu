@@ -37,9 +37,10 @@ const (
 	oauthDefaultUser = "kubeadmin"
 )
 
-// isOpenShiftOAuthPath reports whether an already-prefix-stripped request path
-// targets the OpenShift OAuth server.
-func isOpenShiftOAuthPath(path string) bool {
+// IsOpenShiftOAuthPath reports whether an already-prefix-stripped request path
+// targets the OpenShift OAuth server, which a client reaches before it holds a
+// token.
+func IsOpenShiftOAuthPath(path string) bool {
 	return path == oauthWellKnownPath || strings.HasPrefix(path, "/oauth/")
 }
 

@@ -194,14 +194,14 @@ func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 }
 
 func TestRenderKubeconfig_HasExpectedFields(t *testing.T) {
-	got := string(kubernetes.RenderKubeconfig("http://127.0.0.1:1234", "abc123", "my-cluster"))
+	got := string(kubernetes.RenderKubeconfig("http://127.0.0.1:1234", "abc123", "my-cluster", "cluster-token"))
 
 	for _, want := range []string{
 		"server: http://127.0.0.1:1234/k8s/abc123",
 		// The rendered kubeconfig advertises the real shared CA (parity with
 		// EKS/GKE) so the HTTPS serve endpoint validates.
 		"certificate-authority-data: " + k8spki.CertificatePEM(),
-		"token: " + kubernetes.StubToken,
+		"token: cluster-token",
 		"current-context: my-cluster",
 		"cluster: my-cluster",
 	} {

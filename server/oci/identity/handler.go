@@ -10,6 +10,9 @@
 //	GET    /20160918/users/{userId}                         GetUser
 //	PUT    /20160918/users/{userId}                         UpdateUser
 //	DELETE /20160918/users/{userId}                         DeleteUser
+//	POST   /20160918/users/{userId}/apiKeys                 UploadApiKey
+//	GET    /20160918/users/{userId}/apiKeys                 ListApiKeys
+//	DELETE /20160918/users/{userId}/apiKeys/{fingerprint}   DeleteApiKey
 //	POST   /20160918/groups                                 CreateGroup
 //	GET    /20160918/groups?compartmentId=…                 ListGroups
 //	GET/PUT/DELETE /20160918/groups/{groupId}               Get/Update/DeleteGroup
@@ -171,6 +174,7 @@ type Handler struct {
 	dynamicGroups DynamicGroups
 	compartments  Compartments
 	policies      StatementPolicies
+	apiKeys       APIKeys
 	work          *workrequest.Store
 }
 
@@ -182,14 +186,19 @@ func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 	h.dynamicGroups, _ = drv.(DynamicGroups)
 	h.compartments, _ = drv.(Compartments)
 	h.policies, _ = drv.(StatementPolicies)
+	h.apiKeys, _ = drv.(APIKeys)
 
 	return h
 }
 
-// Matches claims the six identity collections under /20160918/, plus the two
-// surfaces it serves only to disclose.
+// Matches claims the six identity collections under /20160918/ and a user's
+// API keys, plus the two surfaces it serves only to disclose.
 func (*Handler) Matches(r *http.Request) bool {
 	if isQuotasPath(r.URL.Path) {
+		return true
+	}
+
+	if _, _, ok := apiKeyRoute(r.URL.Path); ok {
 		return true
 	}
 
@@ -212,6 +221,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, notEmulated("the Quotas API",
 			"CloudEmu emulates control surfaces and enforces no quotas or limits"))
 
+		return
+	}
+
+	if userID, fp, ok := apiKeyRoute(r.URL.Path); ok {
+		h.routeAPIKey(w, r, userID, fp)
 		return
 	}
 

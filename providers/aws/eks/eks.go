@@ -807,6 +807,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	if m.k8sAPI != nil {
 		uid, _ := m.k8sAPI.RegisterCluster()
 		m.k8sUIDs[cfg.Name] = uid
+		// The EKS authenticate stage binds a token to this name.
+		m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionEKS, cfg.Name)
 		m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionEKS, serverPatchVersion(version))
 	}
 

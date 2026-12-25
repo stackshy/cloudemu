@@ -76,6 +76,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/gcp/vpc"
 	vpcaccesssrv "github.com/stackshy/cloudemu/v2/server/gcp/vpcaccess"
 	workflowssrv "github.com/stackshy/cloudemu/v2/server/gcp/workflows"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
@@ -381,6 +382,11 @@ type Drivers struct {
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
 	K8sAPI *kubernetes.APIServer
+	// K8sVerifiers is the Kubernetes authenticate stage's adapter registry.
+	// Under EnforceAuth the server registers the GKE token verifier in it, so
+	// the Kubernetes listener accepts the tokens this server issues. Leave nil
+	// when no Kubernetes listener is gated.
+	K8sVerifiers *kubeserver.Verifiers
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Cloud Asset Inventory (cloudasset/v1) requests. Leave nil to
 	// omit the handler. ProjectID is used for feed-name validation; if
@@ -444,6 +450,10 @@ func New(d Drivers) *server.Server {
 	}
 
 	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
+
+	if d.EnforceAuth && d.K8sVerifiers != nil {
+		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, tokens, iamH)))
+	}
 
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
 	// project lifecycle plus project/organization IAM policy. It registers

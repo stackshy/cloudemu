@@ -30,13 +30,14 @@ const (
 	adminName        = "Admins"
 )
 
-// Compile-time checks that the OCI Identity mock carries the four optional
+// Compile-time checks that the OCI Identity mock carries the five optional
 // capabilities the handler discovers by type assertion.
 var (
 	_ identity.Compartments      = (*ociidentity.Mock)(nil)
 	_ identity.DynamicGroups     = (*ociidentity.Mock)(nil)
 	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
 	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
+	_ identity.APIKeys           = (*ociidentity.Mock)(nil)
 )
 
 func newHandler(drv iamdriver.IAM) *identity.Handler {

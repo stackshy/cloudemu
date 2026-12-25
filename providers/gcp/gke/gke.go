@@ -526,7 +526,7 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	// Wave 2: if a Kubernetes data-plane server is wired, register a fresh
 	// ClusterState and remember the UID so Endpoint() can return a working
 	// URL.
-	m.registerK8sLocked(key, cluster.MasterVersion)
+	m.registerK8sLocked(key, cluster.Name, cluster.MasterVersion)
 
 	m.clusters.Set(key, cluster)
 	m.clusterSettle.Begin(key, statusProvisioning, now, settleDur)
@@ -607,12 +607,15 @@ func resolveSpecVersions(pools []NodePoolSpec, c *Cluster) error {
 
 // registerK8sLocked registers a data-plane ClusterState for the cluster when a
 // Kubernetes server is wired. Caller holds m.mu.
-func (m *Mock) registerK8sLocked(key, masterVersion string) {
+func (m *Mock) registerK8sLocked(key, name, masterVersion string) {
 	if m.k8sAPI == nil {
 		return
 	}
 
 	uid, state := m.k8sAPI.RegisterCluster()
+	// GKE clusters take the Google OAuth tokens kubectl gets from
+	// gke-gcloud-auth-plugin.
+	m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionGKE, name)
 	// A GKE cluster runs only the workers of its node pools.
 	state.UseManagedNodes()
 

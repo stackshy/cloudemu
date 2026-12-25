@@ -272,7 +272,7 @@ func (m *Mock) Kubeconfig(id string) ([]byte, error) {
 	if m.k8sAPI != nil {
 		if uid, wired := m.k8sUIDs[id]; wired {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, cluster.Name), nil
+				return kubernetes.RenderKubeconfig(base, uid, cluster.Name, m.k8sAPI.ClusterToken(uid)), nil
 			}
 		}
 	}

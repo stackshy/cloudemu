@@ -29,7 +29,10 @@ const openAPITitle = "cloudemu-kubernetes"
 //
 // The documents are identical for every cluster, so this is served
 // prefix-independently: both at /k8s/<uid>/openapi/... and at the bare
-// /openapi/... path the v3 serverRelativeURL follow-ups use.
+// /openapi/... path. The v3 root's serverRelativeURLs keep the /k8s/<uid>
+// prefix it was asked under, because client-go requests them from the host
+// root: the follow-ups then still name the cluster, which the authenticate
+// stage needs.
 //
 // Returns false when the path is not an OpenAPI request.
 func serveOpenAPI(w http.ResponseWriter, r *http.Request, version string) bool {
@@ -38,17 +41,18 @@ func serveOpenAPI(w http.ResponseWriter, r *http.Request, version string) bool {
 	}
 
 	path := strings.TrimSuffix(r.URL.Path, "/")
-	// Strip a possible /k8s/<uid> prefix so both the prefixed initial request
-	// and the prefix-less serverRelativeURL follow-ups resolve here.
+	prefix := ""
+	// Strip a possible /k8s/<uid> prefix so both prefixed and bare requests
+	// resolve here.
 	if strings.HasPrefix(path, pathPrefix) {
 		if i := strings.Index(path, "/openapi/"); i >= 0 {
-			path = path[i:]
+			prefix, path = path[:i], path[i:]
 		}
 	}
 
 	switch {
 	case path == "/openapi/v3":
-		writeJSON(w, http.StatusOK, openAPIV3Root())
+		writeJSON(w, http.StatusOK, openAPIV3Root(prefix))
 
 		return true
 	case strings.HasPrefix(path, "/openapi/v3/"):
@@ -116,27 +120,28 @@ type swaggerEnvelope struct {
 	Definitions map[string]any  `json:"definitions"`
 }
 
-// openAPIV3Root lists a relative document URL per served group-version. kubectl
-// fetches the one matching the object it is validating.
-func openAPIV3Root() map[string]any {
+// openAPIV3Root lists a document URL per served group-version, under prefix
+// (the cluster's /k8s/<uid>, or "" for the bare path). kubectl fetches the one
+// matching the object it is validating.
+func openAPIV3Root(prefix string) map[string]any {
 	paths := map[string]any{
-		"api/v1": groupV3Ref("api/v1"),
+		"api/v1": groupV3Ref(prefix, "api/v1"),
 	}
 
 	for _, gv := range discoveryGroupsFrom(registeredResources()) {
 		for _, v := range gv.versions {
 			p := "apis/" + gv.group + "/" + v
-			paths[p] = groupV3Ref(p)
+			paths[p] = groupV3Ref(prefix, p)
 		}
 	}
 
 	return map[string]any{"paths": paths}
 }
 
-func groupV3Ref(p string) map[string]any {
+func groupV3Ref(prefix, p string) map[string]any {
 	// A static hash is fine: the document never changes for the process, and
 	// kubectl only uses the hash to cache-bust, not to validate.
-	return map[string]any{"serverRelativeURL": "/openapi/v3/" + p + "?hash=cloudemu"}
+	return map[string]any{"serverRelativeURL": prefix + "/openapi/v3/" + p + "?hash=cloudemu"}
 }
 
 // openAPIV3Doc builds the OpenAPI v3 document for a group-version path

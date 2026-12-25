@@ -264,6 +264,10 @@ func registerEnforceAuthFlag(fs *flag.FlagSet, c *CommonConfig) {
 			"key), so this is claims-based authentication only; RBAC authorization is a follow-up. "+
 			"GCP: require a bearer token from the emulator's /token endpoint (service-account key, jwt-bearer grant), from "+
 			"generateAccessToken, a self-signed service-account JWT, or the --admin-token (401 otherwise); no role checks yet. "+
+			"OCI: require a request signature made with an API key a user holds (UploadApiKey), or the --admin-token as a "+
+			"bearer token (401 NotAuthenticated otherwise). Kubernetes: require the bearer token of the cluster's kubeconfig, "+
+			"an aws eks get-token token (EKS), an emulator GCP access token (GKE) or the --admin-token; anonymous requests get "+
+			"401 on EKS and 403 elsewhere, and the health endpoints stay open. "+
 			"The /_cloudemu admin endpoints "+
 			"(all but health) then require the --admin-token bearer token")
 }

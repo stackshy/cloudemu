@@ -73,6 +73,11 @@ type clusterSnapshot struct {
 	// OAuthTokens maps each minted OAuth access token to its user, so a client
 	// that ran `oc login` still resolves to that user after a restore.
 	OAuthTokens map[string]string `json:"oauthTokens,omitempty"`
+	// Token is the bearer token of the cluster's kubeconfigs; Distribution and
+	// Name the control plane that created it and its name there.
+	Token        string       `json:"token,omitempty"`
+	Distribution Distribution `json:"distribution,omitempty"`
+	Name         string       `json:"name,omitempty"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -142,6 +147,9 @@ func (s *ClusterState) snapshot() clusterSnapshot {
 		ServerVersion: &serverVersion,
 		Flavor:        s.flavor,
 		OAuthTokens:   maps.Clone(s.oauthTokens),
+		Token:         s.token,
+		Distribution:  s.distribution,
+		Name:          s.name,
 
 		ManagedNodes:    s.managedNodes,
 		NextNodeOrdinal: s.nextNodeOrdinal,
@@ -282,6 +290,17 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	}
 
 	maps.Copy(st.oauthTokens, cs.OAuthTokens)
+
+	// A snapshot without a token keeps the one newClusterState minted.
+	if cs.Token != "" {
+		st.token = cs.Token
+	}
+
+	if cs.Distribution != "" {
+		st.distribution = cs.Distribution
+	}
+
+	st.name = cs.Name
 
 	// A snapshot saved before Projects were kept in step with namespaces has the
 	// namespaces but no Project objects; give each namespace its project.

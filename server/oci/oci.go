@@ -79,6 +79,17 @@ type Drivers struct {
 	// KMSEndpointDomain opts a vault's KMS endpoints in to per-vault hosts
 	// under this domain. Empty keeps them on the emulator's own address.
 	KMSEndpointDomain string
+
+	// EnforceAuth turns on OCI request authentication: every request needs a
+	// request signature made with an API key a user holds (UploadApiKey), or
+	// AdminToken as a bearer token, and the rest get 401 NotAuthenticated.
+	EnforceAuth bool
+	// AdminToken is the bearer token that bootstraps the first user and API
+	// key under EnforceAuth. Empty leaves signatures as the only way in.
+	AdminToken string
+	// Clock checks the date a signature covers. DriversFrom sets the provider
+	// clock; under EnforceAuth without one no signature verifies.
+	Clock config.Clock
 }
 
 // New returns a server that speaks OCI's REST JSON wire protocol for every
@@ -92,6 +103,11 @@ func New(d Drivers) *server.Server {
 
 	srv := server.New()
 	checker := compartmentChecker(d.Identity)
+
+	if d.EnforceAuth {
+		keys, _ := d.Identity.(SigningKeys)
+		srv.SetPreDispatch(newAuthGate(keys, d.AdminToken, d.Clock))
+	}
 
 	// Registered first so it owns every work request poll uniformly, rather
 	// than a service handler greedily claiming polls it did not create.
