@@ -81,6 +81,7 @@ const (
 	nightlyRaceRun    = "go test -race -timeout 40m ./..."
 	changesJobName    = "Detect changes"
 	ratchetJobName    = "Ratchets"
+	serveGuards       = "guards" // CLOUDEMU_SERVE value: serve starts only for guards
 	enginesDockerfile = "contrib/server/Dockerfile"
 	enginesImageEnv   = "CLOUDEMU_ENGINES_IMAGE"
 )
@@ -217,7 +218,8 @@ func checkNightlyCI(wf ciWorkflow, legs []string, imageID string) []string {
 	}
 
 	if race := wf.Jobs[jobByName(wf, raceJobName)]; !nightlyRaceStep(race) {
-		out = append(out, fmt.Sprintf("the %q job must run %q on schedule and workflow_dispatch", raceJobName, nightlyRaceRun))
+		out = append(out, fmt.Sprintf("the %q job must run %q on schedule and workflow_dispatch, with CLOUDEMU_SERVE=guards",
+			raceJobName, nightlyRaceRun))
 	}
 
 	id := jobByName(wf, nightlyJobName)
@@ -300,11 +302,14 @@ func onlyNightly(cond string) bool {
 }
 
 // nightlyRaceStep reports whether the Race job runs the whole tree with the
-// nightly timeout on both nightly events.
+// nightly timeout on both nightly events, starting serve only for guards
+// (CLOUDEMU_SERVE=guards): otherwise the real-user rows of every leg run in
+// that one go test.
 func nightlyRaceStep(j ciJob) bool {
 	for _, st := range j.Steps {
 		if strings.Contains(st.Run, nightlyRaceRun) && strings.Contains(st.Run, `= "schedule"`) &&
-			strings.Contains(st.Run, `= "workflow_dispatch"`) {
+			strings.Contains(st.Run, `= "workflow_dispatch"`) &&
+			(st.Env["CLOUDEMU_SERVE"] == serveGuards || j.Env["CLOUDEMU_SERVE"] == serveGuards) {
 			return true
 		}
 	}
@@ -686,7 +691,7 @@ func testJobStartsOnlyGuards(wf ciWorkflow) bool {
 		}
 
 		for _, st := range j.Steps {
-			if strings.Contains(st.Run, "go test") && (st.Env["CLOUDEMU_SERVE"] == "guards" || j.Env["CLOUDEMU_SERVE"] == "guards") {
+			if strings.Contains(st.Run, "go test") && (st.Env["CLOUDEMU_SERVE"] == serveGuards || j.Env["CLOUDEMU_SERVE"] == serveGuards) {
 				return true
 			}
 		}
@@ -1000,6 +1005,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, raceJobName, func(j *ciJob) {
 				editRunSteps(j, nightlyRaceRun, func(st *ciStep) { st.Run = strings.Replace(st.Run, `= "workflow_dispatch"`, `= "x"`, 1) })
 			})
+		}, nightlyRaceRun},
+		"race-runs-real-user": {func(wf *ciWorkflow) {
+			editJob(wf, raceJobName, func(j *ciJob) { editRunSteps(j, nightlyRaceRun, func(st *ciStep) { st.Env = nil }) })
 		}, nightlyRaceRun},
 		"nightly-missing": {func(wf *ciWorkflow) {
 			editJob(wf, nightlyJobName, func(j *ciJob) { j.Name = "Nightly" })

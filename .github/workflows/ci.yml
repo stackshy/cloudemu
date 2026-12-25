@@ -1087,7 +1087,12 @@ jobs:
       # idiom (see SQS queueData.mu / EC2 instanceData.mu; use memstore.Update,
       # never Get+Set) keeps the tree race-clean; -race is 2-10x slower, hence
       # the timeout.
+      # As in the Test job, serve starts only for guards and harness
+      # self-tests: the real-user rows run in Real-user nightly, which runs the
+      # load rows on a race-built serve.
       - name: race (fast subset on PRs, full tree nightly)
+        env:
+          CLOUDEMU_SERVE: guards
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -1242,7 +1247,7 @@ jobs:
   # The ratchet files only shrink (owner decision 17): compared with the base
   # branch, no debt or lock line is added except a moved or renamed site of
   # the same issue, so a new violation cannot pass by adding its own line.
-  # Push and schedule runs compare the branch with itself.
+  # Push, schedule and dispatch runs compare the branch with itself.
   ratchets:
     name: Ratchets
     runs-on: ubuntu-latest
