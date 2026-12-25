@@ -54,6 +54,7 @@ Coming from LocalStack? AWS is on the same port, `4566`.
 ```sh
 brew install stackshy/tap/cloudemu                                                  # Homebrew
 pip install cloudemu                                                                # Linux, macOS, Windows
+npm install --save-dev cloudemu                                                     # then npx cloudemu serve
 curl -fsSL https://raw.githubusercontent.com/stackshy/cloudemu/HEAD/install.sh | sh # checks SHA-256
 go install github.com/stackshy/cloudemu/v2/cmd/cloudemu@latest                       # Go 1.25+
 ```
