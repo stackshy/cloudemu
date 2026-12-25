@@ -110,7 +110,9 @@ func readLines(t *testing.T, path string) []string {
 // stateRows is every round-trip table; Run checks that the names are unique
 // across them.
 func stateRows() []servetest.Case {
-	return slices.Concat(awsRows(), azureRows(), databricksRows(), gcpRows(), ociRows(), k8sRows())
+	return slices.Concat(awsRows(), azureRows(), databricksRows(), gcpRows(),
+		gcpSecurityRows(),
+		ociRows(), k8sRows())
 }
 
 // deref reads an optional SDK string.

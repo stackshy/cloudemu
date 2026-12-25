@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -108,6 +109,11 @@ func updateGoldenState(t *testing.T, export []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Rows make real key pairs. The file needs a string there, not a private
+	// key in the repository.
+	export = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`).
+		ReplaceAll(export, []byte("private key left out"))
 
 	want, err := servetest.KeyPaths(export)
 	if err != nil {
