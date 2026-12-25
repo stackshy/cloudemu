@@ -28,6 +28,7 @@ import (
 	certmanagersrv "github.com/stackshy/cloudemu/v2/server/gcp/certificatemanager"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudasset"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudbilling"
+	"github.com/stackshy/cloudemu/v2/server/gcp/cloudbuild"
 	clouddeploysrv "github.com/stackshy/cloudemu/v2/server/gcp/clouddeploy"
 	"github.com/stackshy/cloudemu/v2/server/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudfunctions"
@@ -1198,6 +1199,11 @@ func New(d Drivers) *server.Server {
 	billingH := cloudbilling.New()
 	billingH.SetIAMStore(iamStore)
 	srv.Register(billingH)
+
+	// Cloud Build matches only /v1/projects/{p}/locations/{l}/defaultServiceAccount,
+	// required by gcloud functions deploy before creating a build. Registered
+	// before Firestore's permissive /v1/projects/ prefix.
+	srv.Register(cloudbuild.New())
 
 	// Project-level IAM policy (cloudresourcemanager.googleapis.com):
 	// POST /v1/projects/{p}:{get,set}IamPolicy / :testIamPermissions. This is
