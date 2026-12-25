@@ -4,6 +4,7 @@ package loadbalancer
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 
@@ -20,6 +21,14 @@ var _ driver.LoadBalancer = (*Mock)(nil)
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
 const defaultIdleTimeoutSec = 60
+
+// States of a forwarding rule. Its IP lease changes in another service, so the
+// stored rule itself claims the name while it is created or deleted.
+const (
+	lbStateProvisioning = "provisioning"
+	lbStateActive       = "active"
+	lbStateDeleting     = "deleting"
+)
 
 // Mock is an in-memory mock implementation of the GCP Cloud Load Balancing service.
 type Mock struct {
@@ -76,17 +85,13 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 		tags[k] = v
 	}
 
-	if err := m.leaseRuleIP(ctx, tags); err != nil {
-		return nil, err
-	}
-
 	lb := driver.LBInfo{
 		ID:      id,
 		ARN:     arn,
 		Name:    cfg.Name,
 		Type:    cfg.Type,
 		Scheme:  cfg.Scheme,
-		State:   "active",
+		State:   lbStateProvisioning,
 		DNSName: dnsName,
 		Subnets: subnets,
 		Tags:    tags,
@@ -94,21 +99,74 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 		CreatedTime: m.opts.Clock.Now().UTC(),
 	}
 
-	m.lbs.Set(arn, lb)
+	if !m.lbs.SetIfAbsent(arn, lb) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "forwarding rule %s already exists", cfg.Name)
+	}
 
-	result := lb
+	ip, err := m.leaseRuleIP(ctx, tags)
+	if err != nil {
+		m.lbs.Delete(arn)
+		return nil, err
+	}
+
+	result, err := m.activateRule(arn, ip)
+	if err != nil {
+		m.releaseRuleIP(ctx, tags, ip)
+		m.lbs.Delete(arn)
+
+		return nil, err
+	}
 
 	return &result, nil
 }
 
-// DeleteLoadBalancer deletes a forwarding rule (load balancer) by resource name (ARN).
-func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
-	lb, ok := m.lbs.Get(arn)
-	if !ok || !m.lbs.Delete(arn) {
-		return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", arn)
+// activateRule ends the creation of a rule: it stores the IP the rule leased.
+func (m *Mock) activateRule(arn, ip string) (driver.LBInfo, error) {
+	var active driver.LBInfo
+
+	found := m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
+		if ip != "" {
+			lb.Tags = maps.Clone(lb.Tags)
+			lb.Tags[RuleIPAddressTag] = ip
+		}
+
+		lb.State = lbStateActive
+		active = lb
+
+		return lb
+	})
+	if !found {
+		return active, lbNotFound(arn)
 	}
 
-	m.releaseRuleIP(ctx, lb.Tags)
+	return active, nil
+}
+
+// DeleteLoadBalancer deletes a forwarding rule (load balancer) by resource name (ARN).
+func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
+	var lb driver.LBInfo
+
+	// A rule being created is not there yet, one being deleted is already gone.
+	found, err := m.lbs.Mutate(arn, func(p *driver.LBInfo) error {
+		if p.State != lbStateActive {
+			return lbNotFound(arn)
+		}
+
+		p.State = lbStateDeleting
+		lb = *p
+
+		return nil
+	})
+
+	switch {
+	case !found:
+		return lbNotFound(arn)
+	case err != nil:
+		return err
+	}
+
+	m.releaseRuleIP(ctx, lb.Tags, lb.Tags[RuleIPAddressTag])
+	m.lbs.Delete(arn)
 
 	// Delete all listeners (URL maps) associated with this load balancer.
 	all := m.listeners.All()
@@ -119,6 +177,10 @@ func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 	}
 
 	return nil
+}
+
+func lbNotFound(arn string) error {
+	return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", arn)
 }
 
 // DescribeLoadBalancers returns load balancers matching the given resource names (ARNs).

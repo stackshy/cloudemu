@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock owns the subnet IP leases.
@@ -23,172 +25,157 @@ const (
 	statusInUse         = "IN_USE"
 )
 
-// subnetLease is one IP of a subnetwork and the resource holding it.
+// subnetLease is one IP of a subnetwork and what holds it.
 type subnetLease struct {
+	// Holder is the path of the reserved address that holds the IP or, for an
+	// ephemeral IP, of the resource using it.
 	Holder string `json:"holder"`
-	// Address is the store key of the reserved address that holds the IP. Its
-	// one user, when set, is the resource using the address.
-	Address string `json:"address,omitempty"`
-	User    string `json:"user,omitempty"`
+	// Address is true when Holder is a reserved address. Users are then the
+	// resources using it.
+	Address bool     `json:"address,omitempty"`
+	Users   []string `json:"users,omitempty"`
 }
 
 // ReserveSubnetIP leases want, or the first free host address, in subnet to
 // holder. Reserving the IP of a reserved address makes holder its user.
 func (m *Mock) ReserveSubnetIP(ctx context.Context, subnet, want, holder string) (string, error) {
-	return m.reserve(ctx, subnet, want, holder, "")
+	return m.reserve(ctx, subnet, want, func(s *subnetData, ip string) error {
+		l, taken := s.Leases[ip]
+
+		switch {
+		case !taken:
+			l = subnetLease{Holder: holder}
+		case l.Holder == holder || slices.Contains(l.Users, holder):
+			return nil
+		case l.Address && len(l.Users) == 0:
+			l.Users = []string{holder}
+		default:
+			return ipInUse(ip)
+		}
+
+		s.Leases[ip] = l
+
+		return nil
+	})
 }
 
 // ReleaseSubnetIP drops holder's lease on ip. A reserved address holder used
 // goes back to RESERVED with no users.
 func (m *Mock) ReleaseSubnetIP(ctx context.Context, subnet, ip, holder string) {
-	_ = m.release(ctx, subnet, ip, holder)
+	// A lease in a missing subnetwork is already gone.
+	id, _, err := m.subnetByRef(ctx, subnet)
+	if err != nil {
+		return
+	}
+
+	m.subnets.Update(id, func(s *subnetData) *subnetData {
+		l := s.Leases[ip]
+
+		switch {
+		case l.Address:
+			l.Users = slices.DeleteFunc(l.Users, func(u string) bool { return u == holder })
+			s.Leases[ip] = l
+		case l.Holder == holder:
+			delete(s.Leases, ip)
+		}
+
+		return s
+	})
 }
 
-// release drops holder's lease on ip. A reserved address that another
-// resource still uses keeps its lease: release then fails with
-// FailedPrecondition naming the user.
-func (m *Mock) release(ctx context.Context, subnet, ip, holder string) error {
-	// A lease in a missing subnetwork is already gone.
-	id, _, lookupErr := m.subnetByRef(ctx, subnet)
-	if lookupErr != nil || ip == "" {
+// reserveAddress leases want, or the first free host address, in subnet to the
+// reserved address with path addr.
+func (m *Mock) reserveAddress(ctx context.Context, subnet, want, addr string) (string, error) {
+	return m.reserve(ctx, subnet, want, func(s *subnetData, ip string) error {
+		if _, taken := s.Leases[ip]; taken {
+			return ipInUse(ip)
+		}
+
+		s.Leases[ip] = subnetLease{Holder: addr, Address: true}
+
+		return nil
+	})
+}
+
+// releaseAddress drops the lease of the reserved address with path addr. While
+// a resource uses the address it fails with FailedPrecondition naming the user.
+func (m *Mock) releaseAddress(ctx context.Context, subnet, ip, addr string) error {
+	id, _, err := m.subnetByRef(ctx, subnet)
+	if cerrors.IsNotFound(err) {
 		return nil
 	}
 
-	var (
-		freed string
-		err   error
-	)
-
-	m.subnets.Update(id, func(s *subnetData) *subnetData {
-		l, ok := s.Leases[ip]
+	_, err = m.subnets.Mutate(id, func(p **subnetData) error {
+		l := (*p).Leases[ip]
 
 		switch {
-		case !ok:
-			return s
-		case l.User == holder:
-			freed = l.Address
-			l.User = ""
-		case l.Holder == holder && l.User != "":
-			err = cerrors.Newf(cerrors.FailedPrecondition,
-				"The address resource '%s' is already being used by '%s'", holder, l.User)
-
-			return s
-		case l.Holder != holder:
-			return s
+		case !l.Address || l.Holder != addr:
+			return nil
+		case len(l.Users) > 0:
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"The address resource '%s' is already being used by '%s'", addr, l.Users[0])
 		}
 
-		next := *s
-		next.Leases = cloneLeases(s.Leases)
+		delete((*p).Leases, ip)
 
-		if l.Holder == holder {
-			delete(next.Leases, ip)
-		} else {
-			next.Leases[ip] = l
-		}
-
-		return &next
+		return nil
 	})
-
-	if freed != "" {
-		m.setAddressUser(freed, "")
-	}
 
 	return err
 }
 
-// leasePick is the change a reservation makes to a subnetwork's leases.
-type leasePick struct {
-	ip string
-	// address is the key of the reserved address whose IP the holder uses.
-	address string
-	// held is true when the holder already holds the IP.
-	held bool
-}
-
-// reserve leases an IP of subnet to holder. addrKey is set when holder is a
-// reserved address, so another resource can later use its IP.
-func (m *Mock) reserve(ctx context.Context, subnet, want, holder, addrKey string) (string, error) {
+// reserve picks the IP of a new lease in subnet, want or the first free host
+// address, and records it with take. All of it is one step under the store lock.
+func (m *Mock) reserve(ctx context.Context, subnet, want string, take func(s *subnetData, ip string) error) (string, error) {
 	id, path, err := m.subnetByRef(ctx, subnet)
 	if err != nil {
 		return "", err
 	}
 
-	var pick leasePick
+	ip := want
 
-	found := m.subnets.Update(id, func(s *subnetData) *subnetData {
-		pick, err = pickLease(s, path, want, holder, addrKey != "")
-		if err != nil || pick.held {
-			return s
+	found, err := m.subnets.Mutate(id, func(p **subnetData) error {
+		s := *p
+
+		if s.Leases == nil {
+			s.Leases = map[string]subnetLease{}
 		}
 
-		next := *s
-		next.Leases = cloneLeases(s.Leases)
-
-		if pick.address != "" {
-			l := next.Leases[pick.ip]
-			l.User = holder
-			next.Leases[pick.ip] = l
-		} else {
-			next.Leases[pick.ip] = subnetLease{Holder: holder, Address: addrKey}
+		if want == "" {
+			ip = firstFreeIP(s)
+			if ip == "" {
+				return cerrors.Newf(cerrors.ResourceExhausted, "The subnetwork resource '%s' has no free IP addresses", path)
+			}
+		} else if !ipalloc.GCP.Usable(s.CIDRBlock, want) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Requested internal IP address '%s' is outside the subnetwork '%s' range %s", want, path, s.CIDRBlock)
 		}
 
-		return &next
+		return take(s, ip)
 	})
-	if !found {
-		return "", subnetNotFound(path)
-	}
 
-	if err != nil {
+	switch {
+	case !found:
+		return "", subnetNotFound(path)
+	case err != nil:
 		return "", err
 	}
 
-	if pick.address != "" {
-		m.setAddressUser(pick.address, holder)
-	}
-
-	return pick.ip, nil
+	return ip, nil
 }
 
-// pickLease decides the IP of a new lease: want, or the first free host
-// address. A holder other than an address may take the IP of a reserved
-// address nobody uses yet.
-func pickLease(s *subnetData, path, want, holder string, isAddress bool) (leasePick, error) {
-	if want == "" {
-		return firstFreeLease(s, path)
-	}
-
-	if !ipalloc.GCP.Usable(s.CIDRBlock, want) {
-		return leasePick{}, cerrors.Newf(cerrors.InvalidArgument,
-			"Requested internal IP address '%s' is outside the subnetwork '%s' range %s", want, path, s.CIDRBlock)
-	}
-
-	l, taken := s.Leases[want]
-
-	switch {
-	case !taken:
-		return leasePick{ip: want}, nil
-	case l.Holder == holder || l.User == holder:
-		return leasePick{ip: want, held: true}, nil
-	case !isAddress && l.Address != "" && l.User == "":
-		return leasePick{ip: want, address: l.Address}, nil
-	}
-
-	return leasePick{}, cerrors.Newf(cerrors.InvalidArgument, "IP address '%s' is already being used by another resource", want)
+func ipInUse(ip string) error {
+	return cerrors.Newf(cerrors.InvalidArgument, "IP address '%s' is already being used by another resource", ip)
 }
 
-// firstFreeLease picks the lowest host address of s no lease holds.
-func firstFreeLease(s *subnetData, path string) (leasePick, error) {
+// firstFreeIP is the lowest host address of s no lease holds, or "".
+func firstFreeIP(s *subnetData) string {
 	taken := make(map[string]bool, len(s.Leases))
 	for k := range s.Leases {
 		taken[k] = true
 	}
 
-	ip := ipalloc.GCP.FirstFree(s.CIDRBlock, taken)
-	if ip == "" {
-		return leasePick{}, cerrors.Newf(cerrors.ResourceExhausted, "The subnetwork resource '%s' has no free IP addresses", path)
-	}
-
-	return leasePick{ip: ip}, nil
+	return ipalloc.GCP.FirstFree(s.CIDRBlock, taken)
 }
 
 // subnetByRef finds the subnetwork a reference names: a driver id, or a GCP
@@ -240,8 +227,8 @@ func subnetNotFound(path string) error {
 	return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", path)
 }
 
-// subnetInUse is the error for deleting a subnetwork that still holds a lease.
-func (m *Mock) subnetInUse(s *subnetData) error {
+// leaseHolder names one resource that leases an IP of s, or "" when none does.
+func (s *subnetData) leaseHolder() string {
 	holder := ""
 
 	for _, l := range s.Leases {
@@ -250,46 +237,47 @@ func (m *Mock) subnetInUse(s *subnetData) error {
 		}
 	}
 
-	return cerrors.Newf(cerrors.FailedPrecondition,
-		"The subnetwork resource '%s' is already being used by '%s'", m.subnetPath(s), holder)
+	return holder
 }
 
-func cloneLeases(in map[string]subnetLease) map[string]subnetLease {
-	out := make(map[string]subnetLease, len(in)+1)
-	for k, v := range in {
-		out[k] = v
+// withUsage returns a copy of a stored address. An internal address reads
+// IN_USE with its users while a resource leases its IP: the lease alone says
+// who uses it, so the two never disagree.
+func (m *Mock) withUsage(ctx context.Context, a *driver.GCPAddress) driver.GCPAddress {
+	out := cloneAddress(a)
+
+	obj, err := addressObject(a.Body)
+	if err != nil {
+		return out
+	}
+
+	subnet := internalAddressSubnet(a, obj)
+	if subnet == "" {
+		return out
+	}
+
+	id, _, err := m.subnetByRef(scope.WithProject(ctx, a.Project), subnet)
+	if err != nil {
+		return out
+	}
+
+	s, ok := m.subnets.Get(id)
+	if !ok {
+		return out
+	}
+
+	l := s.Leases[str(obj, fieldAddress)]
+	if l.Holder != addressPath(a) || len(l.Users) == 0 {
+		return out
+	}
+
+	obj[fieldStatus], obj[fieldUsers] = statusInUse, l.Users
+
+	if body, err := json.Marshal(obj); err == nil {
+		out.Body = body
 	}
 
 	return out
-}
-
-// setAddressUser records the resource using a reserved address: status IN_USE
-// with user in users, or, for an empty user, RESERVED with no users.
-func (m *Mock) setAddressUser(key, user string) {
-	m.addresses.Update(key, func(a *driver.GCPAddress) *driver.GCPAddress {
-		obj, err := addressObject(a.Body)
-		if err != nil {
-			return a
-		}
-
-		if user == "" {
-			obj[fieldStatus] = statusReserved
-			delete(obj, fieldUsers)
-		} else {
-			obj[fieldStatus] = statusInUse
-			obj[fieldUsers] = []string{user}
-		}
-
-		body, err := json.Marshal(obj)
-		if err != nil {
-			return a
-		}
-
-		next := *a
-		next.Body = body
-
-		return &next
-	})
 }
 
 // internalAddressSubnet is the subnetwork an INTERNAL regional address takes
@@ -302,8 +290,8 @@ func internalAddressSubnet(addr *driver.GCPAddress, obj map[string]any) string {
 	return str(obj, "subnetwork")
 }
 
-// addressHolder is the relative path of a reserved address, the holder of its lease.
-func addressHolder(addr *driver.GCPAddress) string {
+// addressPath is the relative path of a reserved address, as its lease names it.
+func addressPath(addr *driver.GCPAddress) string {
 	return "projects/" + addr.Project + "/regions/" + addr.Scope + "/addresses/" + addr.Name
 }
 

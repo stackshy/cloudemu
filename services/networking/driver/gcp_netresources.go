@@ -25,6 +25,10 @@ const (
 // GCPNetworkNameTag is the internal tag holding a GCP network's compute name.
 const GCPNetworkNameTag = "cloudemu:gcpNetName"
 
+// GCPAutoSubnetTag marks ("true") a subnetwork that belongs to an auto mode
+// network, so deleting the network deletes it too.
+const GCPAutoSubnetTag = "cloudemu:gcpAutoCreated"
+
 // GCPSameFingerprint compares two base64 fingerprints in either alphabet:
 // gcloud re-encodes the one it read with the URL-safe one before sending it
 // back.

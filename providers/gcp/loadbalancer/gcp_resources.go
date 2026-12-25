@@ -237,30 +237,23 @@ func ruleLease(tags map[string]string) (subnet, holder string) {
 	return tags[RuleSubnetworkTag], "projects/" + tags[RuleProjectTag] + "/regions/" + region + "/forwardingRules/" + tags[RuleNameTag]
 }
 
-// leaseRuleIP leases the IP of an internal rule in its subnetwork and writes it
-// into tags.
-func (m *Mock) leaseRuleIP(ctx context.Context, tags map[string]string) error {
+// leaseRuleIP leases the IP of an internal rule in its subnetwork and returns
+// it. It returns the IP the tags name for a rule that takes no subnet IP.
+func (m *Mock) leaseRuleIP(ctx context.Context, tags map[string]string) (string, error) {
 	subnet, holder := ruleLease(tags)
 	if subnet == "" || m.subnetIPs == nil {
-		return nil
+		return tags[RuleIPAddressTag], nil
 	}
 
-	ip, err := m.subnetIPs.ReserveSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
-	if err != nil {
-		return err
-	}
-
-	tags[RuleIPAddressTag] = ip
-
-	return nil
+	return m.subnetIPs.ReserveSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
 }
 
 // releaseRuleIP frees the subnet IP an internal rule leased.
-func (m *Mock) releaseRuleIP(ctx context.Context, tags map[string]string) {
+func (m *Mock) releaseRuleIP(ctx context.Context, tags map[string]string, ip string) {
 	subnet, holder := ruleLease(tags)
 	if subnet == "" || m.subnetIPs == nil {
 		return
 	}
 
-	m.subnetIPs.ReleaseSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
+	m.subnetIPs.ReleaseSubnetIP(scope.WithProject(ctx, tags[RuleProjectTag]), subnet, ip, holder)
 }

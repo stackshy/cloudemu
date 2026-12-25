@@ -38,52 +38,72 @@ func (m *Mock) leaseIP(ctx context.Context, subnet, want, holder string) (string
 	return m.subnetIPs.ReserveSubnetIP(ctx, subnet, want, holder)
 }
 
-// releaseIP frees the subnet IP an instance leased, if any.
-func (m *Mock) releaseIP(ctx context.Context, inst *instanceData) {
-	if inst.LeasedIP == "" || m.subnetIPs == nil {
-		return
-	}
+// ipLease is a subnet IP an instance holds, under the name holder.
+type ipLease struct {
+	subnet, ip, holder string
+}
 
-	m.subnetIPs.ReleaseSubnetIP(ctx, inst.SubnetID, inst.LeasedIP, inst.LeaseHolder)
+// lease returns the subnet IP d holds; its ip is "" when d holds none.
+func (d *instanceData) lease() ipLease {
+	return ipLease{subnet: d.SubnetID, ip: d.LeasedIP, holder: d.LeaseHolder}
+}
+
+// release frees a lease an instance no longer holds.
+func (m *Mock) release(ctx context.Context, l ipLease) {
+	if l.ip != "" && m.subnetIPs != nil {
+		m.subnetIPs.ReleaseSubnetIP(ctx, l.subnet, l.ip, l.holder)
+	}
+}
+
+// dropLease takes the lease off the instance's record and frees it.
+func (m *Mock) dropLease(ctx context.Context, instanceID string) {
+	var held ipLease
+
+	m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
+		held = inst.lease()
+		inst.LeasedIP, inst.LeaseHolder = "", ""
+
+		return inst
+	})
+
+	m.release(ctx, held)
 }
 
 // MoveInstanceNICGCP moves a stopped instance's interface to another
-// subnetwork: it leases the new IP first, writes the record, then frees the old
-// IP, so a failed write leaves the old lease in place.
+// subnetwork: it leases the new IP first, writes the record, then frees the
+// lease that write replaced. A failed write leaves the instance's lease alone.
 func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *InstanceUpdateGCP) error {
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	old := *inst
-	holder := leaseHolder(old.ID, old.Tags)
+	taken := ipLease{subnet: u.SubnetID, holder: leaseHolder(inst.ID, inst.Tags)}
 
-	ip, err := m.leaseIP(ctx, u.SubnetID, u.PrivateIP, holder)
-	if err != nil {
+	var err error
+	if taken.ip, err = m.leaseIP(ctx, taken.subnet, u.PrivateIP, taken.holder); err != nil {
 		return err
 	}
 
 	moved := *u
-	moved.leasedIP, moved.leaseHolder, moved.setLease = ip, holder, true
+	moved.lease = &taken
 
-	if ip != "" {
-		moved.PrivateIP = ip
+	if taken.ip != "" {
+		moved.PrivateIP = taken.ip
 	}
 
-	// A move that keeps the same lease must not free it either way.
-	same := old.LeasedIP == ip && old.SubnetID == u.SubnetID
-
 	if err := m.UpdateStoppedInstanceGCP(instanceID, "network", &moved); err != nil {
-		if ip != "" && !same {
-			m.subnetIPs.ReleaseSubnetIP(ctx, u.SubnetID, ip, holder)
+		// The instance may hold this very lease: it had the IP before, or
+		// another move to the same IP won.
+		if cur, ok := m.instances.Get(instanceID); !ok || cur.lease() != taken {
+			m.release(ctx, taken)
 		}
 
 		return err
 	}
 
-	if !same {
-		m.releaseIP(ctx, &old)
+	if moved.replaced != taken {
+		m.release(ctx, moved.replaced)
 	}
 
 	return nil

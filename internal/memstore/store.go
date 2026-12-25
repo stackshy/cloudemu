@@ -206,6 +206,37 @@ func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
 	return true
 }
 
+// DeleteWhere removes every item match accepts, in one step under the store
+// lock, and returns the removed keys. When match returns an error it removes
+// nothing. match must not call back into the store or change the value.
+func (s *Store[V]) DeleteWhere(match func(key string, value V) (bool, error)) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var keys []string
+
+	for k, v := range s.items {
+		ok, err := match(k, v)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			keys = append(keys, k)
+		}
+	}
+
+	for _, k := range keys {
+		delete(s.items, k)
+
+		if s.idx != nil {
+			s.idx.delete(k)
+		}
+	}
+
+	return keys, nil
+}
+
 // Any reports whether pred holds for some item, without copying the store.
 // pred runs under the read lock, must not call back into the store and must
 // not change the value it is given.

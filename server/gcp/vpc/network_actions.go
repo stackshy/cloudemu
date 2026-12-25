@@ -271,8 +271,8 @@ func (h *Handler) switchToCustomMode(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	for i := range subnets {
-		if subnets[i].VPCID == v.ID && subnets[i].Tags[autoCreatedSubnetTag] == trueValue {
-			if err := h.net.RemoveSubnetTags(r.Context(), subnets[i].ID, []string{autoCreatedSubnetTag}); err != nil {
+		if subnets[i].VPCID == v.ID && subnets[i].Tags[netdriver.GCPAutoSubnetTag] == trueValue {
+			if err := h.net.RemoveSubnetTags(r.Context(), subnets[i].ID, []string{netdriver.GCPAutoSubnetTag}); err != nil {
 				gcprest.WriteCErr(w, err)
 				return
 			}

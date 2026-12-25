@@ -403,7 +403,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		if engine := m.opts.ComputeEngine; engine != nil {
 			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
 			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
-				m.releaseIP(ctx, inst)
+				m.release(ctx, inst.lease())
 				m.rollbackInstances(ctx, created)
 
 				return nil, err
@@ -445,7 +445,7 @@ func (m *Mock) rollbackInstances(ctx context.Context, created []*instanceData) {
 
 		m.instances.Delete(inst.ID)
 		m.sm.Remove(inst.ID)
-		m.releaseIP(ctx, inst)
+		m.release(ctx, inst.lease())
 	}
 }
 
@@ -562,9 +562,7 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 
 	// A terminated instance frees its subnet IP.
 	for _, id := range instanceIDs {
-		if inst, ok := m.instances.Get(id); ok {
-			m.releaseIP(ctx, inst)
-		}
+		m.dropLease(ctx, id)
 	}
 
 	// Tear down the real backing for any engine-backed instances. Every id is now
@@ -641,11 +639,17 @@ func (m *Mock) RemoveInstance(ctx context.Context, instanceID string) error {
 	// survives (matching real instances.delete).
 	m.settleInstanceDisks(instanceID)
 
-	if inst, ok := m.instances.Get(instanceID); ok {
-		m.releaseIP(ctx, inst)
-	}
+	// Free the IP while the record still holds the name, then free the lease a
+	// NIC move may have put on the record in between.
+	m.dropLease(ctx, instanceID)
 
-	m.instances.Delete(instanceID)
+	var last ipLease
+
+	m.instances.UpdateOrDelete(instanceID, func(inst *instanceData) (*instanceData, bool) {
+		last = inst.lease()
+		return inst, false
+	})
+	m.release(ctx, last)
 	m.sm.Remove(instanceID)
 
 	return nil

@@ -614,15 +614,15 @@ func (a *API) GetFlowLogRecords(ctx context.Context, flowLogID string, limit int
 		})
 }
 
-func (a *API) GetGCPAddress(ctx context.Context, project string, scope string, name string) (*driver.GCPAddress, error) {
+func (a *API) GetGCPAddress(ctx context.Context, project string, addrScope string, name string) (*driver.GCPAddress, error) {
 	if a.chain == nil {
-		return a.Mock.GetGCPAddress(ctx, project, scope, name)
+		return a.Mock.GetGCPAddress(ctx, project, addrScope, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetGCPAddress", CanFail: true},
-		func() map[string]any { return map[string]any{"project": project, "scope": scope, "name": name} },
+		func() map[string]any { return map[string]any{"project": project, "addrScope": addrScope, "name": name} },
 		func(ctx context.Context) (*driver.GCPAddress, error) {
-			return a.Mock.GetGCPAddress(ctx, project, scope, name)
+			return a.Mock.GetGCPAddress(ctx, project, addrScope, name)
 		})
 }
 
@@ -668,15 +668,15 @@ func (a *API) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) erro
 		func(ctx context.Context) error { return a.Mock.InsertGCPAddress(ctx, addr) })
 }
 
-func (a *API) ListGCPAddresses(ctx context.Context, project string, scope string) ([]driver.GCPAddress, error) {
+func (a *API) ListGCPAddresses(ctx context.Context, project string, addrScope string) ([]driver.GCPAddress, error) {
 	if a.chain == nil {
-		return a.Mock.ListGCPAddresses(ctx, project, scope)
+		return a.Mock.ListGCPAddresses(ctx, project, addrScope)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ListGCPAddresses", CanFail: true},
-		func() map[string]any { return map[string]any{"project": project, "scope": scope} },
+		func() map[string]any { return map[string]any{"project": project, "addrScope": addrScope} },
 		func(ctx context.Context) ([]driver.GCPAddress, error) {
-			return a.Mock.ListGCPAddresses(ctx, project, scope)
+			return a.Mock.ListGCPAddresses(ctx, project, addrScope)
 		})
 }
 

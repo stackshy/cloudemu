@@ -129,6 +129,7 @@ github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*ruleGroupData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*webACLData
 github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines.*instanceData
 github.com/stackshy/cloudemu/v2/providers/gcp/compute.*instanceData
+github.com/stackshy/cloudemu/v2/providers/gcp/vpc.*subnetData
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.AutoScalingConfiguration
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.Connection
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.ObservabilityConfiguration

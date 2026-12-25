@@ -2,7 +2,6 @@ package vpc
 
 import (
 	"context"
-	"encoding/json"
 	"hash/fnv"
 	"strconv"
 	"strings"
@@ -105,37 +104,6 @@ func refProject(ref, fallback string) string {
 	}
 
 	return fallback
-}
-
-// subnetAddress is a reserved address held in a subnetwork, with the project
-// that owns the address.
-type subnetAddress struct {
-	Name       string `json:"name"`
-	Address    string `json:"address"`
-	Subnetwork string `json:"subnetwork"`
-	SelfLink   string `json:"selfLink"`
-	project    string
-}
-
-// subnetAddresses returns the addresses reserved in a subnetwork. Every
-// project is scanned, because a Shared VPC service project can reserve an
-// address in a host project's subnet.
-func (h *Handler) subnetAddresses(ctx context.Context, project, name, region string) []subnetAddress {
-	var out []subnetAddress
-
-	for _, raw := range h.addresses.list(ctx, "", region) {
-		var a subnetAddress
-		if json.Unmarshal(raw, &a) != nil || a.Subnetwork == "" || !subnetRefMatches(a.Subnetwork, name, region) {
-			continue
-		}
-
-		a.project = refProject(a.SelfLink, project)
-		if refProject(a.Subnetwork, a.project) == project {
-			out = append(out, a)
-		}
-	}
-
-	return out
 }
 
 // publicIP derives a stable public-looking IPv4 for an external address from

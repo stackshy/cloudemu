@@ -533,14 +533,10 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if !h.releaseAutoSubnets(w, r, rp, v.ID) {
-		return
-	}
-
 	if err := h.net.DeleteVPC(r.Context(), v.ID); err != nil {
 		if cerrors.IsFailedPrecondition(err) {
 			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-				h.networkInUseMessage(r.Context(), v.ID, rp.ResourceName))
+				h.networkInUseMessage(r.Context(), v.ID, rp.ResourceName, err))
 
 			return
 		}
@@ -1452,16 +1448,16 @@ func findSubnetByName(ctx context.Context, n netdriver.Networking, name, region 
 // child (subnetwork, then firewall) by the real resource name the caller typed
 // rather than the internal driver id the provider's error carries. The guard
 // itself lives in the provider (vpc.Mock.DeleteVPC); this only re-derives the
-// name for the message. If the child was removed between the reject and this
-// scan, it falls back to a generic phrasing.
-func (h *Handler) networkInUseMessage(ctx context.Context, vpcID, netName string) string {
+// name for the message. A resource in an auto subnetwork is already named by its
+// path, so that error keeps the provider's text.
+func (h *Handler) networkInUseMessage(ctx context.Context, vpcID, netName string, refused error) string {
 	usedBy := func(child string) string {
 		return "The network resource '" + netName + "' is already being used by '" + child + "'"
 	}
 
 	if subs, err := h.net.DescribeSubnets(ctx, nil); err == nil {
 		for i := range subs {
-			if subs[i].VPCID == vpcID {
+			if subs[i].VPCID == vpcID && subs[i].Tags[netdriver.GCPAutoSubnetTag] != trueValue {
 				return usedBy(tagOr(subs[i].Tags, subnetNameTag, subs[i].ID))
 			}
 		}
@@ -1480,78 +1476,16 @@ func (h *Handler) networkInUseMessage(ctx context.Context, vpcID, netName string
 		}
 	}
 
-	return "The network resource '" + netName + "' is already being used by another resource"
+	return cerrors.Message(refused)
 }
 
 // These mirror the tag keys the compute wire handler stamps on each instance
 // (server/gcp/compute) so this handler can name an in-subnet instance in the
 // delete-in-use error without importing the compute server package.
 const (
-	instNameTag    = "cloudemu:gcpName"
-	instZoneTag    = "cloudemu:gcp:zone"
-	instProjectTag = "cloudemu:gcp:project"
+	instNameTag = "cloudemu:gcpName"
+	instZoneTag = "cloudemu:gcp:zone"
 )
-
-// instanceInSubnet returns the self-link of the first instance whose
-// networkInterfaces subnet references the given subnet (by name, scoped to the
-// subnet's region and project), or "" when none. It underpins the delete-in-use
-// guard for subnetworks. Instances of every project are scanned, because a
-// Shared VPC service-project VM may use a host-project subnet, but each counts
-// only when its subnet reference resolves to the subnet's own project. A nil
-// compute driver (compute not wired) reports no users.
-func (h *Handler) instanceInSubnet(ctx context.Context, host, project, subnetName, region string) (string, error) {
-	if h.compute == nil {
-		return "", nil
-	}
-
-	instances, err := h.compute.DescribeInstances(scope.AllProjects(ctx), nil, nil)
-	if err != nil {
-		return "", err
-	}
-
-	for i := range instances {
-		if !subnetRefMatches(instances[i].SubnetID, subnetName, region) {
-			continue
-		}
-
-		instProject := tagOr(instances[i].Tags, instProjectTag, project)
-		refProject := scope.FromPath(instances[i].SubnetID)
-
-		if refProject == "" {
-			refProject = instProject
-		}
-
-		if refProject != project {
-			continue
-		}
-
-		name := tagOr(instances[i].Tags, instNameTag, instances[i].ID)
-		zone := tagOr(instances[i].Tags, instZoneTag, "")
-
-		return gcprest.SelfLink(host, instProject, gcprest.ScopeZones, zone, "instances", name), nil
-	}
-
-	return "", nil
-}
-
-// subnetRefMatches reports whether a raw instance subnet reference (a bare name,
-// a relative path, or a full self-link of the form ".../regions/{r}/subnetworks/{n}")
-// points at the subnet identified by name and region. When the ref carries a
-// region segment it must match; a bare-name ref matches on name alone.
-func subnetRefMatches(ref, name, region string) bool {
-	if ref == "" || lastSegment(ref) != name {
-		return false
-	}
-
-	if idx := strings.Index(ref, "/regions/"); idx >= 0 {
-		rest := ref[idx+len("/regions/"):]
-		if slash := strings.Index(rest, "/"); slash >= 0 {
-			return rest[:slash] == region
-		}
-	}
-
-	return true
-}
 
 func findFirewallByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.SecurityGroupInfo, error) {
 	infos, err := n.DescribeSecurityGroups(ctx, nil)

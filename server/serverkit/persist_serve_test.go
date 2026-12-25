@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	computev1 "google.golang.org/api/compute/v1"
+	"google.golang.org/api/option"
+
 	"github.com/stackshy/cloudemu/v2/persist"
 )
 
@@ -170,5 +173,67 @@ func TestAdminRestoreRefusesOlderBuild(t *testing.T) {
 
 	if b, _ := app.targets["aws"].Storage.ListBuckets(ctx); len(b) != 1 {
 		t.Fatalf("buckets after a refused restore = %d, want the 1 live bucket", len(b))
+	}
+}
+
+// schema5Network is a GCP network state as a schema 5 build saved it: its
+// subnetwork has no leases for the IPs its instances and addresses hold.
+const schema5Network = `{"schemaVersion":5,"providers":{"gcp":{"services":{"vpc":{"subnets":{"projects/p/subnetworks/old":` +
+	`{"ID":"projects/p/subnetworks/old","CIDRBlock":"10.30.0.0/24"}}}}}}}`
+
+// TestAdminRestoreRefusesSubnetsWithoutLeases: a schema 5 network is refused,
+// not loaded with its IPs free to be handed out twice, and the live leases stay.
+func TestAdminRestoreRefusesSubnetsWithoutLeases(t *testing.T) {
+	app := newTestApp(t, Config{
+		Providers: []string{"gcp"}, Host: "127.0.0.1", Ports: map[string]string{"gcp": "0"}, Admin: true,
+	})
+
+	srv := httptest.NewServer(app.handlerFor(app.backends["gcp"], nil))
+	defer srv.Close()
+
+	ctx := context.Background()
+
+	svc, err := computev1.NewService(ctx,
+		option.WithEndpoint(srv.URL+"/compute/v1/"), option.WithoutAuthentication(), option.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Networks.Insert("p", &computev1.Network{
+		Name: "net", ForceSendFields: []string{"AutoCreateSubnetworks"},
+	}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Subnetworks.Insert("p", "us-central1", &computev1.Subnetwork{
+		Name: "live", Network: "global/networks/net", IpCidrRange: "10.1.0.0/24",
+	}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Addresses.Insert("p", "us-central1", &computev1.Address{
+		Name: "ip", AddressType: "INTERNAL", Subnetwork: "regions/us-central1/subnetworks/live",
+	}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Post(srv.URL+"/_cloudemu/snapshot", "application/json", strings.NewReader(schema5Network)) //nolint:noctx // test server
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "written by an older build (schema 5)") {
+		t.Fatalf("restore = %d %s, want 400 naming the older build", resp.StatusCode, body)
+	}
+
+	subs, err := svc.Subnetworks.List("p", "us-central1").Do()
+	if err != nil || len(subs.Items) != 1 || subs.Items[0].Name != "live" {
+		t.Fatalf("subnetworks after a refused restore = %v, err %v, want only the live one", subs, err)
+	}
+
+	if _, err := svc.Subnetworks.Delete("p", "us-central1", "live").Do(); err == nil {
+		t.Fatal("the live lease is gone after a refused restore")
 	}
 }

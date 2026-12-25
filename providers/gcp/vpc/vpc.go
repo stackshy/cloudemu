@@ -3,6 +3,8 @@ package vpc
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -74,6 +76,9 @@ type Mock struct {
 	// keyed project/scope/name; addressIPSeq is the synthetic IP allocator.
 	addresses    *memstore.Store[*driver.GCPAddress]
 	addressIPSeq atomic.Uint32
+	// addrMu makes an address insert or delete one step with the lease of its
+	// IP, so two inserts of one name never share a lease.
+	addrMu sync.Mutex
 	// netResources holds the GCP-only networking collections
 	// (driver.GCPNetResourceStore). netMu makes each reference check and the
 	// write that relies on it one step.
@@ -136,9 +141,11 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 // DeleteVPC deletes the VPC network with the given ID. Real GCP refuses to
 // delete a network that still has child resources (subnetworks or firewall
 // rules) answering resourceInUseByAnotherResource; the children must be removed
-// first. Enforcing this in the driver (not only in the wire handler) means the
-// typed Go API and the in-process library get the same protection an SDK/CLI
-// caller does, matching how the AWS VPC provider guards DeleteVPC.
+// first. The subnetworks of an auto mode network go with it: all of them, or
+// none while one leases an IP. Enforcing this in the driver (not only in the
+// wire handler) means the typed Go API and the in-process library get the same
+// protection an SDK/CLI caller does, matching how the AWS VPC provider guards
+// DeleteVPC.
 //
 // The dependency scan reads the subnets and firewall (security-group) stores
 // while the delete writes the networks store: independent memstores whose
@@ -151,26 +158,47 @@ func (m *Mock) DeleteVPC(_ context.Context, id string) error {
 	}
 
 	if dep, blocked := m.networkDependency(id); blocked {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"the network %q is already being used by %s", id, dep)
+		return m.networkInUse(id, dep)
 	}
 
+	deleted, err := m.subnets.DeleteWhere(func(_ string, s *subnetData) (bool, error) {
+		switch {
+		case s.VPCID != id:
+			return false, nil
+		case s.Tags[driver.GCPAutoSubnetTag] != "true":
+			return false, m.networkInUse(id, m.subnetPath(s))
+		case len(s.Leases) > 0:
+			return false, m.networkInUse(id, s.leaseHolder())
+		}
+
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+
+	m.dropSubnetAssociations(deleted)
 	m.vpcs.Delete(id)
 
 	return nil
 }
 
-// networkDependency reports the first child resource that blocks deleting the
-// network (a subnetwork or a firewall rule) or ("", false) when none remains.
-// Both persist their parent as the driver VPC id (CreateSubnet / CreateSecurity-
-// Group set VPCID), so a direct id match is sufficient.
-func (m *Mock) networkDependency(id string) (string, bool) {
-	for _, s := range m.subnets.All() {
-		if s.VPCID == id {
-			return "subnetwork " + s.ID, true
-		}
+// networkInUse is the error for deleting a network that user still needs.
+func (m *Mock) networkInUse(id, user string) error {
+	path := m.networkPathOf(id)
+	if strings.HasSuffix(path, "/") {
+		path = id // the GCP API did not name it
 	}
 
+	return cerrors.Newf(cerrors.FailedPrecondition,
+		"The network resource '%s' is already being used by '%s'", path, user)
+}
+
+// networkDependency reports the first resource other than a subnetwork that
+// blocks deleting the network, or ("", false) when none remains. A firewall
+// persists its parent as the driver VPC id (CreateSecurityGroup sets VPCID), so
+// a direct id match is sufficient.
+func (m *Mock) networkDependency(id string) (string, bool) {
 	for _, sg := range m.securityGroups.All() {
 		if sg.VPCID == id {
 			return "firewall " + sg.ID, true
@@ -239,7 +267,9 @@ func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 
 	if !m.subnets.UpdateOrDelete(id, func(s *subnetData) (*subnetData, bool) {
 		if len(s.Leases) > 0 {
-			inUse = m.subnetInUse(s)
+			inUse = cerrors.Newf(cerrors.FailedPrecondition,
+				"The subnetwork resource '%s' is already being used by '%s'", m.subnetPath(s), s.leaseHolder())
+
 			return s, true
 		}
 
@@ -252,14 +282,19 @@ func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 		return inUse
 	}
 
-	// A route-table association belongs to the subnet and must not outlive it.
+	m.dropSubnetAssociations([]string{id})
+
+	return nil
+}
+
+// dropSubnetAssociations deletes the route-table associations of deleted
+// subnetworks, which must not outlive them.
+func (m *Mock) dropSubnetAssociations(subnetIDs []string) {
 	for assocID, a := range m.rtAssocs.All() {
-		if a.SubnetID == id {
+		if slices.Contains(subnetIDs, a.SubnetID) {
 			m.rtAssocs.Delete(assocID)
 		}
 	}
-
-	return nil
 }
 
 // DescribeSubnets returns subnets matching the given IDs, or all subnets if ids is empty.

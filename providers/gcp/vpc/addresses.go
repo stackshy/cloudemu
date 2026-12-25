@@ -51,6 +51,9 @@ func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) err
 		return err
 	}
 
+	m.addrMu.Lock()
+	defer m.addrMu.Unlock()
+
 	key := addressKey(addr.Project, addr.Scope, addr.Name)
 	if m.addresses.Has(key) {
 		return addressExists(addr.Name)
@@ -65,9 +68,16 @@ func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) err
 		}
 	}
 
-	undo, err := m.leaseAddressIP(ctx, &addr, key, obj)
-	if err != nil {
-		return err
+	ctx = scope.WithProject(ctx, addr.Project)
+	subnet := internalAddressSubnet(&addr, obj)
+
+	if subnet != "" {
+		obj[fieldAddress], err = m.reserveAddress(ctx, subnet, str(obj, fieldAddress), addressPath(&addr))
+		if err != nil {
+			return err
+		}
+
+		setDefault(obj, fieldStatus, statusReserved)
 	}
 
 	obj[fieldLabelFingerprint] = addressLabelFingerprint(labelsOf(obj))
@@ -75,66 +85,40 @@ func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) err
 
 	body, err := json.Marshal(obj)
 	if err != nil {
-		undo()
+		_ = m.releaseAddress(ctx, subnet, str(obj, fieldAddress), addressPath(&addr))
 		return cerrors.Newf(cerrors.Internal, "encode address %q: %v", addr.Name, err)
 	}
 
 	stored := addr
 	stored.Body = body
-
-	if !m.addresses.SetIfAbsent(key, &stored) {
-		undo()
-		return addressExists(addr.Name)
-	}
+	m.addresses.Set(key, &stored)
 
 	return nil
 }
 
-// leaseAddressIP leases the IP of an INTERNAL regional address in its
-// subnetwork and writes it into obj. It returns the undo for a failed insert.
-func (m *Mock) leaseAddressIP(ctx context.Context, addr *driver.GCPAddress, key string, obj map[string]any) (func(), error) {
-	subnet := internalAddressSubnet(addr, obj)
-	if subnet == "" {
-		return func() {}, nil
-	}
-
-	ctx = scope.WithProject(ctx, addr.Project)
-	holder := addressHolder(addr)
-
-	ip, err := m.reserve(ctx, subnet, str(obj, fieldAddress), holder, key)
-	if err != nil {
-		return nil, err
-	}
-
-	obj[fieldAddress] = ip
-	setDefault(obj, fieldStatus, statusReserved)
-
-	return func() { _ = m.release(ctx, subnet, ip, holder) }, nil
-}
-
 // GetGCPAddress returns the named address, or NotFound.
-func (m *Mock) GetGCPAddress(_ context.Context, project, scope, name string) (*driver.GCPAddress, error) {
-	a, ok := m.addresses.Get(addressKey(project, scope, name))
+func (m *Mock) GetGCPAddress(ctx context.Context, project, addrScope, name string) (*driver.GCPAddress, error) {
+	a, ok := m.addresses.Get(addressKey(project, addrScope, name))
 	if !ok {
 		return nil, addressNotFound(name)
 	}
 
-	out := cloneAddress(a)
+	out := m.withUsage(ctx, a)
 
 	return &out, nil
 }
 
-// ListGCPAddresses returns a project's addresses in scope (every scope when
-// scope is empty; every project's when project is empty), ordered by scope then
+// ListGCPAddresses returns a project's addresses in addrScope (every scope
+// when it is empty; every project's when project is empty), ordered by scope then
 // name.
-func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]driver.GCPAddress, error) {
+func (m *Mock) ListGCPAddresses(ctx context.Context, project, addrScope string) ([]driver.GCPAddress, error) {
 	matched := m.addresses.Filter(func(_ string, a *driver.GCPAddress) bool {
-		return (project == "" || a.Project == project) && (scope == "" || a.Scope == scope)
+		return (project == "" || a.Project == project) && (addrScope == "" || a.Scope == addrScope)
 	})
 
 	out := make([]driver.GCPAddress, 0, len(matched))
 	for _, a := range matched {
-		out = append(out, cloneAddress(a))
+		out = append(out, m.withUsage(ctx, a))
 	}
 
 	sort.Slice(out, func(i, j int) bool {
@@ -151,6 +135,9 @@ func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]dri
 // DeleteGCPAddress removes the named address, or returns NotFound. An
 // internal address another resource uses is refused with FailedPrecondition.
 func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name string) error {
+	m.addrMu.Lock()
+	defer m.addrMu.Unlock()
+
 	key := addressKey(project, addrScope, name)
 
 	a, ok := m.addresses.Get(key)
@@ -160,7 +147,7 @@ func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name st
 
 	if obj, err := addressObject(a.Body); err == nil {
 		if subnet := internalAddressSubnet(a, obj); subnet != "" {
-			err := m.release(scope.WithProject(ctx, project), subnet, str(obj, fieldAddress), addressHolder(a))
+			err := m.releaseAddress(scope.WithProject(ctx, project), subnet, str(obj, fieldAddress), addressPath(a))
 			if err != nil {
 				return err
 			}

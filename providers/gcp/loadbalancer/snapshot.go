@@ -103,8 +103,20 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	m.restoreMaps(&snap)
+	m.settleRules()
 
 	return nil
+}
+
+// settleRules makes every restored rule active: no call is left that would
+// finish a create or delete the snapshot caught in the middle.
+func (m *Mock) settleRules() {
+	for _, arn := range m.lbs.Keys() {
+		m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
+			lb.State = lbStateActive
+			return lb
+		})
+	}
 }
 
 func (m *Mock) restoreStores(snap *lbSnapshot) error {

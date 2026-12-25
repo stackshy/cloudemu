@@ -68,6 +68,14 @@ func TestPageIndexLifecycle(t *testing.T) {
 	items, _ = s.Page("", 0, nil)
 	require.Equal(t, []string{"v-0", "v-c2"}, items, "writers keep the index in step")
 
+	s.Set("d", "v-d")
+
+	_, err := s.DeleteWhere(func(k, _ string) (bool, error) { return k == "d", nil })
+	require.NoError(t, err)
+
+	items, _ = s.Page("", 0, nil)
+	require.Equal(t, []string{"v-0", "v-c2"}, items, "DeleteWhere keeps the index in step")
+
 	require.NoError(t, s.LoadSnapshot([]byte(`{"z":"v-z","a":"v-a"}`)))
 	require.Nil(t, s.idx, "LoadSnapshot drops the index")
 
