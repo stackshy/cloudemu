@@ -25,7 +25,6 @@ import (
 
 const (
 	certValidity       = 24 * time.Hour
-	certFileMode       = 0o644
 	keyFileMode        = 0o600
 	serialBits         = 62
 	databricksShards   = 100 // adb-<id>.<shard>.azuredatabricks.net, shard 0-99 (providers/azure/databricks)
@@ -85,7 +84,13 @@ func (i *Instance) writeAzureCert() {
 	i.certFile = filepath.Join(dir, "azure-cert.pem")
 	i.keyFile = filepath.Join(dir, "azure-key.pem")
 
-	if err := os.WriteFile(i.certFile, certPEM, certFileMode); err != nil {
+	// The image user of a WithVolume container is not the file's owner.
+	certMode := os.FileMode(keyFileMode)
+	if i.docker != nil {
+		certMode = sharedFileMode
+	}
+
+	if err := os.WriteFile(i.certFile, certPEM, certMode); err != nil {
 		i.tb.Fatalf("servetest: %v", err)
 	}
 
