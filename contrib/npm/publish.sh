@@ -8,13 +8,15 @@ set -euo pipefail
 dist=$1
 shift
 
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+
 # Prints the version on npm, or nothing if there is none.
 published() {
-  local result
-  if result=$(npm view "$1" version 2>&1); then
-    echo "$result"
-  elif [[ $result != *E404* ]]; then
-    echo "$result" >&2
+  if npm view "$1" version 2>"$log"; then
+    return
+  elif ! grep -q E404 "$log"; then
+    cat "$log" >&2
     return 1
   fi
 }
@@ -28,7 +30,7 @@ tag=latest
 if [[ $version == *-* ]]; then
   tag=next
 elif [ -n "$latest" ] && [ "$(printf '%s\n' "$latest" "$version" | sort -V | tail -1)" != "$version" ]; then
-  tag=v${version%.*}
+  tag=release-${version%.*} # npm refuses v2.15, that is a version range
 fi
 
 # The cloudemu package goes last, once everything it depends on is there.
