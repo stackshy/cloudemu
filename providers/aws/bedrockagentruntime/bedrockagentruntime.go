@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -143,11 +142,6 @@ func newUUID() (string, error) {
 // sortedKeys returns m's keys in order.
 func sortedKeys[V any](m map[string]V) []string {
 	return slices.Sorted(maps.Keys(m))
-}
-
-// sortByTimeDesc orders items newest first by an RFC 3339 key.
-func sortByTimeDesc[T any](items []T, key func(T) string) {
-	slices.SortStableFunc(items, func(a, b T) int { return strings.Compare(key(b), key(a)) })
 }
 
 // copyRaw returns a copy of b that shares no memory with it.

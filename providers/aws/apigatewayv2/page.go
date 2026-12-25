@@ -28,28 +28,43 @@ func listPage[V, T any](
 	return pageOf(all, less, in)
 }
 
-// pageOf sorts items by less and returns the page that in selects plus the
-// next token. An omitted MaxResults returns every remaining item.
-func pageOf[T any](items []T, less func(a, b T) bool, in *driver.PageInput) (page []T, next string, err error) {
-	var maxResults, token string
-	if in != nil {
-		maxResults, token = in.MaxResults, in.NextToken
+// pageInput reads MaxResults and NextToken. size is 0 when MaxResults is
+// omitted: the page holds every remaining item.
+func pageInput(in *driver.PageInput) (size int, token string, err error) {
+	if in == nil {
+		return 0, "", nil
 	}
 
-	size := len(items)
-
-	if maxResults != "" {
-		n, convErr := strconv.Atoi(maxResults)
+	if in.MaxResults != "" {
+		n, convErr := strconv.Atoi(in.MaxResults)
 		if convErr != nil || n < 1 {
-			return nil, "", badRequest("MaxResults must be a positive integer")
+			return 0, "", badRequest("MaxResults must be a positive integer")
 		}
 
 		size = n
 	}
 
+	return size, in.NextToken, nil
+}
+
+// errBadNextToken answers a NextToken the service did not issue.
+func errBadNextToken() error { return badRequest("Invalid NextToken specified") }
+
+// pageOf sorts items by less and returns the page that in selects plus the
+// next token. An omitted MaxResults returns every remaining item.
+func pageOf[T any](items []T, less func(a, b T) bool, in *driver.PageInput) (page []T, next string, err error) {
+	size, token, err := pageInput(in)
+	if err != nil {
+		return nil, "", err
+	}
+
+	if size == 0 {
+		size = len(items)
+	}
+
 	pg, err := pagination.PaginateSorted(items, less, token, max(size, 1))
 	if err != nil {
-		return nil, "", badRequest("Invalid NextToken specified")
+		return nil, "", errBadNextToken()
 	}
 
 	page = pg.Items

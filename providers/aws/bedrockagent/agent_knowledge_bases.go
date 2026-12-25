@@ -118,10 +118,8 @@ func (m *Mock) ListAgentKnowledgeBases(_ context.Context, agentID, version strin
 		return nil, "", err
 	}
 
-	items := childrenOf(m.agentKBs, versionKey(agentID, version),
+	return listStore(m.agentKBs, versionKey(agentID, version)+"/", page, nil,
 		func(a *driver.AgentKnowledgeBase) driver.AgentKnowledgeBase { return *a })
-
-	return paginate(items, page)
 }
 
 // validateAgentKnowledgeBase checks an association's members; associate

@@ -1,11 +1,11 @@
 package bedrockagent
 
 import (
-	"cmp"
 	"context"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
@@ -92,7 +92,7 @@ func (m *Mock) StartIngestionJob(ctx context.Context, kbID, dsID, description st
 // IN_PROGRESS, or "": Bedrock runs one ingestion job per data source at a
 // time. Callers hold mu.
 func (m *Mock) runningJob(kbID, dsID string) string {
-	for _, job := range m.jobs.SortedValues() {
+	for _, job := range m.jobs.All() {
 		if job.KnowledgeBaseID == kbID && job.DataSourceID == dsID &&
 			m.observeJob(job).Status == driver.IngestionJobInProgress {
 			return job.ID
@@ -130,7 +130,7 @@ func (m *Mock) ListIngestionJobs(_ context.Context, in driver.ListIngestionJobsI
 
 	var out []driver.IngestionJob
 
-	for _, job := range m.jobs.SortedValues() {
+	for _, job := range m.jobs.All() {
 		if job.KnowledgeBaseID != in.KnowledgeBaseID || job.DataSourceID != in.DataSourceID {
 			continue
 		}
@@ -141,9 +141,9 @@ func (m *Mock) ListIngestionJobs(_ context.Context, in driver.ListIngestionJobsI
 		}
 	}
 
-	sortJobs(out, in.SortBy)
+	pos, order := jobOrder(in.SortBy)
 
-	return paginate(out, in.Page)
+	return sortedPage(out, pos, order, in.Page)
 }
 
 // StopIngestionJob stops a running ingestion job. A job that already finished
@@ -239,25 +239,22 @@ func matchesJobFilters(job *driver.IngestionJob, filters []driver.IngestionJobFi
 	return true
 }
 
-// sortJobs orders jobs by start time (then id) unless sortBy asks otherwise.
-func sortJobs(jobs []driver.IngestionJob, sortBy *driver.IngestionJobSort) {
-	key := func(j driver.IngestionJob) string { return j.StartedAt }
-	desc := false
+// jobOrder returns the position and order a job list sorts by: the start time
+// or the status, then the job id, ascending unless the request asks for
+// descending.
+func jobOrder(sortBy *driver.IngestionJobSort) (pos func(driver.IngestionJob) []string, order func(a, b []string) int) {
+	pos = func(j driver.IngestionJob) []string { return []string{j.StartedAt, j.ID} }
+	order = pagination.Ascending
 
 	if sortBy != nil {
 		if sortBy.Attribute == jobSortStatus {
-			key = func(j driver.IngestionJob) string { return j.Status }
+			pos = func(j driver.IngestionJob) []string { return []string{j.Status, j.ID} }
 		}
 
-		desc = sortBy.Order == sortDescending
+		if sortBy.Order == sortDescending {
+			order = pagination.Descending
+		}
 	}
 
-	slices.SortStableFunc(jobs, func(a, b driver.IngestionJob) int {
-		c := cmp.Or(cmp.Compare(key(a), key(b)), cmp.Compare(a.ID, b.ID))
-		if desc {
-			return -c
-		}
-
-		return c
-	})
+	return pos, order
 }

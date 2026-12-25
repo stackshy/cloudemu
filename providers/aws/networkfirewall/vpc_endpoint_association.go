@@ -103,15 +103,9 @@ func (m *Mock) ListVpcEndpointAssociations(
 		}
 	}
 
-	var matched []*nfdriver.VPCEndpointAssociation
-
-	for _, a := range m.associations.SortedValues() {
-		if firewallARN == "" || a.FirewallARN == firewallARN {
-			matched = append(matched, a)
-		}
-	}
-
-	items, next, err := paginate(matched, opts)
+	items, next, err := listStore(m.associations, opts, func(a *nfdriver.VPCEndpointAssociation) bool {
+		return firewallARN == "" || a.FirewallARN == firewallARN
+	})
 	if err != nil {
 		return nil, "", err
 	}

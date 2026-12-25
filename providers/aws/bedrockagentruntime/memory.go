@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
@@ -39,17 +40,14 @@ func (m *Mock) GetAgentMemory(ctx context.Context, agentID, aliasID, memoryID, m
 
 	prefix := agentID + "/" + aliasID + "/" + memoryID + "/"
 
-	var out []driver.MemorySummary
+	stored, _, _ := pagination.StorePage(m.memories, prefix, "", 0, nil)
 
-	for key, s := range m.memories.All() {
-		if strings.HasPrefix(key, prefix) {
-			out = append(out, *s)
-		}
+	out := make([]driver.MemorySummary, 0, len(stored))
+	for _, s := range stored {
+		out = append(out, *s)
 	}
 
-	sortByTimeDesc(out, func(s driver.MemorySummary) string { return s.SessionStartTime + s.SessionID })
-
-	return paginate(out, page, defaultListPage)
+	return newestFirst(out, func(s driver.MemorySummary) []string { return []string{s.SessionStartTime + s.SessionID} }, page)
 }
 
 // DeleteAgentMemory deletes the summaries of a memory id (or of every memory

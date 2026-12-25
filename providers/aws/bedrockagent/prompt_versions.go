@@ -2,10 +2,10 @@ package bedrockagent
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -91,9 +91,8 @@ func (m *Mock) ListPromptVersions(_ context.Context, promptID string, page drive
 	}
 
 	out := append([]driver.Prompt{clonePrompt(draft)}, childrenOf(m.promptVersions, promptID, clonePrompt)...)
-	sortByVersion(out, func(p driver.Prompt) string { return p.Version })
 
-	return paginate(out, page)
+	return sortedPage(out, func(p driver.Prompt) []string { return versionPosition(p.Version) }, pagination.Ascending, page)
 }
 
 // DeletePromptVersion deletes one numbered version of a prompt and its tags,
@@ -168,11 +167,6 @@ func resourceID(identifier, kind string) string {
 	}
 
 	return rest
-}
-
-// sortByVersion orders DRAFT first, then numbered versions ascending.
-func sortByVersion[T any](items []T, version func(T) string) {
-	slices.SortStableFunc(items, func(a, b T) int { return compareVersions(version(a), version(b)) })
 }
 
 func promptNotFound(id string) error {

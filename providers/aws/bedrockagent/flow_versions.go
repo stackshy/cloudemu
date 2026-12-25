@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -86,9 +87,8 @@ func (m *Mock) ListFlowVersions(_ context.Context, flowID string, page driver.Pa
 	}
 
 	out := append([]driver.Flow{cloneFlow(draft)}, childrenOf(m.flowVersions, flowID, cloneFlow)...)
-	sortByVersion(out, func(f driver.Flow) string { return f.Version })
 
-	return paginate(out, page)
+	return sortedPage(out, func(f driver.Flow) []string { return versionPosition(f.Version) }, pagination.Ascending, page)
 }
 
 // DeleteFlowVersion deletes a numbered version. A version an alias routes to is
@@ -199,15 +199,7 @@ func (m *Mock) ListFlowAliases(_ context.Context, flowID string, page driver.Pag
 		return nil, "", flowNotFound(flowID)
 	}
 
-	var out []driver.FlowAlias
-
-	for _, a := range m.flowAliases.SortedValues() {
-		if a.FlowID == flowID {
-			out = append(out, cloneFlowAlias(a))
-		}
-	}
-
-	return paginate(out, page)
+	return listStore(m.flowAliases, "", page, func(a *driver.FlowAlias) bool { return a.FlowID == flowID }, cloneFlowAlias)
 }
 
 // UpdateFlowAlias replaces an alias's name, description, routing and

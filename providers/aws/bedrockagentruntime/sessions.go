@@ -165,16 +165,15 @@ func (m *Mock) DeleteSession(_ context.Context, sessionID string) error {
 
 // ListSessions lists one page of sessions, newest first.
 func (m *Mock) ListSessions(_ context.Context, page driver.Page) ([]driver.Session, string, error) {
-	all := m.sessions.SortedValues()
+	all := m.sessions.All()
 	out := make([]driver.Session, 0, len(all))
 
-	for i := len(all) - 1; i >= 0; i-- {
-		out = append(out, m.observeSession(all[i]))
+	for _, s := range all {
+		out = append(out, m.observeSession(s))
 	}
 
-	sortByTimeDesc(out, func(s driver.Session) string { return s.CreatedAt })
-
-	return paginate(out, page, defaultListPage)
+	// Sessions created at the same time list by id, highest first.
+	return newestFirst(out, func(s driver.Session) []string { return []string{s.CreatedAt, s.ID} }, page)
 }
 
 // findSession resolves a session id or ARN.

@@ -1,7 +1,7 @@
 package sagemaker
 
 import (
-	"sort"
+	"cmp"
 	"strings"
 	"time"
 
@@ -33,8 +33,9 @@ type listSpec[T any] struct {
 }
 
 // listFrom is the single List implementation every SageMaker List operation
-// uses: stable key order, filters, sort, then offset paging (bad token ->
-// InvalidArgument, never page 1). MaxResults 0 means "all items".
+// uses: stable key order, filters, sort, then a page after the position of
+// the previous page's last item (bad token -> InvalidArgument, never page 1).
+// MaxResults 0 means "all items".
 //
 //nolint:gocritic // large value params mirror the driver interface
 func listFrom[T any](store *memstore.Store[*T], spec listSpec[T], opts driver.ListOptions) (driver.ListPage[T], error) {
@@ -74,8 +75,6 @@ func listItems[T any](all []*T, spec listSpec[T], opts driver.ListOptions) (driv
 		}
 	}
 
-	sortItems(matched, spec, sortBy, desc)
-
 	size := opts.MaxResults
 	if size == 0 {
 		size = len(matched)
@@ -85,17 +84,20 @@ func listItems[T any](all []*T, spec listSpec[T], opts driver.ListOptions) (driv
 		size = 1
 	}
 
-	page, err := pagination.Paginate(matched, opts.NextToken, size)
+	pos := listPositions(matched, spec, sortBy)
+
+	page, next, err := pagination.SortedPage(matched, func(t *T) []string { return pos[t] }, positionOrder(sortBy, desc),
+		opts.NextToken, size)
 	if err != nil {
 		return driver.ListPage[T]{}, errors.New(errors.InvalidArgument, "Invalid value for NextToken")
 	}
 
-	out := make([]T, 0, len(page.Items))
-	for _, item := range page.Items {
+	out := make([]T, 0, len(page))
+	for _, item := range page {
 		out = append(out, copyListItem(spec, item))
 	}
 
-	return driver.ListPage[T]{Items: out, NextToken: page.NextPageToken}, nil
+	return driver.ListPage[T]{Items: out, NextToken: next}, nil
 }
 
 func copyListItem[T any](spec listSpec[T], item *T) T {
@@ -171,7 +173,11 @@ func invalidSort(sortBy string) error {
 		"Value '%s' at 'sortBy' failed to satisfy constraint: not supported by this operation", sortBy)
 }
 
-func sortItems[T any](items []*T, spec listSpec[T], sortBy string, desc bool) {
+// listPositions gives each item its place in the list: the SortBy value, the
+// name, and a counter that orders items equal in both by their place in the
+// input (key order), as a stable sort would. A page token carries the
+// position of the page's last item.
+func listPositions[T any](items []*T, spec listSpec[T], sortBy string) map[*T][]string {
 	key := func(t *T) string {
 		if f, ok := spec.keys[sortBy]; ok {
 			return f(t)
@@ -189,28 +195,36 @@ func sortItems[T any](items []*T, spec listSpec[T], sortBy string, desc bool) {
 		}
 	}
 
-	sort.SliceStable(items, func(i, j int) bool {
-		ki, kj := key(items[i]), key(items[j])
-		if ki != kj {
-			if sortBy == driver.SortByCreationTime || sortBy == driver.SortByLastModifiedTime {
-				return timeLess(ki, kj) != desc
-			}
+	pos := make(map[*T][]string, len(items))
+	seen := map[[2]string]int64{}
 
-			return (ki < kj) != desc
-		}
+	for _, t := range items {
+		k := [2]string{key(t), spec.name(t)}
+		pos[t] = []string{k[0], k[1], pagination.IntPosition(seen[k])}
+		seen[k]++
+	}
 
-		if spec.name == nil {
-			return false
-		}
-
-		return spec.name(items[i]) < spec.name(items[j])
-	})
+	return pos
 }
 
-// timeLess compares two stored RFC3339(Nano) times; unparsable values sort as
-// the zero time so ordering stays total.
-func timeLess(a, b string) bool {
-	return parseTime(a).Before(parseTime(b))
+// positionOrder compares two positions: by the SortBy value (as times for the
+// time sorts) in the requested direction, then by name and input place
+// ascending.
+func positionOrder(sortBy string, desc bool) func(a, b []string) int {
+	byTime := sortBy == driver.SortByCreationTime || sortBy == driver.SortByLastModifiedTime
+
+	return func(a, b []string) int {
+		c := strings.Compare(a[0], b[0])
+		if byTime {
+			c = parseTime(a[0]).Compare(parseTime(b[0]))
+		}
+
+		if desc {
+			c = -c
+		}
+
+		return cmp.Or(c, strings.Compare(a[1], b[1]), strings.Compare(a[2], b[2]))
+	}
 }
 
 func parseTime(s string) time.Time {

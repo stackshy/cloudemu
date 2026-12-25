@@ -112,12 +112,14 @@ func (m *Mock) ListResolverQueryLogConfigs(_ context.Context, o driver.ListOptio
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	out := sortedValues(m.qlcs.All(), cloneQLC)
-	for i := range out {
-		out[i].AssociationCount = m.countQLCAssocs(out[i].ID)
+	view := func(c *driver.QueryLogConfig) driver.QueryLogConfig {
+		out := cloneQLC(c)
+		out.AssociationCount = m.countQLCAssocs(c.ID)
+
+		return out
 	}
 
-	return listPage(out, o, boundsDefault, qlcFilters)
+	return listStore(m.qlcs, view, o, boundsDefault, qlcFilters)
 }
 
 func (m *Mock) AssociateResolverQueryLogConfig(
@@ -203,7 +205,7 @@ func (m *Mock) ListResolverQueryLogConfigAssociations(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return listPage(sortedValues(m.qlcAssocs.All(), cloneQLCAssoc), o, boundsDefault, qlcAssocFilters)
+	return listStore(m.qlcAssocs, cloneQLCAssoc, o, boundsDefault, qlcAssocFilters)
 }
 
 func (m *Mock) PutResolverQueryLogConfigPolicy(_ context.Context, arn, policy string) error {

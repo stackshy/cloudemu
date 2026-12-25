@@ -210,12 +210,13 @@ func (m *Mock) ListExports(ctx context.Context, nextToken string) (*cfn.ExportLi
 		all[i] = entries[i].Export
 	}
 
-	page, err := pagination.Paginate(all, nextToken, exportsPageSize)
+	page, next, err := pagination.SortedPage(all, func(e cfn.Export) []string { return []string{e.Name} },
+		pagination.Ascending, nextToken, exportsPageSize)
 	if err != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, msgInvalidNextToken)
 	}
 
-	return &cfn.ExportList{Exports: page.Items, NextToken: page.NextPageToken}, nil
+	return &cfn.ExportList{Exports: page, NextToken: next}, nil
 }
 
 // ListImports returns one page of the names of the stacks that import an
@@ -233,10 +234,11 @@ func (m *Mock) ListImports(ctx context.Context, in *cfn.ListImportsInput) (*cfn.
 		return nil, cerrors.Newf(cerrors.InvalidArgument, msgNotImported, in.ExportName)
 	}
 
-	page, err := pagination.Paginate(users, in.NextToken, exportsPageSize)
+	page, next, err := pagination.SortedPage(users, func(name string) []string { return []string{name} },
+		pagination.Ascending, in.NextToken, exportsPageSize)
 	if err != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, msgInvalidNextToken)
 	}
 
-	return &cfn.ImportList{Imports: page.Items, NextToken: page.NextPageToken}, nil
+	return &cfn.ImportList{Imports: page, NextToken: next}, nil
 }

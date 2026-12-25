@@ -106,7 +106,7 @@ func (m *Mock) ListFirewallDomainLists(_ context.Context, o driver.ListOptions) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.fwDomLists.All(), m.viewFWDomainList), o, boundsDefault)
+	return listStore(m.fwDomLists, m.viewFWDomainList, o, boundsDefault, nil)
 }
 
 func (m *Mock) UpdateFirewallDomains(

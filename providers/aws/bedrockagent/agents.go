@@ -87,14 +87,7 @@ func (m *Mock) GetAgent(_ context.Context, agentID string) (*driver.Agent, error
 
 // ListAgents lists one page of agents.
 func (m *Mock) ListAgents(_ context.Context, page driver.Page) ([]driver.Agent, string, error) {
-	all := m.agents.SortedValues()
-	out := make([]driver.Agent, 0, len(all))
-
-	for _, a := range all {
-		out = append(out, cloneAgent(a))
-	}
-
-	return paginate(out, page)
+	return listStore(m.agents, "", page, nil, cloneAgent)
 }
 
 // UpdateAgent updates an agent's mutable fields. Configuration blocks the

@@ -2,10 +2,10 @@ package networkfirewall
 
 import (
 	"context"
-	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
@@ -133,15 +133,15 @@ func (m *Mock) ListFlowOperations(
 
 	var matched []*nfdriver.FlowOperation
 
-	for _, op := range m.flowOperations.SortedValues() {
+	for _, op := range m.flowOperations.All() {
 		if flowInScope(op, scope) && (opType == "" || op.Type == opType) {
 			matched = append(matched, op)
 		}
 	}
 
-	sort.SliceStable(matched, func(i, j int) bool { return matched[i].RequestedAt.Before(matched[j].RequestedAt) })
-
-	items, next, err := paginate(matched, opts)
+	items, next, err := sortedPage(matched, func(op *nfdriver.FlowOperation) []string {
+		return []string{pagination.IntPosition(op.RequestedAt.UnixNano()), op.ID}
+	}, opts)
 	if err != nil {
 		return nil, "", err
 	}
@@ -168,8 +168,12 @@ func (m *Mock) ListFlowOperationResults(
 		return nil, "", err
 	}
 
-	if _, _, err := paginate([]struct{}{}, opts); err != nil {
+	if _, err := pageSize(opts); err != nil {
 		return nil, "", err
+	}
+
+	if _, err := pagination.DecodeKey(opts.NextToken); err != nil {
+		return nil, "", errBadNextToken()
 	}
 
 	return m.outFlowOperation(op), "", nil

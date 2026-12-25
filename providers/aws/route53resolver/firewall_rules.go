@@ -2,10 +2,10 @@ package route53resolver
 
 import (
 	"context"
-	"sort"
 	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
@@ -166,29 +166,28 @@ func (m *Mock) ListFirewallRules(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	out := make([]driver.FirewallRule, 0)
-
-	for _, r := range m.fwRules.All() {
-		if r.FirewallRuleGroupID == groupID {
-			out = append(out, *r.Clone())
-		}
+	size, err := pageSize(o, boundsDefault)
+	if err != nil {
+		return nil, "", err
 	}
 
-	// Deterministic order: by priority, then a stable tiebreaker on
-	// (domain-list, qtype) so equal-priority rules never reorder across calls.
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Priority != out[j].Priority {
-			return out[i].Priority < out[j].Priority
-		}
+	stored, _, _ := pagination.StorePage(m.fwRules, groupID+"|", "", 0, nil)
 
-		if out[i].FirewallDomainListID != out[j].FirewallDomainListID {
-			return out[i].FirewallDomainListID < out[j].FirewallDomainListID
-		}
+	out := make([]driver.FirewallRule, 0, len(stored))
+	for _, r := range stored {
+		out = append(out, *r.Clone())
+	}
 
-		return out[i].Qtype < out[j].Qtype
-	})
+	// Rules list by priority; domain list and qtype (the rest of the key)
+	// break ties, so a page ends at a position the next one starts after.
+	page, next, err := pagination.SortedPage(out, func(r driver.FirewallRule) []string {
+		return []string{pagination.IntPosition(int64(r.Priority)), r.FirewallDomainListID, r.Qtype}
+	}, pagination.Ascending, o.NextToken, size)
+	if err != nil {
+		return nil, "", driver.ErrInvalidNextToken()
+	}
 
-	return paginate(out, o, boundsDefault)
+	return page, next, nil
 }
 
 // BatchCreateFirewallRules is atomic: it validates every entry (group exists,

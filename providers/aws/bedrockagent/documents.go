@@ -127,9 +127,8 @@ func (m *Mock) ListKnowledgeBaseDocuments(_ context.Context, kbID, dsID string, 
 		return nil, "", errors.Newf(errors.NotFound, "data source %q not found", dsID)
 	}
 
-	items := childrenOf(m.documents, versionKey(kbID, dsID), func(d *storedDocument) driver.DocumentDetail { return d.Detail })
-
-	return paginate(items, page)
+	return listStore(m.documents, versionKey(kbID, dsID)+"/", page, nil,
+		func(d *storedDocument) driver.DocumentDetail { return d.Detail })
 }
 
 // DeleteKnowledgeBaseDocuments deletes the named documents; each held one is

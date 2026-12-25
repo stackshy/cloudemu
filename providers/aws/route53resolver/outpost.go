@@ -120,7 +120,7 @@ func (m *Mock) ListOutpostResolvers(_ context.Context, o driver.ListOptions) ([]
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.outposts.All(), cloneOutpost), o, boundsDefault)
+	return listStore(m.outposts, cloneOutpost, o, boundsDefault, nil)
 }
 
 func cloneOutpost(x *driver.OutpostResolver) driver.OutpostResolver { return *x.Clone() }

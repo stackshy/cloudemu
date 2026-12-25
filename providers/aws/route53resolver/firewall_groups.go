@@ -110,7 +110,7 @@ func (m *Mock) ListFirewallRuleGroups(_ context.Context, o driver.ListOptions) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.fwRuleGroups.All(), cloneFWRuleGroup), o, boundsDefault)
+	return listStore(m.fwRuleGroups, cloneFWRuleGroup, o, boundsDefault, nil)
 }
 
 func (m *Mock) PutFirewallRuleGroupPolicy(_ context.Context, arn, policy string) error {
@@ -227,7 +227,7 @@ func (m *Mock) ListFirewallRuleGroupAssociations(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.fwAssocs.All(), cloneFWAssoc), o, boundsDefault)
+	return listStore(m.fwAssocs, cloneFWAssoc, o, boundsDefault, nil)
 }
 
 func (m *Mock) UpdateFirewallRuleGroupAssociation(
@@ -352,7 +352,7 @@ func (m *Mock) ListFirewallConfigs(_ context.Context, o driver.ListOptions) ([]d
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.fwConfigs.All(), cloneFWConfig), o, boundsFirewallConfig)
+	return listStore(m.fwConfigs, cloneFWConfig, o, boundsFirewallConfig, nil)
 }
 
 func (*Mock) ListFirewallRuleTypes(_ context.Context, o driver.ListOptions) ([]driver.FirewallRuleType, string, error) {

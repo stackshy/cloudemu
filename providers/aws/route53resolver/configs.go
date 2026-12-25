@@ -125,7 +125,7 @@ func (m *Mock) ListResolverConfigs(_ context.Context, o driver.ListOptions) ([]d
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.rslvrConfigs.All(), cloneResolverConfig), o, boundsResolverConfig)
+	return listStore(m.rslvrConfigs, cloneResolverConfig, o, boundsResolverConfig, nil)
 }
 
 func (m *Mock) GetResolverDnssecConfig(
@@ -174,7 +174,7 @@ func (m *Mock) ListResolverDnssecConfigs(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return paginate(sortedValues(m.dnssecCfgs.All(), cloneDnssecConfig), o, boundsDefault)
+	return listStore(m.dnssecCfgs, cloneDnssecConfig, o, boundsDefault, nil)
 }
 
 func cloneDnssecConfig(x *driver.ResolverDnssecConfig) driver.ResolverDnssecConfig { return *x.Clone() }

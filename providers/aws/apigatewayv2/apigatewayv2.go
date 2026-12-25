@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -231,14 +232,24 @@ func (m *Mock) GetAPI(_ context.Context, apiID string) (*driver.API, error) {
 
 // GetAPIs lists one page of APIs, ordered by id.
 func (m *Mock) GetAPIs(_ context.Context, page *driver.PageInput) ([]driver.API, string, error) {
-	all := m.apis.All()
-	out := make([]driver.API, 0, len(all))
+	size, token, err := pageInput(page)
+	if err != nil {
+		return nil, "", err
+	}
 
-	for _, ad := range all {
+	// APIs are keyed by id: a page starts after the last id of the previous one.
+	stored, next, err := pagination.StorePage(m.apis, "", token, size, nil)
+	if err != nil {
+		return nil, "", errBadNextToken()
+	}
+
+	out := make([]driver.API, 0, len(stored))
+
+	for _, ad := range stored {
 		out = append(out, copyAPI(&ad.api))
 	}
 
-	return pageOf(out, func(a, b driver.API) bool { return a.APIID < b.APIID }, page)
+	return out, next, nil
 }
 
 // UpdateAPI applies the non-nil fields of in to the stored API (PATCH). The

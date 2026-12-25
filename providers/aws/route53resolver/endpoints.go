@@ -220,7 +220,7 @@ func (m *Mock) ListResolverEndpoints(_ context.Context, o driver.ListOptions) ([
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return listPage(sortedValues(m.endpoints.All(), cloneEndpoint), o, boundsDefault, endpointFilters)
+	return listStore(m.endpoints, cloneEndpoint, o, boundsDefault, endpointFilters)
 }
 
 func (m *Mock) AssociateResolverEndpointIPAddress(

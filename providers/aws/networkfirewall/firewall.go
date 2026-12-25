@@ -211,15 +211,9 @@ func (m *Mock) ListFirewalls(_ context.Context, vpcIDs []string, opts nfdriver.L
 		}
 	}
 
-	var matched []*nfdriver.Firewall
-
-	for _, f := range m.firewalls.SortedValues() {
-		if len(vpcIDs) == 0 || oneOf(f.VPCID, vpcIDs...) {
-			matched = append(matched, f)
-		}
-	}
-
-	items, next, err := paginate(matched, opts)
+	items, next, err := listStore(m.firewalls, opts, func(f *nfdriver.Firewall) bool {
+		return len(vpcIDs) == 0 || oneOf(f.VPCID, vpcIDs...)
+	})
 	if err != nil {
 		return nil, "", err
 	}

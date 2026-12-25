@@ -66,14 +66,7 @@ func (m *Mock) GetPrompt(ctx context.Context, id string) (*driver.Prompt, error)
 
 // ListPrompts lists one page of prompts.
 func (m *Mock) ListPrompts(_ context.Context, page driver.Page) ([]driver.Prompt, string, error) {
-	all := m.prompts.SortedValues()
-	out := make([]driver.Prompt, 0, len(all))
-
-	for _, p := range all {
-		out = append(out, clonePrompt(p))
-	}
-
-	return paginate(out, page)
+	return listStore(m.prompts, "", page, nil, clonePrompt)
 }
 
 // UpdatePrompt updates a prompt's mutable fields.

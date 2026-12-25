@@ -157,7 +157,7 @@ func (m *Mock) ListFirewallPolicies(_ context.Context, opts nfdriver.ListOptions
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	items, next, err := paginate(m.policies.SortedValues(), opts)
+	items, next, err := listStore(m.policies, opts, nil)
 	if err != nil {
 		return nil, "", err
 	}

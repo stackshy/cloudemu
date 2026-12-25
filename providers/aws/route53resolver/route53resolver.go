@@ -5,7 +5,6 @@
 package route53resolver
 
 import (
-	"sort"
 	"sync"
 	"time"
 
@@ -147,24 +146,6 @@ func (m *Mock) arn(resource string) string {
 // copyTags returns a defensive copy of a tag slice.
 func copyTags(t []driver.Tag) []driver.Tag {
 	return append([]driver.Tag(nil), t...)
-}
-
-// sortedValues returns the store's values sorted by key, each deep-copied via
-// clone, the shared List implementation for every resource group.
-func sortedValues[T any](all map[string]*T, clone func(*T) T) []T {
-	ids := make([]string, 0, len(all))
-	for id := range all {
-		ids = append(ids, id)
-	}
-
-	sort.Strings(ids)
-
-	out := make([]T, 0, len(all))
-	for _, id := range ids {
-		out = append(out, clone(all[id]))
-	}
-
-	return out
 }
 
 // SetObjectStore links the mock to S3 so ImportFirewallDomains can read the

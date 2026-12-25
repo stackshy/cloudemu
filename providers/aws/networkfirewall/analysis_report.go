@@ -2,10 +2,10 @@ package networkfirewall
 
 import (
 	"context"
-	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
 
@@ -55,15 +55,15 @@ func (m *Mock) ListAnalysisReports(
 
 	var matched []*nfdriver.AnalysisReport
 
-	for _, r := range m.analysisReports.SortedValues() {
+	for _, r := range m.analysisReports.All() {
 		if r.FirewallARN == fw.ARN {
 			matched = append(matched, r)
 		}
 	}
 
-	sort.SliceStable(matched, func(i, j int) bool { return matched[i].ReportTime.Before(matched[j].ReportTime) })
-
-	items, next, err := paginate(matched, opts)
+	items, next, err := sortedPage(matched, func(r *nfdriver.AnalysisReport) []string {
+		return []string{pagination.IntPosition(r.ReportTime.UnixNano()), r.ID}
+	}, opts)
 	if err != nil {
 		return nil, "", err
 	}

@@ -199,7 +199,12 @@ func (m *Mock) ListRuleGroups(
 		return nil, "", err
 	}
 
-	items, next, err := paginate(m.matchRuleGroups(filter), opts)
+	keep := func(rg *nfdriver.RuleGroup) bool { return filter.Type == "" || rg.Type == filter.Type }
+	if filter.Scope == "MANAGED" || filter.ManagedType != "" {
+		keep = func(*nfdriver.RuleGroup) bool { return false } // the emulator has no managed rule groups
+	}
+
+	items, next, err := listStore(m.ruleGroups, opts, keep)
 	if err != nil {
 		return nil, "", err
 	}
@@ -226,25 +231,6 @@ func validateRuleGroupFilter(f nfdriver.RuleGroupFilter) error {
 	}
 
 	return nil
-}
-
-// matchRuleGroups returns the rule groups a filter selects, in name order.
-// Every rule group the emulator holds is account-owned, so a MANAGED scope or a
-// ManagedType selects none.
-func (m *Mock) matchRuleGroups(f nfdriver.RuleGroupFilter) []*nfdriver.RuleGroup {
-	if f.Scope == "MANAGED" || f.ManagedType != "" {
-		return nil
-	}
-
-	var matched []*nfdriver.RuleGroup
-
-	for _, rg := range m.ruleGroups.SortedValues() {
-		if f.Type == "" || rg.Type == f.Type {
-			matched = append(matched, rg)
-		}
-	}
-
-	return matched
 }
 
 // findRuleGroup resolves a rule group by name+type or by ARN, validating the

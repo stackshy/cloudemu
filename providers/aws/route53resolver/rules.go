@@ -145,7 +145,7 @@ func (m *Mock) ListResolverRules(_ context.Context, o driver.ListOptions) ([]dri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return listPage(sortedValues(m.rules.All(), cloneRule), o, boundsDefault, ruleFilters)
+	return listStore(m.rules, cloneRule, o, boundsDefault, ruleFilters)
 }
 
 func (m *Mock) AssociateResolverRule(
@@ -228,7 +228,7 @@ func (m *Mock) ListResolverRuleAssociations(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return listPage(sortedValues(m.ruleAssocs.All(), cloneAssoc), o, boundsDefault, ruleAssocFilters)
+	return listStore(m.ruleAssocs, cloneAssoc, o, boundsDefault, ruleAssocFilters)
 }
 
 func (m *Mock) PutResolverRulePolicy(_ context.Context, arn, policy string) error {

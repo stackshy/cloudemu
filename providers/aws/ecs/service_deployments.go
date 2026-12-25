@@ -2,6 +2,7 @@ package ecs
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -282,12 +283,15 @@ func (m *Mock) ListServiceDeployments(
 		size = defaultDeploymentListResults
 	}
 
-	page, err := pagination.Paginate(matched, in.NextToken, size)
+	// Newest first: deployments of one service number up from 1.
+	page, next, err := pagination.SortedPage(matched, func(d driver.ServiceDeployment) []string {
+		return []string{fmt.Sprintf("%020d", d.Sequence), d.ARN}
+	}, pagination.Descending, in.NextToken, size)
 	if err != nil {
 		return nil, "", apiErrf(errors.InvalidArgument, excInvalidParameter, "invalid nextToken: %v", err)
 	}
 
-	return page.Items, page.NextPageToken, nil
+	return page, next, nil
 }
 
 // ensuredDeployments returns svc's deployments newest first, synthesizing the

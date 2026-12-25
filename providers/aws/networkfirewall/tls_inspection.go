@@ -142,7 +142,7 @@ func (m *Mock) ListTLSInspectionConfigurations(
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	items, next, err := paginate(m.tlsConfigs.SortedValues(), opts)
+	items, next, err := listStore(m.tlsConfigs, opts, nil)
 	if err != nil {
 		return nil, "", err
 	}
