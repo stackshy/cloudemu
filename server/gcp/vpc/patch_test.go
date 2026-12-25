@@ -466,3 +466,40 @@ func TestSDKNetworkPatchFwOrderAndClearDescription(t *testing.T) {
 		t.Errorf("order=%q want AFTER_CLASSIC_FIREWALL", got.GetNetworkFirewallPolicyEnforcementOrder())
 	}
 }
+
+func TestSDKSubnetworkPatchClearSecondaryRanges(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, body := rawCall(t, ts, "POST", "global/networks", `{"name":"n-sec","autoCreateSubnetworks":false}`)
+	wantCode(t, "insert network", st, 200, body)
+
+	st, body = rawCall(t, ts, "POST", "regions/"+testRegion+"/subnetworks",
+		`{"name":"s-sec","network":"global/networks/n-sec","ipCidrRange":"10.246.0.0/24",`+
+			`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"10.247.0.0/20"}]}`)
+	wantCode(t, "insert subnet", st, 200, body)
+
+	_, got := rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
+	fp, _ := got["fingerprint"].(string)
+
+	// Patching another field without secondaryIpRanges keeps existing ranges.
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-sec",
+		`{"fingerprint":"`+fp+`","description":"keep-sec"}`)
+	wantCode(t, "patch description", st, 200, body)
+
+	_, got = rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
+	if ranges, _ := got["secondaryIpRanges"].([]any); len(ranges) != 1 {
+		t.Fatalf("secondaryIpRanges after desc patch = %v, want 1 range kept", ranges)
+	}
+
+	fp, _ = got["fingerprint"].(string)
+
+	// Passing secondaryIpRanges: [] clears all secondary IP ranges.
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-sec",
+		`{"fingerprint":"`+fp+`","secondaryIpRanges":[]}`)
+	wantCode(t, "clear secondary ranges", st, 200, body)
+
+	_, got = rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
+	if ranges, _ := got["secondaryIpRanges"].([]any); len(ranges) != 0 {
+		t.Fatalf("secondaryIpRanges after clear = %v, want empty", ranges)
+	}
+}

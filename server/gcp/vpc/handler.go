@@ -973,8 +973,10 @@ func subnetPatchTags(req *subnetworkRequest) (set map[string]string, remove []st
 		}
 	}
 
-	if len(req.SecondaryIPRanges) > 0 {
-		if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
+	if req.SecondaryIPRanges != nil {
+		if len(req.SecondaryIPRanges) == 0 {
+			remove = append(remove, subnetSecondaryTag)
+		} else if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
 			set[subnetSecondaryTag] = string(b)
 		}
 	}
