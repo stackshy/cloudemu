@@ -112,6 +112,40 @@ func TestSDKSubnetFingerprintChangesAndGuards(t *testing.T) {
 	}
 }
 
+func TestSDKSubnetPatchRequiresFingerprint(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, body := rawCall(t, ts, "POST", "global/networks", `{"name":"n-fp","autoCreateSubnetworks":false}`)
+	wantCode(t, "insert network", st, 200, body)
+
+	st, body = rawCall(t, ts, "POST", "regions/"+testRegion+"/subnetworks",
+		`{"name":"s-fp","network":"global/networks/n-fp","ipCidrRange":"10.248.0.0/24","description":"orig"}`)
+	wantCode(t, "insert subnet", st, 200, body)
+
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-fp",
+		`{"description":"changed-without-fp"}`)
+	wantCode(t, "patch missing fingerprint", st, 412, body)
+
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-fp",
+		`{"fingerprint":"","description":"changed-empty-fp"}`)
+	wantCode(t, "patch empty fingerprint", st, 412, body)
+
+	_, got := rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-fp", "")
+	if desc, _ := got["description"].(string); desc != "orig" {
+		t.Fatalf("description after rejected patch = %q, want orig", desc)
+	}
+
+	fp, _ := got["fingerprint"].(string)
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-fp",
+		`{"fingerprint":"`+fp+`","description":"changed-with-fp"}`)
+	wantCode(t, "patch valid fingerprint", st, 200, body)
+
+	_, got = rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-fp", "")
+	if desc, _ := got["description"].(string); desc != "changed-with-fp" {
+		t.Fatalf("description after valid patch = %q, want changed-with-fp", desc)
+	}
+}
+
 func TestSDKProxyOnlySubnetRoleAndListUsable(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()

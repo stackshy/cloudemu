@@ -881,7 +881,14 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 // fingerprint must be current (412 otherwise), the role valid for the purpose,
 // and any new secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
-	if req.Fingerprint != "" && !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
+	if req.Fingerprint == "" {
+		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
+			"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.")
+
+		return false
+	}
+
+	if !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", "Precondition Failed")
 		return false
 	}
