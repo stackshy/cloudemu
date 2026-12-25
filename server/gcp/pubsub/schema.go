@@ -17,11 +17,12 @@ const (
 	schemaViewBasic    = "BASIC"
 	schemaViewFull     = "FULL"
 
-	verbValidate       = "validate"
-	verbCommit         = "commit"
-	verbListRevisions  = "listRevisions"
-	verbRollback       = "rollback"
-	verbDeleteRevision = "deleteRevision"
+	verbValidate        = "validate"
+	verbValidateMessage = "validateMessage"
+	verbCommit          = "commit"
+	verbListRevisions   = "listRevisions"
+	verbRollback        = "rollback"
+	verbDeleteRevision  = "deleteRevision"
 )
 
 // schemaRevision is one committed revision of a schema.
@@ -61,7 +62,7 @@ type schemaEnvelope struct {
 	RevisionID string `json:"revisionId"`
 }
 
-// serveSchemas routes /v1/projects/{p}/schemas[:validate] and
+// serveSchemas routes /v1/projects/{p}/schemas[:validate|:validateMessage] and
 // /v1/projects/{p}/schemas/{id}[:verb].
 func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project string, parts []string, typeAction string) {
 	if len(parts) == partsTypeOnly {
@@ -112,6 +113,8 @@ func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case typeAction == verbValidate && r.Method == http.MethodPost:
 		validateSchema(w, r)
+	case typeAction == verbValidateMessage && r.Method == http.MethodPost:
+		h.validateMessage(w, r, project)
 	case typeAction == "" && r.Method == http.MethodPost:
 		h.createSchema(w, r, project)
 	case typeAction == "" && r.Method == http.MethodGet:

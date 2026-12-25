@@ -61,15 +61,24 @@ func (h *Handler) checkTopicPatch(project string, src *topic, masks []string) er
 	return h.checkTopic(project, &changed)
 }
 
+// validEncoding reports whether s is a message encoding. An unspecified one is
+// treated as JSON.
+func validEncoding(s string) bool {
+	switch s {
+	case "", "ENCODING_UNSPECIFIED", encodingJSON, encodingBinary:
+		return true
+	}
+
+	return false
+}
+
 func (h *Handler) checkSchemaSettings(project string, raw json.RawMessage) error {
 	s, ok := parseSchemaSettings(raw)
 	if !ok {
 		return nil
 	}
 
-	switch s.Encoding {
-	case "", "ENCODING_UNSPECIFIED", encodingJSON, encodingBinary:
-	default:
+	if !validEncoding(s.Encoding) {
 		return invalidArg("schemaSettings.encoding must be JSON or BINARY")
 	}
 
