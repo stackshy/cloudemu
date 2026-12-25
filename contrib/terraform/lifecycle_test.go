@@ -71,7 +71,7 @@ const (
 	backendServe     backend = "serve"     // cloudemu serve through servetest (binary, or CLOUDEMU_IMAGE)
 )
 
-// Terraform legs: one CI job per cloud (Contrib (terraform)), oci nightly.
+// Terraform legs: one CI job per cloud (Contrib (terraform)), on every PR.
 const (
 	legAWS   = "aws"
 	legAzure = "azure"
@@ -1156,10 +1156,6 @@ func TestGuardEveryFixtureRuns(t *testing.T) {
 	}
 }
 
-// nightlyTFLegs are Terraform legs that run in the nightly job instead of
-// the PR matrix.
-func nightlyTFLegs() []string { return []string{"oci"} }
-
 func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) []string {
 	t.Helper()
 
@@ -1211,8 +1207,8 @@ func checkRow(r lifecycleRow, dirs, matrix []string) []string {
 		out = append(out, fmt.Sprintf("row %s: no directory fixtures/%s", r.Name, r.fixture()))
 	}
 
-	if !slices.Contains(matrix, r.Leg) && !slices.Contains(nightlyTFLegs(), r.Leg) {
-		out = append(out, fmt.Sprintf("row %s: leg %q is not in the Terraform matrix %v or the nightly legs", r.Name, r.Leg, matrix))
+	if !slices.Contains(matrix, r.Leg) {
+		out = append(out, fmt.Sprintf("row %s: leg %q is not in the Terraform matrix %v", r.Name, r.Leg, matrix))
 	}
 
 	if len(r.Backends) == 0 {
@@ -1323,8 +1319,9 @@ func terraformMatrixLegs(t *testing.T) []string {
 }
 
 // TestEveryFixtureRunsCatches proves the fixture guard reports an
-// unlisted directory, an unknown leg, a matrix leg without a fixture, an
-// in-process row outside AWS and a gap on a step the row skips.
+// unlisted directory, an unknown leg, an oci row when oci is not in the
+// matrix, a matrix leg without a fixture, an in-process row outside AWS and a
+// gap on a step the row skips.
 func TestEveryFixtureRunsCatches(t *testing.T) {
 	dirs := []string{"a", "wrapper"}
 	matrix := []string{legAWS, "gcp"}
@@ -1339,8 +1336,10 @@ func TestEveryFixtureRunsCatches(t *testing.T) {
 		dirs []string
 		want string
 	}{
-		"unlisted-dir":  {[]lifecycleRow{ok}, append(dirs, "b"), "fixtures/b is not a row"},
-		"unknown-leg":   {[]lifecycleRow{{Name: "a", Leg: "mars", Backends: []backend{backendServe}}}, dirs, `leg "mars"`},
+		"unlisted-dir": {[]lifecycleRow{ok}, append(dirs, "b"), "fixtures/b is not a row"},
+		"unknown-leg":  {[]lifecycleRow{{Name: "a", Leg: "mars", Backends: []backend{backendServe}}}, dirs, `leg "mars"`},
+		"oci-off-matrix": {[]lifecycleRow{ok, {Name: "o", Fixture: "a", Leg: legOCI, Backends: []backend{backendServe}}},
+			dirs, `leg "oci" is not in the Terraform matrix`},
 		"leg-uncovered": {[]lifecycleRow{ok}, dirs, "leg gcp has no fixture"},
 		"inprocess-gcp": {[]lifecycleRow{ok, {Name: "g", Fixture: "a", Leg: "gcp", Backends: []backend{backendInProcess}}}, dirs, "in-process"},
 		"gap-off-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},

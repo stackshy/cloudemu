@@ -22,11 +22,13 @@ const ciFile = ".github/workflows/ci.yml"
 
 // ciWorkflow is the part of the CI workflow the guard reads.
 type ciWorkflow struct {
+	On   map[string]any   `yaml:"on"`
 	Jobs map[string]ciJob `yaml:"jobs"`
 }
 
 type ciJob struct {
 	Name            string            `yaml:"name"`
+	If              string            `yaml:"if"`
 	Needs           ciList            `yaml:"needs"`
 	ContinueOnError any               `yaml:"continue-on-error"`
 	Env             map[string]string `yaml:"env"`
@@ -72,7 +74,14 @@ const (
 	terraformGateName = "Contrib (terraform)"
 	terraformLegName  = "Terraform (${{ matrix.cloud }})"
 	buildJobName      = "Build"
+	nightlyJobName    = "Real-user nightly (${{ matrix.leg }})"
+	raceJobName       = "Race"
+	nightlyRaceRun    = "go test -race -timeout 40m ./..."
 )
+
+// terraformClouds are the clouds whose Terraform legs run on every PR
+// (owner decision 17: OCI too, so every cloud is proven on each PR).
+func terraformClouds() []string { return []string{"aws", "azure", "gcp", "k8s", "oci"} }
 
 // allowedCISkips are the skips a Real-user mode step accepts: a test of
 // another leg or of the other mode (binary or Docker).
@@ -91,8 +100,11 @@ func fixedSkipMarkers() []string {
 // every skip servetest prints carries one of the fixed markers; Format,
 // Lint, the contrib lint steps, the image job and Contrib (testcontainers)
 // fail the PR instead of reporting. The "Contrib (terraform)" gate needs the
-// Terraform (<cloud>) matrix, whose legs require tofu and pick their rows
-// with CLOUDEMU_TF_LEG.
+// Terraform (<cloud>) matrix, whose legs cover every cloud, require tofu and
+// pick their rows with CLOUDEMU_TF_LEG. Nightly and on manual dispatch,
+// "Real-user nightly" runs every leg with CLOUDEMU_SCALE=1, every round-trip
+// mode on the image and the load rows on a race-built serve, and Race runs
+// the whole tree with -timeout 40m.
 func TestGuardRealUserLegs(t *testing.T) {
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
@@ -168,8 +180,119 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	}
 
 	out = append(out, checkTerraformCI(wf)...)
+	out = append(out, checkNightlyCI(wf, legs, imageID)...)
 
 	return append(out, checkFailsThePR(wf, imageID)...)
+}
+
+// checkNightlyCI wants the schedule and a manual dispatch to run the nightly
+// extras: "Real-user nightly" only on those events, over servetest.Legs(),
+// needing the Build and image jobs, with CLOUDEMU_SCALE=1 for every step; a
+// binary step over the whole package; an image step with
+// CLOUDEMU_DOCKER_MODES=all; TestServeLoad on a serve the harness builds with
+// -race (CLOUDEMU_SERVE_RACE=1 and no CLOUDEMU_BIN). Every step follows the
+// mode step rules. Race runs the whole tree on both events.
+func checkNightlyCI(wf ciWorkflow, legs []string, imageID string) []string {
+	var out []string
+
+	for _, event := range []string{"schedule", "workflow_dispatch"} {
+		if _, ok := wf.On[event]; !ok {
+			out = append(out, fmt.Sprintf("the workflow must run on %s", event))
+		}
+	}
+
+	if race := wf.Jobs[jobByName(wf, raceJobName)]; !nightlyRaceStep(race) {
+		out = append(out, fmt.Sprintf("the %q job must run %q on schedule and workflow_dispatch", raceJobName, nightlyRaceRun))
+	}
+
+	id := jobByName(wf, nightlyJobName)
+	if id == "" {
+		return append(out, fmt.Sprintf("no job named %q", nightlyJobName))
+	}
+
+	j := wf.Jobs[id]
+
+	if !onlyNightly(j.If) {
+		out = append(out, fmt.Sprintf("%q must run only on schedule and workflow_dispatch", nightlyJobName))
+	}
+
+	if got := matrixValues(j.Strategy.Matrix["leg"]); !slices.Equal(got, legs) {
+		out = append(out, fmt.Sprintf("%q matrix legs %v, want servetest.Legs() %v", nightlyJobName, got, legs))
+	}
+
+	if j.Env["CLOUDEMU_LEG"] != "${{ matrix.leg }}" || j.Env["CLOUDEMU_HEAVY"] != "1" || j.Env["CLOUDEMU_SCALE"] != "1" {
+		out = append(out, fmt.Sprintf("%q must set CLOUDEMU_LEG=${{ matrix.leg }}, CLOUDEMU_HEAVY=1 and CLOUDEMU_SCALE=1", nightlyJobName))
+	}
+
+	if build := jobByName(wf, buildJobName); imageID == "" || !slices.Contains(j.Needs, imageID) || !slices.Contains(j.Needs, build) {
+		out = append(out, fmt.Sprintf("%q must need the %q and %q jobs", nightlyJobName, buildJobName, imageJobName))
+	}
+
+	return append(out, checkNightlySteps(j)...)
+}
+
+// checkNightlySteps counts the three kinds of nightly go test steps and
+// applies the mode step rules to each.
+func checkNightlySteps(j ciJob) []string {
+	var out []string
+
+	var binary, image, race int
+
+	for _, st := range j.Steps {
+		if !strings.Contains(st.Run, "go test") {
+			continue
+		}
+
+		out = append(out, checkModeStep(st)...)
+
+		switch {
+		case st.Env["CLOUDEMU_SERVE_RACE"] == "1":
+			if st.Env["CLOUDEMU_BIN"] == "" && j.Env["CLOUDEMU_BIN"] == "" && strings.Contains(st.Run, "TestServeLoad") {
+				race++
+			}
+		case st.Env["CLOUDEMU_IMAGE"] != "":
+			if st.Env["CLOUDEMU_DOCKER_MODES"] == "all" {
+				image++
+			}
+		case st.Env["CLOUDEMU_BIN"] != "" && !strings.Contains(st.Run, " -run "):
+			binary++
+		}
+	}
+
+	if binary != 1 {
+		out = append(out, fmt.Sprintf("%q runs %d whole-package binary steps, want one", nightlyJobName, binary))
+	}
+
+	if image != 1 {
+		out = append(out, fmt.Sprintf("%q runs %d image steps with CLOUDEMU_DOCKER_MODES=all, want one", nightlyJobName, image))
+	}
+
+	if race != 1 {
+		out = append(out, fmt.Sprintf("%q runs %d race-built TestServeLoad steps (CLOUDEMU_SERVE_RACE=1, no CLOUDEMU_BIN), want one",
+			nightlyJobName, race))
+	}
+
+	return out
+}
+
+// onlyNightly reports whether a job condition requires the schedule or a
+// manual dispatch.
+func onlyNightly(cond string) bool {
+	return strings.Contains(cond, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") &&
+		!strings.Contains(cond, "pull_request")
+}
+
+// nightlyRaceStep reports whether the Race job runs the whole tree with the
+// nightly timeout on both nightly events.
+func nightlyRaceStep(j ciJob) bool {
+	for _, st := range j.Steps {
+		if strings.Contains(st.Run, nightlyRaceRun) && strings.Contains(st.Run, `= "schedule"`) &&
+			strings.Contains(st.Run, `= "workflow_dispatch"`) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // checkTerraformCI wants the "Contrib (terraform)" gate over the
@@ -186,8 +309,11 @@ func checkTerraformCI(wf ciWorkflow) []string {
 
 	leg := wf.Jobs[legID]
 
-	if len(matrixValues(leg.Strategy.Matrix["cloud"])) == 0 {
-		out = append(out, fmt.Sprintf("%q has no cloud matrix", terraformLegName))
+	clouds := matrixValues(leg.Strategy.Matrix["cloud"])
+	for _, c := range terraformClouds() {
+		if !slices.Contains(clouds, c) {
+			out = append(out, fmt.Sprintf("%q matrix %v has no %s leg", terraformLegName, clouds, c))
+		}
 	}
 
 	if !slices.Contains(strings.Split(leg.Env["CLOUDEMU_REQUIRE_TOOLS"], ","), "tofu") ||
@@ -619,6 +745,60 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"testcontainers-no-image": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "testcontainers"},
+		"terraform-no-oci": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) { j.Strategy.Matrix["cloud"] = []any{"aws", "azure", "gcp", "k8s"} })
+		}, "has no oci leg"},
+		"no-dispatch": {func(wf *ciWorkflow) { delete(wf.On, "workflow_dispatch") }, "run on workflow_dispatch"},
+		"race-short-timeout": {func(wf *ciWorkflow) {
+			editJob(wf, raceJobName, func(j *ciJob) {
+				editRunSteps(j, nightlyRaceRun, func(st *ciStep) { st.Run = strings.Replace(st.Run, "-timeout 40m", "-timeout 20m", 1) })
+			})
+		}, nightlyRaceRun},
+		"race-schedule-only": {func(wf *ciWorkflow) {
+			editJob(wf, raceJobName, func(j *ciJob) {
+				editRunSteps(j, nightlyRaceRun, func(st *ciStep) { st.Run = strings.Replace(st.Run, `= "workflow_dispatch"`, `= "x"`, 1) })
+			})
+		}, nightlyRaceRun},
+		"nightly-missing": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) { j.Name = "Nightly" })
+		}, "no job named \"Real-user nightly"},
+		"nightly-on-prs": {func(wf *ciWorkflow) { editJob(wf, nightlyJobName, func(j *ciJob) { j.If = "${{ !cancelled() }}" }) }, "only on schedule"},
+		"nightly-legs": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"aws"} })
+		}, "nightly (${{ matrix.leg }})\" matrix legs"},
+		"nightly-no-scale": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) { j.Env = maps.Clone(j.Env); delete(j.Env, "CLOUDEMU_SCALE") })
+		}, "CLOUDEMU_SCALE=1"},
+		"nightly-no-image-job": {func(wf *ciWorkflow) { editJob(wf, nightlyJobName, func(j *ciJob) { j.Needs = ciList{"build-vet"} }) }, "must need the"},
+		"nightly-docker-modes": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Env = maps.Clone(st.Env); delete(st.Env, "CLOUDEMU_DOCKER_MODES") })
+			})
+		}, "CLOUDEMU_DOCKER_MODES=all, want one"},
+		"nightly-race-uses-bin": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) {
+				editRunSteps(j, "TestServeLoad", func(st *ciStep) {
+					st.Env = maps.Clone(st.Env)
+					st.Env["CLOUDEMU_BIN"] = "/tmp/cloudemu"
+				})
+			})
+		}, "race-built TestServeLoad"},
+		"nightly-binary-filtered": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) {
+				for i := range j.Steps {
+					if j.Steps[i].Env["CLOUDEMU_IMAGE"] == "" && j.Steps[i].Env["CLOUDEMU_BIN"] != "" {
+						j.Steps[i].Run = strings.Replace(j.Steps[i].Run, "./cmd/cloudemu", "-run TestCLI ./cmd/cloudemu", 1)
+					}
+				}
+			})
+		}, "whole-package binary steps"},
+		"nightly-skip-allowed": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) {
+				editRunSteps(j, "TestServeLoad", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, "-e 'servetest-skip(other-leg)'", "-e 'servetest-skip(heavy)'", 1)
+				})
+			})
+		}, "every skip marker"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wf := readCI(t, path)

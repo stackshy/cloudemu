@@ -10,8 +10,11 @@ name: CI
 # Pipeline-time controls (see #837):
 #   * Test is split into a 4-way package-sharded matrix; a "Test" gate job
 #     aggregates the shards so the required-check name is preserved.
-#   * Race runs a fast subset on PRs and the full `-race ./...` tree nightly on a
-#     schedule (advisory — a mid-day race is caught by the nightly run).
+#   * Race runs a fast subset on PRs and the full `-race ./...` tree nightly and
+#     on manual dispatch.
+#   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
+#     sizes, every round-trip mode on the image and the load rows on a
+#     race-built serve. The owner dispatches it on a branch head before merge.
 #   * A docs-only PR (only `*.md` / `docs/**`) skips the heavy Go jobs (Test,
 #     Race, Contrib, Compat). Those are skipped at the JOB level via `if:`, which
 #     GitHub reports as a successful check — so required checks are not left
@@ -25,9 +28,10 @@ on:
   push:
     branches: [master, development]
   schedule:
-    # Nightly full-tree race detector (03:00 UTC). On PRs Race runs a fast
-    # subset only; the exhaustive `-race ./...` sweep runs here.
+    # Nightly at 03:00 UTC: the whole-tree race detector and Real-user nightly.
     - cron: "0 3 * * *"
+  # The same nightly run on demand, for example on a branch head before merge.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -498,7 +502,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cloud: [aws, azure, gcp, k8s]
+        cloud: [aws, azure, gcp, k8s, oci]
     env:
       CLOUDEMU_REQUIRE_TOOLS: tofu
       CLOUDEMU_TF_LEG: ${{ matrix.cloud }}
@@ -786,8 +790,8 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
           ! grep -h 'servetest-skip(' "$RUNNER_TEMP/image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
-      # The leg's Terraform fixture on the image (OCI runs nightly in the
-      # Terraform jobs, so the other leg runs k8s-core).
+      # The leg's Terraform fixture on the image (OCI runs in its
+      # Terraform (oci) job, so the other leg runs k8s-core).
       - name: Terraform on the image
         working-directory: contrib/terraform
         env:
@@ -837,6 +841,91 @@ jobs:
           echo "Real-user gate FAILED: a leg failed, the classifier failed, or the legs were skipped unexpectedly"
           exit 1
 
+  # Nightly and on manual dispatch, per leg like the Real-user job: the large
+  # sizes of the scale rows (CLOUDEMU_SCALE=1) on the binary and on the image,
+  # every round-trip mode on the image (CLOUDEMU_DOCKER_MODES=all), and the
+  # load rows on a serve the harness builds with -race (CLOUDEMU_SERVE_RACE=1,
+  # so no CLOUDEMU_BIN). The same skip rule as the Real-user mode steps.
+  realuser-nightly:
+    name: Real-user nightly (${{ matrix.leg }})
+    runs-on: ubuntu-latest
+    needs: [build-vet, image]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [aws, azure, gcp, other]
+    env:
+      CLOUDEMU_LEG: ${{ matrix.leg }}
+      CLOUDEMU_HEAVY: "1"
+      CLOUDEMU_SCALE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-realuser-${{ matrix.leg }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-linux
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudemu-image
+          path: ${{ runner.temp }}/img
+      - name: load the binary and the image
+        run: chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+      - name: large sizes on the binary
+        env:
+          CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
+          CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-binary.json" > /dev/null
+          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-binary.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      - name: every round-trip mode on the image
+        env:
+          CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
+          CLOUDEMU_IMAGE: cloudemu:ci
+          CLOUDEMU_DOCKER_MODES: all
+          CLOUDEMU_REQUIRE_TOOLS: docker,aws,kubectl,az,gcloud
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-image.json" > /dev/null
+          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      - name: load rows on a race-built serve
+        env:
+          CLOUDEMU_SERVE_RACE: "1"
+        run: |
+          set -o pipefail
+          go test -count=1 -json -timeout 30m -run '^TestServeLoad$' ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-race.json" > /dev/null
+          ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-race.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      - name: keep the test output of a failed leg
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realuser-nightly-${{ matrix.leg }}-json
+          path: ${{ runner.temp }}/nightly-*.json
+          retention-days: 7
+
   race:
     name: Race
     runs-on: ubuntu-latest
@@ -871,16 +960,17 @@ jobs:
       # On PRs: a fast race signal over the concurrency-heavy Bedrock packages
       # (guardrail versions, evaluation-job stop, etc.) — the same subset that
       # previously rode along in the Test job — plus the real-user harness
-      # (internal/servetest) and the static guards. Nightly (schedule): the full
-      # whole-tree race detector. The per-entity-mutex idiom (see SQS
-      # queueData.mu / EC2 instanceData.mu; use memstore.Update, never Get+Set)
-      # keeps the tree race-clean; -race is 2-10x slower, hence the timeout.
+      # (internal/servetest) and the static guards. Nightly (schedule) and on
+      # manual dispatch: the whole-tree race detector. The per-entity-mutex
+      # idiom (see SQS queueData.mu / EC2 instanceData.mu; use memstore.Update,
+      # never Get+Set) keeps the tree race-clean; -race is 2-10x slower, hence
+      # the timeout.
       - name: race (fast subset on PRs, full tree nightly)
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "nightly: full-tree race detector"
-            go test -race -timeout 20m ./...
+            go test -race -timeout 40m ./...
           else
             echo "PR: fast race subset (Bedrock, real-user harness, guards)"
             go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard
