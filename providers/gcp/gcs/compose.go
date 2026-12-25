@@ -40,6 +40,10 @@ func (m *Mock) ComposeWithAttrsGCS(
 			"The number of source components provided (%d) exceeds the maximum (%d)", len(srcs), maxComposeSources)
 	}
 
+	if err := validateNewObject(dstKey, attrs); err != nil {
+		return nil, err
+	}
+
 	var (
 		composed   []byte
 		components int
@@ -47,10 +51,6 @@ func (m *Mock) ComposeWithAttrsGCS(
 	)
 
 	if attrs != nil {
-		if err := validateStorageClass(attrs.StorageClass); err != nil {
-			return nil, err
-		}
-
 		keySHA = attrs.CustomerKeySHA256
 	}
 

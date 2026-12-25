@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
@@ -1034,4 +1035,25 @@ func (m *monitoringMock) ListNotificationChannels(_ context.Context) ([]mondrive
 
 func (m *monitoringMock) GetAlarmHistory(_ context.Context, _ string, _ int) ([]mondriver.AlarmHistoryEntry, error) {
 	return nil, nil
+}
+
+// TestInvalidObjectNames checks the driver writes that do not share the wire
+// layer's write path.
+func TestInvalidObjectNames(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "names"))
+	require.NoError(t, m.PutObject(ctx, "names", "src", []byte("data"), "", nil))
+
+	for _, name := range []string{"", ".", "..", "a\nb"} {
+		requireCode(t, m.PutObject(ctx, "names", name, nil, "", nil), cerrors.InvalidArgument)
+		requireCode(t, m.CopyObject(ctx, "names", name, driver.CopySource{Bucket: "names", Key: "src"}), cerrors.InvalidArgument)
+
+		_, err := m.CreateMultipartUpload(ctx, "names", name, "")
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+
+	list, err := m.ListObjects(ctx, "names", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Objects, 1)
 }

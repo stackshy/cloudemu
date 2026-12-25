@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
@@ -524,6 +525,53 @@ func TestObjectStorageClassValidation(t *testing.T) {
 	} {
 		if err := insert(class); err != nil {
 			t.Errorf("insert with class %q: %v", class, err)
+		}
+	}
+}
+
+// TestObjectNameValidation checks that every write that creates an object
+// rejects a name GCS does not allow, without storing an object.
+func TestObjectNameValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("names")
+	g.upload("names", "src", "data")
+
+	const (
+		objects = "/storage/v1/b/names/o/"
+		uploads = "/upload/storage/v1/b/names/o?uploadType=media&name="
+	)
+
+	for name, escaped := range map[string]string{
+		"empty":           "",
+		"dot":             "%2E",
+		"dot dot":         "%2E%2E",
+		"line feed":       "a%0Ab",
+		"carriage return": "a%0Db",
+		"invalid UTF-8":   "a%FF",
+		"acme challenge":  ".well-known%2Facme-challenge%2Ftoken",
+		"1025 bytes":      strings.Repeat("a", 1025),
+	} {
+		for op, req := range map[string][2]string{
+			"copy":            {objects + "src/copyTo/b/names/o/" + escaped, ""},
+			"rewrite":         {objects + "src/rewriteTo/b/names/o/" + escaped, ""},
+			"chunked rewrite": {objects + "src/rewriteTo/b/names/o/" + escaped + "?maxBytesRewrittenPerCall=1048576", ""},
+			"compose":         {objects + escaped + "/compose", `{"sourceObjects":[{"name":"src"}]}`},
+			"insert":          {uploads + escaped, "data"},
+		} {
+			status, _, body := g.do(http.MethodPost, req[0], req[1])
+			if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalid"`) {
+				t.Errorf("%s with %s name: got %d %s, want 400 invalid", op, name, status, body)
+			}
+		}
+	}
+
+	if _, _, body := g.do(http.MethodGet, "/storage/v1/b/names/o", ""); strings.Count(body, `"kind":"storage#object"`) != 1 {
+		t.Errorf("a rejected write stored an object: %s", body)
+	}
+
+	for _, escaped := range []string{"...", ".hidden", "a%2F..%2Fb", "dir%2F", "%C3%A9", ".well-known%2Fother", strings.Repeat("a", 1024)} {
+		if status, _, body := g.do(http.MethodPost, objects+"src/copyTo/b/names/o/"+escaped, ""); status != http.StatusOK {
+			t.Errorf("copy to %q: %d %s", escaped, status, body)
 		}
 	}
 }

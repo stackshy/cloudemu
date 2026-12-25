@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -54,6 +56,50 @@ func validateStorageClass(class string) error {
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid storage class: '%s'", class)
 	}
+}
+
+const (
+	// maxObjectNameBytes is the longest object name, in UTF-8 bytes.
+	maxObjectNameBytes = 1024
+	// acmeChallengePrefix is the one name prefix GCS reserves.
+	acmeChallengePrefix = ".well-known/acme-challenge/"
+)
+
+// validateObjectName applies the naming rules of
+// https://cloud.google.com/storage/docs/objects#naming to a new object's name.
+func validateObjectName(name string) error {
+	var reason string
+
+	switch {
+	case name == "" || len(name) > maxObjectNameBytes:
+		reason = "a name must be 1 to 1024 bytes long"
+	case !utf8.ValidString(name):
+		reason = "a name must be valid UTF-8"
+	case name == "." || name == "..":
+		reason = "a name cannot be '.' or '..'"
+	case strings.ContainsAny(name, "\r\n"):
+		reason = "a name cannot contain carriage return or line feed characters"
+	case strings.HasPrefix(name, acmeChallengePrefix):
+		reason = "a name cannot start with '" + acmeChallengePrefix + "'"
+	default:
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "Invalid object name: %q: %s.", name, reason)
+}
+
+// validateNewObject checks the name and storage class of an object write; nil
+// attrs name no storage class.
+func validateNewObject(key string, attrs *driver.GCSObjectAttrs) error {
+	if err := validateObjectName(key); err != nil {
+		return err
+	}
+
+	if attrs == nil {
+		return nil
+	}
+
+	return validateStorageClass(attrs.StorageClass)
 }
 
 // verifyChecksums rejects an upload whose declared MD5 or CRC32C does not match

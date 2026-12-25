@@ -18,6 +18,10 @@ func (m *Mock) RewriteObjectGCS(ctx context.Context, req *driver.GCSRewriteReque
 		return nil, cerrors.New(cerrors.InvalidArgument, "maxBytesRewrittenPerCall must be a multiple of 1048576")
 	}
 
+	if err := validateObjectName(req.DstKey); err != nil {
+		return nil, err
+	}
+
 	if err := validateStorageClass(req.StorageClass); err != nil {
 		return nil, err
 	}

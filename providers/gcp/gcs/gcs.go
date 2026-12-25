@@ -416,10 +416,8 @@ func (m *Mock) putObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
-	if attrs != nil {
-		if err := validateStorageClass(attrs.StorageClass); err != nil {
-			return nil, err
-		}
+	if err := validateNewObject(key, attrs); err != nil {
+		return nil, err
 	}
 
 	return m.storeObject(ctx, bucket, key, data, contentType, metadata, attrs, pre, 0)
@@ -1059,6 +1057,10 @@ func splitListPage(items []gcsListEntry) (objects []driver.ObjectInfo, prefixes 
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
+	if err := validateObjectName(dstKey); err != nil {
+		return err
+	}
+
 	srcBkt, ok := m.buckets.Get(src.Bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "source bucket %q not found", src.Bucket)
@@ -1170,6 +1172,10 @@ func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRe
 func (m *Mock) CreateMultipartUpload(
 	_ context.Context, bucket, key, contentType string,
 ) (*driver.MultipartUpload, error) {
+	if err := validateObjectName(key); err != nil {
+		return nil, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
