@@ -1,0 +1,65 @@
+server/aws/apigateway/dataplane.go:Handler.serveInvocation	debt	D2	WS3-33
+server/aws/apigatewayv2/dataplane.go:DataPlane.ServeHTTP	debt	D2	WS3-33
+server/aws/aps/errors.go:statusForException	debt	F1	WS3-14
+server/aws/bedrock/errors.go:writeErr	debt	F1	WS3-14
+server/aws/bedrockagent/errors.go:writeErr	debt	F1	WS3-14
+server/aws/bedrockagentruntime/errors.go:writeErr	debt	F1	WS3-14
+server/aws/cloudfront/handler.go:Handler.WriteAccessDenied	debt	F2	WS3-31
+server/aws/cloudwatch/authz.go:Handler.WriteAccessDenied	debt	F2	WS3-31	3
+server/aws/codeartifact/errors.go:Handler.WriteAccessDenied	debt	F2	WS3-31
+server/aws/ec2/authz.go:Handler.WriteAccessDenied	debt	F2	WS3-31	2
+server/aws/ec2/availability_zone.go:regionFromRequest	debt	D1	WS3-31
+server/aws/ecr/dataplane.go:DataPlane.PublicRequest	debt	D2	WS3-33
+server/aws/ecr/dataplane.go:DataPlane.WriteAccessDenied	debt	D2	WS3-33
+server/aws/ecr/dataplane.go:DataPlane.WriteAuthError	debt	D2	WS3-33	2
+server/aws/ecr/dataplane.go:DataPlane.createOnPush	debt	D2	WS3-33
+server/aws/ecr/dataplane_blobs.go:DataPlane.servePresignedBlob	debt	D2	WS3-33
+server/aws/ecr/dataplane_blobs.go:writePresignedErr	debt	D2	WS3-33
+server/aws/grafana/errors.go:exceptionForCode	debt	F1	WS3-14
+server/aws/grafana/errors.go:statusForException	debt	F1	WS3-14
+server/aws/guardduty/errors.go:statusForException	debt	F1	WS3-14
+server/aws/kafka/errors.go:statusForException	debt	F1	WS3-14
+server/aws/keyspaces/cbor.go:CBORHandler.WriteAccessDenied	debt	F2	WS3-31
+server/aws/lambda/authz.go:writeAccessDenied	debt	F2	WS3-31
+server/aws/lambda/authz.go:writeFunctionURLForbidden	debt	D2	WS3-33
+server/aws/location/errors.go:statusForException	debt	F1	WS3-14
+server/aws/route53/handler.go:Handler.WriteAccessDenied	debt	F2	WS3-31
+server/aws/s3/handler.go:Handler.WriteAccessDenied	debt	F2	WS3-31
+server/aws/s3/handler.go:writeErr	debt	F1	WS3-14
+server/aws/s3/restore.go:writeInvalidObjectState	debt	F1	WS3-14
+server/aws/s3/restore.go:writeRestoreErr	debt	F1	WS3-14
+server/aws/s3control/handler.go:Handler.WriteAccessDenied	debt	F2	WS3-31
+server/aws/sts/operations.go:Handler.assumeRole	debt	D1	WS3-31
+server/aws/sts/trust.go:refusedUnderEnforceAuth	debt	D1	WS3-31
+server/aws/vpclattice/errors.go:writeErr	debt	F1	WS3-14
+server/azure/acr/auth.go:challenge	debt	D2	WS3-33
+server/azure/acr/handler.go:Handler.ServeHTTP	debt	D2	WS3-33	2
+server/azure/blobstorage/sas.go:enforceSAS	debt	D2	WS3-33	3
+server/azure/cosmosdb/handler.go:Handler.unknownAccount	debt	D2	WS3-33
+server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	D2	WS3-33
+server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	D2	WS3-33
+server/azure/eventgrid/publish.go:writePublishUnauthorized	debt	D2	WS3-33
+server/azure/eventgrid/publish_auth.go:publishAuthorized	debt	D2	WS3-33
+server/azure/iam/operations.go:Handler.rejectInvalidAssignableScopes	debt	F1	WS3-14
+server/azure/keyvault/handler.go:bearerChallenge	debt	D2	WS3-33	2
+server/azure/keyvault/handler.go:writeCErr	debt	F1	WS3-14
+server/azure/keyvault/keys_handler.go:writeKeyErr	debt	F1	WS3-14	2
+server/azure/resourcegroups/handler.go:var	debt	D3	WS3-39
+server/azure/resourcegroups/move.go:Handler.SetLockChecker	debt	D3	WS3-39	2
+server/azure/resourcegroups/move.go:checkMoveLocks	debt	D3	WS3-39
+server/azure/resourcegroups/move.go:var	debt	D3	WS3-39
+server/azure/servicebus/dataplane.go:readMessageBody	debt	D2	WS3-33
+server/gcp/compute/publicimages.go:servePublicImages	debt	F1	WS3-14
+server/gcp/gcs/handler.go:writePreconditionOrErr	debt	F1	WS3-14
+server/gcp/iam/resolve.go:Handler.resolveAccountProject	debt	D1	WS3-31
+server/gcp/iam/verbs.go:Handler.generateAccessToken	debt	D1	WS3-31
+server/gcp/oauth/handler.go:Handler.jwtBearer	debt	D1	WS3-31
+server/oci/compute/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
+server/oci/logging/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
+server/oci/nosql/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
+server/oci/notifications/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
+server/oci/objectstorage/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
+server/oci/objectstorage/par.go:Handler.listPARObjects	debt	D2	WS3-33
+server/oci/objectstorage/par.go:Handler.redeemPARObject	debt	D2	WS3-33	2
+server/oci/vault/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
+server/oci/vcn/handler.go:Handler.SetCompartmentChecker	debt	D3	WS3-39
