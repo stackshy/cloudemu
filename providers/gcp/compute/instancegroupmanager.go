@@ -74,6 +74,13 @@ func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
 	igm.Spec = append(json.RawMessage(nil), igm.Spec...)
 	igm.Project = m.orDefault(igm.Project)
 
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	if err := m.checkTemplatesExist(&igm); err != nil {
+		return err
+	}
+
 	if !m.migs.SetIfAbsent(migKey(igm.Project, igm.Scope(), igm.Name), igm) {
 		return cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
 	}
@@ -158,28 +165,46 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
 	return nil
 }
 
-// PatchInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
-// to the group's targetSize, base name, template and stored spec. Returns
-// NotFound when the group does not exist.
-//
-//nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) PatchInstanceGroupManagerGCP(project, scope, name string, patched InstanceGroupManager) error {
-	if patched.TargetSize < 0 {
+// UpdateInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
+// to a group: edit builds the new targetSize, base name, template and stored
+// spec from the current group, and the result is stored once the templates it
+// names exist. All of it runs under the template lock, so concurrent updates
+// each see the one before and a template being deleted is never newly
+// referenced. edit must not call methods that take the template lock.
+// Returns NotFound when the group does not exist.
+func (m *Mock) UpdateInstanceGroupManagerGCP(project, scope, name string,
+	edit func(InstanceGroupManager) (InstanceGroupManager, error)) error {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	key := migKey(m.orDefault(project), scope, name)
+
+	cur, ok := m.migs.Get(key)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+	}
+
+	cur.Spec = append(json.RawMessage(nil), cur.Spec...)
+
+	next, err := edit(cur)
+	if err != nil {
+		return err
+	}
+
+	if next.TargetSize < 0 {
 		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
 	}
 
-	updated := m.migs.Update(migKey(m.orDefault(project), scope, name), func(igm InstanceGroupManager) InstanceGroupManager {
-		igm.TargetSize = patched.TargetSize
-		igm.BaseInstanceName = patched.BaseInstanceName
-		igm.InstanceTemplate = patched.InstanceTemplate
-		igm.Spec = append(json.RawMessage(nil), patched.Spec...)
+	cur.TargetSize = next.TargetSize
+	cur.BaseInstanceName = next.BaseInstanceName
+	cur.InstanceTemplate = next.InstanceTemplate
+	cur.Spec = append(json.RawMessage(nil), next.Spec...)
 
-		return igm
-	})
-
-	if !updated {
-		return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+	if err := m.checkTemplatesExist(&cur); err != nil {
+		return err
 	}
+
+	m.migs.Set(key, cur)
 
 	return nil
 }

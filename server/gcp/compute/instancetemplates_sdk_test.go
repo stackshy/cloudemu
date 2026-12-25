@@ -3,8 +3,10 @@ package compute_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -349,5 +351,52 @@ func TestSDKMIGInstanceTemplateReference(t *testing.T) {
 
 	if _, err := global.Delete(ctx, &computepb.DeleteInstanceTemplateRequest{Project: testProject, InstanceTemplate: "web"}); err != nil {
 		t.Fatalf("delete template after MIG gone: %v", err)
+	}
+}
+
+// TestSDKTemplateDeleteRacesMIGInsert races a template delete against a MIG
+// insert naming it: exactly one wins. Either the template goes and the insert
+// is a 404, or the MIG lands and the delete is a 400 in use. Run with -race.
+func TestSDKTemplateDeleteRacesMIGInsert(t *testing.T) {
+	ts := newGCPTestServer(t)
+	global, _ := templateClients(t, ts)
+	migs := newMIGSDKClient(t, ts)
+	ctx := context.Background()
+
+	const rounds = 20
+
+	for i := range rounds {
+		name := fmt.Sprintf("race-%d", i)
+		mustInsertTemplate(t, ts, name)
+
+		var insertErr, deleteErr error
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() {
+			_, insertErr = migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+				Project: testProject, Zone: testZone,
+				InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+					Name: ptrStr("mig-" + name), TargetSize: ptrInt32(1), InstanceTemplate: ptrStr(name),
+				},
+			})
+		})
+		wg.Go(func() {
+			_, deleteErr = global.Delete(ctx, &computepb.DeleteInstanceTemplateRequest{Project: testProject, InstanceTemplate: name})
+		})
+		wg.Wait()
+
+		var gerr *googleapi.Error
+
+		switch {
+		case insertErr == nil && deleteErr == nil:
+			t.Fatalf("round %d: the template was deleted and a MIG naming it was created", i)
+		case insertErr != nil && (!errors.As(insertErr, &gerr) || gerr.Code != 404):
+			t.Fatalf("round %d: insert = %v, want 404", i, insertErr)
+		case deleteErr != nil && (!errors.As(deleteErr, &gerr) || gerr.Code != 400):
+			t.Fatalf("round %d: delete = %v, want 400 in use", i, deleteErr)
+		case insertErr != nil && deleteErr != nil:
+			t.Fatalf("round %d: both lost: insert %v, delete %v", i, insertErr, deleteErr)
+		}
 	}
 }

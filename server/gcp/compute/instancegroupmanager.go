@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -23,7 +24,8 @@ type migBackend interface {
 	AllInstanceGroupManagersGCP(project string) []gcecompute.InstanceGroupManager
 	DeleteInstanceGroupManagerGCP(project, zone, name string) error
 	ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error
-	PatchInstanceGroupManagerGCP(project, scope, name string, patched gcecompute.InstanceGroupManager) error
+	UpdateInstanceGroupManagerGCP(project, scope, name string,
+		edit func(gcecompute.InstanceGroupManager) (gcecompute.InstanceGroupManager, error)) error
 }
 
 // migRequest mirrors the subset of compute#instanceGroupManager we accept on
@@ -86,12 +88,12 @@ func parseTemplateRef(defaultProject, ref string) templateRef {
 // resolveTemplates resolves every template the request references (top-level
 // and versions[]) by name or numeric id, global or regional, and rewrites the
 // refs in req and spec to the canonical project-relative path. A missing
-// template gets GCP's 404; the error is written and ok is false.
-func (h *Handler) resolveTemplates(w http.ResponseWriter, project string, req *migRequest,
-	spec json.RawMessage) (json.RawMessage, bool) {
+// template is a NotFound, GCP's 404. The provider checks the templates exist
+// again as it stores the group.
+func (h *Handler) resolveTemplates(project string, req *migRequest, spec json.RawMessage) (json.RawMessage, error) {
 	backend, ok := h.compute.(templateBackend)
 	if !ok {
-		return spec, true
+		return spec, nil
 	}
 
 	canon := map[string]string{}
@@ -101,10 +103,7 @@ func (h *Handler) resolveTemplates(w http.ResponseWriter, project string, req *m
 
 		t, found := findTemplate(backend, tr.project, tr.region, tr.name)
 		if !found {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound",
-				"The resource '"+templatePath(tr.project, tr.region, tr.name)+"' was not found")
-
-			return spec, false
+			return spec, cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", templatePath(tr.project, tr.region, tr.name))
 		}
 
 		canon[ref] = templatePath(t.Project, t.Region, t.Name)
@@ -126,7 +125,7 @@ func (h *Handler) resolveTemplates(w http.ResponseWriter, project string, req *m
 		}
 
 		return ref
-	}), true
+	}), nil
 }
 
 // storedTemplate is the key a MIG keeps for its template: the bare name for a
@@ -346,32 +345,50 @@ func (h *Handler) serveInstanceGroupManagersRoute(w http.ResponseWriter, r *http
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
-	h.tmplMu.Lock()
-	defer h.tmplMu.Unlock()
-
 	var patch map[string]json.RawMessage
 	if !gcprest.DecodeJSON(w, r, &patch) {
 		return
 	}
 
-	igm, ok := backend.GetInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
+	if _, ok := backend.GetInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound",
 			"The resource 'instanceGroupManagers/"+rp.ResourceName+"' was not found")
 
 		return
 	}
 
-	spec, err := mergePatch(igm.Spec, patch)
+	// The provider runs the merge on the group as stored, under the lock that
+	// also guards template deletes.
+	err := backend.UpdateInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName,
+		func(igm gcecompute.InstanceGroupManager) (gcecompute.InstanceGroupManager, error) {
+			return h.mergeMIGPatch(rp.Project, igm, patch)
+		})
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
+	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
+		"instanceGroupManagers", rp.ResourceName, "patch")
+
+	gcprest.WriteJSON(w, http.StatusOK, op)
+}
+
+// mergeMIGPatch applies a JSON merge patch to a stored group: a field present
+// replaces the stored one, null clears it. targetSize keeps the current value
+// (which a resize may have changed) unless the patch sets it.
+//
+//nolint:gocritic // hugeParam: the provider's edit function passes the group by value.
+func (h *Handler) mergeMIGPatch(project string, igm gcecompute.InstanceGroupManager,
+	patch map[string]json.RawMessage) (gcecompute.InstanceGroupManager, error) {
+	spec, err := mergePatch(igm.Spec, patch)
+	if err != nil {
+		return igm, cerrors.New(cerrors.InvalidArgument, err.Error())
+	}
+
 	var req migRequest
-	if err := json.Unmarshal(spec, &req); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
-		return
+	if err = json.Unmarshal(spec, &req); err != nil {
+		return igm, cerrors.New(cerrors.InvalidArgument, err.Error())
 	}
 
 	if _, set := patch["targetSize"]; set {
@@ -382,26 +399,17 @@ func (h *Handler) patchMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 		igm.BaseInstanceName = req.BaseInstanceName
 	}
 
-	spec, ok = h.resolveTemplates(w, rp.Project, &req, spec)
-	if !ok {
-		return
+	if spec, err = h.resolveTemplates(project, &req, spec); err != nil {
+		return igm, err
 	}
 
 	if t := req.template(); t != "" {
-		igm.InstanceTemplate = storedTemplate(rp.Project, t)
+		igm.InstanceTemplate = storedTemplate(project, t)
 	}
 
 	igm.Spec = spec
 
-	if err := backend.PatchInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName, igm); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instanceGroupManagers", rp.ResourceName, "patch")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	return igm, nil
 }
 
 // mergePatch applies a top-level JSON merge patch to the stored spec: present
@@ -467,9 +475,6 @@ func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, sp
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
-	h.tmplMu.Lock()
-	defer h.tmplMu.Unlock()
-
 	if rp.Scope != gcprest.ScopeZones && rp.Scope != gcprest.ScopeRegions {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
 		return
@@ -480,8 +485,9 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	spec, ok = h.resolveTemplates(w, rp.Project, &req, spec)
-	if !ok {
+	spec, err := h.resolveTemplates(rp.Project, &req, spec)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -505,8 +511,8 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		igm.Zone = rp.ScopeName
 	}
 
-	err := backend.CreateInstanceGroupManagerGCP(igm)
-	if err != nil {
+	// The provider checks the templates exist again as it stores the group.
+	if err = backend.CreateInstanceGroupManagerGCP(igm); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

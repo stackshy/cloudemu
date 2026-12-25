@@ -221,9 +221,6 @@ func (h *Handler) insertTemplate(w http.ResponseWriter, r *http.Request, rp gcpr
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
-	h.tmplMu.Lock()
-	defer h.tmplMu.Unlock()
-
 	name := rp.ResourceName
 	if t, found := findTemplate(backend, rp.Project, templateRegion(&rp), name); found {
 		name = t.Name

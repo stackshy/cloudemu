@@ -3,7 +3,11 @@ package compute
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"sync"
 	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // TestInstanceTemplatesAndRegionalMIGSurviveSnapshot proves instance templates
@@ -45,5 +49,87 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 
 	if err := restored.DeleteInstanceTemplateGCP("", "", "it1"); err == nil {
 		t.Fatal("delete template in use: want error")
+	}
+}
+
+// TestDeleteInstanceTemplateRacesMIGWrites races a template delete against a
+// MIG insert and a MIG patch naming it: either the delete wins and the write
+// finds no template, or the write wins and the delete finds it in use. Run
+// with -race.
+func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
+	const rounds = 100
+
+	for i := range rounds {
+		m := newTestMock()
+		name := fmt.Sprintf("it-%d", i)
+
+		for _, tmpl := range []string{"base", name} {
+			if err := m.CreateInstanceTemplateGCP(InstanceTemplate{Name: tmpl}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "patched", Zone: "z1", InstanceTemplate: "base"}); err != nil {
+			t.Fatal(err)
+		}
+
+		var insertErr, patchErr, deleteErr error
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() {
+			insertErr = m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "inserted", Zone: "z1", InstanceTemplate: name})
+		})
+		wg.Go(func() {
+			patchErr = m.UpdateInstanceGroupManagerGCP("", "z1", "patched", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+				igm.InstanceTemplate = name
+				return igm, nil
+			})
+		})
+		wg.Go(func() { deleteErr = m.DeleteInstanceTemplateGCP("", "", name) })
+		wg.Wait()
+
+		_, kept := m.GetInstanceTemplateGCP("", "", name)
+
+		switch {
+		case deleteErr == nil && (insertErr == nil || patchErr == nil):
+			t.Fatalf("round %d: template deleted while a MIG write naming it landed (insert %v, patch %v)", i, insertErr, patchErr)
+		case deleteErr == nil && (!cerrors.IsNotFound(insertErr) || !cerrors.IsNotFound(patchErr)):
+			t.Fatalf("round %d: writes after the delete = %v, %v; want NotFound", i, insertErr, patchErr)
+		case deleteErr != nil && (!cerrors.IsFailedPrecondition(deleteErr) || !kept):
+			t.Fatalf("round %d: delete = %v, template kept %v; want in use", i, deleteErr, kept)
+		}
+	}
+}
+
+func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
+	m := newTestMock()
+
+	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "ghost"}); !cerrors.IsNotFound(err) {
+		t.Fatalf("insert naming a missing template = %v, want NotFound", err)
+	}
+
+	if err := m.CreateInstanceTemplateGCP(InstanceTemplate{Name: "it"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "it", TargetSize: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	err := m.UpdateInstanceGroupManagerGCP("", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+		igm.Spec = json.RawMessage(`{"versions":[{"instanceTemplate":"global/instanceTemplates/ghost"}]}`)
+		return igm, nil
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("patch naming a missing version template = %v, want NotFound", err)
+	}
+
+	if got, _ := m.GetInstanceGroupManagerGCP("", "z1", "g"); string(got.Spec) != "" || got.TargetSize != 2 {
+		t.Fatalf("a refused patch changed the group: %+v", got)
+	}
+
+	if err = m.UpdateInstanceGroupManagerGCP("", "z1", "missing", nil); !cerrors.IsNotFound(err) {
+		t.Fatalf("patch of a missing group = %v", err)
 	}
 }

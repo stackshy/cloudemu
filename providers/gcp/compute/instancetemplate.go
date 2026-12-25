@@ -2,6 +2,7 @@ package compute
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 
@@ -120,6 +121,9 @@ func (m *Mock) AllInstanceTemplatesGCP(project string) []InstanceTemplate {
 // DeleteInstanceTemplateGCP removes a template. A template a managed instance
 // group still uses cannot be deleted, as in GCP.
 func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
 	project = m.orDefault(project)
 	ref := TemplateRef(region, name)
 	key := projectctx.Key(project, ref)
@@ -157,6 +161,19 @@ func migUsageLabel(project string, igm *InstanceGroupManager) string {
 // are bare names, partial paths or full URLs; the wire layer has already
 // resolved numeric ids to names, so a ref matches on project, region and name.
 func migUsesTemplate(igm *InstanceGroupManager, project, region, name string) bool {
+	for _, ref := range migTemplateRefs(igm) {
+		refProject, refRegion, refName := parseTemplateRefParts(igm.Project, ref)
+		if refProject == project && refRegion == region && refName == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+// migTemplateRefs returns the non-empty template refs of a group: its
+// top-level template and those of its spec and versions.
+func migTemplateRefs(igm *InstanceGroupManager) []string {
 	refs := []string{igm.InstanceTemplate}
 
 	var spec struct {
@@ -174,18 +191,20 @@ func migUsesTemplate(igm *InstanceGroupManager, project, region, name string) bo
 		}
 	}
 
-	for _, ref := range refs {
-		if ref == "" {
-			continue
-		}
+	return slices.DeleteFunc(refs, func(ref string) bool { return ref == "" })
+}
 
-		refProject, refRegion, refName := parseTemplateRefParts(igm.Project, ref)
-		if refProject == project && refRegion == region && refName == name {
-			return true
+// checkTemplatesExist fails with NotFound when the group names a template that
+// does not exist. Caller holds m.templateUse.
+func (m *Mock) checkTemplatesExist(igm *InstanceGroupManager) error {
+	for _, ref := range migTemplateRefs(igm) {
+		project, region, name := parseTemplateRefParts(igm.Project, ref)
+		if !m.instTemplates.Has(projectctx.Key(project, TemplateRef(region, name))) {
+			return cerrors.Newf(cerrors.NotFound, "The resource 'projects/%s/%s' was not found", project, templateScopeLabel(region, name))
 		}
 	}
 
-	return false
+	return nil
 }
 
 func parseTemplateRefParts(defaultProject, ref string) (project, region, name string) {

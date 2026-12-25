@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -148,6 +149,10 @@ type Mock struct {
 	keyPairs      *memstore.Store[*driver.KeyPairInfo]
 	migs          *memstore.Store[InstanceGroupManager]
 	instTemplates *memstore.Store[InstanceTemplate]
+	// templateUse serializes template deletes against the MIG writes that
+	// reference templates, so a template in use is never deleted and a MIG
+	// never names a deleted template. It is taken before the store locks.
+	templateUse sync.Mutex
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
 	projectSettings *memstore.Store[*ProjectSettings]
