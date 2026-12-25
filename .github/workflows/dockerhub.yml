@@ -61,7 +61,7 @@ jobs:
           # The newest stable release that starts with $1. Copying an old release
           # must not move :latest or :X.Y back.
           newest() {
-            grep -E "^$1[0-9]+(\.[0-9]+)*$" <<<"$released" | sort -V | tail -1
+            grep -E "^${1//./\\.}[0-9]+(\.[0-9]+)*$" <<<"$released" | sort -V | tail -1
           }
 
           slim=(-t "$DST:$version")

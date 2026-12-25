@@ -8,7 +8,30 @@ on:
       - "v*"
 
 jobs:
+  # :latest and :engines only move for the newest stable release, not for a
+  # pre-release or a patch to an older line. dockerhub.yml follows the same rule.
+  newest:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      is-newest: ${{ steps.check.outputs.is-newest }}
+    steps:
+      - id: check
+        shell: bash
+        env:
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          newest=$(git ls-remote --tags --refs "$REPO" | sed 's#.*refs/tags/##' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          is_newest=false
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then
+            is_newest=true
+          fi
+          echo "newest release is $newest, this is $GITHUB_REF_NAME"
+          echo "is-newest=$is_newest" >>"$GITHUB_OUTPUT"
+
   publish:
+    needs: newest
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -28,11 +51,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
-          # v2.2.0 -> :2.2.0, :2.2, :latest
+          # v2.2.0 -> :2.2.0, :2.2, :latest. latest=false because the action
+          # otherwise adds :latest for any stable tag, also for an older line.
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ needs.newest.outputs.is-newest }}
 
       - name: Build timestamp
         id: date
@@ -65,6 +90,7 @@ jobs:
   # versioned :vX.Y.Z-engines / :X.Y-engines. It does NOT emit a plain :latest
   # (that belongs to the root in-memory image above).
   publish-engines:
+    needs: newest
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -91,7 +117,7 @@ jobs:
           # any semver tag, and this image would replace the small one there.
           flavor: latest=false
           tags: |
-            type=raw,value=engines
+            type=raw,value=engines,enable=${{ needs.newest.outputs.is-newest }}
             type=semver,pattern={{version}},suffix=-engines
             type=semver,pattern={{major}}.{{minor}},suffix=-engines
 
