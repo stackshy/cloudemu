@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Runs the installed package: serve, one AWS call, Ctrl-C, saved state."""
+"""Runs an installed cloudemu: serve, one AWS call, Ctrl-C, saved state.
+
+The npm package uses it too, with the command to run as arguments.
+"""
 
 import os
 import pathlib
@@ -11,6 +14,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+
+CLOUDEMU = [arg for arg in sys.argv[1:] if arg != "--own-console"] or ["cloudemu"]
 
 
 def free_ports(count):
@@ -48,9 +54,20 @@ def ctrl_c(server):
     os.kill(0, signal.CTRL_C_EVENT)
 
 
+def stop(server):
+    """Ends a server that is still there after a failure, with its wrapper."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(server.pid)], capture_output=True)
+        return
+    try:
+        os.killpg(server.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def main():
-    print(subprocess.check_output(["cloudemu", "version"], text=True).strip())
-    assert subprocess.run(["cloudemu", "nosuch"], capture_output=True).returncode == 2, "exit code is lost"
+    print(subprocess.check_output([*CLOUDEMU, "version"], text=True).strip())
+    assert subprocess.run([*CLOUDEMU, "nosuch"], capture_output=True).returncode == 2, "exit code is lost"
 
     port, k8s_port = free_ports(2)
     endpoint = f"http://127.0.0.1:{port}/"
@@ -58,8 +75,9 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         state = pathlib.Path(folder) / "state.json"
         server = subprocess.Popen(
-            ["cloudemu", "serve", "--providers", "aws", "--aws-port", port, "--k8s-port", k8s_port]
-            + ["--persist", "--state-file", str(state)]
+            [*CLOUDEMU, "serve", "--providers", "aws", "--aws-port", port, "--k8s-port", k8s_port]
+            + ["--persist", "--state-file", str(state)],
+            start_new_session=os.name != "nt",
         )
         try:
             wait_until_ready(server, endpoint)
@@ -68,7 +86,7 @@ def main():
             ctrl_c(server)
             code = server.wait(timeout=30)
         finally:
-            server.kill()
+            stop(server)
         assert code == 0, f"cloudemu serve ended with {code}"
         assert "photos" in state.read_text("utf-8"), "the state was not saved"
 
@@ -78,7 +96,7 @@ def main():
 if __name__ == "__main__":
     if os.name == "nt" and "--own-console" not in sys.argv:
         # Ctrl-C would also stop the shell that runs this test.
-        command = [sys.executable, __file__, "--own-console"]
+        command = [sys.executable, __file__, "--own-console", *CLOUDEMU]
         sys.exit(
             subprocess.run(
                 command, stdout=sys.stdout, stderr=sys.stderr, creationflags=subprocess.CREATE_NEW_CONSOLE
