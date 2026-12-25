@@ -1041,7 +1041,7 @@ func (h *Handler) listEmptyCollection(w http.ResponseWriter, r *http.Request, bu
 }
 
 // bucketIAM serves /b/{bucket}/iam: GET returns the bucket's IAM policy (a
-// default empty policy when none was set), PUT/POST replaces it.
+// default empty policy when none was set), PUT replaces it.
 func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string) {
 	if !h.bucketExists(r, name) {
 		writeError(w, http.StatusNotFound, "notFound", "bucket "+name+" not found")
@@ -1051,7 +1051,7 @@ func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string)
 	switch r.Method {
 	case http.MethodGet:
 		h.getBucketIAM(w, r, name)
-	case http.MethodPut, http.MethodPost:
+	case http.MethodPut:
 		h.setBucketIAM(w, r, name)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
@@ -1097,10 +1097,23 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
+	version := policy.Version
+	if version == 0 {
+		version = defaultPolicyVersion
+	}
+
+	if version < conditionalPolicyVersion && hasIAMConditions(raw) {
+		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf(
+			"The policy version is %d, but bindings with a condition need version %d or greater.",
+			version, conditionalPolicyVersion))
+
+		return
+	}
+
 	// Stamp the server-controlled kind/resourceId now; the etag placeholder
 	// (the client's own, possibly stale, etag) is overwritten below by the
 	// backend with the real, atomically minted value.
-	prepared, sErr := stampIAMPolicy(raw, name, policy.Etag)
+	prepared, sErr := stampIAMPolicy(raw, name, policy.Etag, version)
 	if sErr != nil {
 		writeError(w, http.StatusBadRequest, "invalid", sErr.Error())
 		return
@@ -1125,9 +1138,9 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 }
 
 // stampIAMPolicy overwrites kind/resourceId/etag on the client-supplied
-// policy document. Real GCS always sets these itself, ignoring whatever the
-// client sent, while leaving every other field untouched.
-func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
+// policy document, which real GCS always sets itself, and records its version,
+// while leaving every other field untouched.
+func stampIAMPolicy(raw []byte, bucket, etag string, version int) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -1136,6 +1149,7 @@ func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
 	doc["kind"] = "storage#policy"
 	doc["resourceId"] = "projects/_/buckets/" + bucket
 	doc["etag"] = etag
+	doc["version"] = version
 
 	if _, ok := doc["bindings"]; !ok {
 		doc["bindings"] = []iamPolicyBind{}

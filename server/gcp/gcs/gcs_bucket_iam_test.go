@@ -344,3 +344,46 @@ func TestGCSBucketIAMRequestedPolicyVersion(t *testing.T) {
 	_, err = g.client.Bucket("iam-cond").IAM().Policy(ctx)
 	wantAPIError(t, err, http.StatusBadRequest, "invalidParameter")
 }
+
+// TestGCSBucketIAMSetMethodAndVersion checks that setIamPolicy is served on PUT
+// only and that a policy sent without a version is stored as version 1, which
+// cannot carry conditions.
+func TestGCSBucketIAMSetMethodAndVersion(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-set")
+
+	const (
+		path = "/storage/v1/b/iam-set/iam"
+		body = `{"bindings":[{"role":"roles/storage.objectViewer","members":["user:alice@example.com"]}]}`
+	)
+
+	status, _, resp := g.do(http.MethodPost, path, body)
+	if status != http.StatusMethodNotAllowed || !strings.Contains(resp, `"reason":"methodNotAllowed"`) {
+		t.Errorf("POST: got %d %s, want 405 methodNotAllowed", status, resp)
+	}
+
+	if _, _, resp = g.do(http.MethodGet, path, ""); strings.Contains(resp, "alice") {
+		t.Errorf("a rejected POST replaced the policy: %s", resp)
+	}
+
+	for name, conditional := range map[string]string{
+		"no version": strings.Replace(conditionalPolicy, `"version":3,`, "", 1),
+		"version 1":  strings.Replace(conditionalPolicy, `"version":3`, `"version":1`, 1),
+	} {
+		if status, _, resp = g.do(http.MethodPut, path, conditional); status != http.StatusBadRequest {
+			t.Errorf("conditional policy with %s: got %d %s, want 400", name, status, resp)
+		}
+	}
+
+	if status, _, resp = g.do(http.MethodPut, path, body); status != http.StatusOK || !strings.Contains(resp, `"version":1`) {
+		t.Errorf("PUT without version: got %d %s, want 200 with version 1", status, resp)
+	}
+
+	if _, _, resp = g.do(http.MethodGet, path, ""); !strings.Contains(resp, "alice") || !strings.Contains(resp, `"version":1`) {
+		t.Errorf("stored policy = %s, want alice at version 1", resp)
+	}
+
+	if status, _, resp = g.do(http.MethodPut, path, conditionalPolicy); status != http.StatusOK || !strings.Contains(resp, `"version":3`) {
+		t.Errorf("conditional policy at version 3: got %d %s", status, resp)
+	}
+}
