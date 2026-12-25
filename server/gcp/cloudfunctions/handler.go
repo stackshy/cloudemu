@@ -639,6 +639,23 @@ func (h *Handler) validateGen1Create(body *cloudFunction) error {
 	return cfprov.ValidateGen1Trigger(trigger)
 }
 
+// validateGen1Update checks any runtime or eventTrigger supplied on a v1 PATCH.
+func (h *Handler) validateGen1Update(body *cloudFunction) error {
+	if body.Runtime != "" {
+		if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
+			return err
+		}
+	}
+
+	if et := body.EventTrigger; et != nil {
+		return cfprov.ValidateGen1Trigger(cfprov.Gen1Trigger{
+			Event: &cfprov.EventTrigger{EventType: et.EventType, Resource: et.Resource},
+		})
+	}
+
+	return nil
+}
+
 // applyGen1CreateDefaults fills availableMemoryMb and timeout with the values
 // real gen1 Cloud Functions assigns (256MB, 60s) when the create omits them, so a
 // client's Get reads the same values it would from cloudfunctions.googleapis.com
@@ -773,20 +790,9 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if body.Runtime != "" {
-		if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
-			writeErr(w, err)
-			return
-		}
-	}
-
-	if et := body.EventTrigger; et != nil {
-		if err := cfprov.ValidateGen1Trigger(cfprov.Gen1Trigger{
-			Event: &cfprov.EventTrigger{EventType: et.EventType, Resource: et.Resource},
-		}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if err := h.validateGen1Update(&body); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	cfg := sdrv.FunctionConfig{

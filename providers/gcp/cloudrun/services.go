@@ -288,8 +288,8 @@ func parseCPUMilliChecked(v string) (int, bool) {
 		return 0, false
 	}
 
-	if strings.HasSuffix(v, "m") {
-		n, err := strconv.Atoi(strings.TrimSuffix(v, "m"))
+	if raw, ok := strings.CutSuffix(v, "m"); ok {
+		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
 			return 0, false
 		}
@@ -297,6 +297,10 @@ func parseCPUMilliChecked(v string) (int, bool) {
 		return n, true
 	}
 
+	return parseFloatCPUMilli(v)
+}
+
+func parseFloatCPUMilli(v string) (int, bool) {
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
 		return 0, false
