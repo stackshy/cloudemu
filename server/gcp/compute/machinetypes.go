@@ -28,6 +28,8 @@ const (
 	decimalBase                  = 10
 	int64BitSize                 = 64
 	seriesN1                     = "n1"
+	classHighMem                 = "highmem"
+	classHighCPU                 = "highcpu"
 )
 
 // machineTypeSpec is one entry in the static machine-type catalog. gcloud and
@@ -220,9 +222,9 @@ func memMbPerVCPUFor(series, class string) int64 {
 	}
 
 	switch class {
-	case "highmem":
+	case classHighMem:
 		return memMbPerHighMemVCPU
-	case "highcpu":
+	case classHighCPU:
 		return memMbPerHighCPUVCPU
 	case "megamem":
 		return memMbPerMegaMemVCPU
@@ -237,9 +239,9 @@ func memMbPerVCPUFor(series, class string) int64 {
 
 func n1MemMbPerVCPU(class string) int64 {
 	switch class {
-	case "highmem":
+	case classHighMem:
 		return memMbPerN1HighMemVCPU
-	case "highcpu":
+	case classHighCPU:
 		return memMbPerN1HighCPUVCPU
 	default:
 		return memMbPerN1StandardVCPU

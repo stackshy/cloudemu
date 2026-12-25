@@ -466,20 +466,24 @@ func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, sp
 }
 
 //nolint:gocritic // rp is a request-scoped value
+func checkMIGScope(w http.ResponseWriter, rp gcprest.ResourcePath) bool {
+	switch rp.Scope {
+	case gcprest.ScopeRegions:
+		return checkRegion(w, rp.Project, rp.ScopeName)
+	case gcprest.ScopeZones:
+		return checkZone(w, rp.Project, rp.ScopeName)
+	default:
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
+		return false
+	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
 	h.tmplMu.Lock()
 	defer h.tmplMu.Unlock()
 
-	if rp.Scope != gcprest.ScopeZones && rp.Scope != gcprest.ScopeRegions {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
-		return
-	}
-
-	if rp.Scope == gcprest.ScopeRegions {
-		if !checkRegion(w, rp.Project, rp.ScopeName) {
-			return
-		}
-	} else if !checkZone(w, rp.Project, rp.ScopeName) {
+	if !checkMIGScope(w, rp) {
 		return
 	}
 

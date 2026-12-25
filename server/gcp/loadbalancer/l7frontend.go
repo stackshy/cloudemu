@@ -132,9 +132,9 @@ func (h *Handler) listInstanceGroupInstances(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	res, err := store.GetGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName)
 	var members []string
 
+	res, err := store.GetGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
 		if !cerrors.IsNotFound(err) {
 			gcprest.WriteCErr(w, err)
