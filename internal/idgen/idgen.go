@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"hash/fnv"
+	"strconv"
 	"sync/atomic"
 )
 
@@ -125,6 +126,13 @@ func AdvanceTo(n uint64) {
 // GenerateID generates an ID with the given prefix (e.g., "i-", "vpc-", "sg-").
 func GenerateID(prefix string) string {
 	return fmt.Sprintf("%s%08x", prefix, next())
+}
+
+// NumericID returns the next value of the shared id counter as a decimal
+// string, for APIs whose ids are numbers. Restore moves the counter past every
+// id it brings back, so an id is never handed out twice.
+func NumericID() string {
+	return strconv.FormatUint(next(), 10)
 }
 
 // Character sets for AWS-shaped random identifiers.

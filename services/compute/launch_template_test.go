@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
@@ -18,25 +17,22 @@ import (
 // through the portable API of each cloud in one process. Versions count per
 // template, so each new template reports version 1, as AWS does.
 func TestLaunchTemplateVersionStartsAtOnePerTemplate(t *testing.T) {
-	a11 := &servetest.Gap{Issues: []string{"A11"}, Symptom: `version \d+, want 1`}
-
 	tests := []struct {
 		name string
 		d    func(*config.Options) driver.Compute
-		gap  *servetest.Gap
 	}{
-		{"aws", func(o *config.Options) driver.Compute { return ec2.New(o) }, nil},
-		{"azure", func(o *config.Options) driver.Compute { return virtualmachines.New(o) }, a11},
-		{"gcp", func(o *config.Options) driver.Compute { return gcpcompute.New(o) }, a11},
+		{"aws", func(o *config.Options) driver.Compute { return ec2.New(o) }},
+		{"azure", func(o *config.Options) driver.Compute { return virtualmachines.New(o) }},
+		{"gcp", func(o *config.Options) driver.Compute { return gcpcompute.New(o) }},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := compute.NewCompute(tt.d(config.NewOptions()))
 
-			servetest.Expect(t, tt.gap, tt.name, func() error {
-				return newTemplatesStartAtOne(c)
-			})
+			if err := newTemplatesStartAtOne(c); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

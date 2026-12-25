@@ -2,9 +2,9 @@ package insights
 
 import (
 	"sort"
-	"strconv"
-	"sync/atomic"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
 
 // Test notification states and receiver delivery results.
@@ -57,9 +57,6 @@ func receiverMechanisms() map[string]string {
 	}
 }
 
-//nolint:gochecknoglobals // atomic counter for notification ids
-var notificationSeq atomic.Uint64
-
 // CreateTestNotification records a test notification for the action group
 // agID from a NotificationRequestBody. The run completes at once with every
 // receiver reported delivered. alertType is required.
@@ -76,7 +73,7 @@ func (m *Mock) CreateTestNotification(agID string, body map[string]any) (*TestNo
 	}
 
 	n := &TestNotification{
-		ID:            strconv.FormatUint(notificationSeq.Add(1)+uint64(now.UnixNano()), 10),
+		ID:            idgen.NumericID(),
 		ActionGroupID: agID,
 		State:         notificationComplete,
 		CreatedTime:   now,

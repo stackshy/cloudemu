@@ -14,9 +14,7 @@ import (
 // each. Each provider is its own emulator, so both report version 1, as AWS
 // does.
 func TestLibraryCountersPerInstance(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"A11"}, Symptom: `version \d+, want 1`}
-
-	servetest.Expect(t, gap, "library/counters-per-instance", func() error {
+	servetest.Expect(t, nil, "library/counters-per-instance", func() error {
 		clouds := []struct {
 			name string
 			newC func() computedriver.Compute
