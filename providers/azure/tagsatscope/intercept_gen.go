@@ -24,14 +24,14 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) Apply(ctx context.Context, scope string, op Op, tags map[string]string) map[string]string {
+func (a *API) Apply(ctx context.Context, scopeID string, op Op, tags map[string]string) map[string]string {
 	if a.chain == nil {
-		return a.Mock.Apply(ctx, scope, op, tags)
+		return a.Mock.Apply(ctx, scopeID, op, tags)
 	}
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "tagsatscope", Native: a.native, Operation: "Apply"},
-		func() map[string]any { return map[string]any{"scope": scope, "op": op, "tags": tags} },
-		func(ctx context.Context) map[string]string { return a.Mock.Apply(ctx, scope, op, tags) })
+		func() map[string]any { return map[string]any{"scopeID": scopeID, "op": op, "tags": tags} },
+		func(ctx context.Context) map[string]string { return a.Mock.Apply(ctx, scopeID, op, tags) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {

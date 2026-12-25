@@ -119,9 +119,9 @@ func ParseOp(s string) (Op, error) {
 	return "", cerrors.Newf(cerrors.InvalidArgument, "unsupported tags patch operation: %s", s)
 }
 
-// Apply changes the tag set at scope by op in one store step and returns a
+// Apply changes the tag set at scopeID by op in one store step and returns a
 // copy of the new set, so concurrent patches never lose each other's keys.
-func (m *Mock) Apply(_ context.Context, scope string, op Op, tags map[string]string) map[string]string {
+func (m *Mock) Apply(_ context.Context, scopeID string, op Op, tags map[string]string) map[string]string {
 	var out map[string]string
 
 	change := func(cur map[string]string) map[string]string {
@@ -134,7 +134,7 @@ func (m *Mock) Apply(_ context.Context, scope string, op Op, tags map[string]str
 	// Update covers a stored set and SetIfAbsent a new one. A delete between
 	// the two only sends the loop round again.
 	for {
-		if m.store.Update(scope, change) || m.store.SetIfAbsent(scope, change(nil)) {
+		if m.store.Update(scopeID, change) || m.store.SetIfAbsent(scopeID, change(nil)) {
 			return out
 		}
 	}
