@@ -168,17 +168,7 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	parts := strings.Split(tail, "/")
-	if len(parts) < 2 { //nolint:mnd // need at least project + kind
-		return route{}, false
-	}
-
-	limit := maxKeySegments
-	if parts[1] == rolesSeg {
-		limit = maxRoleSegments
-	}
-
-	// An empty segment would make the rest of the path look like the parent.
-	if len(parts) > limit || slices.Contains(parts, "") {
+	if !validRouteParts(parts) {
 		return route{}, false
 	}
 
@@ -207,6 +197,21 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	return r, true
+}
+
+// validRouteParts reports whether path segments have a valid depth for their
+// resource kind and contain no empty segment (which would alias the parent).
+func validRouteParts(parts []string) bool {
+	if len(parts) < 2 { //nolint:mnd // need at least project + kind
+		return false
+	}
+
+	limit := maxKeySegments
+	if parts[1] == rolesSeg {
+		limit = maxRoleSegments
+	}
+
+	return len(parts) <= limit && !slices.Contains(parts, "")
 }
 
 // ServeHTTP routes by URL shape and HTTP verb.

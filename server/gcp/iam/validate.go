@@ -32,7 +32,7 @@ var (
 	// ("example.com:my-project").
 	domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 	// numericIDPattern is a project number or an organization ID.
-	numericIDPattern = regexp.MustCompile(`^[0-9]+$`)
+	numericIDPattern = regexp.MustCompile(`^\d+$`)
 )
 
 // validateParent returns the 400 message for a create call whose parent is not
