@@ -152,6 +152,11 @@ func (*Gate) anonymous(w http.ResponseWriter, r *http.Request, rest string, clus
 // anonymousUser is the user an apiserver gives a request without credentials.
 const anonymousUser = "system:anonymous"
 
+// forbiddenReason is the authorizer's reason a Forbidden status quotes.
+type forbiddenReason string
+
+func (f forbiddenReason) Error() string { return string(f) }
+
 // anonymousForbidden is the 403 an apiserver's authorizer answers
 // system:anonymous with: it names the verb and the resource, its API group and
 // namespace, or the path of a non-resource request.
@@ -159,7 +164,7 @@ func anonymousForbidden(r *http.Request, rest string) *apierrors.StatusError {
 	route, ok := k8s.ParseRoute(rest)
 	if !ok {
 		return apierrors.NewForbidden(schema.GroupResource{}, "",
-			fmt.Errorf("User %q cannot %s path %q", anonymousUser, strings.ToLower(r.Method), rest))
+			forbiddenReason(fmt.Sprintf("User %q cannot %s path %q", anonymousUser, strings.ToLower(r.Method), rest)))
 	}
 
 	resource := route.Resource
@@ -178,8 +183,8 @@ func anonymousForbidden(r *http.Request, rest string) *apierrors.StatusError {
 		scope = fmt.Sprintf("in the namespace %q", ns)
 	}
 
-	reason := fmt.Errorf("User %q cannot %s resource %q in API group %q %s",
-		anonymousUser, resourceVerb(r, route.Name), resource, route.APIGroup, scope)
+	reason := forbiddenReason(fmt.Sprintf("User %q cannot %s resource %q in API group %q %s",
+		anonymousUser, resourceVerb(r, route.Name), resource, route.APIGroup, scope))
 
 	return apierrors.NewForbidden(schema.GroupResource{Group: route.APIGroup, Resource: route.Resource}, route.Name, reason)
 }

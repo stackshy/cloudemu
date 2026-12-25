@@ -23,7 +23,9 @@ const notAuthenticatedMsg = "The required information to complete authentication
 // 401 NotAuthenticated. A pre-authenticated request URL needs neither: its
 // token is the credential. An object read without credentials goes on marked
 // anonymous, for a public bucket to serve.
-func newAuthGate(keys iamdriver.OCIAPIKeys, adminToken string, clock config.Clock) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
+func newAuthGate(
+	keys iamdriver.OCIAPIKeys, adminToken string, clock config.Clock,
+) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if adminToken != "" && subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(adminToken)) == 1 {
 			return r, true
