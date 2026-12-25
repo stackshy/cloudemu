@@ -224,6 +224,10 @@ func (c *Containers) Stop(_ context.Context, handle string) error {
 	return nil
 }
 
+// ResetEngine force-removes every container this engine created. The engine
+// stays usable: the next Run starts new ones.
+func (c *Containers) ResetEngine(context.Context) error { return c.Close() }
+
 // Close force-removes every container this engine created across all workloads.
 // Safe to call more than once.
 func (c *Containers) Close() error {
@@ -327,4 +331,7 @@ func newHandle() (string, error) {
 
 // staticContainerCheck asserts Containers satisfies the config.ContainerEngine
 // contract at compile time.
-var _ config.ContainerEngine = (*Containers)(nil)
+var (
+	_ config.ContainerEngine = (*Containers)(nil)
+	_ config.EngineResetter  = (*Containers)(nil)
+)

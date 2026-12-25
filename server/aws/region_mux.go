@@ -187,9 +187,9 @@ func (m *RegionMux) LiveEngines() []*resourcediscovery.Engine {
 	return out
 }
 
-// Close tears down every built region's provider (freeing any wired real
-// engines), so the mux itself is the closer the assembly layer tracks across a
-// reset swap. Close is idempotent and a no-op for engineless providers.
+// Close stops the background work of every built region's provider, so the
+// mux itself is the closer the assembly layer tracks across a reset swap.
+// Close is idempotent; it never closes engines.
 func (m *RegionMux) Close() error {
 	m.mu.Lock()
 

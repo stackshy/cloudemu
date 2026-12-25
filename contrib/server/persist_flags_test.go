@@ -80,7 +80,7 @@ var errAcceptedWithoutStorageDir = errors.New("exit 0: --storage localfs --persi
 func TestLocalFSPersistNeedsStorageDir(t *testing.T) {
 	args := []string{"--storage", "localfs", "--persist", "--state-file", filepath.Join(t.TempDir(), "state.json")}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}, "localfs persist needs a storage dir", func() error {
+	servetest.Expect(t, nil, "localfs persist needs a storage dir", func() error {
 		_, err := parseFlags(args, func(string) string { return "" }, io.Discard)
 		if err == nil {
 			return errAcceptedWithoutStorageDir

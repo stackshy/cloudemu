@@ -143,6 +143,48 @@ func (m *MySQL) Deprovision(ctx context.Context, instanceID string) error {
 	}
 	defer db.Close()
 
+	if err := dropTenant(ctx, db, t); err != nil {
+		return err
+	}
+
+	delete(m.tenants, instanceID)
+
+	return nil
+}
+
+// ResetEngine drops the database and login user of every provisioned instance
+// and keeps the container running, so a reset starts empty without a restart.
+func (m *MySQL) ResetEngine(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.started || len(m.tenants) == 0 {
+		return nil
+	}
+
+	db, err := m.adminConn()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	var errs []error
+
+	for id, t := range m.tenants {
+		if err := dropTenant(ctx, db, t); err != nil {
+			errs = append(errs, fmt.Errorf("drop %q: %w", t.dbName, err))
+
+			continue
+		}
+
+		delete(m.tenants, id)
+	}
+
+	return errors.Join(errs...)
+}
+
+// dropTenant drops a tenant's database and login user (never root).
+func dropTenant(ctx context.Context, db *sql.DB, t tenant) error {
 	ident, err := quoteIdent(t.dbName)
 	if err != nil {
 		return err
@@ -153,15 +195,13 @@ func (m *MySQL) Deprovision(ctx context.Context, instanceID string) error {
 	}
 
 	// Never drop the container's root superuser.
-	if !strings.EqualFold(t.user, rootUser) {
-		if _, err := db.ExecContext(ctx, "DROP USER IF EXISTS "+quoteUser(t.user)); err != nil {
-			return err
-		}
+	if strings.EqualFold(t.user, rootUser) {
+		return nil
 	}
 
-	delete(m.tenants, instanceID)
+	_, err = db.ExecContext(ctx, "DROP USER IF EXISTS "+quoteUser(t.user))
 
-	return nil
+	return err
 }
 
 // Close force-removes the container. Safe to call more than once; teardown is
@@ -367,4 +407,7 @@ func orDefault(v, fallback string) string {
 
 // staticEngineCheck asserts MySQL satisfies the config.DatabaseEngine contract at
 // compile time.
-var _ config.DatabaseEngine = (*MySQL)(nil)
+var (
+	_ config.DatabaseEngine = (*MySQL)(nil)
+	_ config.EngineResetter = (*MySQL)(nil)
+)

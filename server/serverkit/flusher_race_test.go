@@ -14,9 +14,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 )
 
-// recordingCacheEngine is a no-op CacheEngine whose Close() flags a violation if
-// it fires while an export is in progress. It lets TestFlusherSaveGuardsClose
-// prove closeProviders never tears down a (real, contrib) engine mid-export.
+// recordingCacheEngine is a no-op CacheEngine whose ResetEngine flags a
+// violation if it runs while an export is in progress. It lets
+// TestFlusherSaveGuardsEngineReset prove a reset never empties a (real,
+// contrib) engine mid-export.
 type recordingCacheEngine struct {
 	exporting *atomic.Bool
 	violation *atomic.Bool
@@ -26,7 +27,7 @@ func (recordingCacheEngine) Provision(context.Context, config.CacheProvisionRequ
 	return config.ProvisionResult{}, nil
 }
 func (recordingCacheEngine) Deprovision(context.Context, string) error { return nil }
-func (e recordingCacheEngine) Close() error {
+func (e recordingCacheEngine) ResetEngine(context.Context) error {
 	if e.exporting.Load() {
 		e.violation.Store(true)
 	}
@@ -34,14 +35,14 @@ func (e recordingCacheEngine) Close() error {
 	return nil
 }
 
-// TestFlusherSaveGuardsClose runs the flusher save (which reads the providers)
-// concurrently with Rebuild()/reset (which Close()es the outgoing providers) and
-// asserts a provider is never Close()d while an export is still reading it. The
+// TestFlusherSaveGuardsEngineReset runs the flusher save (which reads the
+// providers) concurrently with Rebuild()/reset (which resets the engines) and
+// asserts an engine is never reset while an export is still reading it. The
 // override save mirrors the production save's exportMu.RLock guard, and the
-// assertion proves the production closeProviders honors that write-lock: with the
-// guard removed, Close would overlap the in-flight export and set violation.
-// Run under -race it also guards the shared-state accesses.
-func TestFlusherSaveGuardsClose(t *testing.T) {
+// assertion proves the reset honors that write-lock: with the guard removed,
+// ResetEngine would overlap the in-flight export and set violation. Run under
+// -race it also guards the shared-state accesses.
+func TestFlusherSaveGuardsEngineReset(t *testing.T) {
 	var exporting, violation atomic.Bool
 
 	eng := recordingCacheEngine{exporting: &exporting, violation: &violation}
@@ -54,13 +55,13 @@ func TestFlusherSaveGuardsClose(t *testing.T) {
 		StateFile:       filepath.Join(t.TempDir(), "state.json"),
 		PersistStrategy: StrategyScheduled,
 		PersistInterval: time.Hour, // we drive runSave by hand
-		BaseOptions:     []config.Option{config.WithCacheEngine(eng)},
+		Engines:         Engines{Cache: eng},
 		Out:             io.Discard,
 	})
 
 	// Replace the save body with one that holds the SAME production export
 	// read-guard (exportMu) and marks an export in-flight for its duration, so the
-	// engine's Close can observe an overlap the guard must prevent.
+	// engine's ResetEngine can observe an overlap the guard must prevent.
 	app.flusher.save = func(_ context.Context, _ bool) error {
 		app.exportMu.RLock()
 		defer app.exportMu.RUnlock()
@@ -76,8 +77,8 @@ func TestFlusherSaveGuardsClose(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	// Concurrent resets: each swaps in a fresh provider and Close()es the outgoing
-	// one (under exportMu.Lock).
+	// Concurrent resets: each swaps in a fresh provider set and resets the
+	// engines (under exportMu.Lock).
 	wg.Add(1)
 
 	go func() {
@@ -115,7 +116,7 @@ func TestFlusherSaveGuardsClose(t *testing.T) {
 	wg.Wait()
 
 	if violation.Load() {
-		t.Fatal("a provider engine Close() ran while an export was in flight; closeProviders did not wait on exportMu")
+		t.Fatal("an engine reset ran while an export was in flight; the reset did not wait on exportMu")
 	}
 }
 

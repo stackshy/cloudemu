@@ -32,4 +32,6 @@ Wire engines in with `config.With<X>Engine(...)`:
 - [contrib/realengine](../contrib/realengine): no Docker. Embedded Postgres, miniredis, and `python3` / `node` for function code.
 - [contrib/dockerengine](../contrib/dockerengine): MySQL, VM boot scripts, ECS / ACI / Cloud Run containers and the Azure Functions host.
 
-`Provider.Close()` stops the engines you wired in.
+You own the engines you pass in: `Provider.Close()` never closes them, so close each one yourself when you are done.
+Under `serve` the server owns them. `POST /_cloudemu/reset` empties them (drops the provisioned databases, stops the
+caches and containers, removes deployed functions) and keeps them running; shutdown closes them once, after the final save.

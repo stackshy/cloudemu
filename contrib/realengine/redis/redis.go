@@ -63,6 +63,11 @@ func (r *Redis) Deprovision(_ context.Context, cacheID string) error {
 	return nil
 }
 
+// ResetEngine stops every running Redis server. Each cache is its own
+// in-process server, so this empties the engine; the next Provision starts a
+// fresh one.
+func (r *Redis) ResetEngine(context.Context) error { return r.Close() }
+
 // Close stops every running Redis server. Safe to call more than once.
 func (r *Redis) Close() error {
 	r.mu.Lock()
@@ -83,4 +88,7 @@ func addr(srv *miniredis.Miniredis) config.ProvisionResult {
 }
 
 // staticCacheEngineCheck asserts Redis satisfies the config.CacheEngine contract.
-var _ config.CacheEngine = (*Redis)(nil)
+var (
+	_ config.CacheEngine    = (*Redis)(nil)
+	_ config.EngineResetter = (*Redis)(nil)
+)

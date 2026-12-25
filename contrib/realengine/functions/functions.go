@@ -147,6 +147,10 @@ func (s *Subprocess) Remove(_ context.Context, name string) error {
 	return nil
 }
 
+// ResetEngine removes every deployment. The engine stays usable: the next
+// Deploy works as on a new engine.
+func (s *Subprocess) ResetEngine(context.Context) error { return s.Close() }
+
 // Close removes every deployment directory. Safe to call more than once.
 func (s *Subprocess) Close() error {
 	s.mu.Lock()

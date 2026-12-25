@@ -88,10 +88,9 @@ func TestResetKeepsSharedEnginesRunning(t *testing.T) {
 		t.Fatalf("reset status = %d, want 200", code)
 	}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B2"}, Symptom: "connection refused|engine closed"},
-		"reset keeps the shared engines", func() error {
-			return freshDatabaseAfterReset(ctx, t, client, started)
-		})
+	servetest.Expect(t, nil, "reset keeps the shared engines", func() error {
+		return freshDatabaseAfterReset(ctx, t, client, started)
+	})
 }
 
 // serverStart returns when the Postgres server behind dsn started.

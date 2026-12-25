@@ -3,7 +3,6 @@ package azure
 
 import (
 	"context"
-	"io"
 	"maps"
 	"strings"
 
@@ -250,10 +249,6 @@ type Provider struct {
 	// signature is not verified (cloudemu has no Azure AD signing key). Off by
 	// default.
 	EnforceAuth bool
-
-	// engineClosers holds any wired real engines that implement io.Closer, so
-	// Close can cascade teardown to them. Empty for the in-memory default.
-	engineClosers []io.Closer
 }
 
 // New creates a new Azure provider with all mock services.
@@ -392,7 +387,6 @@ func New(opts ...config.Option) *Provider {
 		},
 	)
 	p.ResourceGroups.SetRebuildSource(p.inventoryGroups)
-	p.engineClosers = o.EngineClosers()
 
 	return p
 }
@@ -483,12 +477,13 @@ func (p *Provider) Tickables() []config.Tickable {
 }
 
 // Close stops the background work of every service (found by
-// lifecycle.Discover, like the snapshot services) and then tears down any real
-// engines wired in via config.With<X>Engine. A reset, a restore and shutdown
-// call it on the provider they replace, so no delivery, drain or session of
-// the old state keeps running. It is safe to call more than once.
+// lifecycle.Discover, like the snapshot services). A reset, a restore and
+// shutdown call it on the provider they replace, so no delivery, drain or
+// session of the old state keeps running. It never closes an engine: engines
+// belong to whoever passed them in (serve closes its own after the final
+// save). It is safe to call more than once.
 func (p *Provider) Close() error {
-	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
+	return lifecycle.CloseAll(lifecycle.Discover(p)...)
 }
 
 // SnapshotServices returns every service the provider snapshots, keyed by the

@@ -136,6 +136,10 @@ func (c *Compute) Deprovision(ctx context.Context, instanceID string) error {
 	return c.runner.Rm(ctx, b.containerID)
 }
 
+// ResetEngine force-removes every backing container. The engine stays usable:
+// the next Provision starts a new one.
+func (c *Compute) ResetEngine(context.Context) error { return c.Close() }
+
 // Close force-removes every backing container. Safe to call more than once.
 func (c *Compute) Close() error {
 	c.mu.Lock()
@@ -221,4 +225,7 @@ func containerIP(ctx context.Context, containerID string) string {
 
 // staticComputeCheck asserts Compute satisfies the config.ComputeEngine contract
 // at compile time.
-var _ config.ComputeEngine = (*Compute)(nil)
+var (
+	_ config.ComputeEngine  = (*Compute)(nil)
+	_ config.EngineResetter = (*Compute)(nil)
+)

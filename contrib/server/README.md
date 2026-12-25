@@ -130,7 +130,8 @@ Flags override the environment variable.
 | `--all-real`   | —                      | —                          | postgres + redis + subprocess + docker compute + docker containers + localfs storage |
 
 `--storage-dir` sets the root directory for `--storage=localfs` (default: a
-temporary directory).
+temporary directory). With `--persist` it is required: a temporary directory is
+gone after a restart, while the state file still points at its objects.
 
 ### Startup MODE banner & docker-socket degrade
 
@@ -351,6 +352,10 @@ The Azure endpoint serves HTTPS with an in-memory self-signed certificate
 (covering `localhost` and the loopback IPs); clients must trust it or skip
 verification.
 
-On `SIGINT`/`SIGTERM` the server drains in-flight requests, then closes each
-provider — cascading teardown to the wired engines so embedded Postgres,
-miniredis, and any Docker containers are freed.
+`POST /_cloudemu/reset` keeps the engines running and empties them: it drops the
+provisioned databases, stops the Redis servers and containers, and removes the
+deployed functions. The bytes of `--storage=localfs` stay.
+
+On `SIGINT`/`SIGTERM` the server drains in-flight requests, writes the final
+save, then closes each engine once, so embedded Postgres, miniredis and any
+Docker containers are freed.

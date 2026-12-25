@@ -290,6 +290,25 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestCheckStorage(t *testing.T) {
+	cases := []struct {
+		storage, dir string
+		persist      bool
+		want         error
+	}{
+		{StorageLocalFS, "", true, ErrStorageDirRequired},
+		{StorageLocalFS, "/objects", true, nil},
+		{StorageLocalFS, "", false, nil},
+		{"off", "", true, nil},
+	}
+
+	for _, c := range cases {
+		if err := CheckStorage(c.storage, c.dir, c.persist); err != c.want {
+			t.Errorf("CheckStorage(%q, %q, %v) = %v, want %v", c.storage, c.dir, c.persist, err, c.want)
+		}
+	}
+}
+
 // TestParseProviders covers de-duplication, validation, and the empty case.
 func TestParseProviders(t *testing.T) {
 	got, err := ParseProviders("aws, AWS ,gcp,, oci")

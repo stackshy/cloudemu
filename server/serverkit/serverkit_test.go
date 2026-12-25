@@ -10,27 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/persist"
 )
-
-// fakeCacheEngine is a no-op CacheEngine that also implements io.Closer, so a
-// provider built with it registers it as an engine-closer. Its Close increments
-// a shared counter, letting a test observe that serverkit closes the outgoing
-// providers across a rebuild: the leak guard for the contrib real-engine case.
-type fakeCacheEngine struct{ closed *atomic.Int64 }
-
-func (fakeCacheEngine) Provision(context.Context, config.CacheProvisionRequest) (config.ProvisionResult, error) {
-	return config.ProvisionResult{}, nil
-}
-func (fakeCacheEngine) Deprovision(context.Context, string) error { return nil }
-func (f fakeCacheEngine) Close() error {
-	f.closed.Add(1)
-	return nil
-}
 
 func newTestApp(t *testing.T, cfg Config) *App {
 	t.Helper()
@@ -44,37 +28,35 @@ func newTestApp(t *testing.T, cfg Config) *App {
 	return app
 }
 
-// TestProviderClosedOnResetAndRestore is the leak guard: the outgoing provider's
-// engines must be Close()d after a rebuild swap on BOTH /_cloudemu/reset and the
-// snapshot restore path, not only on final shutdown. Without this, contrib's
-// real embedded-postgres/Docker engines would leak on every reset.
-func TestProviderClosedOnResetAndRestore(t *testing.T) {
-	var closed atomic.Int64
+// TestEnginesKeptOnResetAndRestore: a rebuild swap, on /_cloudemu/reset and
+// on the snapshot restore path, keeps the engines running and empties them
+// with ResetEngine. Only shutdown closes them.
+func TestEnginesKeptOnResetAndRestore(t *testing.T) {
+	var rec enginetest.Recorder
+
 	app := newTestApp(t, Config{
-		Providers:   []string{"aws"},
-		Host:        "127.0.0.1",
-		Ports:       map[string]string{"aws": "0"},
-		Admin:       true,
-		BaseOptions: []config.Option{config.WithCacheEngine(fakeCacheEngine{closed: &closed})},
-		Out:         io.Discard,
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Admin:     true,
+		Engines:   Engines{Cache: rec.Cache()},
+		Out:       io.Discard,
 	})
 
-	// New's initial build has no predecessor to close.
-	if got := closed.Load(); got != 0 {
-		t.Fatalf("after New: closed = %d, want 0 (no outgoing provider yet)", got)
+	// New's initial build has no predecessor to reset.
+	if calls := rec.Calls(); len(calls) != 0 {
+		t.Fatalf("after New: engine calls %v, want none", calls)
 	}
 
-	// A reset swaps in a fresh provider and must close the one it replaced.
 	if err := app.Rebuild(); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := closed.Load(); got != 1 {
-		t.Fatalf("after reset: closed = %d, want 1 (outgoing provider closed)", got)
+	if got := rec.Calls(); len(got) != 1 || got[0] != "cache.ResetEngine" {
+		t.Fatalf("after reset: engine calls %v, want [cache.ResetEngine]", got)
 	}
 
-	// A snapshot restore also rebuilds-to-empty, so it too must close the
-	// outgoing provider.
+	// A snapshot restore also rebuilds to empty, so it resets too.
 	snap := persist.Snapshot{SchemaVersion: persist.SchemaVersion}
 	body, err := json.Marshal(snap)
 	if err != nil {
@@ -83,8 +65,8 @@ func TestProviderClosedOnResetAndRestore(t *testing.T) {
 	if err := app.restore(body); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	if got := closed.Load(); got != 2 {
-		t.Fatalf("after restore: closed = %d, want 2 (reset + restore both closed)", got)
+	if n, closed := rec.Count("cache.ResetEngine"), rec.Count("cache.Close"); n != 2 || closed != 0 {
+		t.Fatalf("after restore: ResetEngine %d, Close %d; want 2 and 0", n, closed)
 	}
 }
 
@@ -137,16 +119,17 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 	ctx := context.Background()
 	stateFile := filepath.Join(t.TempDir(), "state.json")
 
-	var closed atomic.Int64
+	var rec enginetest.Recorder
+
 	app := newTestApp(t, Config{
-		Providers:   []string{"aws"},
-		Host:        "127.0.0.1",
-		Ports:       map[string]string{"aws": "0"},
-		Admin:       true,
-		Persist:     true,
-		StateFile:   stateFile,
-		BaseOptions: []config.Option{config.WithCacheEngine(fakeCacheEngine{closed: &closed})},
-		Out:         io.Discard,
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Admin:     true,
+		Persist:   true,
+		StateFile: stateFile,
+		Engines:   Engines{Cache: rec.Cache()},
+		Out:       io.Discard,
 	})
 
 	if err := app.targets["aws"].Storage.CreateBucket(ctx, "keep-me"); err != nil {
@@ -170,9 +153,9 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 	if !strings.Contains(string(data), "keep-me") {
 		t.Fatalf("snapshot missing seeded bucket; state=%s", data)
 	}
-	// And the provider was closed on shutdown.
-	if got := closed.Load(); got != 1 {
-		t.Fatalf("provider closed %d times on shutdown, want 1", got)
+	// And the engine was closed once, after the save.
+	if got := rec.Count("cache.Close"); got != 1 {
+		t.Fatalf("engine closed %d times on shutdown, want 1", got)
 	}
 }
 

@@ -1,40 +1,24 @@
 package azure_test
 
 import (
-	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 )
 
-// closeSpyEngine is a config.DatabaseEngine that also implements io.Closer and
-// records whether Close was called, so Provider.Close cascading can be asserted
-// without a real backing engine.
-type closeSpyEngine struct{ closed int }
+// Provider.Close leaves the engines it was given open: they belong to the
+// caller, who may share them with other providers.
+func TestProviderCloseLeavesEnginesOpen(t *testing.T) {
+	var rec enginetest.Recorder
 
-func (e *closeSpyEngine) Provision(context.Context, config.ProvisionRequest) (config.ProvisionResult, error) {
-	return config.ProvisionResult{}, nil
-}
-
-func (e *closeSpyEngine) Deprovision(context.Context, string) error { return nil }
-
-func (e *closeSpyEngine) Close() error {
-	e.closed++
-
-	return nil
-}
-
-func TestProviderCloseCascadesToEngine(t *testing.T) {
-	eng := &closeSpyEngine{}
-
-	p := azure.New(config.WithDatabaseEngine(eng))
+	p := azure.New(rec.Options()...)
 	if err := p.Close(); err != nil {
 		t.Fatalf("Close returned error: %v", err)
 	}
 
-	if eng.closed != 1 {
-		t.Fatalf("engine Close called %d times, want 1", eng.closed)
+	if calls := rec.Calls(); len(calls) != 0 {
+		t.Fatalf("Close called the engines: %v", calls)
 	}
 }
 

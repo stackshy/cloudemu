@@ -62,8 +62,8 @@ func TestBatteriesServerE2E(t *testing.T) {
 	sqlRoundTrip(ctx, t, dsn)
 	redisRoundTrip(ctx, t, redisAddr)
 
-	// Cancel the serve context: serverkit stops the http servers and closes every
-	// provider, cascading engine teardown (embedded Postgres, miniredis).
+	// Cancel the serve context: serverkit stops the http servers, then closes
+	// every engine once (embedded Postgres, miniredis).
 	stop()
 
 	assertPortReleased(t, pgPort)

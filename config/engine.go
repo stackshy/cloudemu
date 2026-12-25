@@ -1,28 +1,14 @@
 package config
 
-import (
-	"context"
-	"io"
-)
+import "context"
 
-// EngineClosers returns the engines wired into these Options that implement
-// io.Closer, so a provider's Close can cascade teardown to them (stopping any
-// real Docker containers or subprocesses they own). Engines left at their nil
-// default, or that don't implement io.Closer, are skipped, so the result is
-// empty for the in-memory default. Engine Close implementations are idempotent,
-// so an engine wired into more than one slot closing twice is harmless.
-func (o *Options) EngineClosers() []io.Closer {
-	engines := []any{o.DatabaseEngine, o.CacheEngine, o.FunctionEngine, o.ComputeEngine, o.ContainerEngine, o.StorageEngine}
-
-	var closers []io.Closer
-
-	for _, e := range engines {
-		if c, ok := e.(io.Closer); ok {
-			closers = append(closers, c)
-		}
-	}
-
-	return closers
+// EngineResetter is an optional capability of an engine. ResetEngine drops
+// everything the engine holds for the resources it backs (databases, cache
+// servers, deployments, containers) and keeps the engine itself usable, so a
+// reset starts empty without paying for a restart. Serve calls it on the raw
+// engine after a reset; providers never check for it.
+type EngineResetter interface {
+	ResetEngine(ctx context.Context) error
 }
 
 // DatabaseEngine optionally backs relational-database instances with a real

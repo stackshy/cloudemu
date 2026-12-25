@@ -232,4 +232,7 @@ run();
 
 // staticFunctionEngineCheck asserts Subprocess satisfies the FunctionEngine
 // contract at compile time.
-var _ config.FunctionEngine = (*Subprocess)(nil)
+var (
+	_ config.FunctionEngine = (*Subprocess)(nil)
+	_ config.EngineResetter = (*Subprocess)(nil)
+)

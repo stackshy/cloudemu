@@ -50,7 +50,24 @@ var (
 	ErrVCRCassetteRequired = errors.New("--vcr requires --vcr-cassette")
 	// ErrNegativeTickInterval is returned for a --tick-interval below zero.
 	ErrNegativeTickInterval = errors.New("--tick-interval must be 0 or more")
+	// ErrStorageDirRequired is returned for --storage localfs with --persist
+	// and no --storage-dir: the state file would point at object bytes in a
+	// temporary dir that is gone after a restart.
+	ErrStorageDirRequired = errors.New("--storage localfs with --persist requires --storage-dir")
 )
+
+// StorageLocalFS is the --storage value that keeps object bytes on the local
+// filesystem.
+const StorageLocalFS = "localfs"
+
+// CheckStorage checks the storage engine flags against --persist.
+func CheckStorage(storage, storageDir string, persist bool) error {
+	if persist && storage == StorageLocalFS && storageDir == "" {
+		return ErrStorageDirRequired
+	}
+
+	return nil
+}
 
 // StringList is a repeatable string flag (e.g. --tls-host a --tls-host b).
 type StringList []string
@@ -307,8 +324,8 @@ func (c *CommonConfig) Validate() error {
 
 // ToServerkitConfig maps the resolved common flags onto a serverkit.Config for
 // the given (already parsed) provider selection. The three identity options
-// (account/region/project) go into BaseOptions here; contrib appends its engine
-// options to BaseOptions afterwards.
+// (account/region/project) go into BaseOptions here; contrib sets its engines
+// in Config.Engines afterwards.
 func (c *CommonConfig) ToServerkitConfig(providers []string) serverkit.Config {
 	return serverkit.Config{
 		Providers: providers,

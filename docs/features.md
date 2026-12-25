@@ -541,11 +541,12 @@ import (
 
 pg, _ := postgres.New()                 // starts a real Postgres
 aws := cloudemu.NewAWS(config.WithDatabaseEngine(pg))
-defer aws.Close()                        // Provider.Close() tears down every wired engine
+defer pg.Close()                         // you own the engines you pass in
+defer aws.Close()                        // stops background work; never closes an engine
 ```
 
-`Provider.Close()` calls `Options.EngineClosers()`, so every engine that
-implements `io.Closer` is shut down when the provider is closed.
+`Provider.Close()` never closes an engine: close the engines you pass in
+yourself. The standalone server owns its engines and closes them on shutdown.
 
 For the standalone server, the `cloudemu-server` binary in `contrib/server`
 bundles the engines and turns them on with flags (`--db`, `--cache`, `--functions`,

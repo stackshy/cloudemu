@@ -32,7 +32,7 @@ func TestRoutingGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
 
-	b := (&App{}).newAWSBuild(k8s, func() *awsserver.RegionMux { return nil })
+	b := newAWSBuild(k8s, nil, func() *awsserver.RegionMux { return nil })
 
 	awsPort, ok := b.server(b.base).(*server.Server)
 	if !ok {
