@@ -20,3 +20,12 @@ type GCPMachineTypeCatalog interface {
 	// name.
 	PredefinedMachineTypesGCP() []GCPMachineType
 }
+
+// GCPLabelValidator is an OPTIONAL, type-asserted capability implemented only by
+// the GCP compute provider. It applies Compute Engine's label rules.
+type GCPLabelValidator interface {
+	// ValidateLabelsGCP returns InvalidArgument when labels are too many or one
+	// has an invalid key or value. field is the request field they came from, as
+	// the error names it.
+	ValidateLabelsGCP(field string, labels map[string]string) error
+}

@@ -9,7 +9,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
+
+var _ driver.GCPLabelValidator = (*Mock)(nil)
 
 // resourceNamePattern is the RFC 1035 label rule Compute Engine applies to
 // instance, disk and image names.
@@ -37,6 +40,11 @@ func ValidateResourceName(name string) error {
 
 	return cerrors.Newf(cerrors.InvalidArgument,
 		"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:%s)'", name, resourceNamePattern)
+}
+
+// ValidateLabelsGCP is ValidateLabels for the wire layer.
+func (*Mock) ValidateLabelsGCP(field string, labels map[string]string) error {
+	return ValidateLabels(field, labels)
 }
 
 // ValidateLabels checks the number and the format of a resource's labels. field

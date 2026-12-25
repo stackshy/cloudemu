@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -72,9 +71,11 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
+	if v, ok := h.compute.(computedriver.GCPLabelValidator); ok {
+		if err := v.ValidateLabelsGCP(fieldResourceLabels, req.Labels); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
 	}
 
 	driverDiskID, err := h.resolveSourceDiskID(r.Context(), req.SourceDisk)
