@@ -3,17 +3,29 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
-	"strings"
+	"slices"
+	"strconv"
 	"testing"
 
 	"cloud.google.com/go/storage"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/core"
+	"github.com/oracle/oci-go-sdk/v65/identity"
 	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
@@ -22,20 +34,35 @@ import (
 
 // Thin client wrappers for the real-user tests. Each one builds its client
 // with internal/sdkconfig against a servetest instance, so no test builds an
-// SDK configuration by hand.
+// SDK configuration by hand. Rows build their clients on every call, because
+// a restart gives the instance a new HTTP client.
+
+const awsRegion = "us-east-1"
 
 func awsS3(inst *servetest.Instance) *s3.Client {
-	return s3.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], "us-east-1", "test", "test", ""), func(o *s3.Options) {
+	return s3.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""), func(o *s3.Options) {
 		o.UsePathStyle = true
 	})
 }
 
 func awsIAM(inst *servetest.Instance) *iam.Client {
-	return iam.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], "us-east-1", "test", "test", ""))
+	return iam.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+func awsEC2(inst *servetest.Instance) *ec2.Client {
+	return ec2.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+func awsDynamoDB(inst *servetest.Instance) *dynamodb.Client {
+	return dynamodb.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+func awsSQS(inst *servetest.Instance) *sqs.Client {
+	return sqs.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
 }
 
 func awsEKS(inst *servetest.Instance) *awseks.Client {
-	return awseks.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], "us-east-1", "k", "s", ""))
+	return awseks.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "k", "s", ""))
 }
 
 func gcpStorage(t *testing.T, inst *servetest.Instance) *storage.Client {
@@ -51,46 +78,36 @@ func gcpStorage(t *testing.T, inst *servetest.Instance) *storage.Client {
 	return c
 }
 
-// azureBlob builds an azblob service client for the Azure listener with
-// anonymous credentials (the emulator does not verify SAS or SharedKey
-// signatures), trusting the certificate the listener presents.
-func azureBlob(t *testing.T, inst *servetest.Instance) *azblob.Client {
-	t.Helper()
+// ociNoRetry makes the OCI SDK return the first answer, so a 404 after a
+// reset is seen at once.
+func ociNoRetry() common.RequestMetadata {
+	p := common.NoRetryPolicy()
 
-	endpoint := inst.URL[servetest.Azure]
-	opts := sdkconfig.AzureClientOptions(endpoint, inst.HTTPClient())
-
-	c, err := azblob.NewClientWithNoCredential(endpoint+"/", &azblob.ClientOptions{ClientOptions: opts.ClientOptions})
-	if err != nil {
-		t.Fatalf("azblob client: %v", err)
-	}
-
-	return c
+	return common.RequestMetadata{RetryPolicy: &p}
 }
 
-// azureARM sends one ARM request to the Azure listener and fails the test
-// unless it answers want.
-func azureARM(t *testing.T, inst *servetest.Instance, method, path, body string, want int) {
-	t.Helper()
-
-	req, err := http.NewRequestWithContext(context.Background(), method,
-		inst.URL[servetest.Azure]+path+"?api-version=2023-01-31", strings.NewReader(body))
+func ociNetwork(inst *servetest.Instance) (core.VirtualNetworkClient, error) {
+	cfg, err := sdkconfig.OCI()
 	if err != nil {
-		t.Fatalf("new request: %v", err)
+		return core.VirtualNetworkClient{}, err
 	}
 
-	req.Header.Set("Content-Type", "application/json")
+	c, err := core.NewVirtualNetworkClientWithConfigurationProvider(cfg)
+	c.Host = inst.URL[servetest.OCI]
 
-	resp, err := inst.HTTPClient().Do(req)
+	return c, err
+}
+
+func ociIdentity(inst *servetest.Instance) (identity.IdentityClient, error) {
+	cfg, err := sdkconfig.OCI()
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
+		return identity.IdentityClient{}, err
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != want {
-		b, _ := io.ReadAll(resp.Body)
-		t.Fatalf("%s %s = %d, want %d: %s", method, path, resp.StatusCode, want, b)
-	}
+	c, err := identity.NewIdentityClientWithConfigurationProvider(cfg)
+	c.Host = inst.URL[servetest.OCI]
+
+	return c, err
 }
 
 // k8sClient trusts the chain the Kubernetes listener presents. Build a new
@@ -110,4 +127,113 @@ func k8sClient(t *testing.T, inst *servetest.Instance) *http.Client {
 	}
 
 	return hc
+}
+
+// errStatus means a plain REST call answered with an unexpected status.
+var errStatus = errors.New("unexpected status")
+
+// restCall sends one JSON request over hc and returns the body when the status
+// is one of want. A 404 that want does not list is servetest.ErrNotFound.
+func restCall(ctx context.Context, hc *http.Client, method, url, body string, want ...int) ([]byte, error) {
+	var rdr io.Reader
+	if body != "" {
+		rdr = bytes.NewReader([]byte(body))
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, url, rdr)
+	if err != nil {
+		return nil, err
+	}
+
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+
+	defer resp.Body.Close()
+
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	switch {
+	case slices.Contains(want, resp.StatusCode):
+		return b, nil
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, fmt.Errorf("%w: %s %s = 404: %s", servetest.ErrNotFound, method, url, b)
+	default:
+		return nil, fmt.Errorf("%w: %s %s = %d: %s", errStatus, method, url, resp.StatusCode, b)
+	}
+}
+
+// notFound turns an SDK error that means "gone" into servetest.ErrNotFound:
+// an HTTP 404 from any SDK, or one of the service's own error codes (AWS
+// services such as SQS and DynamoDB answer 400 for a missing resource).
+func notFound(err error, codes ...string) error {
+	if err == nil {
+		return nil
+	}
+
+	var (
+		respErr *smithyhttp.ResponseError
+		apiErr  smithy.APIError
+		ociErr  common.ServiceError
+	)
+
+	switch {
+	case errors.As(err, &apiErr) && slices.Contains(codes, apiErr.ErrorCode()),
+		errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound,
+		errors.As(err, &ociErr) && ociErr.GetHTTPStatusCode() == http.StatusNotFound:
+		return fmt.Errorf("%w: %w", servetest.ErrNotFound, err)
+	default:
+		return err
+	}
+}
+
+// flatJSON flattens a JSON document into path=value pairs ("a.b.0.c"), so a
+// REST read can be compared leaf by leaf. Paths in skip (and below them) are
+// left out.
+func flatJSON(b []byte, skip ...string) (servetest.Observed, error) {
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", b, err)
+	}
+
+	out := servetest.Observed{}
+	flatten(out, "", v, skip)
+
+	return out, nil
+}
+
+func flatten(out servetest.Observed, path string, v any, skip []string) {
+	if slices.Contains(skip, path) {
+		return
+	}
+
+	join := func(k string) string {
+		if path == "" {
+			return k
+		}
+
+		return path + "." + k
+	}
+
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			flatten(out, join(k), child, skip)
+		}
+	case []any:
+		for i, child := range x {
+			flatten(out, join(strconv.Itoa(i)), child, skip)
+		}
+	default:
+		b, _ := json.Marshal(x)
+		out[path] = string(b)
+	}
 }

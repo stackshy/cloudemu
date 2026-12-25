@@ -333,34 +333,9 @@ func (i *Instance) WaitSaved(since time.Time) {
 		i.tb.Fatalf("servetest: WaitSaved needs WithPersist and a state file on the host")
 	}
 
-	var (
-		last   time.Time
-		stable int
-	)
-
-	for deadline := time.Now().Add(saveTimeout); time.Now().Before(deadline); {
-		fi, err := os.Stat(i.StateFile)
-
-		switch {
-		case err != nil || !fi.ModTime().After(since):
-			time.Sleep(pollInterval)
-
-			continue
-		case fi.ModTime().Equal(last):
-			stable++
-		default:
-			last, stable = fi.ModTime(), 0
-		}
-
-		if stable == stableReads {
-			return
-		}
-
-		time.Sleep(settleInterval)
+	if err := waitSaved(i.StateFile, since, saveTimeout); err != nil {
+		i.tb.Fatalf("%v", err)
 	}
-
-	i.tb.Fatalf("servetest: state file %s not saved after %s within %s",
-		i.StateFile, since.Format(time.RFC3339Nano), saveTimeout)
 }
 
 // Log returns everything serve wrote so far, across restarts.

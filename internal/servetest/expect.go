@@ -11,8 +11,7 @@ import (
 // Mode is one way of carrying state across a round trip.
 type Mode int
 
-// The round-trip modes. The runner that drives them lands with the round-trip
-// rows; Gap names them already.
+// The round-trip modes, in the order Run drives them.
 const (
 	ModeAdminRestore        Mode = iota // GET snapshot, reset, POST it back
 	ModeRewind                          // save named, reset, rewind
