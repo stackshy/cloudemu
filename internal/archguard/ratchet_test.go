@@ -11,9 +11,11 @@ import (
 	"testing"
 )
 
-// updateRatchets lets a run remove stale lines. It never adds one: a new site
-// is fixed, or its line is written by hand with its issue and owner.
-var updateRatchets = flag.Bool("update", false, "remove stale lines from the ratchet files (never adds lines)")
+// updateRatchets lets a run remove stale ratchet lines. It never adds one: a
+// new site is fixed, or its line is written by hand with its issue and
+// owner. The driver API golden is the opposite: -update only adds methods.
+var updateRatchets = flag.Bool("update", false,
+	"remove stale lines from the ratchet files (never adds lines) and add new driver methods to the driver API golden")
 
 // ratchetLine is one line of a ratchet file: a known site of a rule, with the
 // issue that owns it and a note (the owner commit, or the reason of an allow).
@@ -28,9 +30,18 @@ const (
 	classAllow = "allow"
 )
 
+// allowClasses are the classes that say why a site may stay: the generic
+// allow, the server-state classes and the snapshot-coverage classes. Each
+// has issue "-" and a reason; each guard accepts only its own classes.
+func allowClasses() []string {
+	return []string{classAllow, "building-block", "callback", "covered", "derived", "interceptor", "process", "static",
+		"transient"}
+}
+
 var errBadRatchet = errors.New("bad ratchet line")
 
-// ratchetFiles returns every ratchet file of the package: testdata/*.txt.
+// ratchetFiles returns every ratchet file of the package: testdata/*.txt
+// except the driver API break list, which has its own format.
 func ratchetFiles(t *testing.T) []string {
 	t.Helper()
 
@@ -39,7 +50,7 @@ func ratchetFiles(t *testing.T) []string {
 		t.Fatal(err)
 	}
 
-	return files
+	return slices.DeleteFunc(files, func(f string) bool { return filepath.Base(f) == driverAPIBreaks })
 }
 
 // readRatchet reads a ratchet file: path<TAB>class<TAB>issue<TAB>note, one per
@@ -89,12 +100,16 @@ func parseRatchetLine(raw string) (ratchetLine, error) {
 
 	l := ratchetLine{Path: f[0], Class: f[1], Issue: f[2], Note: f[3]}
 
+	debt := l.Class == classDebt || l.Class == classLock
+
 	switch {
 	case l.Path == "" || l.Class == "" || l.Issue == "" || strings.TrimSpace(l.Note) == "":
 		return l, fmt.Errorf("%w: every field needs a value; an allow line's note is its reason", errBadRatchet)
-	case l.Class == classAllow && l.Issue != "-":
-		return l, fmt.Errorf("%w: an allow line has issue -", errBadRatchet)
-	case (l.Class == classDebt || l.Class == classLock) && l.Issue == "-":
+	case !debt && !slices.Contains(allowClasses(), l.Class):
+		return l, fmt.Errorf("%w: unknown class %q", errBadRatchet, l.Class)
+	case !debt && l.Issue != "-":
+		return l, fmt.Errorf("%w: a %s line has issue -", errBadRatchet, l.Class)
+	case debt && l.Issue == "-":
 		return l, fmt.Errorf("%w: a %s line names an open issue", errBadRatchet, l.Class)
 	}
 
@@ -107,8 +122,16 @@ type site struct{ key, pos string }
 
 // checkRatchet compares the sites of a rule with testdata/<rule>.txt. A site
 // without a line and a line without a site both fail; with -update the stale
-// lines are removed.
+// lines are removed. The lines may be debt, lock or allow.
 func checkRatchet(t *testing.T, rule string, sites []site) {
+	t.Helper()
+
+	checkRatchetClasses(t, rule, sites, classDebt, classLock, classAllow)
+}
+
+// checkRatchetClasses is checkRatchet for a rule whose lines use the given
+// classes.
+func checkRatchetClasses(t *testing.T, rule string, sites []site, classes ...string) {
 	t.Helper()
 
 	path := filepath.Join("testdata", rule+".txt")
@@ -116,6 +139,12 @@ func checkRatchet(t *testing.T, rule string, sites []site) {
 	lines, err := readRatchet(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	for _, l := range lines {
+		if !slices.Contains(classes, l.Class) {
+			t.Errorf("%s:%d: class %q is not one of %v", path, l.Line, l.Class, classes)
+		}
 	}
 
 	problems, kept := compareRatchet(rule, lines, sites)
@@ -215,6 +244,8 @@ func TestRatchetFormat(t *testing.T) {
 		"three-fields":    "a.go\tdebt\tA1\n",
 		"allow-no-reason": "a.go\tallow\t-\t \n",
 		"allow-issue":     "a.go\tallow\tA1\treason\n",
+		"process-issue":   "a.go\tprocess\tA1\treason\n",
+		"unknown-class":   "a.go\tmaybe\t-\treason\n",
 		"debt-no-issue":   "a.go\tdebt\t-\tWS2-53\n",
 		"unsorted":        "b.go\tdebt\tA1\tWS2-53\na.go\tdebt\tA1\tWS2-53\n",
 		"duplicate":       "a.go\tdebt\tA1\tWS2-53\na.go\tdebt\tA1\tWS2-53\n",

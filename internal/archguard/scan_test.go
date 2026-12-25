@@ -6,7 +6,9 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -417,6 +419,346 @@ func checkFixtures(t *testing.T, rule string, check func(*token.FileSet, string,
 		for _, st := range check(fset, rel, f) {
 			got = append(got, st.pos)
 		}
+	}
+
+	slices.Sort(want)
+	slices.Sort(got)
+	got = slices.Compact(got)
+
+	if len(want) == 0 || strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("flagged:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+const modulePath = "github.com/stackshy/cloudemu/v2"
+
+// goPkg is the non-test files of one directory with an index of their
+// declarations. The state guards need a package at a time: a field is
+// written in one file and declared in another.
+type goPkg struct {
+	dir   string
+	fset  *token.FileSet
+	files map[string]*ast.File // repo path -> file
+
+	types    map[string]*ast.TypeSpec
+	typeFile map[string]string // type name -> repo path
+	funcs    map[string]*ast.FuncDecl
+	methods  map[string]map[string]*ast.FuncDecl // receiver type -> name -> decl
+	declFile map[*ast.FuncDecl]string
+}
+
+func newGoPkg(fset *token.FileSet, dir string, files map[string]*ast.File) *goPkg {
+	p := &goPkg{dir: dir, fset: fset, files: files, types: map[string]*ast.TypeSpec{}, typeFile: map[string]string{},
+		funcs: map[string]*ast.FuncDecl{}, methods: map[string]map[string]*ast.FuncDecl{}, declFile: map[*ast.FuncDecl]string{}}
+
+	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		for _, d := range files[rel].Decls {
+			switch d := d.(type) {
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					if ts, ok := spec.(*ast.TypeSpec); ok {
+						p.types[ts.Name.Name], p.typeFile[ts.Name.Name] = ts, rel
+					}
+				}
+			case *ast.FuncDecl:
+				p.declFile[d] = rel
+
+				if d.Recv == nil || len(d.Recv.List) == 0 {
+					p.funcs[d.Name.Name] = d
+
+					continue
+				}
+
+				recv := recvType(d.Recv.List[0].Type)
+				if p.methods[recv] == nil {
+					p.methods[recv] = map[string]*ast.FuncDecl{}
+				}
+
+				p.methods[recv][d.Name.Name] = d
+			}
+		}
+	}
+
+	return p
+}
+
+// file returns the file that declares type name.
+func (p *goPkg) file(typeName string) *ast.File { return p.files[p.typeFile[typeName]] }
+
+// structType returns the struct declaration of name, or nil.
+func (p *goPkg) structType(name string) *ast.StructType {
+	ts, ok := p.types[name]
+	if !ok {
+		return nil
+	}
+
+	st, _ := ts.Type.(*ast.StructType)
+
+	return st
+}
+
+// pos renders a node of the package as path:line.
+func (p *goPkg) pos(n ast.Node) string {
+	at := p.fset.Position(n.Pos())
+
+	return at.Filename + ":" + strconv.Itoa(at.Line)
+}
+
+// packages parses rels and groups them by directory.
+func (s *source) packages(t *testing.T, rels []string) []*goPkg {
+	t.Helper()
+
+	byDir := map[string]map[string]*ast.File{}
+
+	for _, rel := range rels {
+		f, err := s.parse(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		dir := path.Dir(rel)
+		if byDir[dir] == nil {
+			byDir[dir] = map[string]*ast.File{}
+		}
+
+		byDir[dir][rel] = f
+	}
+
+	out := make([]*goPkg, 0, len(byDir))
+
+	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
+		out = append(out, newGoPkg(s.fset, dir, byDir[dir]))
+	}
+
+	return out
+}
+
+// field is one field of a struct; an embedded field is named by its type.
+type field struct {
+	name string
+	typ  ast.Expr
+	node *ast.Field
+}
+
+func fields(st *ast.StructType) []field {
+	if st == nil {
+		return nil
+	}
+
+	var out []field
+
+	for _, f := range st.Fields.List {
+		if len(f.Names) == 0 {
+			out = append(out, field{name: typeName(f.Type), typ: f.Type, node: f})
+
+			continue
+		}
+
+		for _, n := range f.Names {
+			out = append(out, field{name: n.Name, typ: f.Type, node: f})
+		}
+	}
+
+	return out
+}
+
+// derefType strips pointers and parentheses.
+func derefType(e ast.Expr) ast.Expr {
+	for {
+		switch x := e.(type) {
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.ParenExpr:
+			e = x.X
+		default:
+			return e
+		}
+	}
+}
+
+// isMemstore reports whether e is memstore.Store[...] or a pointer to it in
+// file f, and returns the element type.
+func isMemstore(f *ast.File, e ast.Expr) (ast.Expr, bool) {
+	name := importName(f, modulePath+"/internal/memstore")
+
+	switch x := derefType(e).(type) {
+	case *ast.IndexExpr:
+		if sel, ok := isPkgSel(x.X, name); ok && sel == "Store" {
+			return x.Index, true
+		}
+	case *ast.IndexListExpr:
+		if sel, ok := isPkgSel(x.X, name); ok && sel == "Store" && len(x.Indices) > 0 {
+			return x.Indices[len(x.Indices)-1], true
+		}
+	}
+
+	return nil, false
+}
+
+// syncKind names the concurrency type of a field type in file f: "mutex",
+// "rwmutex", "syncmap", "once", "waitgroup", "cond", "pool", "atomic",
+// "memstore", "chan", or "" for anything else.
+func syncKind(f *ast.File, e ast.Expr) string {
+	e = derefType(e)
+
+	if _, ok := e.(*ast.ChanType); ok {
+		return "chan"
+	}
+
+	if _, ok := isMemstore(f, e); ok {
+		return "memstore"
+	}
+
+	if name, ok := isPkgSel(e, importName(f, "sync")); ok {
+		return map[string]string{"Mutex": "mutex", "RWMutex": "rwmutex", "Map": "syncmap", "Once": "once",
+			"WaitGroup": "waitgroup", "Cond": "cond", "Pool": "pool"}[name]
+	}
+
+	if _, ok := isPkgSel(derefType(genericBase(e)), importName(f, "sync/atomic")); ok {
+		return "atomic"
+	}
+
+	return ""
+}
+
+// genericBase returns X of X[T] or X[T, U], else e.
+func genericBase(e ast.Expr) ast.Expr {
+	switch x := e.(type) {
+	case *ast.IndexExpr:
+		return x.X
+	case *ast.IndexListExpr:
+		return x.X
+	}
+
+	return e
+}
+
+// selectorChain unwinds a written expression (a.b[k].c, *a.b, a.b[i:j]) to
+// its base identifier and the selector names after it, outermost last.
+func selectorChain(e ast.Expr) (string, []string) {
+	var names []string
+
+	for {
+		switch x := e.(type) {
+		case *ast.Ident:
+			slices.Reverse(names)
+
+			return x.Name, names
+		case *ast.SelectorExpr:
+			names = append(names, x.Sel.Name)
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.IndexListExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.ParenExpr:
+			e = x.X
+		default:
+			return "", nil
+		}
+	}
+}
+
+// writes returns the expressions a node writes: the left side of an
+// assignment (not the identifiers := defines), the operand of ++ and --, and
+// the first argument of delete and clear. A plain assignment of an
+// identifier is reported with plain set, so callers can ignore rebinding a
+// local.
+func writes(n ast.Node) (out []ast.Expr, plain bool) {
+	switch n := n.(type) {
+	case *ast.AssignStmt:
+		if n.Tok == token.DEFINE {
+			return nil, false
+		}
+
+		return n.Lhs, n.Tok == token.ASSIGN
+	case *ast.IncDecStmt:
+		return []ast.Expr{n.X}, false
+	case *ast.CallExpr:
+		if id, ok := n.Fun.(*ast.Ident); ok && (id.Name == "delete" || id.Name == "clear") && len(n.Args) > 0 {
+			return n.Args[:1], false
+		}
+	}
+
+	return nil, false
+}
+
+// recvName returns the receiver identifier of a method, or "".
+func recvName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 || len(fn.Recv.List[0].Names) == 0 {
+		return ""
+	}
+
+	return fn.Recv.List[0].Names[0].Name
+}
+
+// pkgFixtures parses every testdata/src/<rule>/**/*.go fixture, one package
+// per directory, runs check over all of them at once and compares the
+// positions it reports with the lines marked "// want". A fixture directory is checked as if it lived at the
+// repo path in the "// archguard:path <dir>" first line of any of its files.
+func pkgFixtures(t *testing.T, rule string, check func(pkgs []*goPkg) []site) {
+	t.Helper()
+
+	root := filepath.Join("testdata", "src", rule)
+	fset := token.NewFileSet()
+	byDir := map[string]map[string]*ast.File{}
+	repoDir := map[string]string{}
+
+	var want []string
+
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
+			return err
+		}
+
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+
+		f, err := parser.ParseFile(fset, p, src, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.HasSuffix(strings.TrimSpace(line), "// want") {
+				want = append(want, p+":"+strconv.Itoa(i+1))
+			}
+		}
+
+		dir := filepath.Dir(p)
+		if byDir[dir] == nil {
+			byDir[dir], repoDir[dir] = map[string]*ast.File{}, filepath.ToSlash(dir)
+		}
+
+		if first, _, _ := strings.Cut(string(src), "\n"); strings.HasPrefix(first, fixturePath) {
+			repoDir[dir] = strings.TrimSpace(strings.TrimPrefix(first, fixturePath))
+		}
+
+		byDir[dir][p] = f
+
+		return nil
+	})
+	if err != nil || len(byDir) == 0 {
+		t.Fatalf("no %s fixtures: %v", rule, err)
+	}
+
+	var (
+		got  []string
+		pkgs []*goPkg
+	)
+
+	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
+		pkgs = append(pkgs, newGoPkg(fset, repoDir[dir], byDir[dir]))
+	}
+
+	for _, st := range check(pkgs) {
+		got = append(got, st.pos)
 	}
 
 	slices.Sort(want)

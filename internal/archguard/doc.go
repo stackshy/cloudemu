@@ -12,7 +12,9 @@
 //
 // Ratchet files live in testdata/<rule>.txt, one site per line:
 // path<TAB>class<TAB>issue<TAB>note, sorted. A debt or lock line names an open
-// issue and the commit that removes it; an allow line has "-" and a reason.
+// issue and the commit that removes it; an allow line, and a line of a class
+// a guard names for its own sites (transient, derived, static and so on), has
+// "-" and a reason.
 // The path is a file, a package directory, a struct (path:Type) or the
 // top-level declaration that holds the site (path:Func, path:Type.Method,
 // path:var), so editing other code does not move a line. A new site in a
@@ -23,4 +25,12 @@
 // whatever its receiver, an error constructor is a call whose name contains
 // "err", and a value that reaches time.Now, http.Status* or an http.Client
 // through a variable or another package is not seen.
+//
+// The state scanners know the same shapes. Snapshot coverage counts a field
+// as saved when any selector with its name is read in the Snapshot call
+// graph, so a same-named field of another type hides a miss. The lock scanner
+// follows only top-level Lock and Unlock statements of one function, and
+// calls through the receiver's own methods; a lock taken in a helper is not
+// seen. The write-through-Get scanner follows the variable Get binds, not a
+// copy of it. Operation stores are found by type and field names.
 package archguard

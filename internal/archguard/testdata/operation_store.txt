@@ -1,0 +1,45 @@
+providers/aws/kafka/kafka.go:Mock.operations	allow	-	MSK cluster operations are product resources (ListClusterOperations), not poll records
+providers/aws/lambda/lambda.go:Mock.engineOps	allow	-	tokens of in-flight engine calls, not operation records
+providers/aws/networkfirewall/networkfirewall.go:Mock.flowOperations	allow	-	flow operations are Network Firewall resources (StartFlowCapture, ListFlowOperations), not poll records
+providers/aws/sfn/asl/choice.go:ChoiceRule.ops	allow	-	comparison operators of a Step Functions Choice rule
+providers/gcp/accesscontextmanager/accesscontextmanager.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/apigateway/apigateway.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/backupdr/backupdr.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/bigtable/bigtable.go:Mock.operations	debt	C1	WS2-10
+providers/gcp/certificatemanager/certificatemanager.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/clouddeploy/clouddeploy.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/clouddns/dns.go:Mock.zoneOps	debt	C1	WS2-10
+providers/gcp/cloudids/cloudids.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/composer/composer.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/datafusion/datafusion.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/dataplex/dataplex.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/dataproc/dataproc.go:Mock.operations	debt	C1	WS2-10
+providers/gcp/datastream/datastream.go:Mock.operations	debt	C1	WS2-08
+providers/gcp/gke/gke.go:Mock.operations	debt	C1	WS2-10
+providers/gcp/gkebackup/gkebackup.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/gkehub/gkehub.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/managedkafka/managedkafka.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/metastore/metastore.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/networkconnectivity/networkconnectivity.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/privateca/privateca.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/resourcemanager/resourcemanager.go:state.Ops	debt	C1	WS2-13
+providers/gcp/securesourcemanager/securesourcemanager.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/spanner/spanner.go:Mock.operations	debt	C1	WS2-10
+providers/gcp/vertexai/vertexai.go:Mock.operations	debt	C1	WS2-10
+providers/gcp/vpcaccess/vpcaccess.go:Mock.operations	debt	C1	WS2-09
+providers/gcp/workflows/workflows.go:Mock.operations	debt	C1	WS2-09
+server/aws/elasticache/ops_table.go:var.extendedOps	allow	-	static dispatch table of API operations
+server/aws/grafana/handler.go:Handler.routes	allow	-	route table of API operations
+server/aws/sagemaker/handler.go:Handler.ops	allow	-	dispatch table of API operations
+server/aws/savingsplans/offerings.go:offeringFilter.operations	allow	-	filter values of one DescribeSavingsPlansOfferings request
+server/aws/ssm/handler.go:Handler.ops	allow	-	dispatch table of API operations
+server/azure/resourcegroups/handler.go:Handler.ops	debt	C1	WS2-15
+server/gcp/cloudasset/handler.go:Handler.operations	debt	C1	WS2-27
+server/gcp/cloudsql/handler.go:Handler.ops	debt	C1	WS2-13
+server/gcp/firestore/admin.go:AdminHandler.ops	debt	C1	WS2-47
+server/gcp/firestore/handler.go:var.compositeOpNames	allow	-	names of Firestore query operators
+server/gcp/firestore/handler.go:var.fieldOpNames	allow	-	names of Firestore query operators
+server/gcp/firestore/handler.go:var.unaryOpNames	allow	-	names of Firestore query operators
+server/gcp/lro/handler.go:Registry.ops	debt	C1	WS2-09
+server/oci/workrequest/workrequest.go:Store.requests	debt	C1	WS2-14
+server/wire/gcprest/gcprest.go:OperationRegistry.ops	debt	C1	WS2-12
