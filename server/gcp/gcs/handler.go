@@ -724,12 +724,14 @@ func (h *Handler) versioningView(ctx context.Context, name string) *bucketVersio
 	return nil
 }
 
-// locationType classifies a GCS location as a multi-region or a region, which
-// real GCS reports in the locationType field.
+// locationType classifies a GCS location as a multi-region, a predefined
+// dual-region or a region, which real GCS reports in the locationType field.
 func locationType(location string) string {
 	switch strings.ToUpper(location) {
 	case "US", "EU", "ASIA":
 		return "multi-region"
+	case "ASIA1", "EUR4", "EUR5", "EUR7", "EUR8", "NAM4":
+		return "dual-region"
 	default:
 		return "region"
 	}

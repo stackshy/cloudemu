@@ -309,3 +309,29 @@ func TestBucketMalformedMetagenerationCondition(t *testing.T) {
 		t.Errorf("delete with the current metageneration: got %d %s, want 204", status, resp)
 	}
 }
+
+// TestBucketLocationType checks the locationType of each kind of location.
+func TestBucketLocationType(t *testing.T) {
+	ctx, client := newStorageClient(t)
+
+	for location, want := range map[string]string{
+		"ASIA1": "dual-region", "EUR4": "dual-region", "EUR5": "dual-region", "EUR7": "dual-region",
+		"EUR8": "dual-region", "NAM4": "dual-region",
+		"US": "multi-region", "EU": "multi-region", "ASIA": "multi-region",
+		"US-EAST1": "region", "ASIA-NORTHEAST1": "region",
+	} {
+		bkt := client.Bucket("loctype-" + strings.ToLower(location))
+		if err := bkt.Create(ctx, e2eProject, &storage.BucketAttrs{Location: location}); err != nil {
+			t.Fatalf("create in %s: %v", location, err)
+		}
+
+		attrs, err := bkt.Attrs(ctx)
+		if err != nil {
+			t.Fatalf("attrs in %s: %v", location, err)
+		}
+
+		if attrs.Location != strings.ToUpper(location) || attrs.LocationType != want {
+			t.Errorf("%s: got %s %s, want %s", location, attrs.Location, attrs.LocationType, want)
+		}
+	}
+}
