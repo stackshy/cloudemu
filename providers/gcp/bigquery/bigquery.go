@@ -8,6 +8,7 @@ package bigquery
 import (
 	"context"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -156,6 +157,10 @@ func (m *Mock) applyDataset(
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for dataset %s:%s", project, datasetID)
 	}
 
+	if err := checkLocationUnchanged(&entry.info, patch.Location); err != nil {
+		return nil, err
+	}
+
 	applyDatasetFields(&entry.info, patch, replace)
 	entry.info.Etag = newEtag()
 	entry.info.LastModifiedTime = m.now()
@@ -186,18 +191,25 @@ func (m *Mock) DeleteDataset(_ context.Context, project, datasetID string, delet
 	return nil
 }
 
+// checkLocationUnchanged rejects a request that would move the dataset: its
+// location is fixed at creation. An omitted or empty location keeps it.
+func checkLocationUnchanged(info *driver.Dataset, location *string) error {
+	if location == nil || *location == "" || strings.EqualFold(*location, info.Location) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for location: %s. Dataset %s:%s is in location %s, which cannot be changed after creation",
+		*location, info.ProjectID, info.DatasetID, info.Location)
+}
+
 // applyDatasetFields mutates info per patch. In replace mode an omitted
 // (nil/unset) field is cleared; in merge mode an omitted field is left intact.
+// The location is immutable, so neither mode touches it.
 func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replace bool) {
 	applyString(&info.FriendlyName, patch.FriendlyName, replace)
 	applyString(&info.Description, patch.Description, replace)
 	applyInt64(&info.DefaultTableExpirationMs, patch.DefaultTableExpirationMs, replace)
-
-	// Location is immutable in BigQuery: honor an explicit value but never
-	// clear it on a replace.
-	if patch.Location != nil && *patch.Location != "" {
-		info.Location = *patch.Location
-	}
 
 	info.Labels = mergeLabels(info.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 

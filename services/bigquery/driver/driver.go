@@ -82,7 +82,7 @@ type DatasetPatch struct {
 	FriendlyName             *string
 	Description              *string
 	DefaultTableExpirationMs *int64
-	Location                 *string
+	Location                 *string // immutable: a value other than the dataset's location is InvalidArgument
 	Labels                   map[string]string
 	LabelsSet                bool     // true when the request supplied labels; with nil Labels and LabelsRemoved it removes them all
 	LabelsRemoved            []string // label keys a patch deletes (sent with a null value)

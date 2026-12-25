@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -97,5 +98,29 @@ func TestDeleteNonEmptyDatasetResourceInUse(t *testing.T) {
 
 	if status, out := do(t, ts, http.MethodDelete, path+"?deleteContents=true", ""); status != http.StatusNoContent {
 		t.Fatalf("delete with contents = %d (%v)", status, out)
+	}
+}
+
+func TestDatasetLocationImmutable(t *testing.T) {
+	ts := newServer(t)
+	path := datasetsPath() + "/ds1"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"},"location":"US"}`)
+
+	for _, method := range []string{http.MethodPatch, http.MethodPut} {
+		msg := wantError(t, ts, method, path, `{"location":"EU","description":"x"}`,
+			http.StatusBadRequest, "invalid", "INVALID_ARGUMENT")
+		if !strings.Contains(msg, "location") || !strings.Contains(msg, "EU") {
+			t.Fatalf("message %q does not name the field and value", msg)
+		}
+
+		if ds := mustDo(t, ts, http.MethodGet, path, ""); ds["location"] != "US" || ds["description"] != nil {
+			t.Fatalf("%s changed the dataset: %v", method, ds)
+		}
+
+		// The same location, in any case, is a valid request.
+		if ds := mustDo(t, ts, method, path, `{"location":"us"}`); ds["location"] != "US" {
+			t.Fatalf("location = %v, want US", ds["location"])
+		}
 	}
 }
