@@ -1,0 +1,9 @@
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "virtualNetwork x09a-missing not found"
+  }
+}

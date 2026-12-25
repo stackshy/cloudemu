@@ -1,4 +1,4 @@
-package resourcediscovery
+package resourcediscovery_test
 
 import (
 	"context"
@@ -23,6 +23,7 @@ import (
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -31,7 +32,7 @@ import (
 )
 
 type fixture struct {
-	engine  *Engine
+	engine  *resourcediscovery.Engine
 	ec2     *ec2.Mock
 	vpc     *vpc.Mock
 	s3      *s3.Mock
@@ -57,7 +58,7 @@ func newAWSFixture(t *testing.T) *fixture {
 	snsMock := sns.New(opts)
 	sqsMock := sqs.New(opts)
 
-	eng := New(ProviderAWS, "123456789012", "us-east-1", &Drivers{
+	eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "123456789012", "us-east-1", &resourcediscovery.Drivers{
 		Compute:      ec2Mock,
 		Networking:   vpcMock,
 		Storage:      s3Mock,
@@ -81,12 +82,6 @@ func newAWSFixture(t *testing.T) *fixture {
 	}
 }
 
-func TestNew(t *testing.T) {
-	eng := New(ProviderAWS, "acct", "us-east-1", nil)
-	require.NotNil(t, eng)
-	assert.Equal(t, ProviderAWS, eng.provider)
-}
-
 // TestListAllEmpty confirms an account with no user-created resources lists
 // only the account/region's seeded default VPC family (a VPC, its 3 default
 // subnets, default security group, main route table, and internet gateway),
@@ -99,11 +94,11 @@ func TestListAllEmpty(t *testing.T) {
 	require.NoError(t, err)
 
 	byType := groupByType(out)
-	assert.Len(t, byType[TypeVPC], 1, "seeded default vpc")
-	assert.Len(t, byType[TypeSubnet], 3, "seeded default subnets")
-	assert.Len(t, byType[TypeSecurityGroup], 1, "seeded default security group")
-	assert.Len(t, byType[TypeRouteTable], 1, "seeded main route table")
-	assert.Len(t, byType[TypeInternetGateway], 1, "seeded default internet gateway")
+	assert.Len(t, byType[resourcediscovery.TypeVPC], 1, "seeded default vpc")
+	assert.Len(t, byType[resourcediscovery.TypeSubnet], 3, "seeded default subnets")
+	assert.Len(t, byType[resourcediscovery.TypeSecurityGroup], 1, "seeded default security group")
+	assert.Len(t, byType[resourcediscovery.TypeRouteTable], 1, "seeded main route table")
+	assert.Len(t, byType[resourcediscovery.TypeInternetGateway], 1, "seeded default internet gateway")
 	assert.Len(t, out, 7, "no resources beyond the seeded default VPC family")
 }
 
@@ -121,12 +116,12 @@ func TestListAllAcrossServices(t *testing.T) {
 	require.NoError(t, err)
 
 	byType := groupByType(out)
-	assert.Len(t, byType[TypeInstance], 1, "compute instance")
+	assert.Len(t, byType[resourcediscovery.TypeInstance], 1, "compute instance")
 	// 1 seeded account/region default VPC + the 1 created by seedVPC.
-	assert.Len(t, byType[TypeVPC], 2, "vpc")
-	assert.Len(t, byType[TypeBucket], 1, "bucket")
-	assert.Len(t, byType[TypeTable], 1, "table")
-	assert.Len(t, byType[TypeFunction], 1, "function")
+	assert.Len(t, byType[resourcediscovery.TypeVPC], 2, "vpc")
+	assert.Len(t, byType[resourcediscovery.TypeBucket], 1, "bucket")
+	assert.Len(t, byType[resourcediscovery.TypeTable], 1, "table")
+	assert.Len(t, byType[resourcediscovery.TypeFunction], 1, "function")
 }
 
 func TestListWithQueryFilters(t *testing.T) {
@@ -138,29 +133,29 @@ func TestListWithQueryFilters(t *testing.T) {
 	seedDDB(t, f, "stage-cache", map[string]string{"env": "stage"})
 
 	t.Run("by service", func(t *testing.T) {
-		got, err := f.engine.List(ctx, Query{Services: []string{ServiceDatabase}})
+		got, err := f.engine.List(ctx, resourcediscovery.Query{Services: []string{resourcediscovery.ServiceDatabase}})
 		require.NoError(t, err)
 		assert.Len(t, got, 2)
 		for _, r := range got {
-			assert.Equal(t, ServiceDatabase, r.Service)
+			assert.Equal(t, resourcediscovery.ServiceDatabase, r.Service)
 		}
 	})
 
 	t.Run("by type", func(t *testing.T) {
-		got, err := f.engine.List(ctx, Query{Type: TypeInstance})
+		got, err := f.engine.List(ctx, resourcediscovery.Query{Type: resourcediscovery.TypeInstance})
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
-		assert.Equal(t, TypeInstance, got[0].Type)
+		assert.Equal(t, resourcediscovery.TypeInstance, got[0].Type)
 	})
 
 	t.Run("by tag key+value", func(t *testing.T) {
-		got, err := f.engine.List(ctx, Query{Tags: map[string]string{"env": "prod"}})
+		got, err := f.engine.List(ctx, resourcediscovery.Query{Tags: map[string]string{"env": "prod"}})
 		require.NoError(t, err)
 		assert.Len(t, got, 2, "expected compute + users table")
 	})
 
 	t.Run("by tag key only", func(t *testing.T) {
-		got, err := f.engine.List(ctx, Query{Tags: map[string]string{"env": ""}})
+		got, err := f.engine.List(ctx, resourcediscovery.Query{Tags: map[string]string{"env": ""}})
 		require.NoError(t, err)
 		assert.Len(t, got, 3, "all 3 carry env tag")
 	})
@@ -214,41 +209,41 @@ func TestARNShapes(t *testing.T) {
 
 	for _, r := range out {
 		switch r.Type {
-		case TypeInstance:
+		case resourcediscovery.TypeInstance:
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:instance/"),
 				"unexpected instance ARN: %s", r.ARN)
-		case TypeVolume:
+		case resourcediscovery.TypeVolume:
 			// Each launched instance materializes a root EBS volume.
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:volume/"),
 				"unexpected volume ARN: %s", r.ARN)
-		case TypeVPC:
+		case resourcediscovery.TypeVPC:
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:vpc/"),
 				"unexpected VPC ARN: %s", r.ARN)
-		case TypeSubnet:
+		case resourcediscovery.TypeSubnet:
 			// The account/region's seeded default VPC surfaces its default subnets.
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:subnet/"),
 				"unexpected subnet ARN: %s", r.ARN)
-		case TypeBucket:
+		case resourcediscovery.TypeBucket:
 			assert.Equal(t, "arn:aws:s3:::my-bkt", r.ARN)
-		case TypeTable:
+		case resourcediscovery.TypeTable:
 			assert.Equal(t, "arn:aws:dynamodb:us-east-1:123456789012:table/my-tbl", r.ARN)
-		case TypeFunction:
+		case resourcediscovery.TypeFunction:
 			// Lambda mock builds its own ARN; we just require non-empty.
 			assert.NotEmpty(t, r.ARN)
-		case TypeSecurityGroup:
+		case resourcediscovery.TypeSecurityGroup:
 			// Every VPC surfaces its auto-created default security group.
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:security-group/"),
 				"unexpected security group ARN: %s", r.ARN)
-		case TypeRouteTable:
+		case resourcediscovery.TypeRouteTable:
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:route-table/"),
 				"unexpected route table ARN: %s", r.ARN)
-		case TypeNATGateway:
+		case resourcediscovery.TypeNATGateway:
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:natgateway/"),
 				"unexpected nat gateway ARN: %s", r.ARN)
-		case TypeInternetGateway:
+		case resourcediscovery.TypeInternetGateway:
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:internet-gateway/"),
 				"unexpected internet gateway ARN: %s", r.ARN)
-		case TypePeeringConnection:
+		case resourcediscovery.TypePeeringConnection:
 			assert.True(t, strings.HasPrefix(r.ARN, "arn:aws:ec2:us-east-1:123456789012:vpc-peering-connection/"),
 				"unexpected peering connection ARN: %s", r.ARN)
 		default:
@@ -264,13 +259,13 @@ func TestNilDriversSkipped(t *testing.T) {
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
 	ddbMock := dynamodb.New(opts)
 
-	eng := New(ProviderAWS, "acct", "us-east-1", &Drivers{Database: ddbMock})
+	eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "acct", "us-east-1", &resourcediscovery.Drivers{Database: ddbMock})
 	require.NoError(t, ddbMock.CreateTable(ctx, dbdriver.TableConfig{Name: "only", PartitionKey: "pk"}))
 
 	out, err := eng.ListAll(ctx)
 	require.NoError(t, err)
 	assert.Len(t, out, 1)
-	assert.Equal(t, ServiceDatabase, out[0].Service)
+	assert.Equal(t, resourcediscovery.ServiceDatabase, out[0].Service)
 }
 
 // TestWalkComputeDiscoversHiddenManagedInstance proves resource discovery is an
@@ -299,7 +294,7 @@ func TestWalkComputeDiscoversHiddenManagedInstance(t *testing.T) {
 	var found bool
 
 	for i := range out {
-		if out[i].Type == TypeInstance && out[i].ID == managed[0].ID {
+		if out[i].Type == resourcediscovery.TypeInstance && out[i].ID == managed[0].ID {
 			found = true
 		}
 	}
@@ -377,8 +372,8 @@ func seedSQS(t *testing.T, f *fixture, name string, tags map[string]string) {
 	require.NoError(t, err)
 }
 
-func groupByType(rs []Resource) map[string][]Resource {
-	out := make(map[string][]Resource)
+func groupByType(rs []resourcediscovery.Resource) map[string][]resourcediscovery.Resource {
+	out := make(map[string][]resourcediscovery.Resource)
 	for _, r := range rs {
 		out[r.Type] = append(out[r.Type], r)
 	}
@@ -432,7 +427,7 @@ func TestWalkerErrorPropagation(t *testing.T) {
 		sentinel := errors.New("listtables blew up")
 		db := &failingDatabase{Database: dynamodb.New(opts), listErr: sentinel}
 
-		eng := New(ProviderAWS, "acct", "us-east-1", &Drivers{Database: db})
+		eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "acct", "us-east-1", &resourcediscovery.Drivers{Database: db})
 		_, err := eng.ListAll(ctx)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, sentinel, "sentinel should propagate via %%w")
@@ -446,7 +441,7 @@ func TestWalkerErrorPropagation(t *testing.T) {
 		require.NoError(t, realDB.CreateTable(ctx, dbdriver.TableConfig{Name: "t1", PartitionKey: "pk"}))
 
 		db := &failingDatabase{Database: realDB, listTagErr: sentinel}
-		eng := New(ProviderAWS, "acct", "us-east-1", &Drivers{Database: db})
+		eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "acct", "us-east-1", &resourcediscovery.Drivers{Database: db})
 
 		_, err := eng.ListAll(ctx)
 		require.Error(t, err)
@@ -465,7 +460,7 @@ func TestWalkerErrorPropagation(t *testing.T) {
 			Database:   realDB,
 			listTagErr: cerrors.Newf(cerrors.NotFound, "table gone"),
 		}
-		eng := New(ProviderAWS, "acct", "us-east-1", &Drivers{Database: db})
+		eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "acct", "us-east-1", &resourcediscovery.Drivers{Database: db})
 
 		out, err := eng.ListAll(ctx)
 		require.NoError(t, err)
@@ -479,7 +474,7 @@ func TestWalkerErrorPropagation(t *testing.T) {
 		require.NoError(t, realS3.CreateBucket(ctx, "bkt"))
 
 		bkt := &failingStorage{Bucket: realS3, tagErr: sentinel}
-		eng := New(ProviderAWS, "acct", "us-east-1", &Drivers{Storage: bkt})
+		eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "acct", "us-east-1", &resourcediscovery.Drivers{Storage: bkt})
 
 		_, err := eng.ListAll(ctx)
 		require.Error(t, err)
@@ -508,7 +503,7 @@ func TestVolumeManagedByUsesInstanceResourceGroup(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, vm.AttachVolume(ctx, vol.ID, insts[0].ID, "/dev/sdb"))
 
-	engine := New(ProviderAzure, "sub-1", "westeurope", &Drivers{Compute: vm})
+	engine := resourcediscovery.New(resourcediscovery.ProviderAzure, "sub-1", "westeurope", &resourcediscovery.Drivers{Compute: vm})
 
 	out, err := engine.ListAll(ctx)
 	require.NoError(t, err)
@@ -516,9 +511,9 @@ func TestVolumeManagedByUsesInstanceResourceGroup(t *testing.T) {
 	var vmARN, volManagedBy string
 	for i := range out {
 		switch out[i].Type {
-		case TypeInstance:
+		case resourcediscovery.TypeInstance:
 			vmARN = out[i].ARN
-		case TypeVolume:
+		case resourcediscovery.TypeVolume:
 			volManagedBy = out[i].ManagedBy
 		}
 	}

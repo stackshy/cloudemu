@@ -9,12 +9,12 @@ const metastorePrivilegeModel = "1.0"
 
 // metastore is the in-memory state for a single Unity Catalog metastore.
 type metastore struct {
-	id          string
-	name        string
-	region      string
-	storageRoot string
-	createdAt   int64
-	updatedAt   int64
+	ID          string
+	Name        string
+	Region      string
+	StorageRoot string
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 type metastoreView struct {
@@ -43,13 +43,13 @@ type listMetastoresResponse struct {
 
 func (m *metastore) view() metastoreView {
 	return metastoreView{
-		MetastoreID:           m.id,
-		Name:                  m.name,
-		Region:                m.region,
-		StorageRoot:           m.storageRoot,
+		MetastoreID:           m.ID,
+		Name:                  m.Name,
+		Region:                m.Region,
+		StorageRoot:           m.StorageRoot,
 		PrivilegeModelVersion: metastorePrivilegeModel,
-		CreatedAt:             m.createdAt,
-		UpdatedAt:             m.updatedAt,
+		CreatedAt:             m.CreatedAt,
+		UpdatedAt:             m.UpdatedAt,
 	}
 }
 
@@ -107,12 +107,12 @@ func (h *Handler) createMetastore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m := &metastore{
-		id:          "metastore-" + in.Name,
-		name:        in.Name,
-		region:      in.Region,
-		storageRoot: in.StorageRoot,
-		createdAt:   now,
-		updatedAt:   now,
+		ID:          "metastore-" + in.Name,
+		Name:        in.Name,
+		Region:      in.Region,
+		StorageRoot: in.StorageRoot,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 	h.metastores[in.Name] = m
 
@@ -127,7 +127,7 @@ func (h *Handler) findMetastore(key string) *metastore {
 	}
 
 	for _, m := range h.metastores {
-		if m.id == key {
+		if m.ID == key {
 			return m
 		}
 	}
@@ -177,14 +177,14 @@ func (h *Handler) updateMetastore(w http.ResponseWriter, r *http.Request, key st
 		return
 	}
 
-	if in.NewName != "" && in.NewName != m.name {
-		delete(h.metastores, m.name)
-		m.name = in.NewName
-		m.id = "metastore-" + in.NewName
+	if in.NewName != "" && in.NewName != m.Name {
+		delete(h.metastores, m.Name)
+		m.Name = in.NewName
+		m.ID = "metastore-" + in.NewName
 		h.metastores[in.NewName] = m
 	}
 
-	m.updatedAt = time.Now().UnixMilli()
+	m.UpdatedAt = time.Now().UnixMilli()
 
 	writeJSON(w, m.view())
 }
@@ -200,7 +200,7 @@ func (h *Handler) deleteMetastore(w http.ResponseWriter, key string) {
 		return
 	}
 
-	delete(h.metastores, m.name)
+	delete(h.metastores, m.Name)
 
 	writeJSON(w, struct{}{})
 }

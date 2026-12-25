@@ -16,6 +16,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -76,22 +77,22 @@ func TestAzureNetworkingCompat(t *testing.T) {
 		},
 	}
 
-	vnets, err := armnetwork.NewVirtualNetworksClient(testSub, compat.FakeAzureCred(), opts)
+	vnets, err := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armnetwork.NewVirtualNetworksClient: %v", err)
 	}
 
-	subnets, err := armnetwork.NewSubnetsClient(testSub, compat.FakeAzureCred(), opts)
+	subnets, err := armnetwork.NewSubnetsClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armnetwork.NewSubnetsClient: %v", err)
 	}
 
-	nsgs, err := armnetwork.NewSecurityGroupsClient(testSub, compat.FakeAzureCred(), opts)
+	nsgs, err := armnetwork.NewSecurityGroupsClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armnetwork.NewSecurityGroupsClient: %v", err)
 	}
 
-	pips, err := armnetwork.NewPublicIPAddressesClient(testSub, compat.FakeAzureCred(), opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armnetwork.NewPublicIPAddressesClient: %v", err)
 	}

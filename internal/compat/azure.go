@@ -5,20 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
-const (
-	providerAzure = "azure"
-
-	fakeTokenTTL = time.Hour
-)
+const providerAzure = "azure"
 
 // AzureSession is a Session backed by CloudEmu's Azure wire server plus a real
 // azure-sdk-for-go client transport pointed at it.
@@ -48,7 +42,7 @@ func BootAzure(tb TB, d azureserver.Drivers) *AzureSession {
 
 // BootAzureTLS is BootAzure over a TLS test server, for Azure services whose
 // SDKs refuse bearer tokens over plaintext (ARM/token data planes). Pair it
-// with FakeAzureCred and Transport().
+// with sdkconfig.AzureCredential and Transport().
 //
 //nolint:gocritic // by-value Drivers mirrors azureserver.New's ergonomic API
 func BootAzureTLS(tb TB, d azureserver.Drivers) *AzureSession {
@@ -96,27 +90,10 @@ func (a *AzureSession) EnsureResourceGroup(sub, rg string) {
 	}
 }
 
-// fakeAzureCred is a static token credential; the emulator does not verify
-// tokens, so any non-empty token is accepted.
-type fakeAzureCred struct{}
-
-func (fakeAzureCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(fakeTokenTTL)}, nil
-}
-
-// FakeAzureCred returns a static credential for Azure SDK clients pointed at
-// the emulator.
-func FakeAzureCred() azcore.TokenCredential { return fakeAzureCred{} }
-
 // BlobClient returns a real azblob client pointed at the emulator (anonymous
 // access; retries disabled so the first response is asserted).
 func (a *AzureSession) BlobClient() (*azblob.Client, error) {
-	opts := &azblob.ClientOptions{
-		ClientOptions: policy.ClientOptions{
-			Transport: a.transport,
-			Retry:     policy.RetryOptions{MaxRetries: -1},
-		},
-	}
+	opts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(a.endpoint, a.transport).ClientOptions}
 
 	return azblob.NewClientWithNoCredential(a.endpoint+"/", opts)
 }
