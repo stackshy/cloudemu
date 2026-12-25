@@ -9,13 +9,17 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
-// ocBinary returns the path to a real `oc` CLI to exercise, or "" if none is
-// configured. Set OC_BIN, else fall back to a conventional local path. When
-// absent the E2E test skips, so this never breaks CI on machines without oc.
-func ocBinary() string {
+// ocBinary returns the path to a real `oc` CLI to exercise: OC_BIN, else a
+// conventional local path, else oc on PATH. Without one the test skips with
+// servetest-skip(tool-missing), or fails when CLOUDEMU_REQUIRE_TOOLS lists oc
+// (the other Real-user leg, which installs it).
+func ocBinary(t *testing.T) string {
+	t.Helper()
+
 	if p := os.Getenv("OC_BIN"); p != "" {
 		return p
 	}
@@ -25,7 +29,7 @@ func ocBinary() string {
 		return fallback
 	}
 
-	return ""
+	return servetest.RequireTool(t, "oc")
 }
 
 // TestOpenShift_OcLoginE2E drives the REAL `oc` CLI against the emulator: it
@@ -33,10 +37,7 @@ func ocBinary() string {
 // then `oc whoami`, asserting the whole wire flow completes end-to-end from a
 // user's perspective. Skips when no oc binary is available.
 func TestOpenShift_OcLoginE2E(t *testing.T) {
-	oc := ocBinary()
-	if oc == "" {
-		t.Skip("no oc binary (set OC_BIN or place one at /tmp/ostools/oc)")
-	}
+	oc := ocBinary(t)
 
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)

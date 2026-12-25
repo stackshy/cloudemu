@@ -6,14 +6,10 @@
 //
 //	go test -tags kubectl ./providers/kubernetes/... -run TestKubectlSmoke -v
 //
-// CI WIRING NOTE (not implemented here; this file intentionally does not
-// touch .github/workflows): a workflow job that wants this test needs to
-// install kubectl before invoking go test, e.g.:
-//
-//   - uses: azure/setup-kubectl@v4
-//     with:
-//     version: 'v1.29.0'
-//   - run: go test -tags kubectl ./providers/kubernetes/... -run TestKubectlSmoke -v
+// CI runs it in the other Real-user leg (step "kubectl and oc") with
+// CLOUDEMU_REQUIRE_TOOLS=kubectl,oc, so a missing kubectl fails the leg
+// instead of skipping; elsewhere a missing kubectl skips with
+// servetest-skip(tool-missing).
 //
 // COVERAGE: the emulator here is served over plain HTTP via httptest.NewServer
 // (no TLS), so this test drives real kubectl against it directly: discovery
@@ -39,14 +35,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func TestKubectlSmoke(t *testing.T) {
-	kubectlPath, err := exec.LookPath("kubectl")
-	if err != nil {
-		t.Skip("kubectl not found on PATH; skipping kubectl CI smoke test")
-	}
+	kubectlPath := servetest.RequireTool(t, "kubectl")
 
 	api := kubernetes.NewAPIServer()
 	ts := httptest.NewServer(api)
@@ -148,10 +142,7 @@ func runKubectl(t *testing.T, kubectlPath, kubeconfig string, args ...string) {
 // field-ownership conflict resolved with --force-conflicts, and a
 // finalizer-gated delete that completes when the finalizer is dropped.
 func TestKubectlServerSideApply(t *testing.T) {
-	kubectlPath, err := exec.LookPath("kubectl")
-	if err != nil {
-		t.Skip("kubectl not found on PATH; skipping kubectl e2e")
-	}
+	kubectlPath := servetest.RequireTool(t, "kubectl")
 
 	api := kubernetes.NewAPIServer()
 	ts := httptest.NewServer(api)
