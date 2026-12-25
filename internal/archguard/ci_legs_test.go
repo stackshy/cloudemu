@@ -193,6 +193,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	out = append(out, checkNightlyCI(wf, legs, imageID)...)
 	out = append(out, checkEnginesImageCI(wf, imageID)...)
 	out = append(out, checkFailedTestsShown(wf)...)
+	out = append(out, checkLintPinned(wf)...)
 
 	return append(out, checkFailsThePR(wf, imageID)...)
 }
@@ -544,6 +545,44 @@ func runsJSONTests(st ciStep) bool {
 
 func showsFailedTests(st ciStep) bool {
 	return strings.Contains(st.If, "failure()") && strings.Contains(st.Run, "jq ") && strings.Contains(st.Run, `.Action == "fail"`)
+}
+
+// lintInstall matches the golangci-lint install script of a release and the
+// release it installs.
+var lintInstall = regexp.MustCompile(`(?m)golangci/golangci-lint/(v\d+\.\d+\.\d+)/install\.sh \| sh -s -- .* (v\d+\.\d+\.\d+)\s*$`)
+
+// checkLintPinned wants every golangci-lint install to fetch the script of one
+// exact release and install that release, the same in every job. Lint fails
+// the PR, so an unpinned install lets a new linter release turn every PR red
+// with no code change.
+func checkLintPinned(wf ciWorkflow) []string {
+	var out []string
+
+	versions := map[string]bool{}
+
+	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
+		for _, st := range wf.Jobs[id].Steps {
+			if !strings.Contains(st.Run, "golangci-lint/") || !strings.Contains(st.Run, "install.sh") {
+				continue
+			}
+
+			m := lintInstall.FindStringSubmatch(st.Run)
+			if m == nil || m[1] != m[2] {
+				out = append(out, fmt.Sprintf("%s: step %q must install golangci-lint from .../golangci-lint/vX.Y.Z/install.sh "+
+					"with the same vX.Y.Z", id, st.Name))
+
+				continue
+			}
+
+			versions[m[1]] = true
+		}
+	}
+
+	if len(versions) > 1 {
+		out = append(out, fmt.Sprintf("the golangci-lint installs use versions %v, want one", slices.Sorted(maps.Keys(versions))))
+	}
+
+	return out
 }
 
 // lintRun matches a golangci-lint run command, quoted binary path or not.
@@ -994,6 +1033,16 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "README.md|docs/*.md)", "README.md)", 1) })
 			})
 		}, "with a docker run line as root"},
+		"lint-unpinned": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, "/v2.16.0/install.sh", "/HEAD/install.sh", 1) })
+			})
+		}, "must install golangci-lint from"},
+		"lint-two-versions": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "v2.16.0", "v2.15.0") })
+			})
+		}, "use versions [v2.15.0 v2.16.0]"},
 		"failed-tests-hidden": {func(wf *ciWorkflow) {
 			editJob(wf, realUserLegName, func(j *ciJob) { j.Steps = slices.DeleteFunc(j.Steps, showsFailedTests) })
 		}, "prints the failed tests"},

@@ -401,8 +401,8 @@ jobs:
         run: |
           go build ./...
           go vet ./...
-      - name: install golangci-lint v2
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
+      - name: install golangci-lint v2.16.0
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
       - name: golangci-lint run (new code)
         working-directory: contrib/dockerengine
         env:
@@ -476,8 +476,8 @@ jobs:
       - name: go test (report-only)
         working-directory: contrib/server
         run: "go test -count=1 ./... || echo '::warning::contrib/server go test reported findings (advisory)'"
-      - name: install golangci-lint v2
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
+      - name: install golangci-lint v2.16.0
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
       - name: golangci-lint run (new code)
         working-directory: contrib/server
         env:
@@ -614,8 +614,8 @@ jobs:
               | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
               | .Output' "$f"
           done
-      - name: install golangci-lint v2
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
+      - name: install golangci-lint v2.16.0
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
       - name: golangci-lint run (new code)
         working-directory: contrib/terraform
         env:
@@ -1252,8 +1252,8 @@ jobs:
         with:
           go-version: "1.25"
           cache: true
-      - name: install golangci-lint v2
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
+      - name: install golangci-lint v2.16.0
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
       - name: golangci-lint run (new code)
         env:
           BASE_REF: ${{ github.base_ref }}
