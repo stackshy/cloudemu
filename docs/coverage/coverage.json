@@ -4780,6 +4780,14 @@
     }
   },
   {
+    "service": "cloudbuild",
+    "interface": "provider-native",
+    "operations": [],
+    "providers": {
+      "gcp": "Cloudbuild"
+    }
+  },
+  {
     "service": "clouddeploy",
     "interface": "CloudDeploy",
     "operations": [

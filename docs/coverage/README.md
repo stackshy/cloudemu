@@ -47,6 +47,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `chaosstudio` | - | [ChaosStudio](./azure/chaosstudio.md) | - | - | 8 |
 | `cloudasset` | - | - | [Cloudasset](./gcp/cloudasset.md) | - | 11 |
 | `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
+| `cloudbuild` | - | - | [Cloudbuild](./gcp/cloudbuild.md) | - | 0 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |

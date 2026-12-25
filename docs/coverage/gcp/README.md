@@ -25,6 +25,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [CloudTasks](./cloudtasks.md) | `cloudtasks` | 16 |
 | [Cloudasset](./cloudasset.md) | (provider-native) | 11 |
 | [Cloudbilling](./cloudbilling.md) | (provider-native) | 14 |
+| [Cloudbuild](./cloudbuild.md) | (provider-native) | 0 |
 | [Composer](./composer.md) | `composer` | 6 |
 | [DataCatalog](./datacatalog.md) | `datacatalog` | 21 |
 | [DataFusion](./datafusion.md) | `datafusion` | 9 |
