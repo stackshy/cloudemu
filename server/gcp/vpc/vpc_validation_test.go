@@ -114,6 +114,29 @@ func TestNetworkMtuAndModeValidation(t *testing.T) {
 	wantCode(t, "patch same mode", st, 200, b)
 }
 
+func TestNetworkPutMethodNotAllowed(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n-put","autoCreateSubnetworks":false}`)
+	wantCode(t, "insert network", st, 200, b)
+
+	st, b = rawCall(t, ts, "PUT", "global/networks/n-put", `{"description":"via-put"}`)
+	wantCode(t, "put network", st, 405, b)
+
+	_, got := rawCall(t, ts, "GET", "global/networks/n-put", "")
+	if desc, _ := got["description"].(string); desc != "" {
+		t.Fatalf("description after rejected PUT = %q, want empty", desc)
+	}
+
+	st, b = rawCall(t, ts, "PATCH", "global/networks/n-put", `{"description":"via-patch"}`)
+	wantCode(t, "patch network", st, 200, b)
+
+	_, got = rawCall(t, ts, "GET", "global/networks/n-put", "")
+	if desc, _ := got["description"].(string); desc != "via-patch" {
+		t.Fatalf("description after PATCH = %q, want via-patch", desc)
+	}
+}
+
 func TestSubnetRangeValidation(t *testing.T) {
 	ts := newGCPNetServer(t)
 

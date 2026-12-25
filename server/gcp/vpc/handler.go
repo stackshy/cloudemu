@@ -251,7 +251,7 @@ func (h *Handler) routeNetworks(w http.ResponseWriter, r *http.Request, rp gcpre
 	switch r.Method {
 	case http.MethodGet:
 		h.getNetwork(w, r, rp)
-	case http.MethodPatch, http.MethodPut:
+	case http.MethodPatch:
 		h.patchNetwork(w, r, rp)
 	case http.MethodDelete:
 		h.deleteNetwork(w, r, rp)
