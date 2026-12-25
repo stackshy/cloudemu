@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -324,4 +325,103 @@ func CheckRoutingCoverage[H any](tb testing.TB, rows []RoutingRow, handlers []H)
 			tb.Errorf("no routing golden row reaches %s", name)
 		}
 	}
+}
+
+// CatchAllFile lists, relative to the repository root, the requests no handler
+// owns that a handler still claims today: <cloud>/<probe>/<handler type>,
+// issue, owner commit and why, tab-separated, sorted. The fix of a catch-all
+// removes its line; the file only shrinks.
+const CatchAllFile = "server/serverkit/testdata/catch_all.txt"
+
+const catchAllFields = 4
+
+// ErrBadCatchAll means a line of CatchAllFile breaks the format.
+var ErrBadCatchAll = errors.New("servetest: bad catch-all line")
+
+// Matcher is the part of a server handler the catch-all check calls.
+type Matcher interface {
+	Matches(r *http.Request) bool
+}
+
+// CheckNoCatchAll asks every handler of a cloud's server whether it claims
+// each probe, a request no handler owns (a service, namespace or API that
+// does not exist). A claim is a catch-all: the cloud's not-implemented answer
+// must reach that request. Each handler is asked on its own, so a greedy
+// handler behind another one is found too. A claim CatchAllFile does not list
+// fails, and so does a listed claim of this cloud that no longer happens.
+// probe builds a fresh request per call.
+func CheckNoCatchAll[H Matcher](tb testing.TB, cloud string, handlers []H, probes map[string]func() *http.Request) {
+	tb.Helper()
+
+	known, err := readCatchAlls()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	claimed := map[string]bool{}
+
+	for name, probe := range probes {
+		for _, h := range handlers {
+			if !h.Matches(probe()) {
+				continue
+			}
+
+			key := cloud + "/" + name + "/" + fmt.Sprintf("%T", h)
+			claimed[key] = true
+
+			if !known[key] {
+				tb.Errorf("%s claims the probe %s (%s), a request no %s handler owns: a Matches answers only for the "+
+					"routes its service declares, and an unknown route gets the cloud's not-implemented answer "+
+					"(contract 1, Router). Narrow its Matches; %s lists only the catch-alls an open issue owns",
+					fmt.Sprintf("%T", h), name, describeProbe(probe()), cloud, CatchAllFile)
+			}
+		}
+	}
+
+	for key := range known {
+		if strings.HasPrefix(key, cloud+"/") && !claimed[key] {
+			tb.Errorf("%s: %s no longer claims its probe: remove the line", CatchAllFile, key)
+		}
+	}
+}
+
+func describeProbe(r *http.Request) string {
+	s := r.Method + " " + r.Host + r.URL.RequestURI()
+	if t := r.Header.Get("X-Amz-Target"); t != "" {
+		s += " X-Amz-Target:" + t
+	}
+
+	return s
+}
+
+// readCatchAlls returns the keys of CatchAllFile.
+func readCatchAlls() (map[string]bool, error) {
+	root, err := RepoRoot()
+	if err != nil {
+		return nil, err
+	}
+
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(CatchAllFile)))
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]bool{}
+
+	for i, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		if f := strings.Split(line, "\t"); len(f) == catchAllFields && f[0] != "" {
+			out[f[0]] = true
+
+			continue
+		}
+
+		return nil, fmt.Errorf("%w: %s:%d: want <cloud>/<probe>/<handler>, issue, owner and why", ErrBadCatchAll,
+			CatchAllFile, i+1)
+	}
+
+	return out, nil
 }

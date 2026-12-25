@@ -13,8 +13,8 @@ import (
 
 // TestGuardKnownIssueIDs keeps every reference to an architecture issue
 // pointing at an open row of docs/architecture.md: the ids in each
-// servetest.Gap literal, each debt or lock ratchet line and each line of the
-// listener auth guard's known failures. It also checks that every Deferrals
+// servetest.Gap literal, each debt or lock ratchet line, each line of the
+// listener auth guard's known failures and each known catch-all. It also checks that every Deferrals
 // row names an issue that exists. A closer that sets its row fixed while a
 // Gap or line still names the id fails here.
 func TestGuardKnownIssueIDs(t *testing.T) {
@@ -55,7 +55,8 @@ func TestGuardKnownIssueIDs(t *testing.T) {
 		}
 	}
 
-	bad = append(bad, listenerAuthRefs(t, s.root, open)...)
+	bad = append(bad, siteIssueRefs(t, s.root, listenerAuthFile, open)...)
+	bad = append(bad, siteIssueRefs(t, s.root, servetest.CatchAllFile, open)...)
 
 	deferrals, err := servetest.Deferrals()
 	if err != nil {
@@ -140,12 +141,13 @@ func isSelector(e ast.Expr, pkg, name string) bool {
 // owner<TAB>symptom.
 const listenerAuthFile = "cmd/cloudemu/testdata/listener_auth.txt"
 
-// listenerAuthRefs returns a finding for each line of the listener auth file
-// whose issue is not open.
-func listenerAuthRefs(t *testing.T, root string, open func(string) bool) []string {
+// siteIssueRefs returns a finding for each line of a site<TAB>issue<TAB>
+// owner<TAB>why file (the listener auth file, the catch-all file) whose issue
+// is not open.
+func siteIssueRefs(t *testing.T, root, file string, open func(string) bool) []string {
 	t.Helper()
 
-	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(listenerAuthFile)))
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,15 +158,15 @@ func listenerAuthRefs(t *testing.T, root string, open func(string) bool) []strin
 		fields := strings.Split(line, "\t")
 
 		switch {
-		case line == "":
-		case len(fields) != listenerAuthFields:
-			bad = append(bad, listenerAuthFile+": "+line+": want listener, issue, owner and symptom")
+		case line == "" || strings.HasPrefix(line, "#"):
+		case len(fields) != siteIssueFields:
+			bad = append(bad, file+": "+line+": want site, issue, owner and why")
 		case !open(fields[1]):
-			bad = append(bad, listenerAuthFile+": "+fields[0]+" names "+fields[1]+", which is not an open issue")
+			bad = append(bad, file+": "+fields[0]+" names "+fields[1]+", which is not an open issue")
 		}
 	}
 
 	return bad
 }
 
-const listenerAuthFields = 4
+const siteIssueFields = 4
