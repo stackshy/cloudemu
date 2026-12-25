@@ -42,7 +42,7 @@ go run ./cmd/cloudemu serve
 You don't need Go for this. The published image runs `serve --host 0.0.0.0`:
 
 ```sh
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 ghcr.io/stackshy/cloudemu:latest
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu
 ```
 
 The container binds `0.0.0.0`, but the Kubernetes data plane advertises
@@ -50,6 +50,14 @@ The container binds `0.0.0.0`, but the Kubernetes data plane advertises
 from the container works with `kubectl` on the host. To reach it from another
 machine, pass `--advertise-host <name-or-ip>` (it is also added to the serving
 cert's SANs).
+
+To keep state across `docker rm`, put the state file in a named volume at
+`/data`, which the image user owns:
+
+```sh
+docker run -p 4566:4566 -v cloudemu-data:/data ghcr.io/stackshy/cloudemu:latest \
+  serve --host 0.0.0.0 --persist --state-file /data/state.json
+```
 
 You can also start everything with the example compose file:
 
@@ -119,7 +127,10 @@ cloudemu start --persist          # your resources are back
 cloudemu delete                   # also removes the snapshot + assets
 ```
 
-`start` manages the snapshot path for you (in the run directory). While the
+`start` manages the snapshot path for you (in the run directory). If that file
+can't be read (corrupt, cut short, another schema version), `start --persist`
+exits non-zero, prints serve's error naming the file, and leaves the file alone;
+move or delete it to start empty. While the
 server runs, `--persist` saves in the background, so a `kill -9`, panic or power
 loss loses at most the changes since the last save. `--persist-strategy`
 (`scheduled`, the default, every `--persist-interval` of 15s / `on-request` /
@@ -165,7 +176,9 @@ the directory with `--home`). You can read it, diff it and share it: copy the fi
 to a teammate and `snapshot load` gives them the same state.
 
 `save` and `load` talk to the running server's control plane, so they need the
-`--admin` plane (on by default) and the `aws` or `gcp` provider running. `list`
+`--admin` plane (on by default). Any provider will do: they use the AWS, GCP or
+OCI listener, or with only Azure running its HTTPS listener, trusting the
+certificate `cloudemu start` has serve write to `~/.cloudemu/azure-cert.pem`. `list`
 and `delete` are file operations and work without a server. Snapshots cover the
 same services as persistence (every stateful service in the running providers).
 Names must match `[A-Za-z0-9._-]` (1 to 64 chars).
@@ -483,6 +496,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--enforce-auth` | `false` | require authentication and authorization: SigV4 verification for AWS (long-term IAM keys and STS temporary credentials), then every AWS call is authorized against the caller's IAM policies (explicit deny wins; per operation for query/JSON-RPC services, per resource for S3, Lambda, Route 53 and CloudFront). Azure: Bearer-token claim checks. GCP/OCI are not checked. See `cloudemu serve -h` for the exact scope. The `/_cloudemu` endpoints then need the admin token |
 | `--admin-token` | (random) | with `--enforce-auth`, the bearer token for `/_cloudemu/*` except `health`; unset means a random token printed once on stderr (env `CLOUDEMU_ADMIN_TOKEN`) |
 | `--admin-token-file` | (none) | with `--enforce-auth`, write the admin token here (mode 0600) instead of printing it; `start` sets it to `~/.cloudemu/admin-token` (env `CLOUDEMU_ADMIN_TOKEN_FILE`) |
+| `--azure-cert-file` | (none) | write the certificate the Azure HTTPS endpoint serves (PEM) here, so local tools can trust it; `start` sets it to `~/.cloudemu/azure-cert.pem` |
 | `--vcr` | (off) | record or replay the wire protocol: `record` \| `replay` (requires `--vcr-cassette`) |
 | `--vcr-cassette` | (none) | path to the cassette file to record into / replay from |
 | `--vcr-strict` | `true` | in `replay`, return `501` for a request with no recorded match (rather than passing through) |
@@ -518,6 +532,10 @@ curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json
 # liveness check
 curl http://127.0.0.1:4566/_cloudemu/health
 ```
+
+`health` answers 200 `{"status":"ok"}`. With `--persist`, it answers 503 with
+`stateFile` and `error` while saves of the state file fail, until a save
+succeeds.
 
 `reset` rebuilds every provider (and the shared Kubernetes data plane) with empty
 state and swaps it in atomically. Requests already in flight finish against the

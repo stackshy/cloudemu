@@ -15,6 +15,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -33,10 +34,11 @@ func newClient(t *testing.T) (*savingsplans.Client, *config.FakeClock) {
 	clock := config.NewFakeClock(time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC))
 
 	srv := awsserver.New(awsserver.Drivers{
-		SavingsPlans: true,
-		AccountID:    testAccountID,
-		Region:       "us-east-1",
-		Clock:        clock,
+		SavingsPlans: spprov.New(config.NewOptions(
+			config.WithClock(clock), config.WithAccountID(testAccountID), config.WithRegion("us-east-1"))),
+		AccountID: testAccountID,
+		Region:    "us-east-1",
+		Clock:     clock,
 	})
 
 	ts := httptest.NewServer(srv)

@@ -8,13 +8,16 @@ import (
 )
 
 type fakePersister struct {
-	mu    sync.Mutex
-	state string
+	mu     sync.Mutex
+	state  string
+	assets []bool // the includeAssets of every export
 }
 
-func (f *fakePersister) ExportState() (json.RawMessage, error) {
+func (f *fakePersister) ExportState(includeAssets bool) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.assets = append(f.assets, includeAssets)
 
 	return json.Marshal(f.state)
 }
@@ -73,4 +76,26 @@ func TestRestoreBeforeAndAfterRegister(t *testing.T) {
 			t.Errorf("snapshot = %s, %v, want %s", again, err, snap)
 		}
 	})
+}
+
+// TestSnapshotPassesIncludeAssets: a metadata-only snapshot
+// (--persist-metadata-only) asks every handler to leave its file bytes out,
+// as the S3 snapshot leaves object bodies out.
+func TestSnapshotPassesIncludeAssets(t *testing.T) {
+	ctx := context.Background()
+	m, p := New(), &fakePersister{}
+
+	if err := m.Register("h", p); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, include := range []bool{false, true} {
+		if _, err := m.Snapshot(ctx, include); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(p.assets) != 2 || p.assets[0] || !p.assets[1] {
+		t.Fatalf("ExportState got includeAssets %v, want [false true]", p.assets)
+	}
 }

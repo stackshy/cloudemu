@@ -19,9 +19,11 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // Persister is implemented by a handler that owns state worth keeping across a
-// restart. ImportState replaces the handler's state with the exported blob.
+// restart. ExportState leaves file bytes out when includeAssets is false
+// (--persist-metadata-only), as S3 leaves object bodies out. ImportState
+// replaces the handler's state with the exported blob.
 type Persister interface {
-	ExportState() (json.RawMessage, error)
+	ExportState(includeAssets bool) (json.RawMessage, error)
 	ImportState(json.RawMessage) error
 }
 
@@ -54,14 +56,13 @@ func (m *Mock) Register(name string, p Persister) error {
 	return nil
 }
 
-// Snapshot exports every registered handler and returns all blobs. includeAssets
-// is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot exports every registered handler and returns all blobs.
+func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for name, p := range m.persisters {
-		blob, err := p.ExportState()
+		blob, err := p.ExportState(includeAssets)
 		if err != nil {
 			return nil, fmt.Errorf("handlerstate: export %s: %w", name, err)
 		}

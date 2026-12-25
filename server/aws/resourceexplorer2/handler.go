@@ -2,8 +2,9 @@
 // protocol against a *resourcediscovery.Engine.
 //
 // Resource Explorer maintains stateful Views (saved filter expressions)
-// and Indexes (per-region resource catalogs). This handler stores both in
-// memory and routes Search/ListResources through the engine.
+// and Indexes (per-region resource catalogs). The provider holds both; this
+// handler translates the protocol and routes Search/ListResources through the
+// engine.
 //
 // Filter language: a documented subset of real Resource Explorer query
 // syntax. Supported tokens:
@@ -19,13 +20,11 @@ package resourceexplorer2
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -72,9 +71,6 @@ const (
 	portableServiceRedshift     = "redshift"
 )
 
-// viewNamePattern is the documented CreateView ViewName constraint.
-var viewNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
-
 // ResourceLister is the query surface the handler needs from its inventory. A
 // single-region *resourcediscovery.Engine satisfies it, and so does a
 // cross-region aggregator that fans List out over every live region's engine.
@@ -86,57 +82,17 @@ type ResourceLister interface {
 
 // Handler serves Resource Explorer 2 REST-JSON requests.
 type Handler struct {
-	engine ResourceLister
-
+	engine    ResourceLister
+	rx        *rxprov.Mock
 	accountID string
-	region    string
-
-	mu             sync.RWMutex
-	views          map[string]*view  // keyed by ViewArn
-	viewsByName    map[string]string // ViewName → ViewArn, for collision detection
-	indexes        map[string]*index // keyed by region
-	defaultViewARN string            // default view, set by AssociateDefaultView; empty when none
 }
 
-type view struct {
-	ARN         string
-	Name        string
-	QueryString string
-	Included    []string // IncludedProperties names
-	Tags        map[string]string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-
-type index struct {
-	ARN       string
-	Region    string
-	Type      string // "LOCAL" or "AGGREGATOR"
-	Tags      map[string]string
-	CreatedAt time.Time
-}
-
-// New returns a Resource Explorer 2 handler. engine is the inventory it queries:
-// a per-region *resourcediscovery.Engine, or a cross-region aggregator.
-func New(engine ResourceLister, accountID, region string) *Handler {
-	h := &Handler{
-		engine:      engine,
-		accountID:   accountID,
-		region:      region,
-		views:       make(map[string]*view),
-		viewsByName: make(map[string]string),
-		indexes:     make(map[string]*index),
-	}
-
-	// Real Resource Explorer requires an Index in the calling region before
-	// Search works. Bootstrap a LOCAL index for the configured region so
-	// SDK clients don't have to call CreateIndex first.
-	idxARN := h.indexARN(region)
-	h.indexes[region] = &index{
-		ARN: idxARN, Region: region, Type: "LOCAL", CreatedAt: time.Now().UTC(),
-	}
-
-	return h
+// New returns a Resource Explorer 2 handler over the region's views and
+// indexes in rx. engine is the inventory it queries: a per-region
+// *resourcediscovery.Engine, or a cross-region aggregator. accountID is the
+// view owner.
+func New(engine ResourceLister, rx *rxprov.Mock, accountID string) *Handler {
+	return &Handler{engine: engine, rx: rx, accountID: accountID}
 }
 
 // Known REST-JSON paths for Resource Explorer 2. The handler matches only
@@ -219,10 +175,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ViewName    string            `json:"ViewName"`
-		Tags        map[string]string `json:"Tags"`
-		QueryString string            `json:"-"` // Smithy puts this under Filters.FilterString; tolerate either.
-		Filters     struct {
+		ViewName string            `json:"ViewName"`
+		Tags     map[string]string `json:"Tags"`
+		Filters  struct {
 			FilterString string `json:"FilterString"`
 		} `json:"Filters"`
 		IncludedProperties []includedProperty `json:"IncludedProperties"`
@@ -232,39 +187,11 @@ func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if msg := validateTags(req.Tags); msg != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+	v, err := h.rx.CreateView(req.ViewName, req.Filters.FilterString, propertyNames(req.IncludedProperties), req.Tags)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-
-	if !viewNamePattern.MatchString(req.ViewName) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "ViewName must match [a-zA-Z0-9-]{1,64}")
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	// Dedupe by ViewName, not by ARN: every call to viewARN() generates a
-	// fresh unique suffix, so a name-only check is the only way to reject
-	// duplicates the way real Resource Explorer does.
-	if _, exists := h.viewsByName[req.ViewName]; exists {
-		wire.WriteJSONError(w, http.StatusConflict, "ConflictException", "view already exists: "+req.ViewName)
-		return
-	}
-
-	arn := h.viewARN(req.ViewName)
-	v := &view{
-		ARN:         arn,
-		Name:        req.ViewName,
-		QueryString: req.Filters.FilterString,
-		Included:    propertyNames(req.IncludedProperties),
-		Tags:        copyStringMap(req.Tags),
-		CreatedAt:   time.Now().UTC(),
-	}
-	v.UpdatedAt = v.CreatedAt
-	h.views[arn] = v
-	h.viewsByName[req.ViewName] = arn
 
 	wire.WriteJSON(w, map[string]any{
 		"View": viewToWire(v, h.accountID),
@@ -280,37 +207,16 @@ func (h *Handler) deleteView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	v, ok := h.views[req.ViewArn]
-	if !ok {
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "view not found: "+req.ViewArn)
+	if err := h.rx.DeleteView(req.ViewArn); err != nil {
+		writeErr(w, err)
 		return
-	}
-
-	delete(h.views, req.ViewArn)
-	delete(h.viewsByName, v.Name)
-
-	// Deleting the default view leaves the Region without a default until
-	// AssociateDefaultView is called again.
-	if h.defaultViewARN == req.ViewArn {
-		h.defaultViewARN = ""
 	}
 
 	wire.WriteJSON(w, map[string]any{"ViewArn": req.ViewArn})
 }
 
 func (h *Handler) listViews(w http.ResponseWriter, _ *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	arns := make([]string, 0, len(h.views))
-	for arn := range h.views {
-		arns = append(arns, arn)
-	}
-
-	wire.WriteJSON(w, map[string]any{"Views": arns})
+	wire.WriteJSON(w, map[string]any{"Views": h.rx.ListViews()})
 }
 
 func (h *Handler) getView(w http.ResponseWriter, r *http.Request) {
@@ -322,12 +228,9 @@ func (h *Handler) getView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	v, ok := h.views[req.ViewArn]
-	if !ok {
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "view not found: "+req.ViewArn)
+	v, err := h.rx.GetView(req.ViewArn)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -335,6 +238,21 @@ func (h *Handler) getView(w http.ResponseWriter, r *http.Request) {
 		"View": viewToWire(v, h.accountID),
 		"Tags": v.Tags,
 	})
+}
+
+// viewQuery joins a view's FilterString with the request's query. Real
+// Resource Explorer treats them as additive AND.
+func (h *Handler) viewQuery(viewARN, query string) (string, error) {
+	if viewARN == "" {
+		return query, nil
+	}
+
+	v, err := h.rx.GetView(viewARN)
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(v.QueryString + " " + query), nil
 }
 
 func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
@@ -349,26 +267,13 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query := req.QueryString
-
-	// If a view is referenced, merge its FilterString with the request's
-	// QueryString. Real Resource Explorer treats them as additive AND.
-	if req.ViewArn != "" {
-		h.mu.RLock()
-		v, ok := h.views[req.ViewArn]
-		h.mu.RUnlock()
-
-		if !ok {
-			wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "view not found: "+req.ViewArn)
-			return
-		}
-
-		query = strings.TrimSpace(v.QueryString + " " + query)
+	query, err := h.viewQuery(req.ViewArn, req.QueryString)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	q := parseFilter(query)
-
-	results, err := h.engine.List(r.Context(), q)
+	results, err := h.engine.List(r.Context(), parseFilter(query))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -397,24 +302,13 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query := req.Filters.FilterString
-
-	if req.ViewArn != "" {
-		h.mu.RLock()
-		v, ok := h.views[req.ViewArn]
-		h.mu.RUnlock()
-
-		if !ok {
-			wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "view not found: "+req.ViewArn)
-			return
-		}
-
-		query = strings.TrimSpace(v.QueryString + " " + query)
+	query, err := h.viewQuery(req.ViewArn, req.Filters.FilterString)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	q := parseFilter(query)
-
-	results, err := h.engine.List(r.Context(), q)
+	results, err := h.engine.List(r.Context(), parseFilter(query))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -429,11 +323,10 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listIndexes(w http.ResponseWriter, _ *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	indexes := h.rx.Indexes()
 
-	out := make([]map[string]any, 0, len(h.indexes))
-	for _, idx := range h.indexes {
+	out := make([]map[string]any, 0, len(indexes))
+	for _, idx := range indexes {
 		out = append(out, map[string]any{
 			"Arn":    idx.ARN,
 			"Region": idx.Region,
@@ -445,12 +338,9 @@ func (h *Handler) listIndexes(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) getIndex(w http.ResponseWriter, _ *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	idx, ok := h.indexes[h.region]
-	if !ok {
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "no index in region: "+h.region)
+	idx, err := h.rx.GetIndex()
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -466,8 +356,8 @@ func (h *Handler) getIndex(w http.ResponseWriter, _ *http.Request) {
 }
 
 // createIndex creates the LOCAL index for the calling region. Real Resource
-// Explorer requires this before Search; the emulator bootstraps one at New(),
-// so this is idempotent: it returns the existing index rather than erroring.
+// Explorer requires this before Search; the provider makes one up front, so
+// this is idempotent: it returns the existing index rather than erroring.
 func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tags map[string]string `json:"Tags"`
@@ -477,22 +367,10 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if msg := validateTags(req.Tags); msg != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+	idx, err := h.rx.CreateIndex(req.Tags)
+	if err != nil {
+		writeErr(w, err)
 		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	idx, ok := h.indexes[h.region]
-	if !ok {
-		idx = &index{ARN: h.indexARN(h.region), Region: h.region, Type: "LOCAL", CreatedAt: time.Now().UTC()}
-		h.indexes[h.region] = idx
-	}
-
-	if len(req.Tags) > 0 {
-		idx.Tags = copyStringMap(req.Tags)
 	}
 
 	wire.WriteJSON(w, map[string]any{
@@ -502,25 +380,13 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// getDefaultView returns the account's default view. The first view created
-// becomes the default (mirroring AWS auto-associating it); with no views the
-// ViewArn is empty, which real Resource Explorer also returns.
+// getDefaultView returns the region's default view. With none the ViewArn is
+// empty, which real Resource Explorer also returns.
 func (h *Handler) getDefaultView(w http.ResponseWriter, _ *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	wire.WriteJSON(w, map[string]any{"ViewArn": h.defaultViewARN})
+	wire.WriteJSON(w, map[string]any{"ViewArn": h.rx.DefaultView()})
 }
 
-func (h *Handler) viewARN(name string) string {
-	return idgen.AWSARN("resource-explorer-2", h.region, h.accountID, "view/"+name+"/"+idgen.UUID())
-}
-
-func (h *Handler) indexARN(region string) string {
-	return idgen.AWSARN("resource-explorer-2", region, h.accountID, "index/"+idgen.UUID())
-}
-
-func viewToWire(v *view, owner string) map[string]any {
+func viewToWire(v *rxprov.View, owner string) map[string]any {
 	props := make([]map[string]any, 0, len(v.Included))
 	for _, n := range v.Included {
 		props = append(props, map[string]any{"Name": n})
@@ -591,27 +457,18 @@ func portableToAWSService(s string) string {
 	}
 }
 
-func copyStringMap(m map[string]string) map[string]string {
-	if len(m) == 0 {
-		return nil
-	}
-
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-
-	return out
-}
-
 func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", err.Error())
+		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
+	case cerrors.IsAlreadyExists(err):
+		wire.WriteJSONError(w, http.StatusConflict, "ConflictException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", msg)
 	}
 }
 

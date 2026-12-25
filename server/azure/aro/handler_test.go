@@ -11,8 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	aroprovider "github.com/stackshy/cloudemu/v2/providers/azure/aro"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestAROHandler_ARMLifecycle drives the ARO control plane over the real ARM

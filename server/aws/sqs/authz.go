@@ -81,8 +81,9 @@ type queueRequest struct {
 	TaskHandle     string `json:"TaskHandle"`
 }
 
-// IAMChecks names the IAM checks of a request from the X-Amz-Target
-// ServeHTTP dispatches on. The queue ARN is built in the server's account and
+// IAMChecks names the IAM checks of a request from the operation ServeHTTP
+// dispatches on: X-Amz-Target, or the Action of a query-protocol request. The
+// queue ARN is built in the server's account and
 // region from the queue name the request carries; a request that names no
 // well-formed queue is evaluated on an unknown resource. A message move task
 // operation also needs the redrive actions on its source queue, and
@@ -92,7 +93,7 @@ type queueRequest struct {
 // handler does not serve returns ok=false, and ServeHTTP answers it with
 // UnknownOperationException.
 func (*Handler) IAMChecks(r *http.Request, s awsauthz.Scope) ([]awsauthz.Check, bool) {
-	op := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+	op := iamOperation(r)
 
 	ref, ok := queueOps[op]
 	if !ok {
@@ -104,9 +105,7 @@ func (*Handler) IAMChecks(r *http.Request, s awsauthz.Scope) ([]awsauthz.Check, 
 		return awsauthz.Single(action, "*"), true
 	}
 
-	var req queueRequest
-
-	decoded := awsauthz.JSONBody(r, &req)
+	req, decoded := iamQueueRequest(r)
 
 	queue, dest := "", ""
 	if decoded {
@@ -124,6 +123,46 @@ func (*Handler) IAMChecks(r *http.Request, s awsauthz.Scope) ([]awsauthz.Check, 
 	}
 
 	return checks, true
+}
+
+// iamOperation is the operation a request names: X-Amz-Target, or the form
+// Action of a query-protocol request.
+func iamOperation(r *http.Request) string {
+	if target := r.Header.Get("X-Amz-Target"); target != "" {
+		return strings.TrimPrefix(target, targetPrefix)
+	}
+
+	if r.ParseForm() != nil {
+		return ""
+	}
+
+	return r.Form.Get("Action")
+}
+
+// iamQueueRequest reads the fields IAMChecks needs from the JSON body, or from
+// the form of a query-protocol request, where a queue operation sent to the
+// queue URL may leave out QueueUrl. decoded is false when the body does not
+// decode.
+func iamQueueRequest(r *http.Request) (req queueRequest, decoded bool) {
+	if r.Header.Get("X-Amz-Target") != "" {
+		decoded = awsauthz.JSONBody(r, &req)
+
+		return req, decoded
+	}
+
+	req = queueRequest{
+		QueueURL:       r.Form.Get("QueueUrl"),
+		QueueName:      r.Form.Get("QueueName"),
+		SourceArn:      r.Form.Get("SourceArn"),
+		DestinationArn: r.Form.Get("DestinationArn"),
+		TaskHandle:     r.Form.Get("TaskHandle"),
+	}
+
+	if req.QueueURL == "" {
+		req.QueueURL = pathQueueURL(r)
+	}
+
+	return req, true
 }
 
 // requestQueue is the queue name a request names in the field ref points at.
