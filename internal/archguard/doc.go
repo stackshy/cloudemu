@@ -13,4 +13,14 @@
 // Ratchet files live in testdata/<rule>.txt, one site per line:
 // path<TAB>class<TAB>issue<TAB>note, sorted. A debt or lock line names an open
 // issue and the commit that removes it; an allow line has "-" and a reason.
+// The path is a file, a package directory, a struct (path:Type) or the
+// top-level declaration that holds the site (path:Func, path:Type.Method,
+// path:var), so editing other code does not move a line. A new site in a
+// declaration that already has a line is not reported. go test -update
+// removes stale lines and never adds one.
+//
+// The layering scanners match by name: a .Go call is taken as a goroutine
+// whatever its receiver, an error constructor is a call whose name contains
+// "err", and a value that reaches time.Now, http.Status* or an http.Client
+// through a variable or another package is not seen.
 package archguard

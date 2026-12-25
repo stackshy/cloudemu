@@ -241,8 +241,11 @@ little at a time, not all at once:
   every branch edits the factory and wire files, so a repo-wide rename would conflict
   with everything.
 
-The `Structure` CI job fails on a new cloud-prefixed directory, and an advisory step
-flags a feature whose filename differs between the provider and wire layers.
+The `Structure` CI job runs `TestGuardStructure` (`internal/archguard`). It fails on
+a cloud-prefixed directory under any of the five cloud trees (aws, azure, gcp, oci,
+openshift), on a directory under `providers/` or `server/` that is not a cloud or a
+listed shared package, and on a new top-level folder. An advisory step flags a
+feature whose filename differs between the provider and wire layers.
 
 ---
 
