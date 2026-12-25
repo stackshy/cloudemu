@@ -501,9 +501,8 @@ func TestPersistGRPCWritesAreSaved(t *testing.T) {
 	}})
 }
 
-func persistGRPCWritesSaved(t *testing.T, leg servetest.Leg) error {
-	inst := servetest.Start(t, servetest.WithLeg(leg), servetest.WithProviders(servetest.GCPGRPC),
-		servetest.WithPersist("on-request"))
+func persistGRPCWritesSaved(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.GCPGRPC), servetest.WithPersist("on-request"))
 	ctx := t.Context()
 	since := time.Now()
 
