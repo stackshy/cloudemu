@@ -30,6 +30,9 @@ const (
 
 	// objectStoragePrefix roots every Object Storage path: /n/{namespace}/...
 	objectStoragePrefix = "/n/"
+	// objectPathParts is how many segments follow the prefix in an object
+	// path: {namespace}, b, {bucket}, o or u, {object}.
+	objectPathParts = 5
 )
 
 // Errors a request signature fails with.
@@ -100,8 +103,8 @@ func parseSignatureParams(s string) (map[string]string, bool) {
 }
 
 // Verify checks the signature of r against pub. The signature must cover the
-// request target, the host and the date (or x-date), and on a PUT or POST the
-// body headers too; the date must be within five minutes of now, and when
+// request target, the host and the date (or x-date), and on a POST, PUT or
+// PATCH the body headers too; the date must be within five minutes of now, and when
 // x-content-sha256 is signed it must be the hash of body, the buffered request
 // body.
 func (sig *Signature) Verify(r *http.Request, body []byte, pub *rsa.PublicKey, now time.Time) error {
@@ -138,15 +141,15 @@ func (sig *Signature) Verify(r *http.Request, body []byte, pub *rsa.PublicKey, n
 }
 
 // coversBody reports whether the signature covers the body headers OCI's
-// signing spec requires on a PUT or POST: x-content-sha256, content-type and
-// content-length, so the body cannot change under the signature. An Object
-// Storage PUT (PutObject, UploadPart) streams its body and needs only the
-// generic headers, which is how the SDKs sign it.
+// signing spec requires on a POST, PUT or PATCH: x-content-sha256,
+// content-type and content-length, so the body cannot change under the
+// signature. PutObject and UploadPart stream their body and need only the
+// generic headers, which is how the SDKs sign them.
 func coversBody(r *http.Request, headers []string) bool {
 	switch r.Method {
-	case http.MethodPost:
+	case http.MethodPost, http.MethodPatch:
 	case http.MethodPut:
-		if strings.HasPrefix(r.URL.Path, objectStoragePrefix) {
+		if isObjectUpload(r.URL.Path) {
 			return true
 		}
 	default:
@@ -160,6 +163,22 @@ func coversBody(r *http.Request, headers []string) bool {
 	}
 
 	return true
+}
+
+// isObjectUpload reports whether path is a PutObject
+// (/n/{namespace}/b/{bucket}/o/{object}) or UploadPart
+// (/n/{namespace}/b/{bucket}/u/{object}) path. An object name may hold
+// slashes.
+func isObjectUpload(path string) bool {
+	rest, ok := strings.CutPrefix(path, objectStoragePrefix)
+	if !ok {
+		return false
+	}
+
+	parts := strings.SplitN(rest, "/", objectPathParts)
+
+	return len(parts) == objectPathParts && parts[0] != "" && parts[1] == "b" && parts[2] != "" &&
+		(parts[3] == "o" || parts[3] == "u") && parts[4] != ""
 }
 
 // checkSignedDate requires a signed date or x-date header within the skew.
