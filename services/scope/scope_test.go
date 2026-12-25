@@ -111,6 +111,30 @@ func TestMovedID(t *testing.T) {
 	}
 }
 
+func TestIDAtOrBelow(t *testing.T) {
+	const group = "/subscriptions/s/resourceGroups/rg1"
+
+	tests := []struct {
+		id, ancestor string
+		want         bool
+	}{
+		{group, group, true},
+		{"subscriptions/S/resourcegroups/RG1/", group + "/", true},
+		{group + "/providers/P/t/n", group, true},
+		{group + "0", group, false},
+		{"/subscriptions/s", group, false},
+		{group, "/", true},
+		{"/", "", true},
+		{"/", group, false},
+	}
+
+	for _, tc := range tests {
+		if got := IDAtOrBelow(tc.id, tc.ancestor); got != tc.want {
+			t.Errorf("IDAtOrBelow(%q, %q) = %v, want %v", tc.id, tc.ancestor, got, tc.want)
+		}
+	}
+}
+
 func TestMoveApplyChangesOnlyTheRoot(t *testing.T) {
 	mv := Move{
 		ResourceID: "/subscriptions/s/resourceGroups/rg1/providers/microsoft.x/things/CASEY",

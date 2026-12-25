@@ -17,8 +17,8 @@ func TestParseRoleDefinitionFilterQuotedLiterals(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.raw, func(t *testing.T) {
 			got := parseRoleDefinitionFilter(tc.raw)
-			if got.roleName != tc.wantName || got.roleType != tc.wantType {
-				t.Fatalf("got name=%q type=%q, want name=%q type=%q", got.roleName, got.roleType, tc.wantName, tc.wantType)
+			if got.RoleName != tc.wantName || got.Type != tc.wantType {
+				t.Fatalf("got name=%q type=%q, want name=%q type=%q", got.RoleName, got.Type, tc.wantName, tc.wantType)
 			}
 		})
 	}

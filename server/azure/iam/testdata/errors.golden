@@ -33,23 +33,23 @@ Content-Type: application/json
 }
 
 ## writeCErr FailedPrecondition
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "Conflict",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -88,12 +88,12 @@ Content-Type: application/json
 }
 
 ## writeCErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidParameter",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -176,12 +176,12 @@ Content-Type: application/json
 }
 
 ## writeRoleAssignmentPutErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -220,12 +220,12 @@ Content-Type: application/json
 }
 
 ## writeRoleAssignmentPutErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidParameter",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -263,12 +263,85 @@ Content-Type: application/json
   }
 }
 
+[reasons]
+## writeCErr InvalidArgument RoleAssignmentScopeNotAssignableToRoleDefinition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleAssignmentScopeNotAssignableToRoleDefinition",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr InvalidArgument RoleDefinitionDoesNotExist
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionDoesNotExist",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr NotFound RoleDefinitionDoesNotExist
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionDoesNotExist",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr PermissionDenied LinkedAuthorizationFailed
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "LinkedAuthorizationFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr FailedPrecondition RoleDefinitionHasAssignments
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionHasAssignments",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr FailedPrecondition RoleDefinitionUpdateConflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionUpdateConflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeCErr AlreadyExists RoleDefinitionWithSameNameExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "RoleDefinitionWithSameNameExists",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
 [pairs]
-## Handler.rejectInvalidAssignableScopes
-status: 200
-
-
-
 ## serveDenyAssignments
 status: 404
 Content-Type: application/json
@@ -335,17 +408,6 @@ Content-Type: application/json
   }
 }
 
-## writeARMError 400 RoleAssignmentScopeNotAssignableToRoleDefinition
-status: 400
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "RoleAssignmentScopeNotAssignableToRoleDefinition",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
 ## writeARMError 400 RoleAssignmentUpdateNotPermitted
 status: 400
 Content-Type: application/json
@@ -353,28 +415,6 @@ Content-Type: application/json
 {
   "error": {
     "code": "RoleAssignmentUpdateNotPermitted",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
-## writeARMError 400 RoleDefinitionDoesNotExist
-status: 400
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "RoleDefinitionDoesNotExist",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
-## writeARMError 403 LinkedAuthorizationFailed
-status: 403
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "LinkedAuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -412,17 +452,6 @@ Content-Type: application/json
   }
 }
 
-## writeARMError 404 RoleDefinitionDoesNotExist
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "RoleDefinitionDoesNotExist",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
 ## writeARMError 405 MethodNotAllowed
 status: 405
 Content-Type: application/json
@@ -452,39 +481,6 @@ Content-Type: application/json
 {
   "error": {
     "code": "RoleAssignmentExists",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
-## writeARMError 409 RoleDefinitionHasAssignments
-status: 409
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "RoleDefinitionHasAssignments",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
-## writeARMError 409 RoleDefinitionUpdateConflict
-status: 409
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "RoleDefinitionUpdateConflict",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-
-## writeARMError 409 RoleDefinitionWithSameNameExists
-status: 409
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "RoleDefinitionWithSameNameExists",
     "message": "golden \"msg\" & <tag>"
   }
 }

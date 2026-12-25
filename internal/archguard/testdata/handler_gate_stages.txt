@@ -40,7 +40,6 @@ server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTT
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	D2	WS3-33
 server/azure/eventgrid/publish.go:writePublishUnauthorized	debt	D2	WS3-33
 server/azure/eventgrid/publish_auth.go:publishAuthorized	debt	D2	WS3-33
-server/azure/iam/operations.go:Handler.rejectInvalidAssignableScopes	debt	F1	WS3-14
 server/azure/keyvault/handler.go:bearerChallenge	debt	D2	WS3-33	2
 server/azure/keyvault/handler.go:writeCErr	debt	F1	WS3-14
 server/azure/keyvault/keys_handler.go:writeKeyErr	debt	F1	WS3-14	2

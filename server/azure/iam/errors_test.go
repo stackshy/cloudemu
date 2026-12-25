@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -39,9 +40,25 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeCErr", func(w http.ResponseWriter, r *http.Request, err error) { writeCErr(w, err) })
 	codes("writeRoleAssignmentPutErr", func(w http.ResponseWriter, r *http.Request, err error) { writeRoleAssignmentPutErr(w, err) })
-	pair("Handler.rejectInvalidAssignableScopes", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).rejectInvalidAssignableScopes(w, "scope", nil)
-	})
+
+	for _, e := range []struct {
+		code   cerrors.Code
+		reason string
+	}{
+		{cerrors.InvalidArgument, iamdriver.AzureReasonRoleNotAssignable},
+		{cerrors.InvalidArgument, iamdriver.AzureReasonRoleDefinitionNotFound},
+		{cerrors.NotFound, iamdriver.AzureReasonRoleDefinitionNotFound},
+		{cerrors.PermissionDenied, iamdriver.AzureReasonAssignableScopeInvalid},
+		{cerrors.FailedPrecondition, iamdriver.AzureReasonRoleDefinitionInUse},
+		{cerrors.FailedPrecondition, iamdriver.AzureReasonRoleDefinitionBuiltIn},
+		{cerrors.AlreadyExists, iamdriver.AzureReasonRoleNameTaken},
+	} {
+		name := "writeCErr " + e.code.String() + " " + e.reason
+		add(servetest.ErrorSectionReasons, name, func(w http.ResponseWriter, _ *http.Request) {
+			writeCErr(w, cerrors.NewReason(e.code, e.reason, servetest.ErrorGoldenMessage))
+		})
+	}
+
 	pair("serveDenyAssignments", func(w http.ResponseWriter, r *http.Request) { serveDenyAssignments(w, r, "id") })
 	pair("writeARMError 400 InvalidArgument", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 400, "InvalidArgument", servetest.ErrorGoldenMessage)
@@ -58,17 +75,8 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeARMError 400 MissingProperty", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 400, "MissingProperty", servetest.ErrorGoldenMessage)
 	})
-	pair("writeARMError 400 RoleAssignmentScopeNotAssignableToRoleDefinition", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "RoleAssignmentScopeNotAssignableToRoleDefinition", servetest.ErrorGoldenMessage)
-	})
 	pair("writeARMError 400 RoleAssignmentUpdateNotPermitted", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 400, "RoleAssignmentUpdateNotPermitted", servetest.ErrorGoldenMessage)
-	})
-	pair("writeARMError 400 RoleDefinitionDoesNotExist", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 400, "RoleDefinitionDoesNotExist", servetest.ErrorGoldenMessage)
-	})
-	pair("writeARMError 403 LinkedAuthorizationFailed", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 403, "LinkedAuthorizationFailed", servetest.ErrorGoldenMessage)
 	})
 	pair("writeARMError 404 DenyAssignmentNotFound", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 404, "DenyAssignmentNotFound", servetest.ErrorGoldenMessage)
@@ -79,9 +87,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeARMError 404 RoleAssignmentNotFound", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 404, "RoleAssignmentNotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("writeARMError 404 RoleDefinitionDoesNotExist", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 404, "RoleDefinitionDoesNotExist", servetest.ErrorGoldenMessage)
-	})
 	pair("writeARMError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
 	})
@@ -90,15 +95,6 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	pair("writeARMError 409 RoleAssignmentExists", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 409, "RoleAssignmentExists", servetest.ErrorGoldenMessage)
-	})
-	pair("writeARMError 409 RoleDefinitionHasAssignments", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 409, "RoleDefinitionHasAssignments", servetest.ErrorGoldenMessage)
-	})
-	pair("writeARMError 409 RoleDefinitionUpdateConflict", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 409, "RoleDefinitionUpdateConflict", servetest.ErrorGoldenMessage)
-	})
-	pair("writeARMError 409 RoleDefinitionWithSameNameExists", func(w http.ResponseWriter, r *http.Request) {
-		writeARMError(w, 409, "RoleDefinitionWithSameNameExists", servetest.ErrorGoldenMessage)
 	})
 	pair("writeARMError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
 		writeARMError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
