@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -25,9 +26,27 @@ func (m *Mock) SetBucketDefaultHoldGCS(_ context.Context, bucket string, on bool
 }
 
 const (
-	extraEncryption = "encryption"
-	jsonNull        = "null"
+	extraEncryption    = "encryption"
+	fieldDefaultKMSKey = "defaultKmsKeyName"
+	jsonNull           = "null"
 )
+
+// kmsKeyNamePattern is the resource name of a Cloud KMS key. A key version is
+// not a key name.
+var kmsKeyNamePattern = regexp.MustCompile(
+	`^projects/[^/]+/locations/[a-zA-Z0-9_-]{1,63}/keyRings/[a-zA-Z0-9_-]{1,63}/cryptoKeys/[a-zA-Z0-9_-]{1,63}$`)
+
+// ValidateEncryptionGCS checks the encryption settings of a bucket request
+// before any of the request is applied.
+func (*Mock) ValidateEncryptionGCS(encryption json.RawMessage) error {
+	if len(encryption) == 0 {
+		return nil
+	}
+
+	_, err := parseEncryption(encryption)
+
+	return err
+}
 
 // SetBucketExtrasGCS sets bucket settings stored as raw JSON (website, logging,
 // billing, ...); a JSON null removes one. With replace, settings absent from
@@ -69,13 +88,61 @@ func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[st
 	return nil
 }
 
+// parseEncryption reads the encryption settings of a request, nil for a JSON
+// null, and checks the default key. As elsewhere in the bucket resource, fields
+// it does not define are ignored.
+func parseEncryption(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for encryption: %v", err)
+	}
+
+	maps.DeleteFunc(sent, func(field string, _ json.RawMessage) bool { return !isEncryptionField(field) })
+
+	if key, ok := sent[fieldDefaultKMSKey]; ok {
+		if err := validateDefaultKMSKey(key); err != nil {
+			return nil, err
+		}
+	}
+
+	return sent, nil
+}
+
+// isEncryptionField reports whether the bucket's encryption resource has the
+// field.
+func isEncryptionField(field string) bool {
+	switch field {
+	case fieldDefaultKMSKey, "googleManagedEncryptionEnforcementConfig",
+		"customerManagedEncryptionEnforcementConfig", "customerSuppliedEncryptionEnforcementConfig":
+		return true
+	default:
+		return false
+	}
+}
+
+// validateDefaultKMSKey checks a defaultKmsKeyName value; null and the empty
+// name clear the key.
+func validateDefaultKMSKey(raw json.RawMessage) error {
+	var name string
+	if err := json.Unmarshal(raw, &name); err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for encryption.defaultKmsKeyName: %s", raw)
+	}
+
+	if name != "" && !kmsKeyNamePattern.MatchString(name) {
+		return cerrors.Newf(cerrors.InvalidArgument, "Bad Cloud KMS key: '%s'. encryption.defaultKmsKeyName must have the form "+
+			"projects/PROJECT/locations/LOCATION/keyRings/KEY_RING/cryptoKeys/KEY.", name)
+	}
+
+	return nil
+}
+
 // mergeEncryption applies an encryption patch to the bucket's current
 // encryption settings. A null or empty field is removed, and the result is JSON
 // null once no field is left, so the bucket reads back without encryption.
 func mergeEncryption(current, patch json.RawMessage) (json.RawMessage, error) {
-	var sent map[string]json.RawMessage
-	if err := json.Unmarshal(patch, &sent); err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for encryption: %v", err)
+	sent, err := parseEncryption(patch)
+	if err != nil {
+		return nil, err
 	}
 
 	if sent == nil {

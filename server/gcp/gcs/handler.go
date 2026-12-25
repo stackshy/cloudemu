@@ -745,7 +745,7 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
-	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+	if err := h.checkBucketUpdate(r, name, &body); err != nil {
 		writePreconditionOrErr(w, err)
 		return
 	}
@@ -781,6 +781,20 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 	}
 
 	writeResource(w, r, h.bucketView(r, name, h.bucketCreated(r.Context(), name)))
+}
+
+// checkBucketUpdate evaluates the preconditions of a bucket update and rejects
+// bad encryption settings before any part of the update is applied.
+func (h *Handler) checkBucketUpdate(r *http.Request, name string, body *bucketResource) error {
+	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+		return err
+	}
+
+	if h.settings == nil {
+		return nil
+	}
+
+	return h.settings.ValidateEncryptionGCS(body.Encryption)
 }
 
 // applyBucketLabels updates labels for a buckets.patch (merge) or, for PUT, a

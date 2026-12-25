@@ -246,3 +246,80 @@ func TestRawEncryptionPatchSemantics(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultKMSKeyNameValidation checks that a default key that is not a Cloud
+// KMS key resource name is rejected on insert, patch and update, and that the
+// rejected request changes nothing.
+func TestDefaultKMSKeyNameValidation(t *testing.T) {
+	ctx := context.Background()
+	c, url := newParityClient(t)
+	b := parityBucket(t, c, "kms-name", nil)
+
+	_, err := b.Update(ctx, storage.BucketAttrsToUpdate{Encryption: &storage.BucketEncryption{DefaultKMSKeyName: "not-a-kms-key"}})
+	wantAPIError(t, err, http.StatusBadRequest, "invalid")
+
+	if err != nil && !strings.Contains(err.Error(), "'not-a-kms-key'") {
+		t.Errorf("message does not name the bad key: %v", err)
+	}
+
+	const bucket = "/storage/v1/b/kms-name"
+
+	for name, key := range map[string]string{
+		"leading slash":  `"/` + testKMSKey + `"`,
+		"trailing slash": `"` + testKMSKey + `/"`,
+		"key version":    `"` + testKMSKey + `/cryptoKeyVersions/1"`,
+		"empty segment":  `"projects/p/locations/us/keyRings//cryptoKeys/k"`,
+		"bad character":  `"projects/p/locations/us/keyRings/r/cryptoKeys/k k"`,
+		"long key id":    `"projects/p/locations/us/keyRings/r/cryptoKeys/` + strings.Repeat("k", 64) + `"`,
+		"not a string":   `123`,
+	} {
+		body := `{"labels":{"a":"b"},"encryption":{"defaultKmsKeyName":` + key + `}}`
+
+		for _, method := range []string{http.MethodPatch, http.MethodPut} {
+			if code, resp, _ := rawStatus(t, method, url+bucket, body, nil); code != http.StatusBadRequest {
+				t.Errorf("%s %s: got %d %s, want 400", method, name, code, resp)
+			}
+		}
+	}
+
+	_, body, _ := rawStatus(t, http.MethodGet, url+bucket, "", nil)
+	if strings.Contains(body, `"encryption"`) || strings.Contains(body, `"labels"`) {
+		t.Errorf("a rejected update changed the bucket: %s", body)
+	}
+
+	code, body, _ := rawStatus(t, http.MethodPost, url+"/storage/v1/b?project=p",
+		`{"name":"kms-insert","encryption":{"defaultKmsKeyName":"not-a-kms-key"}}`, nil)
+	if code != http.StatusBadRequest {
+		t.Errorf("insert: got %d %s, want 400", code, body)
+	}
+
+	if code, _, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/kms-insert", "", nil); code != http.StatusNotFound {
+		t.Errorf("a rejected insert left the bucket behind: %d", code)
+	}
+
+	for _, key := range []string{
+		testKMSKey,
+		"projects/example.com:proj/locations/us-east1/keyRings/My_Ring-1/cryptoKeys/" + strings.Repeat("K", 63),
+	} {
+		attrs, err := b.Update(ctx, storage.BucketAttrsToUpdate{Encryption: &storage.BucketEncryption{DefaultKMSKeyName: key}})
+		if err != nil || attrs.Encryption == nil || attrs.Encryption.DefaultKMSKeyName != key {
+			t.Errorf("valid key %q: %+v %v", key, attrs, err)
+		}
+	}
+}
+
+// TestRawEncryptionUnknownField checks that a field the encryption resource
+// does not have is not stored.
+func TestRawEncryptionUnknownField(t *testing.T) {
+	c, url := newParityClient(t)
+	parityBucket(t, c, "enc-unknown", nil)
+
+	const bucket = "/storage/v1/b/enc-unknown"
+
+	rawStatus(t, http.MethodPatch, url+bucket, `{"encryption":{"defaultKmsKeyName":"`+testKMSKey+`","bogus":123}}`, nil)
+
+	_, body, _ := rawStatus(t, http.MethodGet, url+bucket, "", nil)
+	if !strings.Contains(body, `"encryption":{"defaultKmsKeyName":"`+testKMSKey+`"}`) {
+		t.Errorf("encryption = %s, want only the key", body)
+	}
+}
