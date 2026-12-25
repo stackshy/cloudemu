@@ -2,8 +2,6 @@ package compute
 
 import (
 	"cmp"
-	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -254,14 +252,6 @@ var machineFamilies = []machineFamily{ //nolint:gochecknoglobals // static looku
 	{"ct4p-hightpu-4t", []machineShape{{240, 0}}},
 }
 
-// customMachineTypeRe matches custom types, whose name carries the vCPU count
-// (or the shared-core size) and the memory in MB.
-var customMachineTypeRe = regexp.MustCompile(
-	`^(?:(?:e2|n1|n2|n2d|n4|n4a|n4d|g2)-)?custom-(micro|small|medium|[1-9][0-9]*)-([1-9][0-9]*)(?:-ext)?$`)
-
-// customNameRe matches a name that asks for a custom type, well-formed or not.
-var customNameRe = regexp.MustCompile(`^(?:[a-z0-9]+-)?custom-`)
-
 // predefinedMachineTypes is machineFamilies expanded to one entry per type and
 // sorted by name.
 var predefinedMachineTypes = sync.OnceValue(func() []MachineType { //nolint:gochecknoglobals // derived from a static table
@@ -313,7 +303,7 @@ func PredefinedMachineTypes() []MachineType {
 }
 
 // LookupMachineType returns the machine type of the given name: a predefined one
-// or any well-formed custom one.
+// or a custom one within the limits of its series.
 func LookupMachineType(name string) (MachineType, bool) {
 	all := predefinedMachineTypes()
 
@@ -321,7 +311,9 @@ func LookupMachineType(name string) (MachineType, bool) {
 		return all[i], true
 	}
 
-	return parseCustomMachineType(name)
+	mt, problem := parseCustomMachineType(name)
+
+	return mt, problem == ""
 }
 
 // KnownMachineType reports whether name is a Compute Engine machine type.
@@ -329,41 +321,4 @@ func KnownMachineType(name string) bool {
 	_, ok := LookupMachineType(name)
 
 	return ok
-}
-
-// IsCustomMachineTypeName reports whether name asks for a custom machine type,
-// even one whose series, vCPU count or memory is invalid.
-func IsCustomMachineTypeName(name string) bool {
-	return customNameRe.MatchString(name)
-}
-
-func parseCustomMachineType(name string) (MachineType, bool) {
-	match := customMachineTypeRe.FindStringSubmatch(name)
-	if match == nil {
-		return MachineType{}, false
-	}
-
-	size, memory := match[1], match[2]
-	cpus := int64(sharedCoreVCPUs)
-
-	if size != "micro" && size != "small" && size != "medium" {
-		n, err := strconv.ParseInt(size, decimalBase, int64BitSize)
-		if err != nil {
-			return MachineType{}, false
-		}
-
-		cpus = n
-	}
-
-	mem, err := strconv.ParseInt(memory, decimalBase, int64BitSize)
-	if err != nil {
-		return MachineType{}, false
-	}
-
-	return MachineType{
-		Name:        name,
-		Description: fmt.Sprintf("Custom (%d vCPUs, %d MiB)", cpus, mem),
-		GuestCPUs:   cpus,
-		MemoryMb:    mem,
-	}, true
 }

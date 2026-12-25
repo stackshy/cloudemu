@@ -19,11 +19,71 @@ func TestKnownMachineType(t *testing.T) {
 	}
 
 	for _, name := range []string{"", "nope-99", "n9-standard-1", "n1-standard", "t2.micro", "c2-standard-5", "a2-highgpu-3g",
-		"n2-custom-4", "n2-custom-99999999999999999999-1024", "n2-standard-*",
+		"n2-standard-0", "n2-standard-2251799813685248", "custom-4",
+		"n2-custom-4", "n2-custom-99999999999999999999-1024", "n2-custom-4-2251799813685248", "n2-custom-2147483648-1024", "n2-standard-*",
 		"custom-0-1024", "n2-custom-4-0", "e2-custom-micro-0",
 	} {
 		if KnownMachineType(name) {
 			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+// TestCustomMachineTypeLimits covers both sides of each limit in Google's custom
+// machine type table.
+func TestCustomMachineTypeLimits(t *testing.T) {
+	for _, name := range []string{
+		"n4-custom-80-655360", "n4-custom-2-4096", "n4d-custom-96-49152", "n4a-custom-3-6144", "n4a-custom-64-524288",
+		"n2-custom-32-16384", "n2-custom-36-18432", "n2-custom-48-317440", "n2-custom-48-720896-ext",
+		"n2d-custom-48-24576", "n2d-custom-2-65536-ext", "custom-1-1024", "custom-1-6656", "custom-10-9216",
+		"custom-96-638976", "custom-2-638976-ext", "n1-custom-2-4096", "e2-custom-32-16384", "e2-custom-2-1280",
+		"e2-custom-micro-2048", "e2-custom-small-2304", "e2-custom-small-4096", "e2-custom-medium-8192",
+		"g2-custom-4-19456", "g2-custom-16-55296", "g2-custom-96-442368",
+	} {
+		if mt, ok := LookupMachineType(name); !ok || mt.GuestCPUs <= 0 || mt.MemoryMb <= 0 {
+			t.Errorf("LookupMachineType(%s) = %+v, %v, want it known", name, mt, ok)
+		}
+
+		if problem := CustomMachineTypeProblem(name); problem != "" {
+			t.Errorf("CustomMachineTypeProblem(%s) = %q, want none", name, problem)
+		}
+	}
+
+	for name, want := range map[string]string{
+		"n2-custom-4":                      "SERIES-",
+		"c2-custom-4-8192":                 "c2 series does not support",
+		"n2-custom-micro-1024":             "SERIES-",
+		"n2-custom-2147483648-1024":        "2147483648 vCPUs",
+		"n2-custom-2147483646-1024":        "2147483646 vCPUs",
+		"n2-custom-34-34816":               "34 vCPUs",
+		"n2-custom-132-270336":             "132 vCPUs",
+		"n2d-custom-6-8192":                "6 vCPUs",
+		"n4-custom-82-262144":              "82 vCPUs",
+		"n4a-custom-65-262144":             "65 vCPUs",
+		"custom-3-4096":                    "3 vCPUs",
+		"custom-98-262144":                 "98 vCPUs",
+		"e2-custom-34-34816":               "34 vCPUs",
+		"g2-custom-20-81920":               "20 vCPUs",
+		"n2-custom-4-8193":                 "multiple of 256",
+		"g2-custom-4-16640":                "multiple of 1024",
+		"n2-custom-4-1792":                 "between 2048 and 32768",
+		"n2-custom-4-33024":                "between 2048 and 32768",
+		"n4-custom-2-3840":                 "between 4096 and 16384",
+		"custom-1-6912":                    "between 1024 and 6656",
+		"n2-custom-4-885760-ext":           "between 2048 and 884736",
+		"n2-custom-4-2251799813685248":     "between 2048 and 32768",
+		"n2-custom-4-99999999999999999999": "between 2048 and 32768",
+		"e2-custom-micro-2304":             "between 1024 and 2048",
+		"g2-custom-16-49152":               "between 55296 and 65536",
+		"e2-custom-4-65536-ext":            "extended memory",
+		"g2-custom-4-65536-ext":            "extended memory",
+	} {
+		if mt, ok := LookupMachineType(name); ok {
+			t.Errorf("LookupMachineType(%s) = %+v, want it unknown", name, mt)
+		}
+
+		if problem := CustomMachineTypeProblem(name); !strings.Contains(problem, want) {
+			t.Errorf("CustomMachineTypeProblem(%s) = %q, want %q in it", name, problem, want)
 		}
 	}
 }
@@ -51,6 +111,7 @@ func TestLookupMachineType(t *testing.T) {
 		{"m1-megamem-96", "96 vCPUs, 1433.6 GB RAM", 96, 1468006},
 		{"c4n-standard-192-lssd", "192 vCPUs, 720 GB RAM", 192, 737280},
 		{"c4n-highmem-192-lssd", "192 vCPUs, 1488 GB RAM", 192, 1523712},
+		{"a3-edgegpu-8g", "208 vCPUs, 1872 GB RAM", 208, 1916928},
 		{"ct4p-hightpu-4t", "240 vCPUs", 240, 0},
 		{"n2-custom-4-8192-ext", "Custom (4 vCPUs, 8192 MiB)", 4, 8192},
 		{"e2-custom-micro-1024", "Custom (2 vCPUs, 1024 MiB)", 2, 1024},

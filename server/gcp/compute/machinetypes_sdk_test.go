@@ -173,6 +173,7 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 		{"a2-highgpu-1g", 12, 87040},
 		{"a2-megagpu-16g", 96, 1392640},
 		{"a3-highgpu-8g", 208, 1916928},
+		{"a3-edgegpu-8g", 208, 1916928},
 		{"g2-standard-4", 4, 16384},
 		{"c2d-highcpu-4", 4, 8192},
 		{"c4-standard-4", 4, 15360},
@@ -203,7 +204,7 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 	}
 
 	// A name with a valid shape that Google does not offer is unknown to both.
-	for i, name := range []string{"nope-99", "c2-standard-5", "a2-highgpu-3g"} {
+	for i, name := range []string{"nope-99", "c2-standard-5", "a2-highgpu-3g", "n2-standard-0", "n2-standard-2251799813685248"} {
 		if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
 			Project: testProject, Zone: testZone, MachineType: name,
 		}); !isNotFound(err) {
@@ -222,7 +223,7 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 	}
 }
 
-// TestSDKMachineTypesInvalidCustom covers custom types whose size is not one: no
+// TestSDKMachineTypesInvalidCustom covers custom types outside Google's limits: no
 // machineTypes.get resolves them, and an instance cannot be given one.
 func TestSDKMachineTypesInvalidCustom(t *testing.T) {
 	ts := newMachineTypesTestServer(t)
@@ -242,7 +243,11 @@ func TestSDKMachineTypesInvalidCustom(t *testing.T) {
 
 	mustWait(t, ctx, stopOp)
 
-	for i, name := range []string{"custom-0-1024", "n2-custom-4-0", "e2-custom-micro-0", "n2-custom-4"} {
+	for i, name := range []string{
+		"custom-0-1024", "n2-custom-4-0", "e2-custom-micro-0", "n2-custom-4", "custom-4",
+		"n2-custom-4-2251799813685248", "n2-custom-2147483648-1024", "n2-custom-2147483646-1024",
+		"n2-custom-4-8193", "n2d-custom-6-8192", "c2-custom-4-8192",
+	} {
 		machineType := ptrStr("zones/" + testZone + "/machineTypes/" + name)
 
 		if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{

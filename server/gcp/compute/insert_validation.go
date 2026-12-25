@@ -128,16 +128,15 @@ func checkMachineType(machineType, project, zone string) error {
 	}
 
 	name := machineTypeShort(machineType)
-
-	switch {
-	case gcecompute.KnownMachineType(name):
+	if gcecompute.KnownMachineType(name) {
 		return nil
-	case gcecompute.IsCustomMachineTypeName(name):
-		return invalidField("resource.machineType", name,
-			"A custom machine type is [SERIES-]custom-VCPUS-MEMORY_MB, in a series that supports custom types and with sizes above 0.")
-	default:
-		return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
 	}
+
+	if problem := gcecompute.CustomMachineTypeProblem(name); problem != "" {
+		return invalidField("resource.machineType", name, problem)
+	}
+
+	return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
 }
 
 // checkNetwork rejects a reference to a network that does not exist. A Shared
