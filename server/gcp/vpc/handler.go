@@ -555,8 +555,9 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 }
 
 // patchNetwork applies GCP merge-patch semantics to the mutable network fields
-// (description, routingConfig.routingMode, mtu). Only fields present in the
-// patch body are updated; the rest ride unchanged in the network's tag set.
+// (description, routingConfig.routingMode, mtu,
+// networkFirewallPolicyEnforcementOrder). Only fields present in the patch body
+// are updated; the rest ride unchanged in the network's tag set.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -1361,6 +1362,11 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 		spec.Description = &desc
 	}
 
+	if spec.Network == "" {
+		// Rules stored without a network in the spec still belong to one.
+		spec.Network = h.networkRef(r.Context(), f.VPCID)
+	}
+
 	if !checkFirewallNetworkUnchanged(w, rp.Project, spec.Network, req.Network) {
 		return
 	}
@@ -1387,6 +1393,17 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 		"firewalls", rp.ResourceName, opType)
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
+}
+
+// networkRef returns the partial URL of the network with the given driver id, or
+// "" when it does not exist.
+func (h *Handler) networkRef(ctx context.Context, vpcID string) string {
+	vpcs, err := h.net.DescribeVPCs(ctx, []string{vpcID})
+	if err != nil || len(vpcs) == 0 {
+		return ""
+	}
+
+	return "global/networks/" + tagOr(vpcs[0].Tags, netNameTag, vpcs[0].ID)
 }
 
 // mergeFirewallPatch overwrites only the spec fields the patch actually

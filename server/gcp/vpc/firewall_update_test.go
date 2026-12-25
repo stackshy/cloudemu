@@ -2,11 +2,17 @@ package vpc_test
 
 import (
 	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // waitFwOp fails the test when a firewall mutation or its operation errors.
@@ -188,4 +194,43 @@ func TestSDKFirewallNetworkImmutable(t *testing.T) {
 	wantCode(t, "delete attached network", st, 400, body)
 	st, body = rawCall(t, ts, "DELETE", "global/networks/two", "")
 	wantCode(t, "delete unused network", st, 200, body)
+}
+
+// TestFirewallPatchWithoutStoredNetwork covers a rule whose stored spec has no
+// network (created through the driver): a patch naming its own network succeeds
+// and one naming another network is still rejected.
+func TestFirewallPatchWithoutStoredNetwork(t *testing.T) {
+	ctx := projectctx.WithProject(t.Context(), testProject)
+	cloudP := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE}))
+	t.Cleanup(ts.Close)
+
+	nets := newNetClient(t, ts.URL, ts.Client())
+	insertNet(t, ctx, nets, "one")
+	insertNet(t, ctx, nets, "two")
+
+	vpcs, err := cloudP.VPC.DescribeVPCs(ctx, nil)
+	if err != nil {
+		t.Fatalf("DescribeVPCs: %v", err)
+	}
+
+	for i := range vpcs {
+		if vpcs[i].Tags[netdriver.GCPNetworkNameTag] != "one" {
+			continue
+		}
+
+		if _, err := cloudP.VPC.CreateSecurityGroup(ctx, netdriver.SecurityGroupConfig{
+			Name: "rule", VPCID: vpcs[i].ID, Tags: map[string]string{"cloudemu:gcpFwName": "rule"},
+		}); err != nil {
+			t.Fatalf("CreateSecurityGroup: %v", err)
+		}
+	}
+
+	st, body := rawCall(t, ts, "PATCH", "global/firewalls/rule",
+		`{"network":"global/networks/two","allowed":[{"IPProtocol":"tcp"}]}`)
+	wantCode(t, "patch other network", st, 400, body)
+
+	st, body = rawCall(t, ts, "PATCH", "global/firewalls/rule",
+		`{"network":"global/networks/one","allowed":[{"IPProtocol":"tcp"}]}`)
+	wantCode(t, "patch own network", st, 200, body)
 }
