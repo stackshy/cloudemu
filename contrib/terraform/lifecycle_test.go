@@ -160,30 +160,40 @@ func specialFixtures() map[string]string {
 
 // TestTerraformLifecycle drives every fixture through its lifecycle on each
 // backend: TestTerraformLifecycle/<row>/<backend>/<step>.
+// TestTerraformLifecycle runs the rows in parallel (go test -parallel): each
+// row and backend has its own server and work directory.
 func TestTerraformLifecycle(t *testing.T) {
+	// tofu init writes the shared plugin cache, so only one runs at a time.
+	var initMu sync.Mutex
+
 	for _, row := range lifecycleRows() {
 		t.Run(row.Name, func(t *testing.T) {
 			onTFLeg(t, row.Leg)
 
 			skipOnHost(t, row.Leg)
 
+			t.Parallel()
+
 			bin := tfBinary(t)
 
 			for _, b := range row.Backends {
 				t.Run(string(b), func(t *testing.T) {
 					onTFBackend(t, b)
-					runLifecycle(t, bin, row, b)
+
+					t.Parallel()
+
+					runLifecycle(t, bin, row, b, &initMu)
 				})
 			}
 		})
 	}
 }
 
-func runLifecycle(t *testing.T, bin string, row lifecycleRow, b backend) {
+func runLifecycle(t *testing.T, bin string, row lifecycleRow, b backend, initMu *sync.Mutex) {
 	t.Helper()
 
 	tg := startTarget(t, row, b)
-	w := newWorkdir(t, bin, row, tg)
+	w := newWorkdir(t, bin, row, tg, initMu)
 
 	for _, s := range row.steps(b) {
 		ok := t.Run(string(s), func(t *testing.T) {
@@ -519,22 +529,23 @@ const (
 
 // workdir is one row's Terraform working directory on one backend.
 type workdir struct {
-	bin  string
-	row  lifecycleRow
-	tg   *target
-	tf   *tfexec.Terraform
-	vars map[string]string
-	env  map[string]string // added to the environment after init
-	tag  string
+	initMu *sync.Mutex
+	bin    string
+	row    lifecycleRow
+	tg     *target
+	tf     *tfexec.Terraform
+	vars   map[string]string
+	env    map[string]string // added to the environment after init
+	tag    string
 	// resources are the managed resources, recorded before destroy for
 	// import-missing.
 	resources []tfResource
 }
 
-func newWorkdir(t *testing.T, bin string, row lifecycleRow, tg *target) *workdir {
+func newWorkdir(t *testing.T, bin string, row lifecycleRow, tg *target, initMu *sync.Mutex) *workdir {
 	t.Helper()
 
-	w := &workdir{bin: bin, row: row, tg: tg, vars: legVars(t, row.Leg, tg), env: legEnv(t, row.Leg, tg), tag: tagBefore}
+	w := &workdir{initMu: initMu, bin: bin, row: row, tg: tg, vars: legVars(t, row.Leg, tg), env: legEnv(t, row.Leg, tg), tag: tagBefore}
 	w.tf = w.newTerraform(t, copyFixture(t, row.fixture()))
 
 	return w
@@ -585,7 +596,11 @@ func (w *workdir) init(ctx context.Context, t *testing.T, tf *tfexec.Terraform) 
 		return err
 	}
 
-	if err := tf.Init(ctx); err != nil {
+	w.initMu.Lock()
+	err := tf.Init(ctx)
+	w.initMu.Unlock()
+
+	if err != nil {
 		return err
 	}
 

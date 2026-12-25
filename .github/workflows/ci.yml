@@ -599,7 +599,8 @@ jobs:
         working-directory: contrib/terraform
         run: |
           set -o pipefail
-          go test -count=1 -json -timeout 40m ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
+          # Rows run 4 at a time; each has its own server and work directory.
+          go test -count=1 -json -parallel 4 -timeout 40m ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
           ! grep -h 'servetest-skip(' "$RUNNER_TEMP/terraform.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
       # go test -json keeps the log short; on a failure, print the output of
       # each failed test and any build error, so the log shows what broke.
