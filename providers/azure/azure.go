@@ -4,6 +4,7 @@ package azure
 import (
 	"context"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -160,79 +161,79 @@ func aksNodeGroups(pools []aks.AgentPool) []resourcediscovery.DiscoveredNodeGrou
 
 // Provider holds all Azure mock services.
 type Provider struct {
-	BlobStorage      *blobstorage.Mock
-	VirtualMachines  *virtualmachines.Mock
-	CosmosDB         *cosmosdb.Mock
-	ManagedCassandra *managedcassandra.Mock
-	CosmosPostgreSQL *cosmospostgresql.Mock
-	Functions        *functions.Mock
-	VNet             *vnet.Mock
-	Monitor          *monitor.Mock
-	IAM              *iam.Mock
-	DNS              *dns.Mock
-	LB               *loadbalancer.Mock
-	AppGateway       *applicationgateway.Mock
-	Firewall         *firewall.Mock
-	Bastion          *bastion.Mock
-	FrontDoor        *frontdoor.Mock
-	PrivateDNS       *privatedns.Mock
-	ServiceBus       *servicebus.Mock
+	BlobStorage      *blobstorage.Mock        `snapshot:"blobstorage"`
+	VirtualMachines  *virtualmachines.Mock    `snapshot:"virtualmachines"`
+	CosmosDB         *cosmosdb.Mock           `snapshot:"cosmosdb"`
+	ManagedCassandra *managedcassandra.Mock   `snapshot:"managedcassandra"`
+	CosmosPostgreSQL *cosmospostgresql.Mock   `snapshot:"cosmospostgresql"`
+	Functions        *functions.Mock          `snapshot:"functions"`
+	VNet             *vnet.Mock               `snapshot:"vnet"`
+	Monitor          *monitor.Mock            `snapshot:"monitor"`
+	IAM              *iam.Mock                `snapshot:"iam"`
+	DNS              *dns.Mock                `snapshot:"dns"`
+	LB               *loadbalancer.Mock       `snapshot:"lb"`
+	AppGateway       *applicationgateway.Mock `snapshot:"appgateway"`
+	Firewall         *firewall.Mock           `snapshot:"firewall"`
+	Bastion          *bastion.Mock            `snapshot:"bastion"`
+	FrontDoor        *frontdoor.Mock          `snapshot:"frontdoor"`
+	PrivateDNS       *privatedns.Mock         `snapshot:"privatedns"`
+	ServiceBus       *servicebus.Mock         `snapshot:"servicebus"`
 	// QueueStorage backs the Azure Queue Storage data-plane handler. It reuses
 	// the messagequeue provider, but is a distinct instance from ServiceBus so
 	// the two services keep separate queue namespaces.
-	QueueStorage *servicebus.Mock
+	QueueStorage *servicebus.Mock `snapshot:"queuestorage"`
 	// TableStorage backs the Azure Table Storage data-plane handler.
 	TableStorage       *tablestorage.Mock
-	Cache              *cache.Mock
-	KeyVault           *keyvault.Mock
-	LogAnalytics       *loganalytics.Mock
-	NotificationHubs   *notificationhubs.Mock
-	ACR                *acr.Mock
-	ContainerInstances *containerinstances.Mock
-	EventGrid          *eventgrid.Mock
-	SQL                *sql.Mock
-	PostgresFlex       *postgresflex.Mock
-	MySQLFlex          *mysqlflex.Mock
-	AKS                *aks.Mock
-	ARO                *aro.Mock
-	Databricks         *databricks.Mock
-	DataFactory        *datafactory.Mock
-	AI                 *ai.Mock
-	Search             *search.Mock
-	ManagedIdentity    *managedidentity.Mock
-	SQLVirtualMachine  *sqlvirtualmachine.Mock
-	ContainerApps      *containerapps.Mock
-	LoadTesting        *loadtesting.Mock
-	SignalR            *signalr.Mock
-	WebPubSub          *webpubsub.Mock
-	Communication      *communication.Mock
-	DigitalTwins       *digitaltwins.Mock
-	ManagedGrafana     *managedgrafana.Mock
-	AppInsights        *insightscomponents.Mock
-	Insights           *insights.Mock
-	ManagementLocks    *managementlocks.Mock
-	ARMDeployments     *armdeployments.Mock
-	ScopeTags          *tagsatscope.Mock
-	PredefinedTags     *predefinedtags.Mock
-	RPRegistration     *rpregistration.Mock
-	HandlerState       *handlerstate.Mock
-	DevCenter          *devcenter.Mock
-	Purview            *purview.Mock
-	ChaosStudio        *chaosstudio.Mock
-	ElasticSan         *elasticsan.Mock
-	ManagedLustre      *managedlustre.Mock
-	AppConfiguration   *appconfiguration.Mock
-	RedisEnterprise    *redisenterprise.Mock
-	MongoCluster       *mongocluster.Mock
-	Batch              *batch.Mock
-	StreamAnalytics    *streamanalytics.Mock
-	RecoveryServices   *recoveryservices.Mock
-	IoTHub             *iothub.Mock
-	Logic              *logic.Mock
-	HealthcareApis     *healthcareapis.Mock
-	APIManagement      *apimanagement.Mock
-	ResourceGroups     *rgstore.Mock
-	PropertyOverlay    *armoverlay.Mock
+	Cache              *cache.Mock              `snapshot:"cache"`
+	KeyVault           *keyvault.Mock           `snapshot:"keyvault"`
+	LogAnalytics       *loganalytics.Mock       `snapshot:"loganalytics"`
+	NotificationHubs   *notificationhubs.Mock   `snapshot:"notificationhubs"`
+	ACR                *acr.Mock                `snapshot:"acr"`
+	ContainerInstances *containerinstances.Mock `snapshot:"containerinstances"`
+	EventGrid          *eventgrid.Mock          `snapshot:"eventgrid"`
+	SQL                *sql.Mock                `snapshot:"sql"`
+	PostgresFlex       *postgresflex.Mock       `snapshot:"postgresflex"`
+	MySQLFlex          *mysqlflex.Mock          `snapshot:"mysqlflex"`
+	AKS                *aks.Mock                `snapshot:"aks"`
+	ARO                *aro.Mock                `snapshot:"aro"`
+	Databricks         *databricks.Mock         `snapshot:"databricks"`
+	DataFactory        *datafactory.Mock        `snapshot:"datafactory"`
+	AI                 *ai.Mock                 `snapshot:"ai"`
+	Search             *search.Mock             `snapshot:"search"`
+	ManagedIdentity    *managedidentity.Mock    `snapshot:"managedidentity"`
+	SQLVirtualMachine  *sqlvirtualmachine.Mock  `snapshot:"sqlvirtualmachine"`
+	ContainerApps      *containerapps.Mock      `snapshot:"containerapps"`
+	LoadTesting        *loadtesting.Mock        `snapshot:"loadtesting"`
+	SignalR            *signalr.Mock            `snapshot:"signalr"`
+	WebPubSub          *webpubsub.Mock          `snapshot:"webpubsub"`
+	Communication      *communication.Mock      `snapshot:"communication"`
+	DigitalTwins       *digitaltwins.Mock       `snapshot:"digitaltwins"`
+	ManagedGrafana     *managedgrafana.Mock     `snapshot:"managedgrafana"`
+	AppInsights        *insightscomponents.Mock `snapshot:"appinsights"`
+	Insights           *insights.Mock           `snapshot:"insights"`
+	ManagementLocks    *managementlocks.Mock    `snapshot:"managementlocks"`
+	ARMDeployments     *armdeployments.Mock     `snapshot:"armdeployments"`
+	ScopeTags          *tagsatscope.Mock        `snapshot:"scopetags"`
+	PredefinedTags     *predefinedtags.Mock     `snapshot:"predefinedtags"`
+	RPRegistration     *rpregistration.Mock     `snapshot:"rpregistration"`
+	HandlerState       *handlerstate.Mock       `snapshot:"handlerstate"`
+	DevCenter          *devcenter.Mock          `snapshot:"devcenter"`
+	Purview            *purview.Mock            `snapshot:"purview"`
+	ChaosStudio        *chaosstudio.Mock        `snapshot:"chaosstudio"`
+	ElasticSan         *elasticsan.Mock         `snapshot:"elasticsan"`
+	ManagedLustre      *managedlustre.Mock      `snapshot:"managedlustre"`
+	AppConfiguration   *appconfiguration.Mock   `snapshot:"appconfiguration"`
+	RedisEnterprise    *redisenterprise.Mock    `snapshot:"redisenterprise"`
+	MongoCluster       *mongocluster.Mock       `snapshot:"mongocluster"`
+	Batch              *batch.Mock              `snapshot:"batch"`
+	StreamAnalytics    *streamanalytics.Mock    `snapshot:"streamanalytics"`
+	RecoveryServices   *recoveryservices.Mock   `snapshot:"recoveryservices"`
+	IoTHub             *iothub.Mock             `snapshot:"iothub"`
+	Logic              *logic.Mock              `snapshot:"logic"`
+	HealthcareApis     *healthcareapis.Mock     `snapshot:"healthcareapis"`
+	APIManagement      *apimanagement.Mock      `snapshot:"apimanagement"`
+	ResourceGroups     *rgstore.Mock            `snapshot:"resourcegroups"`
+	PropertyOverlay    *armoverlay.Mock         `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -490,13 +491,17 @@ func (p *Provider) Close() error {
 	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
-// SnapshotServices returns the provider's services that support identity-
-// preserving snapshotting, keyed by a stable lowercased field-name service key
-// (e.g. "blobstorage", "cosmosdb", "virtualmachines"). persist iterates this
-// map, so the persisted surface automatically tracks whichever services
-// implement snapshot.Snapshottable: no hand-kept registry to drift.
-func (p *Provider) SnapshotServices() map[string]snapshot.Snapshottable {
-	return snapshot.Discover(p)
+// SnapshotServices returns every service the provider snapshots, keyed by the
+// snapshot tag on its field.
+func (p *Provider) SnapshotServices() (snapshot.Services, error) {
+	global, regional, err := snapshot.Discover(p)
+	if err != nil {
+		return nil, err
+	}
+
+	maps.Copy(regional, global)
+
+	return regional, nil
 }
 
 // sqlDiscovery adapts the Azure relational mocks (SQL logical servers plus

@@ -246,7 +246,7 @@ func TestRestoreAdvancesIDCounterAWS(t *testing.T) {
 		}},
 	}
 
-	runIDCases(t, "aws", func() *awsprov.Provider { return cloudemu.NewAWS() }, func(p *awsprov.Provider) persist.Services { return p.SnapshotServices() }, cases)
+	runIDCases(t, "aws", func() *awsprov.Provider { return cloudemu.NewAWS() }, func(p *awsprov.Provider) persist.Services { return snapServices(t, p) }, cases)
 }
 
 func latestVersion(ctx context.Context, p *awsprov.Provider, bucket, key string) (string, error) {
@@ -309,7 +309,7 @@ func TestRestoreAdvancesIDCounterAzure(t *testing.T) {
 		}},
 	}
 
-	runIDCases(t, "azure", func() *azureprov.Provider { return cloudemu.NewAzure() }, func(p *azureprov.Provider) persist.Services { return p.SnapshotServices() }, cases)
+	runIDCases(t, "azure", func() *azureprov.Provider { return cloudemu.NewAzure() }, func(p *azureprov.Provider) persist.Services { return snapServices(t, p) }, cases)
 }
 
 func TestRestoreAdvancesIDCounterGCP(t *testing.T) {
@@ -355,7 +355,7 @@ func TestRestoreAdvancesIDCounterGCP(t *testing.T) {
 		}},
 	}
 
-	runIDCases(t, "gcp", func() *gcpprov.Provider { return cloudemu.NewGCP() }, func(p *gcpprov.Provider) persist.Services { return p.SnapshotServices() }, cases)
+	runIDCases(t, "gcp", func() *gcpprov.Provider { return cloudemu.NewGCP() }, func(p *gcpprov.Provider) persist.Services { return snapServices(t, p) }, cases)
 }
 
 func TestRestoreAdvancesIDCounterOCI(t *testing.T) {
@@ -388,7 +388,7 @@ func TestRestoreAdvancesIDCounterOCI(t *testing.T) {
 		}},
 	}
 
-	runIDCases(t, "oci", func() *ociprov.Provider { return cloudemu.NewOCI() }, func(p *ociprov.Provider) persist.Services { return p.SnapshotServices() }, cases)
+	runIDCases(t, "oci", func() *ociprov.Provider { return cloudemu.NewOCI() }, func(p *ociprov.Provider) persist.Services { return snapServices(t, p) }, cases)
 }
 
 // TestRestoreDoesNotRewindIDCounter loads an old snapshot into a process that
@@ -397,7 +397,7 @@ func TestRestoreDoesNotRewindIDCounter(t *testing.T) {
 	ctx := t.Context()
 	src := cloudemu.NewAWS()
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": src.SnapshotServices()}, persist.Options{})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestRestoreDoesNotRewindIDCounter(t *testing.T) {
 	before := idgen.Counter()
 
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"aws": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 
@@ -425,14 +425,14 @@ func TestSingleProviderRestoreAdvancesIDCounter(t *testing.T) {
 		t.Fatalf("run instances: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{})
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
 	idgen.Reset()
 
-	if err := persist.Restore(ctx, cloudemu.NewAWS().SnapshotServices(), &ps); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, cloudemu.NewAWS()), &ps); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 

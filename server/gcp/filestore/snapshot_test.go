@@ -21,13 +21,23 @@ func restoredServer(t *testing.T, p *gcpprovider.Provider) *httptest.Server {
 
 	ctx := context.Background()
 
-	ps, err := persist.Export(ctx, p.SnapshotServices(), persist.Options{})
+	services, err := p.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := persist.Export(ctx, services, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	fresh := cloudemu.NewGCP()
-	if err := persist.Restore(ctx, fresh.SnapshotServices(), &ps); err != nil {
+	freshServices, err := fresh.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persist.Restore(ctx, freshServices, &ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

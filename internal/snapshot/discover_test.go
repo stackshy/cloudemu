@@ -3,12 +3,11 @@ package snapshot_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -21,23 +20,31 @@ func (f *fakeService) Snapshot(context.Context, bool) (json.RawMessage, error) {
 
 func (f *fakeService) Restore(context.Context, json.RawMessage) error { return nil }
 
-// keysOf returns the sorted keys Discover finds in p.
-func keysOf(p any) []string {
-	return slices.Sorted(func(yield func(string) bool) {
-		for k := range snapshot.Discover(p) {
-			if !yield(k) {
-				return
-			}
-		}
-	})
+// notService holds state but cannot snapshot itself.
+type notService struct{}
+
+// discoverKeys returns the sorted global and regional keys of p.
+func discoverKeys(t *testing.T, p any) (global, regional []string) {
+	t.Helper()
+
+	g, r, err := snapshot.Discover(p)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+
+	return slices.Sorted(maps.Keys(g)), slices.Sorted(maps.Keys(r))
 }
 
-// discoverStrict reports the error Discover gives for p. Today's Discover
-// has no error result, so every provider struct is accepted.
-func discoverStrict(p any) error {
-	_ = snapshot.Discover(p)
+// discoverErr returns the error Discover gives for p, failing when it accepts p.
+func discoverErr(t *testing.T, p any) string {
+	t.Helper()
 
-	return nil
+	g, r, err := snapshot.Discover(p)
+	if err == nil {
+		t.Fatalf("Discover accepted %T: global %v, regional %v", p, slices.Sorted(maps.Keys(g)), slices.Sorted(maps.Keys(r)))
+	}
+
+	return err.Error()
 }
 
 // TestFieldRenameKeepsSnapshotKey renames a service field: its key comes from
@@ -47,50 +54,120 @@ func TestFieldRenameKeepsSnapshotKey(t *testing.T) {
 		SQSRenamed *fakeService `snapshot:"sqs"`
 	}{SQSRenamed: &fakeService{name: "sqs"}}
 
-	gap := &servetest.Gap{Issues: []string{"B6"}, Symptom: "key sqsrenamed, want sqs"}
-
-	servetest.Expect(t, gap, "rename", func() error {
-		if got := keysOf(p); !slices.Equal(got, []string{"sqs"}) {
-			return errors.New("key " + strings.Join(got, ",") + ", want sqs")
-		}
-
-		return nil
-	})
+	if _, got := discoverKeys(t, p); !slices.Equal(got, []string{"sqs"}) {
+		t.Fatalf("key %s, want sqs", strings.Join(got, ","))
+	}
 }
 
 // TestTwoInstancesOfOneTypeKeepTheirKeys keeps two fields of one service type
-// apart, as Azure Service Bus and Queue Storage are.
+// apart, as Azure Service Bus and Queue Storage are, and splits out the
+// services tagged global.
 func TestTwoInstancesOfOneTypeKeepTheirKeys(t *testing.T) {
+	bus, queues, iam := &fakeService{name: "bus"}, &fakeService{name: "queues"}, &fakeService{name: "iam"}
 	p := &struct {
 		Bus    *fakeService `snapshot:"servicebus"`
 		Queues *fakeService `snapshot:"queues"`
-	}{Bus: &fakeService{name: "bus"}, Queues: &fakeService{name: "queues"}}
+		IAM    *fakeService `snapshot:"iam,global"`
+	}{Bus: bus, Queues: queues, IAM: iam}
 
-	gap := &servetest.Gap{Issues: []string{"B6"}, Symptom: "key"}
+	global, regional, err := snapshot.Discover(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	servetest.Expect(t, gap, "two-instances", func() error {
-		if got := keysOf(p); !slices.Equal(got, []string{"queues", "servicebus"}) {
-			return errors.New("key " + strings.Join(got, ",") + ", want queues,servicebus")
-		}
+	if global["iam"] != iam || len(global) != 1 {
+		t.Fatalf("global keys %v, want iam", slices.Sorted(maps.Keys(global)))
+	}
 
-		return nil
-	})
+	if regional["servicebus"] != bus || regional["queues"] != queues || len(regional) != 2 {
+		t.Fatalf("regional keys %v, want queues,servicebus on their own instances", slices.Sorted(maps.Keys(regional)))
+	}
 }
 
 // TestDiscoverRejectsUntaggedService refuses a service field with no tag, so
 // a new service cannot be saved under a name nobody chose.
 func TestDiscoverRejectsUntaggedService(t *testing.T) {
-	p := &struct {
-		S3 *fakeService
-	}{S3: &fakeService{name: "s3"}}
-
-	gap := &servetest.Gap{Issues: []string{"B6"}, Symptom: "accepted untagged field"}
-
-	servetest.Expect(t, gap, "untagged", func() error {
-		if discoverStrict(p) == nil {
-			return errors.New("accepted untagged field S3")
+	for name, p := range map[string]any{
+		"set":   &struct{ S3 *fakeService }{S3: &fakeService{name: "s3"}},
+		"nil":   &struct{ S3 *fakeService }{},
+		"iface": &struct{ S3 any }{S3: &fakeService{name: "s3"}},
+	} {
+		if msg := discoverErr(t, p); !strings.Contains(msg, "S3 is Snapshottable but has no snapshot tag") {
+			t.Errorf("%s: error %q, want the untagged field named", name, msg)
 		}
+	}
 
-		return nil
-	})
+	// A field that is not a service needs no tag.
+	if g, r := discoverKeys(t, &struct {
+		Region string
+		Engine *notService
+		Later  any
+	}{Region: "eu-west-1", Engine: &notService{}}); len(g)+len(r) != 0 {
+		t.Fatalf("keys %v %v for a struct with no services", g, r)
+	}
+}
+
+// TestDiscoverRejectsNilOrNonSnapshottableTaggedField refuses a tagged field
+// that would be skipped on save, so its data is never silently missing.
+func TestDiscoverRejectsNilOrNonSnapshottableTaggedField(t *testing.T) {
+	var typedNil *fakeService
+
+	for name, p := range map[string]any{
+		"nil pointer": &struct {
+			S3 *fakeService `snapshot:"s3"`
+		}{},
+		"nil interface": &struct {
+			S3 any `snapshot:"s3"`
+		}{},
+		"nil inside iface": &struct {
+			S3 any `snapshot:"s3"`
+		}{S3: typedNil},
+		"not a service": &struct {
+			S3 *notService `snapshot:"s3"`
+		}{S3: &notService{}},
+		"iface not a service": &struct {
+			S3 any `snapshot:"s3"`
+		}{S3: &notService{}},
+	} {
+		if msg := discoverErr(t, p); !strings.Contains(msg, `S3 is tagged "s3" but is nil or not Snapshottable`) {
+			t.Errorf("%s: error %q", name, msg)
+		}
+	}
+
+	for name, p := range map[string]any{
+		"empty key": &struct {
+			S3 *fakeService `snapshot:""`
+		}{S3: &fakeService{}},
+		"unknown option": &struct {
+			S3 *fakeService `snapshot:"s3,regional"`
+		}{S3: &fakeService{}},
+	} {
+		if msg := discoverErr(t, p); !strings.Contains(msg, "S3") {
+			t.Errorf("%s: error %q does not name the field", name, msg)
+		}
+	}
+}
+
+// TestDiscoverRejectsDuplicateKey refuses two fields with one key, which would
+// otherwise save one of them and drop the other.
+func TestDiscoverRejectsDuplicateKey(t *testing.T) {
+	p := &struct {
+		Route53 *fakeService `snapshot:"route53"`
+		DNS     *fakeService `snapshot:"route53,global"`
+	}{Route53: &fakeService{}, DNS: &fakeService{}}
+
+	if msg := discoverErr(t, p); !strings.Contains(msg, `Route53 and`) || !strings.Contains(msg, `DNS share the key "route53"`) {
+		t.Fatalf("error %q, want both fields and the key", msg)
+	}
+}
+
+// TestDiscoverRejectsNonStruct refuses anything but a provider struct.
+func TestDiscoverRejectsNonStruct(t *testing.T) {
+	var nilProvider *struct{}
+
+	for name, p := range map[string]any{"nil pointer": nilProvider, "map": map[string]int{}} {
+		if _, _, err := snapshot.Discover(p); err == nil {
+			t.Errorf("%s: Discover accepted it", name)
+		}
+	}
 }

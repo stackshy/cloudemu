@@ -44,7 +44,7 @@ func TestS3StorageClassAndRestorePersist(t *testing.T) {
 		t.Fatalf("put v2: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{IncludeAssets: true})
+	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestS3StorageClassAndRestorePersist(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &state); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, dst), &state); err != nil {
 		t.Fatalf("restore state: %v", err)
 	}
 

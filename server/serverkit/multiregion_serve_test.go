@@ -142,7 +142,9 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Reset wipes every region.
-	app.Rebuild()
+	if err := app.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := mrListTables(t, west); len(got) != 0 {
 		t.Fatalf("after reset west ListTables = %v, want empty", got)

@@ -38,11 +38,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksprov "github.com/stackshy/cloudemu/v2/providers/aws/eks"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
@@ -87,10 +87,6 @@ const (
 	providerGCP   = "gcp"
 	providerOCI   = "oci"
 )
-
-// ocmSnapshotKey is the service key the ROSA/OCM mock is saved under, inside
-// the "aws" global services of a snapshot.
-const ocmSnapshotKey = "ocm"
 
 // closer is the Close() surface of a *Provider, cascaded across rebuild swaps
 // and on shutdown to stop its services' background work and free the real
@@ -228,11 +224,7 @@ type App struct {
 	// is per region, so snapshot/restore/seed/cost/reset enumerate live regions
 	// through it rather than through the single-value maps above. Nil when AWS is
 	// not selected.
-	awsMux *awsserver.RegionMux
-	// awsOCM is the current ROSA/OCM mock (rebuilt on reset). OCM is account-wide
-	// and lives outside every regional AWS provider, so snapTargetsLocked adds it
-	// to the "aws" global services by hand. Nil when AWS is not selected.
-	awsOCM    *ocm.Mock
+	awsMux    *awsserver.RegionMux
 	tickables []config.Tickable // NON-AWS providers; AWS regions are enumerated from awsMux
 	providers []closer          // current live providers, Close()d when swapped out
 	// gcpBigtable is the current GCP bigtable Admin store (rebuilt on reset). The
@@ -300,7 +292,11 @@ func New(cfg *Config) (*App, error) {
 		return nil, err
 	}
 
-	a.Rebuild() // populate the backends before serving
+	// Populate the backends before serving. A provider struct that
+	// snapshot.Discover refuses fails here, not at the first save.
+	if err := a.Rebuild(); err != nil {
+		return nil, err
+	}
 
 	a.ticker = a.newTicker()
 
@@ -364,9 +360,13 @@ func (a *App) newFlusher() *flusher {
 		// a.k8s from before a reset with fresh targets after it (a dangling-UID
 		// hazard). exportSnapshot then captures providers before k8s.
 		a.rebuildMu.Lock()
-		targets := a.snapTargetsLocked()
+		targets, err := a.snapTargetsLocked()
 		k8s := a.k8s
 		a.rebuildMu.Unlock()
+
+		if err != nil {
+			return err
+		}
 
 		return snapshotState(ctx, a.cfg.StateFile, includeAssets, targets, k8s)
 	}
@@ -461,9 +461,12 @@ func (a *App) applyBootState() error {
 		// New() runs this single-threaded before Serve binds listeners, so reading
 		// the live targets / k8s (both set by the Rebuild() in New) is safe here;
 		// the helpers still take rebuildMu, which is uncontended at this point.
-		if err := restoreState(
-			context.Background(), a.cfg.StateFile, a.snapTargetsLocked(), a.awsRegionEnsure(), a.k8s,
-		); err != nil {
+		targets, err := a.snapTargetsLocked()
+		if err != nil {
+			return err
+		}
+
+		if err := restoreState(context.Background(), a.cfg.StateFile, targets, a.awsRegionEnsure(), a.k8s); err != nil {
 			return fmt.Errorf("restore persisted state: %w", err)
 		}
 	}
@@ -480,10 +483,11 @@ func (a *App) applyBootState() error {
 // Rebuild reconstructs a fresh Kubernetes server and every selected provider
 // from scratch and swaps them in atomically: this is what /_cloudemu/reset
 // calls to hand a test suite a clean slate without restarting the process. After
-// the swap it Close()es the providers it replaced, so their background work
-// stops and their real engines are freed rather than leaked.
-func (a *App) Rebuild() {
-	outgoing := a.swapFresh()
+// the swap it Close()es the providers it replaced (a no-op when no engine is
+// wired) so their real engines are freed rather than leaked. When a provider
+// fails to build it keeps the running set and returns the error.
+func (a *App) Rebuild() error {
+	outgoing, err := a.swapFresh()
 	// Swap-then-close: the fresh handlers already serve new requests before the
 	// outgoing providers are torn down, so no request is ever routed to a
 	// half-closed engine. A request already in flight against the outgoing
@@ -493,6 +497,8 @@ func (a *App) Rebuild() {
 	// philosophy, not an oversight. A short drain window is a possible future
 	// refinement.
 	a.closeProviders(outgoing)
+
+	return err
 }
 
 // newDataPlane builds a fresh shared Kubernetes data-plane API server for a
@@ -527,15 +533,15 @@ func (a *App) newDataPlane() *kubernetes.APIServer {
 
 // swapFresh builds every fresh handler, swaps them into the backends under the
 // rebuild lock, and returns the providers it displaced (for the caller to close
-// outside the lock). Building first means a construction panic leaves the
-// running set untouched, and all providers in one reset share the single new
-// Kubernetes data-plane.
-func (a *App) swapFresh() []closer {
+// outside the lock). Building first means a construction panic or error leaves
+// the running set untouched (on error it returns the fresh providers to close
+// instead), and all providers in one reset share the single new Kubernetes
+// data-plane.
+func (a *App) swapFresh() ([]closer, error) {
 	a.rebuildMu.Lock()
 	defer a.rebuildMu.Unlock()
 
 	k8s := a.newDataPlane()
-	a.k8s = k8s
 	// Each cloud registers how it verifies the Kubernetes tokens it issues.
 	k8sVerifiers := &kubeserver.Verifiers{}
 
@@ -549,12 +555,17 @@ func (a *App) swapFresh() []closer {
 		freshProviders []closer
 		freshBigtable  btdriver.Admin
 		freshAWSMux    *awsserver.RegionMux
-		freshAWSOCM    *ocm.Mock
 		freshTickables []config.Tickable
 	)
 
 	for _, p := range a.sel {
-		b := a.buildProvider(p, k8s, k8sVerifiers)
+		b, err := a.buildProvider(p, k8s, k8sVerifiers)
+		freshProviders = append(freshProviders, b.closers()...)
+
+		if err != nil {
+			return freshProviders, fmt.Errorf("build %s provider: %w", p, err)
+		}
+
 		fresh[p] = b.handler
 		freshTargets[p] = b.target
 
@@ -572,16 +583,8 @@ func (a *App) swapFresh() []closer {
 			freshEngine = b.engine
 		}
 
-		if b.provider != nil {
-			freshProviders = append(freshProviders, b.provider)
-		}
-
 		if b.mux != nil {
 			freshAWSMux = b.mux
-			freshAWSOCM = b.ocm
-			// The mux is the AWS closer: closing it cascades to every live region
-			// provider, so a reset frees all regions' engines, not just the default.
-			freshProviders = append(freshProviders, b.mux)
 		}
 
 		if b.bigtable != nil {
@@ -608,19 +611,19 @@ func (a *App) swapFresh() []closer {
 		a.backends[p].Swap(h)
 	}
 
+	a.k8s = k8s
 	a.targets = freshTargets
 	a.snapTargets = freshSnapTargets
 	a.netEngine = freshEngine
 	a.discovery = freshDiscovery
 	a.gcpBigtable = freshBigtable
 	a.awsMux = freshAWSMux
-	a.awsOCM = freshAWSOCM
 	a.tickables = freshTickables
 
 	outgoing := a.providers
 	a.providers = freshProviders
 
-	return outgoing
+	return outgoing, nil
 }
 
 // builtProvider is one freshly-constructed provider: its wire handler plus the
@@ -635,7 +638,6 @@ type builtProvider struct {
 	provider  closer                    // nil for aws (the mux is the closer)
 	bigtable  btdriver.Admin            // non-nil only for gcp (gRPC BigtableAdmin store)
 	mux       *awsserver.RegionMux      // non-nil only for aws (per-region dispatch + enumeration)
-	ocm       *ocm.Mock                 // non-nil only for aws (account-wide ROSA/OCM, persisted with the aws globals)
 	tickables []config.Tickable         // azure and gcp; aws regions are ticked through the mux
 }
 
@@ -673,14 +675,38 @@ func (a *App) k8sOnCloudPort(cloud http.Handler, k8s *kubernetes.APIServer, veri
 // k8sPathPrefix roots the Kubernetes data plane on every port: /k8s/<uid>/...
 const k8sPathPrefix = "/k8s/"
 
+// closers returns what b must close when it is swapped out or its build fails.
+// The mux is the AWS closer: closing it cascades to every live region provider,
+// so a reset frees all regions' engines, not just the default.
+func (b *builtProvider) closers() []closer {
+	var out []closer
+
+	if b.provider != nil {
+		out = append(out, b.provider)
+	}
+
+	if b.mux != nil {
+		out = append(out, b.mux)
+	}
+
+	return out
+}
+
 // buildProvider constructs one provider and its hooks. It shares the single new
 // Kubernetes data-plane k8s across every provider in a rebuild, and the
 // clouds that issue Kubernetes tokens register their verifier in k8sVerifiers.
-func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers) builtProvider {
+// It fails when snapshot.Discover refuses the provider struct.
+func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers) (builtProvider, error) {
 	switch p {
 	case providerAWS:
-		mux, ocmMock := a.buildAWSMux(k8s, k8sVerifiers)
+		mux := a.buildAWSMux(k8s, k8sVerifiers)
 		base := mux.GetOrCreate("") // the default-region provider seeds seed/topology targets
+
+		// AWS targets are discovered per live region at save time; check the
+		// provider type once here so a bad tag fails the build.
+		if _, _, err := snapshot.Discover(base); err != nil {
+			return builtProvider{mux: mux}, err
+		}
 
 		return builtProvider{
 			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS,
@@ -690,8 +716,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 			},
 			engine: topology.New(base.EC2, base.VPC, base.Route53),
 			mux:    mux,
-			ocm:    ocmMock,
-		}
+		}, nil
 	case providerGCP:
 		cloud := cloudemu.NewGCP(a.baseOpts...)
 		d := gcpserver.DriversFrom(cloud)
@@ -700,16 +725,21 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		d.K8sVerifiers = k8sVerifiers
 		cloud.GKE.SetK8sAPI(k8s)
 
+		snap, err := cloud.SnapshotServices()
+		if err != nil {
+			return builtProvider{provider: cloud}, err
+		}
+
 		return builtProvider{
 			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP,
 				a.cfg.LogRequests)), providerGCP)),
 			target:    seed.Target{Storage: cloud.GCS, Database: cloud.Firestore, Secrets: cloud.SecretManager, Compute: cloud.GCE},
-			snap:      cloud.SnapshotServices(),
+			snap:      snap,
 			discovery: cloud.ResourceDiscovery,
 			provider:  cloud,
 			bigtable:  d.Bigtable,
 			tickables: cloud.Tickables(),
-		}
+		}, nil
 	case providerAzure:
 		// Azure subscriptions are GUIDs, unlike the 12-digit AWS account id.
 		// Give the Azure provider its own subscription so resource ids and
@@ -725,15 +755,20 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		cloud.AKS.SetK8sAPI(k8s)
 		cloud.ARO.SetK8sAPI(k8s)
 
+		snap, err := cloud.SnapshotServices()
+		if err != nil {
+			return builtProvider{provider: cloud}, err
+		}
+
 		return builtProvider{
 			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure,
 				a.cfg.LogRequests)), providerAzure)),
 			target:    seed.Target{Storage: cloud.BlobStorage, Database: cloud.CosmosDB, Secrets: cloud.KeyVault, Compute: cloud.VirtualMachines},
-			snap:      cloud.SnapshotServices(),
+			snap:      snap,
 			discovery: cloud.ResourceDiscovery,
 			provider:  cloud,
 			tickables: cloud.Tickables(),
-		}
+		}, nil
 	case providerOCI:
 		cloud := cloudemu.NewOCI(a.baseOpts...)
 		d := ociserver.DriversFrom(cloud)
@@ -742,6 +777,11 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 		d.AdminToken = a.adminToken
 		// OCI has no managed-Kubernetes service, so no SetK8sAPI here. Its
 		// provider is closed like the others, which stops any background work.
+		snap, err := cloud.SnapshotServices()
+		if err != nil {
+			return builtProvider{provider: cloud}, err
+		}
+
 		return builtProvider{
 			handler: a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI,
 				a.cfg.LogRequests)), providerOCI)),
@@ -749,12 +789,12 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 				Storage: cloud.ObjectStorage, Database: cloud.NoSQL,
 				Secrets: cloud.Vault, Compute: cloud.Compute,
 			},
-			snap:     cloud.SnapshotServices(),
+			snap:     snap,
 			provider: cloud,
-		}
+		}, nil
 	}
 
-	return builtProvider{}
+	return builtProvider{}, nil
 }
 
 // buildAWSMux constructs the AWS region-dispatch mux: a base (default-region)
@@ -763,7 +803,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer, k8sVerifiers *k
 // touch. Every region's wire server is wired to the SAME shared Kubernetes data
 // plane, STS session store, and cross-region cost/Resource-Explorer aggregator,
 // so global state and account-wide inventory are consistent across regions.
-func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers) (*awsserver.RegionMux, *ocm.Mock) {
+func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers) *awsserver.RegionMux {
 	var mux *awsserver.RegionMux
 
 	b := a.newAWSBuild(k8s, func() *awsserver.RegionMux { return mux })
@@ -792,15 +832,14 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Ve
 	b.base.EKS.SetK8sAPI(k8s)
 	mux = awsserver.NewRegionMux(b.base.Region, awsserver.RegionEntry{Server: b.server(b.base), Provider: b.base}, newRegional)
 
-	return mux, b.ocm
+	return mux
 }
 
 // awsBuild is what every region of the AWS port is built from: the
-// default-region provider, the account-wide OCM mock, the STS session store
-// every region shares and the function that wires one region's wire server.
+// default-region provider, the STS session store every region shares and the
+// function that wires one region's wire server.
 type awsBuild struct {
 	base   *awsprovider.Provider
-	ocm    *ocm.Mock
 	sts    *stssrv.SessionStore
 	server func(*awsprovider.Provider) http.Handler
 }
@@ -832,16 +871,14 @@ func (a *App) newAWSBuild(k8s *kubernetes.APIServer, mux func() *awsserver.Regio
 	})
 
 	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
-	// endpoint (rosa is AWS-only). OCM is account-wide, not regional, so one
-	// handler serves every region, and it shares the data plane so
+	// endpoint (rosa is AWS-only). OCM is one of the AWS global services, so
+	// one handler serves every region, and it shares the data plane so
 	// rosa-created clusters yield a working oc kubeconfig.
-	ocmMock := ocm.New(config.NewOptions(a.baseOpts...))
-	ocmMock.SetK8sAPI(k8s)
-	ocmHandler := ocmserver.New(ocmMock)
+	base.OCM.SetK8sAPI(k8s)
+	ocmHandler := ocmserver.New(base.OCM)
 
 	return awsBuild{
 		base: base,
-		ocm:  ocmMock,
 		sts:  sharedSTS,
 		server: func(prov *awsprovider.Provider) http.Handler {
 			d := awsserver.DriversFrom(prov)
@@ -869,60 +906,56 @@ func awsAuthClock(c config.Clock) config.Clock {
 
 // snapTargetsLocked returns the persist targets for every provider, expanding
 // AWS into its per-region keys: "aws" for the shared global services (captured
-// once) and "aws@<region>" for each live region's regional services. The caller
-// holds rebuildMu.
-func (a *App) snapTargetsLocked() map[string]persist.Services {
+// once) and "aws@<region>" for each live region's regional services. Both come
+// from snapshot.Discover. The caller holds rebuildMu.
+func (a *App) snapTargetsLocked() (map[string]persist.Services, error) {
 	out := make(map[string]persist.Services, len(a.snapTargets)+len(a.sel))
 	for k, v := range a.snapTargets {
 		out[k] = v
 	}
 
 	if a.awsMux == nil {
-		return out
+		return out, nil
 	}
 
-	live := a.awsMux.LiveProviders()
-	for region, prov := range live {
-		out["aws@"+region] = prov.RegionalSnapshotServices()
+	for region, prov := range a.awsMux.LiveProviders() {
+		global, regional, err := snapshot.Discover(prov)
+		if err != nil {
+			return nil, err
+		}
+
+		out["aws@"+region] = regional
 		// The global services are the same instances in every region, so capture
-		// them once under "aws" from whichever region we visit first.
-		if _, done := out[providerAWS]; !done {
-			out[providerAWS] = prov.GlobalSnapshotServices()
-		}
+		// them once under "aws".
+		out[providerAWS] = global
 	}
 
-	// ROSA/OCM is account-wide and owned by no regional provider, so it joins
-	// the "aws" global services here. GlobalSnapshotServices builds a new map on
-	// every call, so adding to it changes no shared state.
-	if a.awsOCM != nil {
-		if out[providerAWS] == nil {
-			out[providerAWS] = persist.Services{}
-		}
-
-		out[providerAWS][ocmSnapshotKey] = a.awsOCM
-	}
-
-	return out
+	return out, nil
 }
 
 // awsRegionEnsure returns a factory that materializes the regional target for a
 // snapshot "aws@<region>" key with no live provider yet, so a restore can bring
 // back a region that was not touched since the last reset. Nil when AWS is not
 // selected.
-func (a *App) awsRegionEnsure() func(string) (persist.Services, bool) {
+func (a *App) awsRegionEnsure() func(string) (persist.Services, bool, error) {
 	if a.awsMux == nil {
 		return nil
 	}
 
 	mux := a.awsMux
 
-	return func(key string) (persist.Services, bool) {
+	return func(key string) (persist.Services, bool, error) {
 		region, ok := strings.CutPrefix(key, "aws@")
 		if !ok {
-			return nil, false
+			return nil, false, nil
 		}
 
-		return mux.GetOrCreate(region).RegionalSnapshotServices(), true
+		_, regional, err := snapshot.Discover(mux.GetOrCreate(region))
+		if err != nil {
+			return nil, false, err
+		}
+
+		return regional, true, nil
 	}
 }
 
@@ -931,10 +964,14 @@ func (a *App) awsRegionEnsure() func(string) (persist.Services, bool) {
 // Kubernetes data plane. The caller has already Rebuild()'d to empty.
 func (a *App) restoreSnapshot(ctx context.Context, snap *persist.Snapshot) error {
 	a.rebuildMu.Lock()
-	targets := a.snapTargetsLocked()
+	targets, err := a.snapTargetsLocked()
 	ensure := a.awsRegionEnsure()
 	k8s := a.k8s
 	a.rebuildMu.Unlock()
+
+	if err != nil {
+		return err
+	}
 
 	if err := persist.RestoreAllWithFactory(ctx, snap, targets, ensure); err != nil {
 		return err
@@ -1014,9 +1051,13 @@ func (a *App) snapshot() ([]byte, error) {
 	// providers-before-Kubernetes ordering, shared with the flusher path so the
 	// two never drift.
 	a.rebuildMu.Lock()
-	cur := a.snapTargetsLocked()
+	cur, err := a.snapTargetsLocked()
 	k8s := a.k8s
 	a.rebuildMu.Unlock()
+
+	if err != nil {
+		return nil, err
+	}
 
 	snap, err := exportSnapshot(context.Background(), cur, k8s, true)
 	if err != nil {
@@ -1041,7 +1082,10 @@ func (a *App) restore(body []byte) error {
 		return fmt.Errorf("%w: got %d, want %d", errUnsupportedSnapshot, snap.SchemaVersion, persist.SchemaVersion)
 	}
 
-	a.Rebuild() // wipe to empty before loading
+	// Wipe to empty before loading.
+	if err := a.Rebuild(); err != nil {
+		return err
+	}
 
 	// restoreSnapshot captures the post-Rebuild targets under rebuildMu, creates
 	// any AWS region present in the snapshot but not yet live, restores every
@@ -1115,9 +1159,14 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func([]byte) (int, error)) htt
 	// App.restore. Missing any of these means a mutate-then-crash silently loses
 	// the change. restore marks dirty on its own; wrap only reset and seed.
 	if a.cfg.Persist {
-		reset = func() {
-			a.Rebuild()
+		reset = func() error {
+			if err := a.Rebuild(); err != nil {
+				return err
+			}
+
 			a.markDirty()
+
+			return nil
 		}
 
 		if seedFn != nil {

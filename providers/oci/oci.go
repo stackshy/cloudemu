@@ -2,6 +2,8 @@
 package oci
 
 import (
+	"maps"
+
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -37,20 +39,20 @@ import (
 // Provider holds all OCI mock services. Fields are driver interfaces rather
 // than concrete mocks, so a service not yet implemented is simply nil.
 type Provider struct {
-	ObjectStorage     storagedriver.Bucket
-	Compute           computedriver.Compute
-	NoSQL             dbdriver.Database
+	ObjectStorage     storagedriver.Bucket  `snapshot:"objectstorage"`
+	Compute           computedriver.Compute `snapshot:"compute"`
+	NoSQL             dbdriver.Database     `snapshot:"nosql"`
 	Functions         serverlessdriver.Serverless
-	VCN               netdriver.Networking
-	Monitoring        mondriver.Monitoring
-	Identity          iamdriver.IAM
+	VCN               netdriver.Networking `snapshot:"vcn"`
+	Monitoring        mondriver.Monitoring `snapshot:"monitoring"`
+	Identity          iamdriver.IAM        `snapshot:"identity"`
 	DNS               dnsdriver.DNS
 	LoadBalancer      lbdriver.LoadBalancer
 	Queue             mqdriver.MessageQueue
 	Cache             cachedriver.Cache
-	Vault             secretsdriver.Secrets
-	Logging           logdriver.Logging
-	Notifications     notifdriver.Notification
+	Vault             secretsdriver.Secrets    `snapshot:"vault"`
+	Logging           logdriver.Logging        `snapshot:"logging"`
+	Notifications     notifdriver.Notification `snapshot:"notifications"`
 	ContainerRegistry crdriver.ContainerRegistry
 	Events            ebdriver.EventBus
 	Database          rdbdriver.RelationalDB
@@ -160,13 +162,15 @@ func (p *Provider) Close() error {
 	return lifecycle.CloseAll(lifecycle.Discover(p)...)
 }
 
-// SnapshotServices returns the provider's services that support identity-
-// preserving snapshotting, keyed by a stable lowercased field-name service key.
-// persist iterates this map, so the persisted surface automatically tracks
-// whichever services implement snapshot.Snapshottable: no hand-kept registry to
-// drift. Discover asserts on the runtime value behind each interface field, so
-// the concrete mocks that implement it (Identity, VCN, Monitoring) are picked up
-// even though the provider exposes them as driver interfaces.
-func (p *Provider) SnapshotServices() map[string]snapshot.Snapshottable {
-	return snapshot.Discover(p)
+// SnapshotServices returns every service the provider snapshots, keyed by the
+// snapshot tag on its field.
+func (p *Provider) SnapshotServices() (snapshot.Services, error) {
+	global, regional, err := snapshot.Discover(p)
+	if err != nil {
+		return nil, err
+	}
+
+	maps.Copy(regional, global)
+
+	return regional, nil
 }

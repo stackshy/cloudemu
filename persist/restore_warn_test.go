@@ -39,7 +39,7 @@ func TestRestoreWarnsOnUnmatchedService(t *testing.T) {
 	}}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &ps); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, dst), &ps); err != nil {
 		t.Fatalf("restore with unmatched service: %v", err)
 	}
 
@@ -60,7 +60,7 @@ func TestRestoreNoWarnWhenAllServicesMatch(t *testing.T) {
 		t.Fatalf("create bucket: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestRestoreNoWarnWhenAllServicesMatch(t *testing.T) {
 	})
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &ps); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, dst), &ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

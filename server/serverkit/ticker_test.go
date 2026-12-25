@@ -213,7 +213,9 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 		t.Fatal("us-west-2 CloudWatch is not ticked")
 	}
 
-	app.Rebuild()
+	if err := app.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
 
 	got = app.serviceTickables()
 	if len(got) != perRegion {

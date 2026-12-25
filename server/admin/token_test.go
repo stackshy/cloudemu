@@ -18,7 +18,7 @@ func tokenControl(token string) (c *admin.Control, resets *int) {
 	b := admin.NewBackend(handler("backend"))
 	extra := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	c = admin.NewControl(b,
-		func() { n++ },
+		func() error { n++; return nil },
 		func([]byte) (int, error) { return 1, nil },
 		func() ([]byte, error) { return []byte(`{"secret":"AKIA"}`), nil },
 		func([]byte) error { return nil },

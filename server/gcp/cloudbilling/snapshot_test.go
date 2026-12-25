@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -22,13 +23,23 @@ func restoredURL(t *testing.T, first snapshotter) string {
 
 	ctx := context.Background()
 
-	ps, err := persist.Export(ctx, first.SnapshotServices(), persist.Options{})
+	firstServices, err := first.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := persist.Export(ctx, firstServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	fresh := cloudemu.NewGCP()
-	if err := persist.Restore(ctx, fresh.SnapshotServices(), &ps); err != nil {
+	freshServices, err := fresh.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persist.Restore(ctx, freshServices, &ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -39,7 +50,7 @@ func restoredURL(t *testing.T, first snapshotter) string {
 }
 
 type snapshotter interface {
-	SnapshotServices() persist.Services
+	SnapshotServices() (snapshot.Services, error)
 }
 
 // TestBillingSurvivesProviderRestore drives the real cloudbilling/v1 and

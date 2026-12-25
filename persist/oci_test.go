@@ -51,7 +51,7 @@ func TestOCIProviderRoundTripPreservesCrossRefs(t *testing.T) {
 
 	// Export the whole OCI provider and restore into a completely fresh one.
 	snap, err := persist.ExportAll(ctx,
-		map[string]persist.Services{"oci": src.SnapshotServices()}, persist.Options{})
+		map[string]persist.Services{"oci": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestOCIProviderRoundTripPreservesCrossRefs(t *testing.T) {
 	}
 
 	dst := cloudemu.NewOCI()
-	if err = persist.RestoreAll(ctx, &got, map[string]persist.Services{"oci": dst.SnapshotServices()}); err != nil {
+	if err = persist.RestoreAll(ctx, &got, map[string]persist.Services{"oci": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 

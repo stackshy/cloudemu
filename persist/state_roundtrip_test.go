@@ -164,7 +164,7 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 	t.Run("server before restore", func(t *testing.T) {
 		dst := cloudemu.NewGCP()
 		dstSrv := gcpserver.NewFromProvider(dst)
-		roundTrip(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 		assertSameReads(t, srcSrv, dstSrv, reads)
 
 		// The published message survives too, so s2 still pulls it.
@@ -176,7 +176,7 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 
 	t.Run("server after restore", func(t *testing.T) {
 		dst := cloudemu.NewGCP()
-		roundTrip(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 		assertSameReads(t, srcSrv, gcpserver.NewFromProvider(dst), reads)
 	})
 }
@@ -213,7 +213,7 @@ func TestAzureHandlerStateSurvivesRestore(t *testing.T) {
 
 	dst := cloudemu.NewAzure()
 	dstSrv := azureserver.NewFromProvider(dst)
-	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 	mustWire(t, dstSrv, []wireCall{putRG})
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
@@ -247,7 +247,7 @@ func TestAzureDeploymentSurvivesRestore(t *testing.T) {
 
 	dst := cloudemu.NewAzure()
 	dstSrv := azureserver.NewFromProvider(dst)
-	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 	mustWire(t, dstSrv, []wireCall{putRG})
 
 	code, got := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: dep + apiVer})
@@ -281,7 +281,7 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 		{http.MethodPut, dep + apiVer, body},
 	})
 
-	snap, err := persist.ExportAll(context.Background(), map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	snap, err := persist.ExportAll(context.Background(), map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,14 +357,14 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 	t.Run("server before restore", func(t *testing.T) {
 		dst := cloudemu.NewAzure()
 		dstSrv := azureserver.NewFromProvider(dst)
-		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+		roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 		mustWire(t, dstSrv, []wireCall{putRG})
 		assertSameReads(t, srcSrv, dstSrv, reads)
 	})
 
 	t.Run("server after restore", func(t *testing.T) {
 		dst := cloudemu.NewAzure()
-		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+		roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 
 		dstSrv := azureserver.NewFromProvider(dst)
 		mustWire(t, dstSrv, []wireCall{putRG})
@@ -403,7 +403,7 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 			dstSrv = azureserver.NewFromProvider(dst)
 		}
 
-		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+		roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 
 		if dstSrv == nil {
 			dstSrv = azureserver.NewFromProvider(dst)
@@ -443,7 +443,7 @@ func TestServiceBusSurvivesRestore(t *testing.T) {
 
 	dst := cloudemu.NewAzure()
 	dstSrv := azureserver.NewFromProvider(dst)
-	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
 		ns + apiVer, ns + "/queues/q" + apiVer, ns + "/topics/t/subscriptions/s" + apiVer,
@@ -488,7 +488,7 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 
 	dst := cloudemu.NewAzure()
 	dstSrv := azureserver.NewFromProvider(dst)
-	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 	mustWire(t, dstSrv, []wireCall{putRG})
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
@@ -540,7 +540,7 @@ func TestAzureDatabricksDataPlaneSurvivesRestore(t *testing.T) {
 	dstSrv := azureserver.NewFromProvider(dst)
 	// With file bytes, as serve --persist saves by default; a metadata-only save
 	// keeps the DBFS paths and drops their bytes.
-	roundTripWith(t, "azure", src.SnapshotServices(), dst.SnapshotServices(), persist.Options{IncludeAssets: true})
+	roundTripWith(t, "azure", snapServices(t, src), snapServices(t, dst), persist.Options{IncludeAssets: true})
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
 		api + "secrets/list?scope=s", api + "secrets/get?scope=s&key=k", api + "token/list", api + "git-credentials/1",
@@ -641,7 +641,7 @@ func libraryRows() []libraryRow {
 
 // libraryFactory is a provider a cloudemu.New<Cloud> call returns.
 type libraryFactory interface {
-	SnapshotServices() map[string]snapshot.Snapshottable
+	SnapshotServices() (snapshot.Services, error)
 }
 
 // libraryRead reads on one factory what a row wrote on the source.
@@ -680,7 +680,7 @@ func libraryLeg[P libraryFactory](
 		}
 
 		dst := newFactory()
-		roundTripWith(t, cloud, src.SnapshotServices(), dst.SnapshotServices(), persist.Options{IncludeAssets: true})
+		roundTripWith(t, cloud, snapServices(t, src), snapServices(t, dst), persist.Options{IncludeAssets: true})
 
 		servetest.Expect(t, row.sourceGap, "read on the source", func() error { return read(t, src) })
 

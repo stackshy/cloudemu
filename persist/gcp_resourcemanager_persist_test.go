@@ -34,7 +34,7 @@ func TestGCPResourceManagerProjectsSurviveRestore(t *testing.T) {
 			dstSrv = gcpserver.NewFromProvider(dst)
 		}
 
-		roundTrip(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 
 		if dstSrv == nil {
 			dstSrv = gcpserver.NewFromProvider(dst)

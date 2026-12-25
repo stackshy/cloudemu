@@ -570,9 +570,10 @@ Two properties matter:
   are written as-is, so clients can't tell a restored instance from the
   original: a restored EC2 instance keeps its `i-…` ID.
 
-Services are found by reflection (`internal/snapshot.Discover`, exposed per
-provider as `SnapshotServices()`), and each service backend saves and restores itself via
-the `internal/snapshot.Snapshottable` interface. The file on disk is a single
+Services are found by their `snapshot:"<key>"` struct tags
+(`internal/snapshot.Discover`, exposed per provider as `SnapshotServices()`, which
+returns an error for an untagged service field), and each service backend saves
+and restores itself via the `internal/snapshot.Snapshottable` interface. The file on disk is a single
 readable JSON document covering every provider, which diffs cleanly in version
 control (schema version 5).
 
@@ -583,14 +584,22 @@ import (
 )
 
 aws := cloudemu.NewAWS()
-targets := map[string]persist.Services{"aws": aws.SnapshotServices()}
+services, err := aws.SnapshotServices()
+if err != nil {
+    return err
+}
 
-snap, _ := persist.ExportAll(ctx, targets, persist.Options{IncludeAssets: true})
+snap, _ := persist.ExportAll(ctx, map[string]persist.Services{"aws": services}, persist.Options{IncludeAssets: true})
 _ = snap.WriteFile("state.json")
 
 fresh := cloudemu.NewAWS()
+targets, err := fresh.SnapshotServices()
+if err != nil {
+    return err
+}
+
 loaded, _ := persist.ReadFile("state.json")
-_ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": fresh.SnapshotServices()})
+_ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": targets})
 ```
 
 `Options{IncludeAssets: false}` (the default) gives a metadata-only snapshot

@@ -208,7 +208,6 @@ server/oci/workrequest.Store.requests	debt	C1	WS2-14
 server/oci/workrequest/workrequest.go:New:memstore.New	debt	C1	WS2-14
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.awsMux	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.awsOCM	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.discovery	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.gcpBigtable	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

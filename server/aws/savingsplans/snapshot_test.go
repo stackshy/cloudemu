@@ -66,13 +66,23 @@ func TestPlanSurvivesProviderRestore(t *testing.T) {
 
 	id := aws.ToString(out.SavingsPlanId)
 
-	snap, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	srcServices, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persist.Export(ctx, srcServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &snap); err != nil {
+	dstServices, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persist.Restore(ctx, dstServices, &snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

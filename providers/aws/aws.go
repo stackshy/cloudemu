@@ -4,6 +4,7 @@ package aws
 import (
 	"context"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -84,6 +85,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpc"
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/wafv2"
+	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -165,81 +167,83 @@ func eksRegionFromARN(arn string) string {
 
 // Provider holds all AWS mock services.
 type Provider struct {
-	S3                  *s3.Mock
-	EC2                 *ec2.Mock
-	DynamoDB            *dynamodb.Mock
-	Lambda              *lambda.Mock
-	VPC                 *vpc.Mock
-	CloudWatch          *cloudwatch.Mock
-	IAM                 *iam.Mock
-	Route53             *route53.Mock
-	ELB                 *elbv2.Mock
-	SQS                 *sqs.Mock
-	ElastiCache         *elasticache.Mock
-	Keyspaces           *keyspaces.Mock
-	MemoryDB            *memorydb.Mock
-	NetworkFirewall     *networkfirewall.Mock
-	SecretsManager      *secretsmanager.Mock
-	ACM                 *acm.Mock
-	KMS                 *kms.Mock
-	CloudWatchLogs      *cloudwatchlogs.Mock
-	SNS                 *sns.Mock
-	ECR                 *ecr.Mock
-	EventBridge         *eventbridge.Mock
-	RDS                 *rds.Mock
-	Redshift            *redshift.Mock
-	EKS                 *eks.Mock
-	EMR                 *emr.Mock
-	Bedrock             *bedrock.Mock
-	BedrockAgent        *bedrockagent.Mock
-	BedrockAgentRuntime *bedrockagentruntime.Mock
-	SageMaker           *sagemaker.Mock
-	SSM                 *ssm.Mock
-	ECS                 *ecs.Mock
-	EFS                 *efs.Mock
-	Batch               *batch.Mock
-	Kinesis             *kinesis.Mock
-	KinesisVideo        *kinesisvideo.Mock
-	Location            *location.Mock
-	SESV2               *sesv2.Mock
-	OpenSearch          *opensearch.Mock
-	AppSync             *appsync.Mock
-	AppFlow             *appflow.Mock
-	MWAA                *mwaa.Mock
-	MQ                  *mq.Mock
-	CodeArtifact        *codeartifact.Mock
-	FIS                 *fis.Mock
-	Backup              *backup.Mock
-	Grafana             *grafana.Mock
-	Scheduler           *eventbridgescheduler.Mock
-	AOSS                *aoss.Mock
-	APS                 *aps.Mock
-	Kendra              *kendra.Mock
-	Kafka               *kafka.Mock
-	VPCLattice          *vpclattice.Mock
-	WAFv2               *wafv2.Mock
-	Route53Resolver     *route53resolver.Mock
-	SFN                 *sfn.Mock
-	CloudTrail          *cloudtrail.Mock
-	Glue                *glue.Mock
-	Athena              *athena.Mock
-	TimestreamWrite     *timestreamwrite.Mock
-	HealthLake          *healthlake.Mock
-	AppRunner           *apprunner.Mock
-	GlobalAccelerator   *globalaccelerator.Mock
-	Transfer            *transfer.Mock
-	Cognito             *cognito.Mock
-	Config              *configservice.Mock
-	GuardDuty           *guardduty.Mock
-	APIGateway          *apigateway.Mock
-	APIGatewayV2        *apigatewayv2.Mock
-	CloudFormation      *cloudformation.Mock
-	CloudFront          *cloudfront.Mock
+	S3                  *s3.Mock                   `snapshot:"s3"`
+	EC2                 *ec2.Mock                  `snapshot:"ec2"`
+	DynamoDB            *dynamodb.Mock             `snapshot:"dynamodb"`
+	Lambda              *lambda.Mock               `snapshot:"lambda"`
+	VPC                 *vpc.Mock                  `snapshot:"vpc"`
+	CloudWatch          *cloudwatch.Mock           `snapshot:"cloudwatch"`
+	IAM                 *iam.Mock                  `snapshot:"iam,global"`
+	Route53             *route53.Mock              `snapshot:"route53,global"`
+	ELB                 *elbv2.Mock                `snapshot:"elb"`
+	SQS                 *sqs.Mock                  `snapshot:"sqs"`
+	ElastiCache         *elasticache.Mock          `snapshot:"elasticache"`
+	Keyspaces           *keyspaces.Mock            `snapshot:"keyspaces"`
+	MemoryDB            *memorydb.Mock             `snapshot:"memorydb"`
+	NetworkFirewall     *networkfirewall.Mock      `snapshot:"networkfirewall"`
+	SecretsManager      *secretsmanager.Mock       `snapshot:"secretsmanager"`
+	ACM                 *acm.Mock                  `snapshot:"acm"`
+	KMS                 *kms.Mock                  `snapshot:"kms"`
+	CloudWatchLogs      *cloudwatchlogs.Mock       `snapshot:"cloudwatchlogs"`
+	SNS                 *sns.Mock                  `snapshot:"sns"`
+	ECR                 *ecr.Mock                  `snapshot:"ecr"`
+	EventBridge         *eventbridge.Mock          `snapshot:"eventbridge"`
+	RDS                 *rds.Mock                  `snapshot:"rds"`
+	Redshift            *redshift.Mock             `snapshot:"redshift"`
+	EKS                 *eks.Mock                  `snapshot:"eks"`
+	EMR                 *emr.Mock                  `snapshot:"emr"`
+	Bedrock             *bedrock.Mock              `snapshot:"bedrock"`
+	BedrockAgent        *bedrockagent.Mock         `snapshot:"bedrockagent"`
+	BedrockAgentRuntime *bedrockagentruntime.Mock  `snapshot:"bedrockagentruntime"`
+	SageMaker           *sagemaker.Mock            `snapshot:"sagemaker"`
+	SSM                 *ssm.Mock                  `snapshot:"ssm"`
+	ECS                 *ecs.Mock                  `snapshot:"ecs"`
+	EFS                 *efs.Mock                  `snapshot:"efs"`
+	Batch               *batch.Mock                `snapshot:"batch"`
+	Kinesis             *kinesis.Mock              `snapshot:"kinesis"`
+	KinesisVideo        *kinesisvideo.Mock         `snapshot:"kinesisvideo"`
+	Location            *location.Mock             `snapshot:"location"`
+	SESV2               *sesv2.Mock                `snapshot:"sesv2"`
+	OpenSearch          *opensearch.Mock           `snapshot:"opensearch"`
+	AppSync             *appsync.Mock              `snapshot:"appsync"`
+	AppFlow             *appflow.Mock              `snapshot:"appflow"`
+	MWAA                *mwaa.Mock                 `snapshot:"mwaa"`
+	MQ                  *mq.Mock                   `snapshot:"mq"`
+	CodeArtifact        *codeartifact.Mock         `snapshot:"codeartifact"`
+	FIS                 *fis.Mock                  `snapshot:"fis"`
+	Backup              *backup.Mock               `snapshot:"backup"`
+	Grafana             *grafana.Mock              `snapshot:"grafana"`
+	Scheduler           *eventbridgescheduler.Mock `snapshot:"scheduler"`
+	AOSS                *aoss.Mock                 `snapshot:"aoss"`
+	APS                 *aps.Mock                  `snapshot:"aps"`
+	Kendra              *kendra.Mock               `snapshot:"kendra"`
+	Kafka               *kafka.Mock                `snapshot:"kafka"`
+	VPCLattice          *vpclattice.Mock           `snapshot:"vpclattice"`
+	WAFv2               *wafv2.Mock                `snapshot:"wafv2"`
+	Route53Resolver     *route53resolver.Mock      `snapshot:"route53resolver"`
+	SFN                 *sfn.Mock                  `snapshot:"sfn"`
+	CloudTrail          *cloudtrail.Mock           `snapshot:"cloudtrail"`
+	Glue                *glue.Mock                 `snapshot:"glue"`
+	Athena              *athena.Mock               `snapshot:"athena"`
+	TimestreamWrite     *timestreamwrite.Mock      `snapshot:"timestreamwrite"`
+	HealthLake          *healthlake.Mock           `snapshot:"healthlake"`
+	AppRunner           *apprunner.Mock            `snapshot:"apprunner"`
+	GlobalAccelerator   *globalaccelerator.Mock    `snapshot:"globalaccelerator,global"`
+	Transfer            *transfer.Mock             `snapshot:"transfer"`
+	Cognito             *cognito.Mock              `snapshot:"cognito"`
+	Config              *configservice.Mock        `snapshot:"config"`
+	GuardDuty           *guardduty.Mock            `snapshot:"guardduty"`
+	APIGateway          *apigateway.Mock           `snapshot:"apigateway"`
+	APIGatewayV2        *apigatewayv2.Mock         `snapshot:"apigatewayv2"`
+	CloudFormation      *cloudformation.Mock       `snapshot:"cloudformation"`
+	CloudFront          *cloudfront.Mock           `snapshot:"cloudfront,global"`
 	// SavingsPlans holds the account's Savings Plans, shared by every region.
-	SavingsPlans *savingsplans.Mock
+	SavingsPlans *savingsplans.Mock `snapshot:"savingsplans,global"`
 	// ResourceExplorer holds the region's Resource Explorer views, indexes and
 	// default view.
-	ResourceExplorer  *resourceexplorer2.Mock
+	ResourceExplorer *resourceexplorer2.Mock `snapshot:"resourceexplorer"`
+	// OCM is the account-wide ROSA cluster manager the AWS endpoint serves.
+	OCM               *ocm.Mock `snapshot:"ocm,global"`
 	ResourceDiscovery *resourcediscovery.Engine
 	AccountID         string
 	Region            string
@@ -262,7 +266,7 @@ type Provider struct {
 // from one global data plane: IAM users/roles, Route 53 hosted zones, CloudFront
 // distributions, Global Accelerator accelerators and the account's Savings
 // Plans are the same in every region, and the S3 bucket-name namespace
-// (S3Names) is globally unique.
+// (S3Names) is globally unique. OCM (ROSA clusters) is account-wide too.
 //
 // The multi-region region mux builds a fresh regional Provider per region but
 // injects one shared GlobalServices into all of them (see NewRegional), so a
@@ -278,6 +282,7 @@ type GlobalServices struct {
 	CloudFront        *cloudfront.Mock
 	GlobalAccelerator *globalaccelerator.Mock
 	SavingsPlans      *savingsplans.Mock
+	OCM               *ocm.Mock
 	S3Names           *s3.NameReservation
 }
 
@@ -291,6 +296,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		CloudFront:        cloudfront.New(o),
 		GlobalAccelerator: globalaccelerator.New(o),
 		SavingsPlans:      savingsplans.New(o),
+		OCM:               ocm.New(o),
 		S3Names:           s3.NewNameReservation(),
 	}
 }
@@ -304,6 +310,7 @@ func (p *Provider) Globals() *GlobalServices {
 		CloudFront:        p.CloudFront,
 		GlobalAccelerator: p.GlobalAccelerator,
 		SavingsPlans:      p.SavingsPlans,
+		OCM:               p.OCM,
 		S3Names:           p.S3.NameReservation(),
 	}
 }
@@ -401,6 +408,7 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 		CloudFront:          g.CloudFront,
 		SavingsPlans:        g.SavingsPlans,
 		ResourceExplorer:    resourceexplorer2.New(o),
+		OCM:                 g.OCM,
 		AccountID:           o.AccountID,
 		Region:              o.Region,
 		EnforceAuth:         o.EnforceAuth,
@@ -718,55 +726,16 @@ func (p *Provider) Close() error {
 	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
-// SnapshotServices returns the provider's services that support identity-
-// preserving snapshotting, keyed by a stable lowercased field-name service key
-// (e.g. "s3", "dynamodb", "ec2"). persist iterates this map, so the persisted
-// surface automatically tracks whichever services implement
-// snapshot.Snapshottable. No hand-kept registry to drift.
-func (p *Provider) SnapshotServices() map[string]snapshot.Snapshottable {
-	return snapshot.Discover(p)
-}
-
-// globalSnapshotKeys are the lowercased field names of the services whose state
-// is global (shared across regions). persist captures these once under the "aws"
-// key; everything else is captured per region under "aws@<region>". S3 is NOT
-// here. It is regional (only its name namespace is global, and that is rebuilt
-// from restored buckets, not snapshotted).
-//
-//nolint:gochecknoglobals // an immutable classification set, the multi-region counterpart of the field map.
-var globalSnapshotKeys = map[string]struct{}{
-	"iam":               {},
-	"route53":           {},
-	"cloudfront":        {},
-	"globalaccelerator": {},
-	"savingsplans":      {},
-}
-
-// GlobalSnapshotServices returns only the shared global services' snapshotters,
-// keyed by service name. The region mux snapshots these once (under "aws")
-// rather than once per region, since every region provider shares the same
-// instances.
-func (p *Provider) GlobalSnapshotServices() map[string]snapshot.Snapshottable {
-	all := snapshot.Discover(p)
-	out := make(map[string]snapshot.Snapshottable, len(globalSnapshotKeys))
-
-	for k := range globalSnapshotKeys {
-		if s, ok := all[k]; ok {
-			out[k] = s
-		}
+// SnapshotServices returns every service the provider snapshots, keyed by the
+// snapshot tag on its field. The global services are included; the serve
+// region mux splits them out with snapshot.Discover.
+func (p *Provider) SnapshotServices() (snapshot.Services, error) {
+	global, regional, err := snapshot.Discover(p)
+	if err != nil {
+		return nil, err
 	}
 
-	return out
-}
+	maps.Copy(regional, global)
 
-// RegionalSnapshotServices returns every snapshotter EXCEPT the shared global
-// ones, so the region mux captures a region's own regional state under
-// "aws@<region>" without duplicating the global services in each region.
-func (p *Provider) RegionalSnapshotServices() map[string]snapshot.Snapshottable {
-	all := snapshot.Discover(p)
-	for k := range globalSnapshotKeys {
-		delete(all, k)
-	}
-
-	return all
+	return regional, nil
 }

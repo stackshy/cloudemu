@@ -42,7 +42,7 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("seed source: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{IncludeAssets: true})
+	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &restored); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, dst), &restored); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -122,8 +122,8 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 	}
 
 	snap, err := persist.ExportAll(ctx, map[string]persist.Services{
-		"aws": aws.SnapshotServices(),
-		"gcp": gcp.SnapshotServices(),
+		"aws": snapServices(t, aws),
+		"gcp": snapServices(t, gcp),
 	}, persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
@@ -140,8 +140,8 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 
 	aws2, gcp2 := cloudemu.NewAWS(), cloudemu.NewGCP()
 	dst := map[string]persist.Services{
-		"aws": aws2.SnapshotServices(),
-		"gcp": gcp2.SnapshotServices(),
+		"aws": snapServices(t, aws2),
+		"gcp": snapServices(t, gcp2),
 	}
 	if err := persist.RestoreAll(ctx, &got, dst); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
@@ -183,13 +183,13 @@ func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 	}
 
 	// Metadata-only: the object is restored (still listed) but its bytes are gone.
-	meta, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{IncludeAssets: false})
+	meta, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: false})
 	if err != nil {
 		t.Fatalf("export metadata-only: %v", err)
 	}
 
 	metaDst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, metaDst.SnapshotServices(), &meta); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, metaDst), &meta); err != nil {
 		t.Fatalf("restore metadata-only: %v", err)
 	}
 
@@ -210,13 +210,13 @@ func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 	}
 
 	// IncludeAssets: the bytes survive.
-	full, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{IncludeAssets: true})
+	full, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("export with assets: %v", err)
 	}
 
 	fullDst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, fullDst.SnapshotServices(), &full); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, fullDst), &full); err != nil {
 		t.Fatalf("restore with assets: %v", err)
 	}
 
@@ -234,7 +234,7 @@ func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 func TestRestoreEmptyIsNoError(t *testing.T) {
 	ctx := context.Background()
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &persist.ProviderState{}); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, dst), &persist.ProviderState{}); err != nil {
 		t.Fatalf("restore empty: %v", err)
 	}
 }
@@ -253,13 +253,13 @@ func TestExportRestorePreservesGSIs(t *testing.T) {
 		t.Fatalf("create table with GSI: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &ps); err != nil {
+	if err := persist.Restore(ctx, snapServices(t, dst), &ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

@@ -4,6 +4,7 @@ package gcp
 import (
 	"context"
 	"io"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
@@ -96,69 +97,69 @@ func (a gkeDiscovery) DiscoverClusters(ctx context.Context) ([]resourcediscovery
 
 // Provider holds all GCP mock services.
 type Provider struct {
-	GCS                  *gcs.Mock
-	GCE                  *compute.Mock
-	Firestore            *firestore.Mock
-	CloudFunctions       *cloudfunctions.Mock
-	CloudRun             *cloudrun.Mock
-	VPC                  *vpc.Mock
-	CloudMonitoring      *monitoring.Mock
-	IAM                  *iam.Mock
-	CloudDNS             *clouddns.Mock
-	LB                   *loadbalancer.Mock
-	PubSub               *pubsub.Mock
-	Memorystore          *memorystore.Mock
-	SecretManager        *secretmanager.Mock
-	CloudLogging         *cloudlogging.Mock
-	FCM                  *fcm.Mock
-	ArtifactRegistry     *artifactregistry.Mock
-	Eventarc             *eventarc.Mock
-	Bigtable             *bigtable.Mock
-	BigQuery             *bigquery.Mock
-	CloudSQL             *cloudsql.Mock
-	AlloyDB              *alloydb.Mock
-	GKE                  *gke.Mock
-	VertexAI             *vertexai.Mock
-	Spanner              *spannerprov.Mock
-	Dataproc             *dataproc.Mock
-	Datastream           *datastream.Mock
-	CertificateManager   *certmanagerprov.Mock
-	AccessContextManager *acmprov.Mock
-	PrivateCA            *privatecaprov.Mock
-	KMS                  *kmsprov.Mock
-	Dataplex             *dataplexprov.Mock
-	Metastore            *metastoreprov.Mock
-	VPCAccess            *vpcaccessprov.Mock
-	CloudIDS             *cloudidsprov.Mock
-	ManagedKafka         *managedkafkaprov.Mock
-	BackupDR             *backupdrprov.Mock
-	SecureSourceManager  *securesourcemanagerprov.Mock
-	NetworkConnectivity  *networkconnectivity.Mock
-	Composer             *composer.Mock
-	CloudDeploy          *clouddeploy.Mock
-	Workflows            *workflows.Mock
-	Scheduler            *scheduler.Mock
-	CloudTasks           *cloudtasks.Mock
-	BinaryAuthorization  *binaryauthorization.Mock
-	ServiceDirectory     *servicedirectory.Mock
-	Dataform             *dataform.Mock
-	APIGateway           *apigatewayprov.Mock
-	DataCatalog          *datacatalog.Mock
-	GKEBackup            *gkebackupprov.Mock
-	GKEHub               *gkehubprov.Mock
-	DataFusion           *datafusionprov.Mock
-	Filestore            *filestoreprov.Mock
-	CloudBilling         *cloudbillingprov.Mock
-	ServiceNetworking    *servicenetworkingprov.Mock
+	GCS                  *gcs.Mock                     `snapshot:"gcs"`
+	GCE                  *compute.Mock                 `snapshot:"gce"`
+	Firestore            *firestore.Mock               `snapshot:"firestore"`
+	CloudFunctions       *cloudfunctions.Mock          `snapshot:"cloudfunctions"`
+	CloudRun             *cloudrun.Mock                `snapshot:"cloudrun"`
+	VPC                  *vpc.Mock                     `snapshot:"vpc"`
+	CloudMonitoring      *monitoring.Mock              `snapshot:"cloudmonitoring"`
+	IAM                  *iam.Mock                     `snapshot:"iam"`
+	CloudDNS             *clouddns.Mock                `snapshot:"clouddns"`
+	LB                   *loadbalancer.Mock            `snapshot:"lb"`
+	PubSub               *pubsub.Mock                  `snapshot:"pubsub"`
+	Memorystore          *memorystore.Mock             `snapshot:"memorystore"`
+	SecretManager        *secretmanager.Mock           `snapshot:"secretmanager"`
+	CloudLogging         *cloudlogging.Mock            `snapshot:"cloudlogging"`
+	FCM                  *fcm.Mock                     `snapshot:"fcm"`
+	ArtifactRegistry     *artifactregistry.Mock        `snapshot:"artifactregistry"`
+	Eventarc             *eventarc.Mock                `snapshot:"eventarc"`
+	Bigtable             *bigtable.Mock                `snapshot:"bigtable"`
+	BigQuery             *bigquery.Mock                `snapshot:"bigquery"`
+	CloudSQL             *cloudsql.Mock                `snapshot:"cloudsql"`
+	AlloyDB              *alloydb.Mock                 `snapshot:"alloydb"`
+	GKE                  *gke.Mock                     `snapshot:"gke"`
+	VertexAI             *vertexai.Mock                `snapshot:"vertexai"`
+	Spanner              *spannerprov.Mock             `snapshot:"spanner"`
+	Dataproc             *dataproc.Mock                `snapshot:"dataproc"`
+	Datastream           *datastream.Mock              `snapshot:"datastream"`
+	CertificateManager   *certmanagerprov.Mock         `snapshot:"certificatemanager"`
+	AccessContextManager *acmprov.Mock                 `snapshot:"accesscontextmanager"`
+	PrivateCA            *privatecaprov.Mock           `snapshot:"privateca"`
+	KMS                  *kmsprov.Mock                 `snapshot:"kms"`
+	Dataplex             *dataplexprov.Mock            `snapshot:"dataplex"`
+	Metastore            *metastoreprov.Mock           `snapshot:"metastore"`
+	VPCAccess            *vpcaccessprov.Mock           `snapshot:"vpcaccess"`
+	CloudIDS             *cloudidsprov.Mock            `snapshot:"cloudids"` //nolint:revive // renaming breaks library users
+	ManagedKafka         *managedkafkaprov.Mock        `snapshot:"managedkafka"`
+	BackupDR             *backupdrprov.Mock            `snapshot:"backupdr"`
+	SecureSourceManager  *securesourcemanagerprov.Mock `snapshot:"securesourcemanager"`
+	NetworkConnectivity  *networkconnectivity.Mock     `snapshot:"networkconnectivity"`
+	Composer             *composer.Mock                `snapshot:"composer"`
+	CloudDeploy          *clouddeploy.Mock             `snapshot:"clouddeploy"`
+	Workflows            *workflows.Mock               `snapshot:"workflows"`
+	Scheduler            *scheduler.Mock               `snapshot:"scheduler"`
+	CloudTasks           *cloudtasks.Mock              `snapshot:"cloudtasks"`
+	BinaryAuthorization  *binaryauthorization.Mock     `snapshot:"binaryauthorization"`
+	ServiceDirectory     *servicedirectory.Mock        `snapshot:"servicedirectory"`
+	Dataform             *dataform.Mock                `snapshot:"dataform"`
+	APIGateway           *apigatewayprov.Mock          `snapshot:"apigateway"`
+	DataCatalog          *datacatalog.Mock             `snapshot:"datacatalog"`
+	GKEBackup            *gkebackupprov.Mock           `snapshot:"gkebackup"`
+	GKEHub               *gkehubprov.Mock              `snapshot:"gkehub"`
+	DataFusion           *datafusionprov.Mock          `snapshot:"datafusion"`
+	Filestore            *filestoreprov.Mock           `snapshot:"filestore"`
+	CloudBilling         *cloudbillingprov.Mock        `snapshot:"cloudbilling"`
+	ServiceNetworking    *servicenetworkingprov.Mock   `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
-	CloudAsset *cloudassetprov.Mock
+	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
-	ResourceIAM *resourceiam.Mock
+	ResourceIAM *resourceiam.Mock `snapshot:"resourceiam"`
 	// ResourceManager holds Cloud Resource Manager projects and their
 	// operations.
-	ResourceManager *resourcemanagerprov.Mock
+	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -329,13 +330,17 @@ func (p *Provider) Close() error {
 	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
-// SnapshotServices returns the provider's services that support identity-
-// preserving snapshotting, keyed by a stable lowercased field-name service key
-// (e.g. "gcs", "firestore", "compute"). persist iterates this map, so the
-// persisted surface automatically tracks whichever services implement
-// snapshot.Snapshottable: no hand-kept registry to drift.
-func (p *Provider) SnapshotServices() map[string]snapshot.Snapshottable {
-	return snapshot.Discover(p)
+// SnapshotServices returns every service the provider snapshots, keyed by the
+// snapshot tag on its field.
+func (p *Provider) SnapshotServices() (snapshot.Services, error) {
+	global, regional, err := snapshot.Discover(p)
+	if err != nil {
+		return nil, err
+	}
+
+	maps.Copy(regional, global)
+
+	return regional, nil
 }
 
 // gcpRelationalDiscovery fans GCP's relational mocks (Cloud SQL instances and

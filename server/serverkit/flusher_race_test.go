@@ -87,7 +87,10 @@ func TestFlusherSaveGuardsClose(t *testing.T) {
 			case <-done:
 				return
 			default:
-				app.Rebuild()
+				if err := app.Rebuild(); err != nil {
+					t.Error(err)
+					return
+				}
 			}
 		}
 	}()

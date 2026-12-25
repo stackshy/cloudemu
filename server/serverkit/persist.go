@@ -20,7 +20,7 @@ import (
 // state is left alone.
 func restoreState(
 	ctx context.Context, path string, targets map[string]persist.Services,
-	ensure func(providerKey string) (persist.Services, bool), k8s *kubernetes.APIServer,
+	ensure func(providerKey string) (persist.Services, bool, error), k8s *kubernetes.APIServer,
 ) error {
 	snap, err := persist.ReadFile(path)
 	if err != nil {

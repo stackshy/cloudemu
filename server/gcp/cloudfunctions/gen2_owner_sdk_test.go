@@ -106,12 +106,23 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 	}
 
 	dst := cloudemu.NewGCP()
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": src.SnapshotServices()}, persist.Options{})
+
+	srcServices, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dstServices, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": srcServices}, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"gcp": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"gcp": dstServices}); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

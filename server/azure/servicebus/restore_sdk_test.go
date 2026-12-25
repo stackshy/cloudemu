@@ -36,13 +36,24 @@ func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 		t.Fatalf("enqueue: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	srcServices, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := persist.Export(ctx, srcServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAzure()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &ps); err != nil {
+
+	dstServices, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persist.Restore(ctx, dstServices, &ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

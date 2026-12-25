@@ -67,7 +67,7 @@ func TestIdentityPreservedAcrossRestoreAzure(t *testing.T) {
 
 	wantInstanceID := launched[0].ID
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{IncludeAssets: true})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestIdentityPreservedAcrossRestoreAzure(t *testing.T) {
 
 	// Restore into a completely fresh provider.
 	dst := cloudemu.NewAzure()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 
@@ -171,7 +171,7 @@ func TestRoleAssignmentsSurviveRestoreAzure(t *testing.T) {
 		t.Fatalf("create role assignment: %v", err)
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestRoleAssignmentsSurviveRestoreAzure(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAzure()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 
@@ -238,7 +238,7 @@ func TestResourceGroupsSurviveRestoreAzure(t *testing.T) {
 		`{"addressPrefixes":["10.40.0.0/16"]},"privateEndpointVNetPolicies":"Disabled"}}`, http.StatusCreated)
 	wantRG := armDo(t, srcSrv.URL, http.MethodGet, rgURL, "", http.StatusOK)
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestResourceGroupsSurviveRestoreAzure(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAzure()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 
@@ -348,7 +348,7 @@ func TestResourceGroupsRebuiltFromPreRGSnapshotAzure(t *testing.T) {
 	armDo(t, srcSrv.URL, http.MethodPut, vnet,
 		`{"location":"westeurope","properties":{"addressSpace":{"addressPrefixes":["10.1.0.0/16"]}}}`, anySuccess)
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestResourceGroupsRebuiltFromPreRGSnapshotAzure(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAzure(config.WithAccountID(sub))
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 

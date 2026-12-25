@@ -64,7 +64,7 @@ func TestKMSKeysSurviveRestore(t *testing.T) {
 	pubBefore := kmsCall(t, srcSrv, wireCall{http.MethodGet, sig + "/publicKey", ""})
 
 	dst := cloudemu.NewGCP()
-	roundTrip(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 	dstSrv := gcpserver.NewFromProvider(dst)
 
 	assertSameReads(t, srcSrv, dstSrv, []string{ring, sym, loc + "/keyRings", sym + "/cryptoKeyVersions", ring + ":getIamPolicy"})

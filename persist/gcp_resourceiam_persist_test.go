@@ -31,7 +31,7 @@ func TestGCPResourceIAMPoliciesSurviveRestore(t *testing.T) {
 	}
 
 	dst := cloudemu.NewGCP()
-	roundTrip(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 
 	got := dst.ResourceIAM.Get(res)
 	if got.Etag != set.Etag || len(got.Bindings) != 1 || got.Bindings[0].Members[0] != "user:a@x.com" ||

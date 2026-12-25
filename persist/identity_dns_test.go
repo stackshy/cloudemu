@@ -46,7 +46,7 @@ func TestDNSSnapshotIdentityAWS(t *testing.T) {
 
 	src := cloudemu.NewAWS()
 
-	if _, ok := src.SnapshotServices()["route53"]; !ok {
+	if _, ok := snapServices(t, src)["route53"]; !ok {
 		t.Fatalf("SnapshotServices() missing DNS key %q", "route53")
 	}
 
@@ -84,7 +84,7 @@ func TestDNSSnapshotIdentityAWS(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAWS()
-	roundTripDNS(t, "aws", src.SnapshotServices(), dst.SnapshotServices())
+	roundTripDNS(t, "aws", snapServices(t, src), snapServices(t, dst))
 
 	// Zone identity + VPC association survive.
 	gotZone, err := dst.Route53.GetZone(ctx, wantZoneID)
@@ -132,7 +132,7 @@ func TestDNSSnapshotIdentityAzure(t *testing.T) {
 
 	src := cloudemu.NewAzure()
 
-	if _, ok := src.SnapshotServices()["dns"]; !ok {
+	if _, ok := snapServices(t, src)["dns"]; !ok {
 		t.Fatalf("SnapshotServices() missing DNS key %q", "dns")
 	}
 
@@ -160,7 +160,7 @@ func TestDNSSnapshotIdentityAzure(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAzure()
-	roundTripDNS(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTripDNS(t, "azure", snapServices(t, src), snapServices(t, dst))
 
 	gotZone, err := dst.DNS.GetZone(ctx, wantZoneID)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestDNSSnapshotIdentityGCP(t *testing.T) {
 
 	src := cloudemu.NewGCP()
 
-	if _, ok := src.SnapshotServices()["clouddns"]; !ok {
+	if _, ok := snapServices(t, src)["clouddns"]; !ok {
 		t.Fatalf("SnapshotServices() missing DNS key %q", "clouddns")
 	}
 
@@ -219,7 +219,7 @@ func TestDNSSnapshotIdentityGCP(t *testing.T) {
 	}
 
 	dst := cloudemu.NewGCP()
-	roundTripDNS(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+	roundTripDNS(t, "gcp", snapServices(t, src), snapServices(t, dst))
 
 	gotZone, err := dst.CloudDNS.GetZone(ctx, wantZoneID)
 	if err != nil {

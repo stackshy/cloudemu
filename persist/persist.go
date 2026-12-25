@@ -134,9 +134,10 @@ func RestoreAll(ctx context.Context, snap *Snapshot, targets map[string]Services
 // (if non-nil) is called with that key to materialize its Services on demand.
 // This is how AWS multi-region restore creates a region provider for an
 // "aws@<region>" key that has no live provider yet. When ensure is nil, or
-// returns ok=false, the key is skipped exactly as before.
+// returns ok=false, the key is skipped exactly as before; an ensure error stops
+// the restore.
 func RestoreAllWithFactory(
-	ctx context.Context, snap *Snapshot, targets map[string]Services, ensure func(providerKey string) (Services, bool),
+	ctx context.Context, snap *Snapshot, targets map[string]Services, ensure func(providerKey string) (Services, bool, error),
 ) error {
 	// Move the shared id counter past every provider's ids before restoring any
 	// of them, so an id minted while one provider restores (a RestoreMissing
@@ -153,7 +154,13 @@ func RestoreAllWithFactory(
 				continue
 			}
 
-			svcs, ok = ensure(name)
+			var err error
+
+			svcs, ok, err = ensure(name)
+			if err != nil {
+				return fmt.Errorf("restore %s: %w", name, err)
+			}
+
 			if !ok {
 				continue
 			}

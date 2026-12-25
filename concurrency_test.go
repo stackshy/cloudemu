@@ -75,7 +75,18 @@ func TestLibraryModifyInstanceChild(t *testing.T) {
 	az, gcp := NewAzure(), NewGCP()
 	azID := stoppedInstance(t, ctx, az.VirtualMachines)
 	gcpID := stoppedInstance(t, ctx, gcp.GCE)
-	targets := map[string]persist.Services{"azure": az.SnapshotServices(), "gcp": gcp.SnapshotServices()}
+
+	azServices, err := az.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gcpServices, err := gcp.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets := map[string]persist.Services{"azure": azServices, "gcp": gcpServices}
 
 	deadline := time.Now().Add(childDuration)
 

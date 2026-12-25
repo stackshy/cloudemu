@@ -22,7 +22,12 @@ import (
 func providerState(t *testing.T, cloud *awsprovider.Provider) []byte {
 	t.Helper()
 
-	ps, err := persist.Export(context.Background(), cloud.SnapshotServices(), persist.Options{IncludeAssets: true})
+	services, err := cloud.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := persist.Export(context.Background(), services, persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}

@@ -230,8 +230,11 @@ the `--admin` plane.
 ## Go API (`persist` package)
 
 In-process Go code can call the same functions directly. Each provider exposes
-`SnapshotServices()`, which finds the services that can snapshot themselves.
-`ExportAll`/`RestoreAll` take a `provider → services` map:
+`SnapshotServices()`, which returns the services that can snapshot themselves,
+keyed by the `snapshot:"<key>"` struct tag on each provider field. It returns an
+error when a service field has no tag, when a tagged field is nil, or when two
+fields share a key. `ExportAll`/`RestoreAll` take a `provider → services` map
+(`persist/example_test.go` runs this flow):
 
 ```go
 import (
@@ -240,17 +243,31 @@ import (
 )
 
 aws := cloudemu.NewAWS()
-targets := map[string]persist.Services{"aws": aws.SnapshotServices()}
+services, err := aws.SnapshotServices()
+if err != nil {
+    return err
+}
 
 // Capture and write to disk.
-snap, _ := persist.ExportAll(ctx, targets, persist.Options{IncludeAssets: true})
+snap, _ := persist.ExportAll(ctx, map[string]persist.Services{"aws": services}, persist.Options{IncludeAssets: true})
 _ = snap.WriteFile("state.json")
 
 // Later, into a freshly built provider set:
 fresh := cloudemu.NewAWS()
+targets, err := fresh.SnapshotServices()
+if err != nil {
+    return err
+}
+
 loaded, _ := persist.ReadFile("state.json")
-_ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": fresh.SnapshotServices()})
+_ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": targets})
 ```
+
+The key comes from the tag, not the field name, so renaming a field keeps older
+snapshots restoring. AWS tags its global services (IAM, Route 53, CloudFront,
+Global Accelerator and the ROSA cluster manager, OCM) `,global`; `cloudemu serve`
+saves those once under `aws` and every region's other services under
+`aws@<region>`.
 
 `persist.Options{IncludeAssets: false}` (the default) gives a metadata-only
 snapshot. `ReadFile` returns a clear error for an incompatible schema version

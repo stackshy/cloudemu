@@ -78,7 +78,7 @@ func (b *Backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // top-level resources it created; a nil seed disables the seed endpoint (501).
 type Control struct {
 	backend  *Backend
-	reset    func()
+	reset    func() error
 	seed     func(fixture []byte) (int, error)
 	snapshot func() ([]byte, error)
 	restore  func(snapshot []byte) error
@@ -101,7 +101,7 @@ type Control struct {
 // the network-topology endpoints); a nil extra leaves those paths a 404.
 func NewControl(
 	backend *Backend,
-	reset func(),
+	reset func() error,
 	seed func(fixture []byte) (int, error),
 	snapshot func() ([]byte, error),
 	restore func(snapshot []byte) error,
@@ -179,7 +179,12 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{errorKey: "reset requires POST"})
 			return
 		}
-		c.reset()
+
+		if err := c.reset(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{errorKey: err.Error()})
+			return
+		}
+
 		writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
 	case healthEndpoint:
 		c.serveHealth(w)

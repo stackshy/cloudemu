@@ -39,13 +39,23 @@ func TestConnectionSurvivesProviderRestore(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, p.SnapshotServices(), persist.Options{})
+	services, err := p.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := persist.Export(ctx, services, persist.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	fresh := cloudemu.NewGCP()
-	if err := persist.Restore(ctx, fresh.SnapshotServices(), &ps); err != nil {
+	freshServices, err := fresh.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persist.Restore(ctx, freshServices, &ps); err != nil {
 		t.Fatal(err)
 	}
 

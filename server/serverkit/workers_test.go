@@ -68,7 +68,10 @@ func resetWithBackgroundWork(t *testing.T, app *App, eb *awseb.Client, sink *han
 			return fmt.Errorf("round %d: no delivery reached the endpoint", round)
 		}
 
-		app.Rebuild()
+		if err := app.Rebuild(); err != nil {
+			return fmt.Errorf("round %d: reset: %w", round, err)
+		}
+
 		lastReset = time.Now()
 	}
 

@@ -59,7 +59,7 @@ func TestIdentityPreservedAcrossRestore(t *testing.T) {
 	wantInstanceID := launched[0].ID
 
 	// Export the whole emulator to JSON bytes, exactly as the on-disk snapshot.
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": src.SnapshotServices()}, persist.Options{IncludeAssets: true})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestIdentityPreservedAcrossRestore(t *testing.T) {
 
 	// Restore into a completely fresh provider.
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"aws": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 

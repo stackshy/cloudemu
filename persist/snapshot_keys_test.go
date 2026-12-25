@@ -2,14 +2,9 @@ package persist_test
 
 import (
 	"flag"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -72,14 +67,13 @@ func TestGuardSnapshotKeys(t *testing.T) {
 	}
 }
 
-// snapshotKeys derives the keys the way serve writes them: the AWS global and
-// regional service maps, the OCM key serverkit adds under "aws", the Azure,
-// GCP and OCI service maps, and the top-level sections of persist.Snapshot
-// other than the header and the provider map.
+// snapshotKeys derives the keys the way serve writes them, from the snapshot
+// tags on the provider structs: the AWS global services (OCM among them) under
+// "aws" and the regional ones under "aws@<region>", as the region mux splits
+// them, the Azure, GCP and OCI services, and the top-level sections of
+// persist.Snapshot other than the header and the provider map.
 func snapshotKeys(t *testing.T) []string {
 	t.Helper()
-
-	aws := cloudemu.NewAWS()
 
 	var out []string
 
@@ -89,13 +83,16 @@ func snapshotKeys(t *testing.T) []string {
 		}
 	}
 
-	add("aws", aws.GlobalSnapshotServices())
-	add("aws@<region>", aws.RegionalSnapshotServices())
-	add("azure", cloudemu.NewAzure().SnapshotServices())
-	add("gcp", cloudemu.NewGCP().SnapshotServices())
-	add("oci", cloudemu.NewOCI().SnapshotServices())
+	global, regional, err := snapshot.Discover(cloudemu.NewAWS())
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	out = append(out, "aws/"+ocmSnapshotKey(t))
+	add("aws", global)
+	add("aws@<region>", regional)
+	add("azure", snapServices(t, cloudemu.NewAzure()))
+	add("gcp", snapServices(t, cloudemu.NewGCP()))
+	add("oci", snapServices(t, cloudemu.NewOCI()))
 
 	st := reflect.TypeFor[persist.Snapshot]()
 	for i := range st.NumField() {
@@ -108,47 +105,6 @@ func snapshotKeys(t *testing.T) []string {
 	slices.Sort(out)
 
 	return out
-}
-
-// ocmSnapshotKey reads the key serverkit stores OCM under. The constant is
-// unexported, so it is parsed from the source.
-func ocmSnapshotKey(t *testing.T) string {
-	t.Helper()
-
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "server", "serverkit", "serverkit.go"), nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, d := range f.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-
-		for _, spec := range gd.Specs {
-			vs, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-
-			for i, n := range vs.Names {
-				if n.Name != "ocmSnapshotKey" || i >= len(vs.Values) {
-					continue
-				}
-
-				if lit, ok := vs.Values[i].(*ast.BasicLit); ok {
-					if v, err := strconv.Unquote(lit.Value); err == nil {
-						return v
-					}
-				}
-			}
-		}
-	}
-
-	t.Fatal("server/serverkit/serverkit.go: no string constant ocmSnapshotKey")
-
-	return ""
 }
 
 func lineSet(text string) map[string]bool {

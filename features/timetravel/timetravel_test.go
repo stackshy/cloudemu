@@ -27,12 +27,22 @@ type awsWorld struct {
 	p   *aws.Provider
 }
 
-func (w *awsWorld) services() map[string]persist.Services {
-	return map[string]persist.Services{"aws": w.p.SnapshotServices()}
+func (w *awsWorld) services() (map[string]persist.Services, error) {
+	services, err := w.p.SnapshotServices()
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]persist.Services{"aws": services}, nil
 }
 
 func (w *awsWorld) capture() ([]byte, error) {
-	snap, err := persist.ExportAll(w.ctx, w.services(), persist.Options{IncludeAssets: true})
+	targets, err := w.services()
+	if err != nil {
+		return nil, err
+	}
+
+	snap, err := persist.ExportAll(w.ctx, targets, persist.Options{IncludeAssets: true})
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +58,12 @@ func (w *awsWorld) restore(state []byte) error {
 
 	w.p = cloudemu.NewAWS() // wipe to empty before loading, like the server
 
-	return persist.RestoreAll(w.ctx, &snap, w.services())
+	targets, err := w.services()
+	if err != nil {
+		return err
+	}
+
+	return persist.RestoreAll(w.ctx, &snap, targets)
 }
 
 func (w *awsWorld) createBucket(t *testing.T, name string) {
@@ -214,7 +229,12 @@ type azureWorld struct {
 }
 
 func (w *azureWorld) capture() ([]byte, error) {
-	snap, err := persist.ExportAll(w.ctx, map[string]persist.Services{"azure": w.p.SnapshotServices()},
+	services, err := w.p.SnapshotServices()
+	if err != nil {
+		return nil, err
+	}
+
+	snap, err := persist.ExportAll(w.ctx, map[string]persist.Services{"azure": services},
 		persist.Options{IncludeAssets: true})
 	if err != nil {
 		return nil, err
@@ -231,7 +251,12 @@ func (w *azureWorld) restore(state []byte) error {
 
 	w.p = cloudemu.NewAzure()
 
-	return persist.RestoreAll(w.ctx, &snap, map[string]persist.Services{"azure": w.p.SnapshotServices()})
+	services, err := w.p.SnapshotServices()
+	if err != nil {
+		return err
+	}
+
+	return persist.RestoreAll(w.ctx, &snap, map[string]persist.Services{"azure": services})
 }
 
 func (w *azureWorld) body(t *testing.T, container, blob string) []byte {

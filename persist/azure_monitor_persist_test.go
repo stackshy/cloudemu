@@ -60,7 +60,7 @@ func TestAzureMonitorStateSurvivesRestore(t *testing.T) {
 	})
 
 	dst := cloudemu.NewAzure()
-	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTrip(t, "azure", snapServices(t, src), snapServices(t, dst))
 
 	dstSrv := azureserver.NewFromProvider(dst)
 	mustWire(t, dstSrv, []wireCall{putRG})

@@ -37,7 +37,7 @@ func TestEMRStateSurvivesPersist(t *testing.T) {
 	ctx := context.Background()
 
 	src := cloudemu.NewAWS()
-	if _, ok := src.SnapshotServices()["emr"]; !ok {
+	if _, ok := snapServices(t, src)["emr"]; !ok {
 		t.Fatal("src.SnapshotServices() missing key \"emr\"")
 	}
 
@@ -76,7 +76,7 @@ func TestEMRStateSurvivesPersist(t *testing.T) {
 
 	clusterID := aws.ToString(runOut.JobFlowId)
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": src.SnapshotServices()}, persist.Options{})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestEMRStateSurvivesPersist(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &decoded, map[string]persist.Services{"aws": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &decoded, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 

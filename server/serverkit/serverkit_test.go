@@ -65,7 +65,10 @@ func TestProviderClosedOnResetAndRestore(t *testing.T) {
 	}
 
 	// A reset swaps in a fresh provider and must close the one it replaced.
-	app.Rebuild()
+	if err := app.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
+
 	if got := closed.Load(); got != 1 {
 		t.Fatalf("after reset: closed = %d, want 1 (outgoing provider closed)", got)
 	}

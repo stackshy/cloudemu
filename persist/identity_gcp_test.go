@@ -58,7 +58,7 @@ func TestIdentityPreservedAcrossRestoreGCP(t *testing.T) {
 
 	wantInstanceID := launched[0].ID
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": src.SnapshotServices()}, persist.Options{IncludeAssets: true})
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": snapServices(t, src)}, persist.Options{IncludeAssets: true})
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestIdentityPreservedAcrossRestoreGCP(t *testing.T) {
 
 	// Restore into a completely fresh provider.
 	dst := cloudemu.NewGCP()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"gcp": dst.SnapshotServices()}); err != nil {
+	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"gcp": snapServices(t, dst)}); err != nil {
 		t.Fatalf("RestoreAll: %v", err)
 	}
 
