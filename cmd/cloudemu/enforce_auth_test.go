@@ -29,6 +29,7 @@ import (
 
 	"cloud.google.com/go/bigtable"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
@@ -260,6 +261,7 @@ func awsDynamoDBAuthShape(t *testing.T, inst *servetest.Instance) error {
 type queryAuthCase struct {
 	signFor, version, action, iamAction string
 	path                                string // "/" unless the request goes to a queue URL
+	denyCode                            string // the <Code> of the 403; AccessDenied unless set
 	kv                                  []string
 }
 
@@ -271,7 +273,7 @@ func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 		{signFor: "autoscaling", version: "2011-01-01", action: "DescribeAutoScalingGroups", iamAction: "autoscaling:DescribeAutoScalingGroups"},
 		{signFor: "cloudformation", version: "2010-05-15", action: "ListStacks", iamAction: "cloudformation:ListStacks"},
 		{signFor: "monitoring", version: "2010-08-01", action: "ListMetrics", iamAction: "cloudwatch:ListMetrics"},
-		{signFor: "ec2", version: "2016-11-15", action: "DescribeVpcs", iamAction: "ec2:DescribeVpcs"},
+		{signFor: "ec2", version: "2016-11-15", action: "DescribeVpcs", iamAction: "ec2:DescribeVpcs", denyCode: "UnauthorizedOperation"},
 		{signFor: "elasticache", version: "2015-02-02", action: "DescribeCacheClusters", iamAction: "elasticache:DescribeCacheClusters"},
 		{
 			signFor: "elasticloadbalancing", version: "2015-12-01", action: "DescribeLoadBalancers",
@@ -297,10 +299,11 @@ func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 // awsQueryFormsAuthorized is G53: under --enforce-auth a query-protocol
 // request is authorized as the action of the service its SigV4 scope names,
 // for every query API serve routes by scope. A user whose policy grants none
-// of those actions gets 403 AccessDenied naming <service>:<Action> and
-// changes nothing; a user granted exactly those actions gets 200. Before the
-// query router, an SQS query request reached EC2 and was authorized as
-// ec2:<Action>.
+// of those actions gets 403 AccessDenied (EC2: UnauthorizedOperation) naming
+// <service>:<Action> and changes nothing; a user granted exactly those
+// actions gets 200. The same denied SendMessage in the JSON protocol gets 403
+// AccessDeniedException. Before the query router, an SQS query request
+// reached EC2 and was authorized as ec2:<Action>.
 func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	if err := seedAWSKey(ctx, inst); err != nil {
@@ -346,11 +349,44 @@ func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
 		}
 	}
 
+	if err := sqsJSONDenied(ctx, inst, queueURL, denied); err != nil {
+		return err
+	}
+
 	return wantQueueMessages(ctx, admin, queueURL, "2")
 }
 
-// queryFormAuthz sends c as denied, which must be refused naming the IAM
-// action, then as allowed, which must be served.
+// sqsJSONDenied sends SendMessage as denied in the JSON protocol, as the SDK
+// does: 403 with X-Amzn-Errortype AccessDeniedException naming
+// sqs:SendMessage.
+func sqsJSONDenied(ctx context.Context, inst *servetest.Instance, queueURL string, denied awsKey) error {
+	const op = "JSON SendMessage without sqs:SendMessage"
+
+	_, sendErr := sqs.NewFromConfig(awsConfig(inst, "us-east-1", denied)).SendMessage(ctx, &sqs.SendMessageInput{
+		QueueUrl: aws.String(queueURL), MessageBody: aws.String("json form"),
+	})
+	if err := wantAPIError(op, sendErr, http.StatusForbidden, "AccessDeniedException"); err != nil {
+		return err
+	}
+
+	var re *awshttp.ResponseError
+	if !errors.As(sendErr, &re) || re.Response == nil {
+		return fmt.Errorf("%w: %s: no HTTP response in %v", errUnexpected, op, sendErr)
+	}
+
+	if got := re.Response.Header.Get("X-Amzn-Errortype"); got != "AccessDeniedException" {
+		return fmt.Errorf("%w: %s: X-Amzn-Errortype %q, want AccessDeniedException", errUnexpected, op, got)
+	}
+
+	if !strings.Contains(sendErr.Error(), "is not authorized to perform: sqs:SendMessage") {
+		return fmt.Errorf("%w: %s: the error does not name sqs:SendMessage: %v", errUnexpected, op, sendErr)
+	}
+
+	return nil
+}
+
+// queryFormAuthz sends c as denied, which must be refused with its 403 code
+// naming the IAM action, then as allowed, which must be served.
 func queryFormAuthz(ctx context.Context, inst *servetest.Instance, c queryAuthCase, denied, allowed awsKey) error {
 	req := queryRequest{signFor: c.signFor, path: cmp.Or(c.path, "/"), params: queryParams(c.action, c.version, c.kv...)}
 	op := c.signFor + " " + c.action + " at " + req.path
@@ -364,6 +400,10 @@ func queryFormAuthz(ctx context.Context, inst *servetest.Instance, c queryAuthCa
 
 	if err := resp.want(op+" without "+c.iamAction, http.StatusForbidden); err != nil {
 		return err
+	}
+
+	if err := bodyContains(resp, "<Code>"+cmp.Or(c.denyCode, "AccessDenied")+"</Code>"); err != nil {
+		return fmt.Errorf("%s: %w", op, err)
 	}
 
 	if err := bodyContains(resp, "is not authorized to perform: "+c.iamAction); err != nil {
