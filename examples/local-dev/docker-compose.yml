@@ -1,6 +1,6 @@
 services:
   cloudemu:
-    image: ghcr.io/stackshy/cloudemu:latest
+    image: cloudemu/cloudemu:latest
     ports:
       - "4566:4566"   # AWS (HTTP)
       - "4568:4568"   # Azure (HTTPS, self-signed)

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -139,7 +140,23 @@ func processAlive(pid int) bool {
 		return false
 	}
 
-	return p.Signal(syscall.Signal(0)) == nil
+	return p.Signal(syscall.Signal(0)) == nil && !zombie(pid)
+}
+
+// zombie reports whether pid has exited but its parent never collected it. That
+// is common in containers, where PID 1 is often `tail` or a shell and not an
+// init, and signal 0 still succeeds for such a process. Only Linux has /proc;
+// elsewhere init always collects it.
+func zombie(pid int) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false
+	}
+
+	// "pid (name) state ...", and the name may contain spaces and brackets.
+	_, state, _ := strings.Cut(string(stat[bytes.LastIndexByte(stat, ')')+1:]), " ")
+
+	return strings.HasPrefix(state, "Z")
 }
 
 // terminate stops another process (not our child) gracefully (SIGTERM), then

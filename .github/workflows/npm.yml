@@ -1,0 +1,94 @@
+name: npm
+
+# Puts the binaries of a release into npm packages and publishes them, so that
+# `npm install cloudemu` works. Runs when a release is published, and by hand
+# for a release that is already out. A pull request only builds and tests.
+#
+# There is no token: npm trusts this workflow and its `npm` environment
+# (https://docs.npmjs.com/trusted-publishers). Renaming either breaks that.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to publish, with or without the leading v
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - contrib/npm/**
+      - contrib/python/smoke_test.py
+      - .github/workflows/npm.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the packages
+        env:
+          # A pull request has no release of its own, any published one will do.
+          VERSION: ${{ inputs.version || github.event.release.tag_name || '2.16.0' }}
+        run: |
+          node contrib/npm/build.mjs "$VERSION" dist
+          tar -cf packages.tar dist # an artifact alone would drop the executable bit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages.tar
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux-x64 }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { os: macos-latest, platform: darwin-arm64 }
+          - { os: windows-latest, platform: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - run: tar -xf packages.tar
+      - run: npm install --install-links --no-save ./dist/${{ matrix.platform }} ./dist/cloudemu
+      - run: npx --no-install cloudemu version
+      - run: python contrib/python/smoke_test.py node node_modules/cloudemu/cli.js
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/cloudemu
+    permissions:
+      contents: read
+      id-token: write # how npm recognises this workflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - run: tar -xf packages.tar
+      - run: contrib/npm/publish.sh dist

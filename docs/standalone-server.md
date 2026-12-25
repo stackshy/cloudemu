@@ -42,7 +42,7 @@ go run ./cmd/cloudemu serve
 You don't need Go for this. The published image runs `serve --host 0.0.0.0`:
 
 ```sh
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 ghcr.io/stackshy/cloudemu:latest
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu
 ```
 
 The container binds `0.0.0.0`, but the Kubernetes data plane advertises

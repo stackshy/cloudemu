@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,25 @@ func TestProcessAlive(t *testing.T) {
 	// PID 0 / a very unlikely PID is not a live cloudemu process.
 	if processAlive(-1) {
 		t.Fatal("processAlive(-1) = true, want false")
+	}
+}
+
+// A daemon in a container without an init stays a zombie after it exits.
+func TestProcessAliveIgnoresZombies(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /proc")
+	}
+
+	cmd := exec.Command("true")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = cmd.Wait() }()
+
+	// Not waited for yet, so it becomes a zombie once it exits.
+	if err := waitExit(cmd.Process.Pid, stopTimeout); err != nil {
+		t.Fatalf("an exited process still counts as alive: %v", err)
 	}
 }
 

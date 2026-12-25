@@ -37,6 +37,10 @@ func runServe(args []string) error {
 		return err
 	}
 
+	if err := serveflags.RejectArgs(fs); err != nil {
+		return err
+	}
+
 	// The lean binary can't run real engines; point the user at the :engines
 	// image before binding listeners or building providers.
 	if enginesRequested(fs, os.Getenv) {
