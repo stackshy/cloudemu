@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
@@ -110,4 +113,96 @@ func TestAuthGatePropagatesPrincipal(t *testing.T) {
 		!strings.Contains(got, ":user/carol") {
 		t.Fatalf("handler did not see the resolved principal: %q", got)
 	}
+}
+
+// currentTimePolicy allows iam:ListUsers only while aws:CurrentTime is before
+// 2021, so it allows on a FakeClock at 2020 and denies on the real clock.
+const currentTimePolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"iam:ListUsers",` +
+	`"Resource":"*","Condition":{"DateLessThan":{"aws:CurrentTime":"2021-01-01T00:00:00Z"}}}]}`
+
+// signedQueryAt sends a query-protocol POST signed by the aws-sdk-go-v2 v4
+// signer at signedAt and returns the status and the body.
+func signedQueryAt(ctx context.Context, t *testing.T, endpoint string, cfg aws.Config, service, form string,
+	signedAt time.Time,
+) (int, string) {
+	t.Helper()
+
+	creds, err := cfg.Credentials.Retrieve(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/", strings.NewReader(form))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	hash := sha256.Sum256([]byte(form))
+	if err := v4.NewSigner().SignHTTP(ctx, creds, req, hex.EncodeToString(hash[:]), service, cfg.Region, signedAt); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+
+	return resp.StatusCode, string(body)
+}
+
+// TestSigV4SkewFollowsProviderClock: under --enforce-auth the SigV4 skew check
+// and the authorizer's aws:CurrentTime both read the provider's clock. A request
+// signed at the FakeClock's time (2020-01-01) is not skewed, and a policy that
+// allows only before 2021 allows it.
+func TestSigV4SkewFollowsProviderClock(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	cloud := cloudemu.NewAWS(config.WithClock(fc), config.WithEnforceAuth())
+
+	if _, err := cloud.IAM.CreateUser(ctx, iamdriver.UserConfig{Name: "carol"}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	pol, err := cloud.IAM.CreatePolicy(ctx, iamdriver.PolicyConfig{Name: "before-2021", PolicyDocument: currentTimePolicy})
+	if err != nil {
+		t.Fatalf("CreatePolicy: %v", err)
+	}
+
+	if err := cloud.IAM.AttachUserPolicy(ctx, "carol", pol.ARN); err != nil {
+		t.Fatalf("AttachUserPolicy: %v", err)
+	}
+
+	ak, err := cloud.IAM.CreateAccessKey(ctx, iamdriver.AccessKeyConfig{UserName: "carol"})
+	if err != nil {
+		t.Fatalf("CreateAccessKey: %v", err)
+	}
+
+	ts := httptest.NewServer(NewFromProvider(cloud))
+	t.Cleanup(ts.Close)
+
+	cfg := sdkconfig.AWS(ts.URL, "us-east-1", ak.AccessKeyID, ak.SecretAccessKey, "")
+
+	t.Run("sigv4-skew", func(t *testing.T) {
+		code, body := signedQueryAt(ctx, t, ts.URL, cfg, "sts", "Action=GetCallerIdentity&Version=2011-06-15", fc.Now())
+		if code != http.StatusOK {
+			t.Fatalf("GetCallerIdentity signed at the provider clock: status %d, want 200: %s", code, body)
+		}
+	})
+
+	t.Run("current-time", func(t *testing.T) {
+		servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "AccessDenied"},
+			"aws:CurrentTime from the provider clock", func() error {
+				code, body := signedQueryAt(ctx, t, ts.URL, cfg, "iam", "Action=ListUsers&Version=2010-05-08", fc.Now())
+				if code != http.StatusOK {
+					return fmt.Errorf("ListUsers: status %d, want 200: %s", code, body)
+				}
+
+				return nil
+			})
+	})
 }

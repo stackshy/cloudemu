@@ -1,8 +1,11 @@
 package azure
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azuredatabricks "github.com/stackshy/cloudemu/v2/providers/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 )
@@ -486,4 +495,98 @@ func TestAuthGateAcceptsDatabricksResourceToken(t *testing.T) {
 			}
 		})
 	}
+}
+
+// clientCredentialsToken asks the emulator's token endpoint for an ARM token the
+// way azidentity's ClientSecretCredential does: a client-credentials POST to
+// /{tenant}/oauth2/v2.0/token with the ARM .default scope.
+func clientCredentialsToken(ctx context.Context, t *testing.T, ts *httptest.Server, tenant string) string {
+	t.Helper()
+
+	form := url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {"app-1"},
+		"client_secret": {"x"},
+		"scope":         {"https://management.azure.com/.default"},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/"+tenant+"/oauth2/v2.0/token",
+		strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("token request: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil || tok.AccessToken == "" {
+		t.Fatalf("token response (status %d): %v", resp.StatusCode, err)
+	}
+
+	return tok.AccessToken
+}
+
+// listResourceGroups lists the subscription's resource groups through the real
+// armresources client and returns the status of the first page.
+func listResourceGroups(ctx context.Context, ts *httptest.Server, sub, token string) (int, error) {
+	c, err := armresources.NewResourceGroupsClient(sub, sdkconfig.AzureTokenCredential(token),
+		sdkconfig.AzureClientOptions(ts.URL, ts.Client()))
+	if err != nil {
+		return 0, err
+	}
+
+	_, err = c.NewListPager(nil).NextPage(ctx)
+
+	var re *azcore.ResponseError
+	if errors.As(err, &re) {
+		return re.StatusCode, nil
+	}
+
+	if err != nil {
+		return 0, err
+	}
+
+	return http.StatusOK, nil
+}
+
+// TestAuthGateFollowsProviderClock: a token issued by the emulator expires on
+// the provider's clock, so once a FakeClock passes the token's hour the gate
+// answers 401. The token endpoint and the gate both ignored the provider clock.
+func TestAuthGateFollowsProviderClock(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	p := azureprovider.New(config.WithClock(fc), config.WithEnforceAuth())
+
+	ts := httptest.NewTLSServer(NewFromProvider(p))
+	t.Cleanup(ts.Close)
+
+	token := clientCredentialsToken(ctx, t, ts, defaultTenantID)
+
+	if code, err := listResourceGroups(ctx, ts, p.SubscriptionID, token); err != nil || code != http.StatusOK {
+		t.Fatalf("fresh token: status %d, err %v, want 200", code, err)
+	}
+
+	fc.Advance(2 * time.Hour)
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "status 200, want 401"},
+		"token expired on the provider clock", func() error {
+			code, err := listResourceGroups(ctx, ts, p.SubscriptionID, token)
+			if err != nil {
+				return err
+			}
+
+			if code != http.StatusUnauthorized {
+				return fmt.Errorf("status %d, want 401", code)
+			}
+
+			return nil
+		})
 }
