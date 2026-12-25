@@ -246,7 +246,9 @@ refuses another region or namespace; a source version, replacement metadata
 and a destination storage tier all apply. A multipart commit checks each
 part's `etag` and refuses a repeated `partNum`. UpdateBucket's `name` renames the bucket, its objects and PARs
 moving with it. Errors carry Object Storage's own codes where it has one:
-`BucketAlreadyExists`, `BucketNotEmpty`.
+`BucketAlreadyExists`, `BucketNotEmpty`, and `404 BucketNotFound` for a bucket
+that does not exist or that an anonymous caller may not read, `404
+ObjectNotFound` for a missing object.
 
 Buckets refuse deletion while they hold objects or uncommitted multipart
 uploads. Versioning is the OCI tri-state — `Disabled`, `Enabled`, `Suspended` —
