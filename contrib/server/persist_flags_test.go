@@ -1,9 +1,14 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -64,4 +69,27 @@ func TestPersistFlagDefaults(t *testing.T) {
 	if fromEnv.PersistInterval.String() != "2s" {
 		t.Fatalf("env interval = %v, want 2s", fromEnv.PersistInterval)
 	}
+}
+
+var errAcceptedWithoutStorageDir = errors.New("exit 0: --storage localfs --persist accepted without --storage-dir")
+
+// TestLocalFSPersistNeedsStorageDir checks that --storage localfs with
+// --persist fails at flag parsing, naming --storage-dir, when no storage dir
+// is given: a temporary dir would be gone after a restart while the state
+// file still points at its objects. main exits non-zero on a parse error.
+func TestLocalFSPersistNeedsStorageDir(t *testing.T) {
+	args := []string{"--storage", "localfs", "--persist", "--state-file", filepath.Join(t.TempDir(), "state.json")}
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}, "localfs persist needs a storage dir", func() error {
+		_, err := parseFlags(args, func(string) string { return "" }, io.Discard)
+		if err == nil {
+			return errAcceptedWithoutStorageDir
+		}
+
+		if !strings.Contains(err.Error(), "--storage-dir") {
+			return fmt.Errorf("parse error does not name --storage-dir: %w", err)
+		}
+
+		return nil
+	})
 }
