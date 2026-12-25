@@ -168,6 +168,37 @@ POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeInst
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=FrobnicateThings&Version=2016-11-15 -> *ec2.Handler
 GET - /?Action=DescribeRegions&Version=2016-11-15 -> *ec2.Handler
 
+# Declared route kinds: invocation and registry hosts, the ECR layer bucket,
+# the three CloudWatch protocols, both CloudTrail targets, and REST bodies
+# sent with a form content type.
+GET fn1.lambda-url.us-east-1.on.aws /hello -> *lambda.Handler
+POST fn1.lambda-url.us-east-1.on.aws /hello Content-Type:application/json body={} -> *lambda.Handler
+GET 000000000000.dkr.ecr.us-east-1.amazonaws.com /v2/ -> *ecr.DataPlane
+GET 000000000000.dkr.ecr.us-east-1.amazonaws.com /v2/app/manifests/latest -> *ecr.DataPlane
+GET - /v2/app/manifests/latest -> *ecr.DataPlane
+GET - /prod-us-east-1-starport-layer-bucket/layer -> *ecr.DataPlane
+POST - /service/GraniteServiceVersion20100801/operation/ListMetrics Smithy-Protocol:rpc-v2-cbor Content-Type:application/cbor -> *cloudwatch.Handler
+GET - /?Action=ListMetrics&Version=2010-08-01 sigv4=monitoring -> *cloudwatch.Handler
+POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.DescribeTrails body={} -> *cloudtrail.Handler
+POST - /restapis/abc123/prod/_user_request_/pets Content-Type:application/x-www-form-urlencoded body=a=b -> *apigateway.DataPlane
+POST - /restapis Content-Type:application/json body={} -> *apigateway.Handler
+POST - /v2/apis Content-Type:application/json body={} -> *apigatewayv2.Handler
+
+# Paths several REST services share go to the first that claims them.
+GET - /tags/arn:aws:eks:us-east-1:000000000000:cluster/c1 -> *eks.Handler
+GET - /tags/arn:aws:bedrock:us-east-1:000000000000:session/s1 -> *bedrockagentruntime.Handler
+GET - /tags/arn:aws:bedrock:us-east-1:000000000000:agent/a1 -> *bedrockagent.Handler
+GET - /tags/arn:aws:apigateway:us-east-1::/restapis/abc123 -> *apigateway.Handler
+GET - /tags/arn:aws:scheduler:us-east-1:000000000000:schedule/default/s1 -> *eventbridgescheduler.Handler
+GET - /v1/tags/arn:aws:batch:us-east-1:000000000000:job-queue/q1 -> *batch.Handler
+GET - /v1/tags/arn:aws:kafka:us-east-1:000000000000:cluster/c1/x -> *kafka.Handler
+GET - /v1/configurations -> *mq.Handler
+GET - /v1/configurations sigv4=kafka -> *kafka.Handler
+POST - /TagResource Content-Type:application/json body={"ResourceARN":"arn:aws:kinesisvideo:us-east-1:000000000000:stream/s1/1"} -> *kinesisvideo.Handler
+POST - /TagResource Content-Type:application/json body={"resourceArn":"arn:aws:savingsplans::000000000000:savingsplan/p1"} -> *savingsplans.Handler
+GET - /resourcepolicy/arn:aws:bedrock:us-east-1:000000000000:knowledge-base/kb1 -> *bedrockagent.Handler
+GET - /agents/a1/ -> *bedrockagent.Handler
+
 [k8s]
 GET - /openapi/v2 -> kubernetes:200:swagger-2.0
 GET - /openapi/v2 Accept:application/com.github.proto-openapi.spec.v2@v1.0+protobuf -> kubernetes:200:application/octet-stream

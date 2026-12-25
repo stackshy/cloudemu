@@ -47,9 +47,9 @@ package cloudformation
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
@@ -59,7 +59,6 @@ import (
 const Namespace = "http://cloudformation.amazonaws.com/doc/2010-05-15/"
 
 const (
-	formContentType  = "application/x-www-form-urlencoded"
 	maxFormBodyBytes = 8 << 20 // templates can be large
 )
 
@@ -109,20 +108,31 @@ func New(api cfn.API) *Handler {
 // call (POST + form-encoded body whose Action is one of the known operations).
 // Parsing the form here caches it on the request for ServeHTTP.
 func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
-
-	if r.Method != http.MethodPost {
-		return false
-	}
-
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
+	if !awsquery.IsFormPost(r) {
 		return false
 	}
 
 	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
 	if err := r.ParseForm(); err != nil {
+		return false
+	}
+
+	return claimsQuery(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "cloudformation"
+
+// Routes declares CloudFormation's query calls. The action is in the form body,
+// which the query normalizer parses before routing, so the route is a
+// predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: signingName, Owns: claimsQuery}}
+}
+
+// claimsQuery reports whether r, a request whose form is parsed, is a CloudFormation query call.
+func claimsQuery(r *http.Request) bool {
+	if !awsquery.IsFormPost(r) {
 		return false
 	}
 
@@ -200,7 +210,7 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "cloudformation" }
+func (*Handler) IAMService() string { return signingName }
 
 // IAMChecks names the IAM action of a request from the form Action that
 // ServeHTTP dispatches on. An Action the handler does not know is authorized

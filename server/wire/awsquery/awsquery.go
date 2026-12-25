@@ -323,3 +323,14 @@ func CredentialScopeRegion(auth string) string {
 
 	return parts[regionField]
 }
+
+// formContentType is the content type of a query-protocol request body.
+const formContentType = "application/x-www-form-urlencoded"
+
+// IsFormPost reports whether r is a query-protocol call carried in a form
+// body: a POST with a form content type and no X-Amz-Target, which names a
+// JSON-protocol call instead.
+func IsFormPost(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.Header.Get("X-Amz-Target") == "" &&
+		strings.HasPrefix(r.Header.Get("Content-Type"), formContentType)
+}

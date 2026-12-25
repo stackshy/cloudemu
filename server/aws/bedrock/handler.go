@@ -29,8 +29,10 @@ package bedrock
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 )
 
@@ -186,6 +188,31 @@ func isAsyncOrJobPath(p string) bool {
 
 // Matches claims the Bedrock control-plane and runtime URL prefixes.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "bedrock"
+
+// Routes declares the Bedrock control plane and runtime, one route per path
+// prefix.
+func (*Handler) Routes() []server.Route {
+	prefixes := slices.Concat(collectionPrefixes, registryPrefixes, asyncJobPrefixes, marketplaceAgreementPrefixes,
+		[]string{prefixRuntime, prefixApplyGuardrail, pathProvisionedList, pathLogging, pathTagResource, pathUntagResource, pathListTags})
+	slices.Sort(prefixes)
+
+	prefixes = slices.Compact(prefixes)
+	routes := make([]server.Route, 0, len(prefixes))
+
+	for _, p := range prefixes {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	return routes
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return claims(r.URL.Path)
 }
 
@@ -472,4 +499,4 @@ func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request, rest stri
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "bedrock" }
+func (*Handler) IAMService() string { return signingName }

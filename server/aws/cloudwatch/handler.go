@@ -22,6 +22,7 @@ import (
 	"github.com/fxamacker/cbor/v2"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -97,11 +98,23 @@ func (h *Handler) SetIPAMMetrics(ipam netdriver.IPAMMetrics) {
 // query-protocol CloudWatch requests (used by the AWS CLI and older SDKs),
 // disambiguated from EC2 by the SigV4 "monitoring" credential scope.
 func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get(protocolHeader) == protocolValue && strings.HasPrefix(r.URL.Path, pathPrefix) {
-		return true
-	}
+	return isCBORRequest(r) || isJSONRequest(r) || isQueryRequest(r)
+}
 
-	return isJSONRequest(r) || isQueryRequest(r)
+// Routes declares the three protocols CloudWatch speaks: rpc-v2-cbor, whose
+// operation is in the path; awsJson1_0, by X-Amz-Target; and query, by the
+// SigV4 signing name, since its actions share EC2's form.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: sigV4Service, Match: server.Match{PathPrefix: pathPrefix}, Owns: isCBORRequest},
+		{Service: sigV4Service, Match: server.Match{TargetPrefix: jsonTargetPrefix}, Owns: isJSONRequest},
+		{Service: sigV4Service, Match: server.Match{SigningName: sigV4Service}, Owns: isQueryRequest},
+	}
+}
+
+// isCBORRequest reports whether r is an rpc-v2-cbor CloudWatch call.
+func isCBORRequest(r *http.Request) bool {
+	return r.Header.Get(protocolHeader) == protocolValue && strings.HasPrefix(r.URL.Path, pathPrefix)
 }
 
 // ServeHTTP picks the protocol and operation with cloudwatchOp and dispatches.

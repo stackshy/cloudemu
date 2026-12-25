@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -277,6 +278,31 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 // Lambda control-plane prefix the SDK uses for every operation in our MVP),
 // plus a request addressed to a generated Function URL host.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the Lambda REST API, one route per versioned prefix, and
+// invocations through a function URL host.
+func (*Handler) Routes() []server.Route {
+	prefixes := []string{
+		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix, layersPrefix,
+		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
+	}
+
+	routes := make([]server.Route, 0, len(prefixes)+1)
+	routes = append(routes, server.Route{
+		Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest,
+	})
+
+	for _, p := range prefixes {
+		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	return routes
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return isFunctionURLHost(r.Host) ||
 		strings.HasPrefix(r.URL.Path, pathPrefix) ||
 		strings.HasPrefix(r.URL.Path, tagsPrefix) ||

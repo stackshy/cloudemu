@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -50,6 +51,11 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 // header of "AmazonEC2ContainerRegistry_V20150921.<Operation>".
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: iamServiceName, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches ECR operations based on X-Amz-Target. The dispatch is
@@ -247,4 +253,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ecr" }
+func (*Handler) IAMService() string { return iamServiceName }

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
@@ -76,6 +77,29 @@ const guarddutyARNPrefix = "arn:aws:guardduty:"
 // before any handler that claims every /tags request (e.g. EKS); a greedy /tags
 // handler registered before GuardDuty would silently swallow GuardDuty tag ops.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "guardduty"
+
+// Routes declares the GuardDuty REST API. /tags is shared with other
+// services, so a tag call is a predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	var routes []server.Route
+
+	for _, root := range []string{
+		rootDetector, rootAdmin, rootInvitation, rootMalwareScan,
+		rootMalwareScans, rootMalwareProtectionPlan, rootObjectMalwareScan, rootOrganization,
+	} {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{Template: "/" + root + "/**"}, Owns: claimsRequest})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -195,4 +219,4 @@ func atoiDefault(s string, def int32) int32 {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "guardduty" }
+func (*Handler) IAMService() string { return signingName }

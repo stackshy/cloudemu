@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
@@ -34,6 +35,14 @@ func New(db nfdriver.NetworkFirewall) *Handler {
 // Matches claims requests whose X-Amz-Target names a Network Firewall operation.
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "network-firewall"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches on the operation named in X-Amz-Target.
@@ -110,4 +119,4 @@ func (h *Handler) buildRoutes() map[string]http.HandlerFunc {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "network-firewall" }
+func (*Handler) IAMService() string { return signingName }

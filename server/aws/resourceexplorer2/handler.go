@@ -19,12 +19,15 @@ package resourceexplorer2
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -121,6 +124,33 @@ var knownPaths = map[string]struct{}{
 // Matches returns true for POST requests whose path is one of the known
 // Resource Explorer 2 operations.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "resource-explorer-2"
+
+// Routes declares the Resource Explorer REST API, one POST route per
+// operation path. /tags is shared with other services, so a tag call is a
+// predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	paths := slices.Sorted(maps.Keys(knownPaths))
+	routes := make([]server.Route, 0, len(paths)+1)
+
+	for _, p := range paths {
+		routes = append(routes, server.Route{
+			Service:   signingName,
+			Match:     server.Match{Template: p, Methods: []string{http.MethodPost}},
+			Owns:      claimsRequest,
+			Operation: strings.TrimPrefix(p, "/"),
+		})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if isTagsRequest(r) {
 		return true
 	}
@@ -475,4 +505,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "resource-explorer-2" }
+func (*Handler) IAMService() string { return signingName }

@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
@@ -186,6 +187,64 @@ func TestRouterResolveTiers(t *testing.T) {
 
 	rt = newRouter(t, &routed{name: "path", routes: []server.Route{route("path", server.Match{PathPrefix: "/a/"})}})
 	checkProbes(t, rt, []probe{{name: "unknown", target: "/b", want: "<nil>"}})
+}
+
+// TestRouterHostPatterns checks that a * in a host pattern matches one or
+// more characters anywhere, and that an exact host or a longer pattern wins.
+func TestRouterHostPatterns(t *testing.T) {
+	rt := newRouter(t,
+		&routed{name: "any", routes: []server.Route{route("any", server.Match{Hosts: []string{"*"}})}},
+		&routed{name: "invoke", routes: []server.Route{route("invoke", server.Match{Hosts: []string{"*.execute-api.*"}})}},
+		&routed{name: "exact", routes: []server.Route{route("exact", server.Match{Hosts: []string{"x1.execute-api.localhost"}})}},
+	)
+
+	checkProbes(t, rt, []probe{
+		{name: "pattern in the middle", target: "/", header: map[string]string{"Host": "a1.execute-api.us-east-1.amazonaws.com"}, want: "invoke"},
+		{name: "port ignored", target: "/", header: map[string]string{"Host": "a1.Execute-API.localhost:4566"}, want: "invoke"},
+		{name: "exact beats pattern", target: "/", header: map[string]string{"Host": "x1.execute-api.localhost"}, want: "exact"},
+		{name: "star needs a character before", target: "/", header: map[string]string{"Host": ".execute-api.localhost"}, want: "any"},
+		{name: "star needs a character after", target: "/", header: map[string]string{"Host": "a1.execute-api."}, want: "any"},
+	})
+}
+
+// TestRouterGroups checks that the members of a group are tried in declared
+// order, that a member's Owns and Probe both decide, that a fallback member
+// takes the rest, and that a group no member claims lets routing go on.
+func TestRouterGroups(t *testing.T) {
+	keys := server.Match{Hosts: []string{"*.invoke.example"}}
+	hasA := func(r *http.Request) bool { return r.Header.Get("X-A") != "" }
+	hasB := func(r *http.Request) bool { return r.Header.Get("X-B") != "" }
+	notGet := func(r *http.Request) bool { return r.Method != http.MethodGet }
+
+	rt := newRouter(t,
+		&routed{name: "a", routes: []server.Route{{Service: "a", Match: keys, Group: "g", Probe: hasA}}},
+		&routed{name: "b", routes: []server.Route{{Service: "b", Match: keys, Group: "g", Owns: notGet, Probe: hasB}}},
+		&routed{name: "c", routes: []server.Route{{Service: "c", Match: keys, Group: "g"}}},
+		&routed{name: "d", routes: []server.Route{{Service: "d", Match: server.Match{Hosts: []string{"*"}}, Group: "h", Probe: hasB}}},
+		&routed{name: "path", routes: []server.Route{route("path", server.Match{PathPrefix: "/"})}},
+	)
+
+	host := "api.invoke.example"
+
+	checkProbes(t, rt, []probe{
+		{name: "first member's probe", target: "/", header: map[string]string{"Host": host, "X-A": "1", "X-B": "1"}, want: "a"},
+		{name: "second member", method: http.MethodPost, target: "/", header: map[string]string{"Host": host, "X-B": "1"}, want: "b"},
+		{name: "owns narrows a member", target: "/", header: map[string]string{"Host": host, "X-B": "1"}, want: "c"},
+		{name: "fallback", target: "/", header: map[string]string{"Host": host}, want: "c"},
+		{name: "group without fallback", target: "/", header: map[string]string{"Host": "other.example", "X-B": "1"}, want: "d"},
+		{name: "declined group goes on", target: "/", header: map[string]string{"Host": "other.example"}, want: "path"},
+	})
+
+	_, err := server.NewRouter([]server.Handler{&routed{name: "p", routes: []server.Route{
+		{Service: "p", Match: keys, Probe: hasA},
+	}}})
+	require.ErrorIs(t, err, server.ErrBadRoute, "a probe outside a group")
+
+	_, err = server.NewRouter([]server.Handler{
+		&routed{name: "a", routes: []server.Route{{Service: "a", Match: keys, Group: "g", Probe: hasA}}},
+		&routed{name: "b", routes: []server.Route{{Service: "b", Match: server.Match{Hosts: []string{"*.other.example"}}, Group: "g"}}},
+	})
+	require.ErrorIs(t, err, server.ErrBadRoute, "members declare the same keys")
 }
 
 // TestRouterTemplates checks template segments, prefixes, methods and query
@@ -399,6 +458,7 @@ func declaredServers(t *testing.T) map[string][]server.Handler {
 	d.K8sAPI = k8s
 
 	return map[string][]server.Handler{
+		"aws":                 server.HandlersOf(awsserver.New(awsserver.DriversFrom(cloudemu.NewAWS()))),
 		"oci":                 server.HandlersOf(ociserver.New(d)),
 		"ocm":                 {ocmserver.New(ocmprovider.New(config.NewOptions()))},
 		"kubernetes":          {k8sserver.New(k8s)},

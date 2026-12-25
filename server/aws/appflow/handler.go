@@ -13,10 +13,13 @@
 package appflow
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
 )
 
@@ -93,6 +96,30 @@ var operations = map[string]func(*Handler, http.ResponseWriter, *http.Request){
 // catch-all. The /tags root is shared with other restJson1 services, so it is
 // claimed only for AppFlow ARNs; a non-AppFlow ARN falls through.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "appflow"
+
+// Routes declares the AppFlow REST API, one POST route per operation path.
+// /tags is shared with other services, so a tag call is a predicate the
+// router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	ops := slices.Sorted(maps.Keys(operations))
+	routes := make([]server.Route, 0, len(ops)+1)
+
+	for _, op := range ops {
+		routes = append(routes, server.Route{
+			Service: signingName, Match: server.Match{Template: "/" + op, Methods: []string{http.MethodPost}}, Owns: claimsRequest,
+		})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -177,4 +204,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "appflow" }
+func (*Handler) IAMService() string { return signingName }

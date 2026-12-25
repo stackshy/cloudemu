@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -61,6 +62,23 @@ func New(d driver.APS) *Handler {
 // among the registered handlers. The /tags root is shared with other restJson1
 // services, so it is claimed only for APS ARNs; a non-APS ARN falls through.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "aps"
+
+// Routes declares the Amazon Managed Prometheus REST API. /workspaces is
+// shared with Grafana and /tags with other services, so every call is a
+// predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -232,4 +250,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "aps" }
+func (*Handler) IAMService() string { return signingName }

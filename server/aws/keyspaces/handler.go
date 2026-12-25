@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
@@ -32,6 +33,11 @@ func New(db ksdriver.Keyspaces) *Handler {
 // Matches claims requests whose X-Amz-Target names a Keyspaces operation.
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches on the operation named in X-Amz-Target.

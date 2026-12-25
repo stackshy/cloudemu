@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -44,6 +45,14 @@ func New(d gluedriver.Glue) *Handler {
 // "AWSGlue.<Operation>").
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "glue"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches Glue operations based on X-Amz-Target.
@@ -114,4 +123,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "glue" }
+func (*Handler) IAMService() string { return signingName }

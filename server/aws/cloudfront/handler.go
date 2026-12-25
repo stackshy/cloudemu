@@ -63,6 +63,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -112,6 +113,19 @@ func New(d cfdriver.CloudFront, opts ...Option) *Handler {
 // other AWS handler. Registered before the S3 REST fallback so those paths aren't
 // swallowed by the catch-all.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the CloudFront REST API, every path under its version
+// prefix.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: serviceName, Match: server.Match{PathPrefix: apiPrefix + "/"}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	if _, _, ok := policySpecFor(p); ok {

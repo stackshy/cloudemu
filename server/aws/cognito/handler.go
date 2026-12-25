@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	cognitodriver "github.com/stackshy/cloudemu/v2/services/cognito/driver"
@@ -99,6 +100,11 @@ func New(d cognitodriver.Cognito) *Handler {
 // "AWSCognitoIdentityProviderService.<Operation>").
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches Cognito operations based on X-Amz-Target.

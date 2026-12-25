@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/fis/driver"
 )
 
@@ -52,6 +53,24 @@ func New(d driver.FIS) *Handler {
 // trees are unique to FIS. The /tags root is shared with other restJson1
 // services, so it is claimed only for FIS ARNs; a non-FIS ARN falls through.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "fis"
+
+// Routes declares the FIS REST API. /tags is shared with other services, so
+// a tag call is a predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{Template: "/" + rootTemplates + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: "/" + rootExperiments + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		return false
@@ -176,4 +195,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "fis" }
+func (*Handler) IAMService() string { return signingName }

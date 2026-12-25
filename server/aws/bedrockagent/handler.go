@@ -50,6 +50,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -107,6 +108,24 @@ func New(drv badriver.BedrockAgent) *Handler {
 // The shared /tags/{resourceArn} path is claimed only for bedrock-agent ARNs
 // (see ownsTagsPath), so other services' tag requests fall through.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the Bedrock Agent control plane. /tags and /resourcepolicy
+// are shared with other services, so those calls are a predicate the router
+// tries in declared order.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 5) //nolint:mnd // four roots and the shared paths.
+
+	for _, p := range []string{prefixAgents, prefixKB, prefixFlows, prefixPrompts} {
+		routes = append(routes, server.Route{Service: arnServiceBedrock, Match: server.Match{Template: p + "/**"}, Owns: claimsRequest})
+	}
+
+	return append(routes, server.Route{Service: arnServiceBedrock, Owns: claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	return ownsTagsPath(p) || ownsPolicyPath(p) ||

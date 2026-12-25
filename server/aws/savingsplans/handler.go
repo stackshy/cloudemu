@@ -13,12 +13,15 @@
 package savingsplans
 
 import (
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
@@ -52,6 +55,48 @@ func New(sp *spprov.Mock) *Handler {
 // REST catch-all (no real bucket path is one of these operation names), so this
 // handler must register before S3.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "savingsplans"
+
+// Routes declares the Savings Plans REST API, one POST route per operation
+// path. The tag paths are shared with Kinesis Video, which registers first,
+// so a tag call is a predicate the router tries in declared order.
+func (h *Handler) Routes() []server.Route {
+	paths := slices.Sorted(maps.Keys(h.routes))
+	routes := make([]server.Route, 0, len(paths))
+
+	for _, p := range paths {
+		if isSharedTagPath(p) {
+			continue
+		}
+
+		routes = append(routes, server.Route{
+			Service:   signingName,
+			Match:     server.Match{Template: p, Methods: []string{http.MethodPost}},
+			Owns:      h.claimsRequest,
+			Operation: strings.TrimPrefix(p, "/"),
+		})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+}
+
+// isSharedTagPath reports whether p is a tag operation path Kinesis Video
+// serves too.
+func isSharedTagPath(p string) bool {
+	switch p {
+	case "/ListTagsForResource", "/TagResource", "/UntagResource":
+		return true
+	default:
+		return false
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
@@ -366,4 +411,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "savingsplans" }
+func (*Handler) IAMService() string { return signingName }

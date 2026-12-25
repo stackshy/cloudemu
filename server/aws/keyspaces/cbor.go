@@ -15,6 +15,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
@@ -92,6 +93,19 @@ func NewCBOR(db ksdriver.Keyspaces) *CBORHandler {
 
 // Matches claims rpc-v2-cbor requests addressed to the KeyspacesService.
 func (*CBORHandler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the Keyspaces rpc-v2-cbor protocol, whose operation is in
+// the path.
+func (*CBORHandler) Routes() []server.Route {
+	return []server.Route{
+		{Service: iamService, Match: server.Match{PathPrefix: cborPathPrefix}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return r.Header.Get(smithyProtocolHeader) == rpcV2CBOR && strings.HasPrefix(r.URL.Path, cborPathPrefix)
 }
 

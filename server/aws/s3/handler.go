@@ -20,6 +20,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -140,6 +141,20 @@ func md5Sum(data []byte) []byte {
 // X-Amz-Target header (that's JSON-RPC services like DynamoDB), no Action= in
 // the URL, and no form-encoded body (that's query-protocol services like EC2).
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares S3 as the catch-all: bucket names are arbitrary, so S3 is
+// tried after every other route and declines requests of other protocols or
+// signed for another service.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: serviceName, Catchall: true, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}

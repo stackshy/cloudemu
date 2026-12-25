@@ -9,9 +9,12 @@
 package vpclattice
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 )
 
@@ -59,6 +62,29 @@ func New(d driver.VPCLattice) *Handler {
 // path (e.g. `GET /services`: list-services vs. S3 list-bucket-"services"),
 // which is unavoidable for two REST services co-located on one endpoint.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// Routes declares the VPC Lattice REST API, one route per root. /tags and
+// /resourcepolicy are shared with other services, so those calls are a
+// predicate the router tries in declared order.
+func (h *Handler) Routes() []server.Route {
+	roots := slices.Sorted(maps.Keys(h.routes))
+	routes := make([]server.Route, 0, len(roots))
+
+	for _, root := range roots {
+		if root == rootTags || root == rootResourcePolicy {
+			continue
+		}
+
+		routes = append(routes, server.Route{Service: SigningName, Match: server.Match{Template: "/" + root + "/**"}, Owns: h.claimsRequest})
+	}
+
+	return append(routes, server.Route{Service: SigningName, Owns: h.claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		return false
@@ -209,4 +235,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "vpc-lattice" }
+func (*Handler) IAMService() string { return SigningName }

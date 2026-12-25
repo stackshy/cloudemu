@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -320,6 +321,28 @@ func StarportBucketRegion(path string) string {
 // (/prod-<region>-starport-layer-bucket/...) when not addressed to a foreign
 // virtual host.
 func (*DataPlane) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the registry v2 API, on the registry hosts and on any host
+// under /v2, and the ECR layer bucket (Starport) path, whose bucket name no
+// template can spell, as a predicate the router tries in declared order.
+func (*DataPlane) Routes() []server.Route {
+	return []server.Route{
+		{
+			Service: iamServiceName,
+			Match: server.Match{Hosts: []string{
+				"*.dkr.ecr.*", "*.dkr.ecr-fips.*", "*.dkr-ecr.*", "*.dkr-ecr-fips.*",
+			}},
+			Owns: claimsRequest,
+		},
+		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}, Owns: claimsRequest},
+		{Service: iamServiceName, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}

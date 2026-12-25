@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -92,6 +93,55 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return ownsControlPath(p) || strings.Contains(r.Host, executeAPIMarker) || h.isCustomDomain(r)
+}
+
+// Route groups shared with the HTTP API (v2) data plane, which registers
+// first: whether a request is an HTTP API's or a REST API's shows only in
+// stored state.
+const (
+	groupExecuteAPI   = "execute-api"
+	groupCustomDomain = "custom-domain"
+)
+
+// Routes declares the invocations for the data plane (NewDataPlane) and the
+// control plane paths for the full handler. An execute-api host is a REST
+// API's when the HTTP API data plane declines it, so this data plane is that
+// group's fallback; a host is a custom domain only when one is registered.
+func (h *Handler) Routes() []server.Route {
+	if h.dataPlaneOnly {
+		return []server.Route{
+			{
+				Service: invokeService, Group: groupExecuteAPI,
+				Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Owns: isHostDataPlane,
+			},
+			{Service: invokeService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: h.isCustomDomain},
+			{
+				Service: invokeService,
+				Match:   server.Match{Template: controlPrefix + "/{api}/{stage}/" + userRequestMark + "/**"},
+				Owns:    isPathDataPlane,
+			},
+		}
+	}
+
+	routes := []server.Route{}
+	for _, p := range []string{controlPrefix, certsPrefix, accountPath, apiKeysPrefix, usagePlansPrefix, domainNamesPrefix, vpcLinksPrefix} {
+		routes = append(routes, server.Route{Service: controlService, Match: server.Match{PathPrefix: p}, Owns: isControlRequest})
+	}
+
+	// /tags is shared with other services, so a tag call is a predicate the
+	// router tries in declared order.
+	return append(routes, server.Route{Service: controlService, Owns: isControlRequest})
+}
+
+// SigV4 signing names of the control plane and of API invocation.
+const (
+	controlService = "apigateway"
+	invokeService  = "execute-api"
+)
+
+// isControlRequest reports whether r is addressed to a control-plane path.
+func isControlRequest(r *http.Request) bool {
+	return ownsControlPath(r.URL.Path)
 }
 
 // ownsControlPath reports whether p is a control-plane path of this service.

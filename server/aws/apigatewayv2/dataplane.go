@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
@@ -78,12 +79,34 @@ func (d *DataPlane) Matches(r *http.Request) bool {
 	return ok
 }
 
+// Route groups shared with the REST API (v1) data plane, which registers
+// after this one: whether a request is an HTTP API's or a REST API's shows
+// only in stored state.
+const (
+	groupExecuteAPI   = "execute-api"
+	groupCustomDomain = "custom-domain"
+)
+
+// Routes declares the execute-api hosts and custom domains. Both groups try
+// this data plane first; it serves only requests addressed to an HTTP API
+// that exists.
+func (d *DataPlane) Routes() []server.Route {
+	return []server.Route{
+		{Service: iamService, Group: groupExecuteAPI, Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Probe: d.Matches},
+		{Service: iamService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: d.Matches},
+	}
+}
+
 // PublicRequest reports that an API invocation needs no SigV4: route-level
 // authorization (JWT) is enforced by the data plane itself.
 func (d *DataPlane) PublicRequest(r *http.Request) bool { return d.Matches(r) }
 
 // IAMService is execute-api, the IAM service prefix of API invocation.
-func (*DataPlane) IAMService() string { return "execute-api" }
+func (*DataPlane) IAMService() string { return iamService }
+
+// iamService is the IAM service prefix and SigV4 signing name of API
+// invocation.
+const iamService = "execute-api"
 
 // OperationName is empty: an API invocation is not a management event.
 func (*DataPlane) OperationName(*http.Request) string { return "" }

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
@@ -75,6 +76,24 @@ func New(d driver.AppSync) *Handler {
 // The /v1/tags root is shared with other restJson1 services (Batch, MSK), so it
 // is claimed only for AppSync ARNs; a non-AppSync ARN falls through.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "appsync"
+
+// Routes declares the AppSync REST API. /v1/tags is shared with other
+// services, so a tag call is a predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{Template: "/v1/" + rootAPIs + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: "/v1/" + rootDomainNames + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(escapedPath(r), apiPrefix) {
 		return false
 	}
@@ -248,4 +267,4 @@ func atoiDefault(s string, def int32) int32 {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "appsync" }
+func (*Handler) IAMService() string { return signingName }

@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -56,6 +57,19 @@ func New(b driver.Bucket) *Handler {
 // Matches claims /v20180820/tags/ requests that carry the S3 Control account
 // header. It must register before the permissive S3 REST fallback.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the S3 Control tagging API, which carries the account in a
+// header.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: serviceName, Match: server.Match{PathPrefix: tagsPrefix}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, tagsPrefix) && r.Header.Get(accountHeader) != ""
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -47,6 +48,11 @@ func New(engine *resourcediscovery.Engine) *Handler {
 // Matches returns true for an X-Amz-Target of "ResourceGroupsTaggingAPI_20170126.<Op>".
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: "tagging", Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches by X-Amz-Target operation.

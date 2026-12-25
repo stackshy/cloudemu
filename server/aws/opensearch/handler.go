@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -53,6 +54,22 @@ func New(d driver.OpenSearch) *Handler {
 // segment is a known OpenSearch collection root. The version prefix makes this
 // unambiguous with the S3 catch-all.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "es"
+
+// Routes declares the OpenSearch REST API, every path under its version
+// prefix.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -158,4 +175,4 @@ func atoiDefault(s string, def int32) int32 {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "es" }
+func (*Handler) IAMService() string { return signingName }

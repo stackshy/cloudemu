@@ -24,9 +24,12 @@
 package codeartifact
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
@@ -83,6 +86,23 @@ func New(d driver.CodeArtifact) *Handler {
 // Matches claims the CodeArtifact route table. The shared tag paths are claimed
 // only when ?resourceArn= names a CodeArtifact ARN; anything else falls through.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// Routes declares the CodeArtifact REST API, one route per operation path.
+func (h *Handler) Routes() []server.Route {
+	paths := slices.Sorted(maps.Keys(h.paths))
+	routes := make([]server.Route, 0, len(paths))
+
+	for _, p := range paths {
+		routes = append(routes, server.Route{Service: SigningName, Match: server.Match{Template: p}, Owns: h.claimsRequest})
+	}
+
+	return routes
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) || !h.paths[r.URL.Path] {
 		return false
 	}
@@ -147,4 +167,4 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "codeartifact" }
+func (*Handler) IAMService() string { return SigningName }

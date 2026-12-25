@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
@@ -145,6 +146,25 @@ func pathShape(segs []string) string {
 // restJson1 services, so it is claimed only for Grafana ARNs; a non-Grafana ARN
 // falls through. An unknown sub-resource falls through to the S3 catch-all.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// Routes declares the Managed Grafana REST API. /workspaces is shared with
+// APS and /tags with other services, so those calls are a predicate the
+// router tries in declared order.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{
+			Service: sigV4ServiceGrafana,
+			Match:   server.Match{Template: "/" + rootVersions, Methods: []string{http.MethodGet}},
+			Owns:    h.claimsRequest,
+		},
+		{Service: sigV4ServiceGrafana, Owns: h.claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false

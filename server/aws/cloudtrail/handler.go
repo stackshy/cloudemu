@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
@@ -122,6 +123,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(target, targetPrefix) || strings.HasPrefix(target, qualifiedTargetPrefix)
 }
 
+// signingName is the SigV4 signing name of the service.
+const signingName = "cloudtrail"
+
+// Routes declares both X-Amz-Target forms of the JSON protocol: the short one
+// the Go SDK sends and the fully qualified one botocore sends.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
+		{Service: signingName, Match: server.Match{TargetPrefix: qualifiedTargetPrefix}},
+	}
+}
+
 // operationName extracts the operation name from an X-Amz-Target header,
 // accepting both the short SDK target and botocore's fully-qualified target.
 func operationName(target string) string {
@@ -196,4 +209,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "cloudtrail" }
+func (*Handler) IAMService() string { return signingName }

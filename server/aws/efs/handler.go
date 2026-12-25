@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
@@ -45,6 +46,21 @@ func New(d driver.EFS) *Handler {
 // is a known EFS collection root. The version prefix makes this unambiguous
 // with the S3 catch-all (no real bucket path begins with /2015-02-01/).
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "elasticfilesystem"
+
+// Routes declares EFS's REST API, every path under its version prefix.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -102,4 +118,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "elasticfilesystem" }
+func (*Handler) IAMService() string { return signingName }

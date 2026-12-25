@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -95,6 +96,13 @@ func (h *Handler) senderID(r *http.Request) string {
 // header prefix is the only reliable discriminator.
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol. The
+// AWS server's query router sends the query protocol here before the routes
+// are tried.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP serves an SQS request in the JSON protocol, or in the query

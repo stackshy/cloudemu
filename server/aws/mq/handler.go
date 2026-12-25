@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/mq/driver"
 )
@@ -65,6 +66,21 @@ func New(d driver.MQ) *Handler {
 // trees are unique to MQ. The /v1/tags root is shared with other restJson1
 // services, so it is claimed only for MQ ARNs; a non-MQ ARN falls through.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the Amazon MQ REST API. /v1/configurations is shared with
+// MSK and /v1/tags with other services, so those calls are a predicate the
+// router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: credentialScopeMQ, Match: server.Match{Template: "/v1/" + rootBrokers + "/**"}, Owns: claimsRequest},
+		{Service: credentialScopeMQ, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -265,4 +281,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "mq" }
+func (*Handler) IAMService() string { return credentialScopeMQ }

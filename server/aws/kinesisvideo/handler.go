@@ -21,9 +21,12 @@ package kinesisvideo
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
@@ -113,6 +116,37 @@ func isSharedTagPath(path string) bool {
 // tagging paths are shared with Savings Plans, so they match only when the
 // request body carries a Kinesis Video ARN.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "kinesisvideo"
+
+// Routes declares the Kinesis Video REST API, one POST route per operation
+// path. The tag paths are shared with other services, so a tag call is a
+// predicate the router tries in declared order.
+func (h *Handler) Routes() []server.Route {
+	paths := slices.Sorted(maps.Keys(h.routes))
+	routes := make([]server.Route, 0, len(paths))
+
+	for _, p := range paths {
+		if isSharedTagPath(p) {
+			continue
+		}
+
+		routes = append(routes, server.Route{
+			Service:   signingName,
+			Match:     server.Match{Template: p, Methods: []string{http.MethodPost}},
+			Owns:      h.claimsRequest,
+			Operation: strings.ToUpper(p[1:2]) + p[2:],
+		})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
@@ -167,4 +201,4 @@ func peekResourceARN(r *http.Request) string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "kinesisvideo" }
+func (*Handler) IAMService() string { return signingName }

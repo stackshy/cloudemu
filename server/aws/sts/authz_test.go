@@ -12,6 +12,9 @@ import (
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
+// formContentType is the content type of a query-protocol form body.
+const formContentType = "application/x-www-form-urlencoded"
+
 func TestIAMChecks(t *testing.T) {
 	cloud := cloudemu.NewAWS()
 	if _, err := cloud.IAM.CreateRole(context.Background(), iamdriver.RoleConfig{

@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -85,6 +86,23 @@ func New(c computedriver.Compute, v netdriver.Networking, accountID string, opts
 // with ?Action=... on the URL. It never sets X-Amz-Target; that's reserved
 // for JSON-RPC services like DynamoDB.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "ec2"
+
+// Routes declares EC2 as the query service of last resort: every query call
+// no other query route claimed, as today, so the route is a predicate the
+// router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}
@@ -667,4 +685,4 @@ func writeErrWithNotFound(w http.ResponseWriter, err error, notFoundCode, precon
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ec2" }
+func (*Handler) IAMService() string { return signingName }

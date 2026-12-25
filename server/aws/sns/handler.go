@@ -41,6 +41,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -49,7 +50,6 @@ import (
 const Namespace = "http://sns.amazonaws.com/doc/2010-03-31/"
 
 const (
-	formContentType  = "application/x-www-form-urlencoded"
 	maxFormBodyBytes = 1 << 20
 )
 
@@ -144,16 +144,47 @@ func (*Handler) Matches(r *http.Request) bool {
 		return matchesSubscriberLink(r)
 	}
 
-	if r.Method != http.MethodPost {
-		return false
-	}
-
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
+	if !awsquery.IsFormPost(r) {
 		return false
 	}
 
 	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
 	if err := r.ParseForm(); err != nil {
+		return false
+	}
+
+	return claimsQuery(r)
+}
+
+// Routes declares the two links SNS hands subscribers, which they open
+// unsigned: the SubscribeURL (GET /?Action=ConfirmSubscription) and the
+// SigningCertURL. The query calls name their action in the form body, which
+// the query normalizer parses before routing, so that route is a predicate
+// the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	get := []string{http.MethodGet}
+
+	return []server.Route{
+		{Service: serviceName, Match: server.Match{
+			Template: "/", Methods: get, Query: map[string]string{"Action": actionConfirmSubscription},
+		}},
+		{Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: get}, Owns: isSigningCertRequest},
+		{Service: serviceName, Owns: claimsQuery},
+	}
+}
+
+// serviceName is the SigV4 signing name of SNS.
+const serviceName = "sns"
+
+// isSigningCertRequest reports whether r asks for the signing certificate.
+func isSigningCertRequest(r *http.Request) bool {
+	return isSigningCertPath(r.URL.Path)
+}
+
+// claimsQuery reports whether r, a request whose form is parsed, is an SNS
+// query call.
+func claimsQuery(r *http.Request) bool {
+	if !awsquery.IsFormPost(r) {
 		return false
 	}
 

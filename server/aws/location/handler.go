@@ -20,9 +20,12 @@
 package location
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/location/driver"
 )
 
@@ -86,6 +89,30 @@ func (h *Handler) isVersionedRoot(segs []string) bool {
 // Matches claims the Location path shapes. The versioned roots are unique to
 // Location; the /tags root is shared, so it is claimed only for a Location ARN.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "geo"
+
+// Routes declares the Location REST API, one route per versioned root. /tags
+// is shared with other services, so a tag call is a predicate the router
+// tries in declared order.
+func (h *Handler) Routes() []server.Route {
+	roots := slices.Sorted(maps.Keys(h.routes))
+	routes := make([]server.Route, 0, len(roots)+1)
+
+	for _, root := range roots {
+		routes = append(routes, server.Route{
+			Service: signingName, Match: server.Match{Template: "/" + root + "/" + segVersion + "/**"}, Owns: h.claimsRequest,
+		})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		return false
@@ -135,4 +162,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "geo" }
+func (*Handler) IAMService() string { return signingName }

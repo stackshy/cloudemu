@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
@@ -77,6 +78,25 @@ func New(d driver.APIGatewayV2) *Handler {
 // disjoint from API Gateway REST v1 (/restapis, /tags); they must register
 // before S3's permissive REST catch-all.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "apigateway"
+
+// Routes declares the HTTP API management and tagging paths.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 4) //nolint:mnd // the four prefixes below.
+
+	for _, p := range []string{controlPrefix, tagsPrefix, vpcLinksPrefix, domainsPrefix} {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	return routes
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	return p == controlPrefix || strings.HasPrefix(p, controlPrefix+"/") || strings.HasPrefix(p, tagsPrefix) ||
@@ -357,4 +377,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "apigateway" }
+func (*Handler) IAMService() string { return signingName }

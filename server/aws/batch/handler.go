@@ -13,9 +13,12 @@
 package batch
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
@@ -90,6 +93,32 @@ var knownOps = map[string]bool{
 // operation. The operation-name segments are disjoint from every other /v1/
 // handler, so this never shadows them or the S3 catch-all.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "batch"
+
+// Routes declares the Batch REST API, one route per operation path. /v1/tags
+// is shared with other services, so a tag call is a predicate the router
+// tries in declared order.
+func (*Handler) Routes() []server.Route {
+	ops := slices.Sorted(maps.Keys(knownOps))
+	routes := make([]server.Route, 0, len(ops)+1)
+
+	for _, op := range ops {
+		if op == opTags {
+			continue
+		}
+
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{Template: apiPrefix + op}, Owns: claimsRequest})
+	}
+
+	return append(routes, server.Route{Service: signingName, Owns: claimsRequest})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -256,4 +285,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "batch" }
+func (*Handler) IAMService() string { return signingName }

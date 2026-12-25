@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -38,12 +39,42 @@ func TestRoutingGoldenReachesEveryHandler(t *testing.T) {
 	servetest.CheckRoutingCoverage(t, rows, hs)
 }
 
+// declaredRouting resolves requests with the routes the handlers of the AWS
+// port declare, wired like serve wires them: the query router decides first,
+// as in the server, and the query-form normalizer runs before the routes.
+type declaredRouting struct {
+	query  *queryRouter
+	routes *server.Router
+}
+
+func newDeclaredRouting(t *testing.T, d Drivers) *declaredRouting {
+	t.Helper()
+
+	hs, sets := handlers(d)
+
+	rt, err := server.NewRouter(hs, NormalizeQueryForm)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &declaredRouting{query: newQueryRouter(sets.query), routes: rt}
+}
+
+// winner is the type of the handler r reaches.
+func (d *declaredRouting) winner(r *http.Request) string {
+	if h, decided := d.query.route(r); decided {
+		return fmt.Sprintf("%T", h)
+	}
+
+	_, _, h := d.routes.Resolve(r)
+
+	return fmt.Sprintf("%T", h)
+}
+
 // TestDeclaredRoutesMatchGolden resolves the [aws] rows of the AWS port's
-// routing golden with a router built from the routes the port's handlers
-// declare, wired like serve wires them. Only the handlers that declare routes
-// take part, so a row is checked when its winner is one of them or when one
-// of their routes claims it: a declared route never takes another handler's
-// request. {api} is an HTTP API that exists.
+// routing golden with the declared routes. Each row must reach the handler
+// the dispatcher picks today, including the rows pinned to a later winner.
+// {api} is an HTTP API that exists.
 func TestDeclaredRoutesMatchGolden(t *testing.T) {
 	p := cloudemu.NewAWS()
 	d := DriversFrom(p)
@@ -57,22 +88,7 @@ func TestDeclaredRoutesMatchGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	all, _ := handlers(d)
-	declaring := map[string]bool{}
-
-	var hs []server.Handler
-
-	for _, h := range all {
-		if _, ok := h.(server.RouteDeclarer); ok {
-			hs = append(hs, h)
-			declaring[fmt.Sprintf("%T", h)] = true
-		}
-	}
-
-	rt, err := server.NewRouter(hs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	declared := newDeclaredRouting(t, d)
 
 	rows, err := servetest.ReadRoutingGolden(servedGolden)
 	if err != nil {
@@ -87,11 +103,37 @@ func TestDeclaredRoutesMatchGolden(t *testing.T) {
 
 		row.Host = strings.ReplaceAll(row.Host, "{api}", api.APIID)
 
-		_, _, h := rt.Resolve(row.Request())
-		got, want := fmt.Sprintf("%T", h), row.DeclaredWinner()
+		if got := declared.winner(row.Request()); got != row.Winner {
+			t.Errorf("%s: declared winner %s, want %s", row.Name(), got, row.Winner)
+		}
+	}
+}
 
-		if (h != nil || declaring[want]) && got != want {
-			t.Errorf("%s: declared winner %s, want %s", row.Name(), got, want)
+// TestDeclaredRoutesMatchQueryDispatch sends every query action, signed for
+// each query service, unsigned with each API version, and naming no service,
+// to the server and to the declared routes: both must pick the same handler.
+func TestDeclaredRoutesMatchQueryDispatch(t *testing.T) {
+	d := DriversFrom(cloudemu.NewAWS())
+	srv, declared := New(d), newDeclaredRouting(t, d)
+
+	type caller struct{ scope, version string }
+
+	callers := []caller{{}}
+	for scope := range queryHandlerTypes() {
+		callers = append(callers, caller{scope: scope})
+	}
+
+	for _, version := range queryVersions() {
+		callers = append(callers, caller{version: version})
+	}
+
+	for _, c := range callers {
+		for _, action := range queryActions() {
+			want := fmt.Sprintf("%T", srv.Match(queryPost("/", c.scope, action, c.version)))
+			if got := declared.winner(queryPost("/", c.scope, action, c.version)); got != want {
+				t.Errorf("scope %q, Version %q, Action %s: declared winner %s, the server picks %s",
+					c.scope, c.version, action, got, want)
+			}
 		}
 	}
 }

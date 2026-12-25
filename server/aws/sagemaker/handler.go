@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
@@ -44,6 +45,24 @@ func New(svc driver.Service) *Handler {
 // Matches claims awsJson1_1 control-plane requests (by X-Amz-Target), the
 // runtime invocation REST paths, and the feature-store online-runtime paths.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "sagemaker"
+
+// Routes declares the SageMaker JSON protocol and the runtime and feature
+// store REST paths.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
+		{Service: signingName, Match: server.Match{PathPrefix: "/endpoints/"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{PathPrefix: "/FeatureGroup/"}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix) {
 		return true
 	}
@@ -181,4 +200,4 @@ type wireTag struct {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "sagemaker" }
+func (*Handler) IAMService() string { return signingName }

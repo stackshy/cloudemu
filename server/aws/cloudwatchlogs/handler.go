@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -60,6 +61,14 @@ func New(l logdriver.Logging) *Handler {
 // (secretsmanager.), and SageMaker (SageMaker.), so no shadowing occurs.
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "logs"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
 }
 
 // ServeHTTP dispatches CloudWatch Logs operations based on X-Amz-Target. Core
@@ -214,4 +223,4 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "logs" }
+func (*Handler) IAMService() string { return signingName }

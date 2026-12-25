@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 )
 
@@ -89,6 +90,27 @@ func (h *Handler) SetIdentities(r *awsidentity.Resolver) { h.identities = r }
 // DescribeAddonConfiguration. It rejects anything else so the catch-all S3
 // handler can serve unrelated REST URLs without interference.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "eks"
+
+// Routes declares the EKS REST API. EKS answers every /tags/ path no service
+// before it claimed, so its tag route is a predicate the router tries in
+// declared order, after theirs.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{Template: pathPrefix + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAccessPolicies, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAddonVersions, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAddonSchemas, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	switch p {
@@ -396,4 +418,4 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "eks" }
+func (*Handler) IAMService() string { return signingName }

@@ -60,6 +60,9 @@ type entry struct {
 	hasTmpl bool
 	rank    rank
 	order   int
+	// members are the routes of the group this entry leads, in declared
+	// order, itself first. Only the lead sits in a tier.
+	members []*entry
 }
 
 // NewRouter builds a router from the routes of hs, in that order. Every
@@ -68,6 +71,7 @@ type entry struct {
 func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 	var tiers [tierCount][]*entry
 
+	groups := map[string]*entry{}
 	order := 0
 
 	for _, h := range hs {
@@ -83,8 +87,11 @@ func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 				return nil, fmt.Errorf("%T: %w", h, err)
 			}
 
-			tiers[e.tier] = append(tiers[e.tier], e)
 			order++
+
+			if err = place(&tiers, groups, e); err != nil {
+				return nil, fmt.Errorf("%T: %w", h, err)
+			}
 		}
 	}
 
@@ -126,8 +133,8 @@ func (rt *Router) resolveTier(t int, k *requestKeys) *entry {
 	}
 
 	for _, e := range rt.tiers[t] {
-		if e.matches(k) {
-			return e
+		if claimed := e.claim(k); claimed != nil {
+			return claimed
 		}
 	}
 
@@ -155,10 +162,28 @@ func (rt *Router) resolvePath(k *requestKeys) *entry {
 			i, other = other[0], other[1:]
 		}
 
-		if es[i].matches(k) {
-			return es[i]
+		if claimed := es[i].claim(k); claimed != nil {
+			return claimed
 		}
 	}
+
+	return nil
+}
+
+// place puts e in its tier, or adds it to the group it joins: only the lead
+// of a group sits in a tier.
+func place(tiers *[tierCount][]*entry, groups map[string]*entry, e *entry) error {
+	g := e.route.Group
+	if lead, ok := groups[g]; ok {
+		return lead.addMember(e)
+	}
+
+	if g != "" {
+		e.members = []*entry{e}
+		groups[g] = e
+	}
+
+	tiers[e.tier] = append(tiers[e.tier], e)
 
 	return nil
 }
@@ -275,6 +300,8 @@ func validRoute(r *Route) error {
 		return fmt.Errorf("%w: %s ARM type names no namespace", ErrBadRoute, r.Service)
 	case r.Catchall && r.Owns == nil:
 		return fmt.Errorf("%w: %s catch-all has no Owns", ErrBadRoute, r.Service)
+	case r.Probe != nil && r.Group == "":
+		return fmt.Errorf("%w: %s route has a probe but no group", ErrBadRoute, r.Service)
 	default:
 		return nil
 	}
@@ -302,8 +329,47 @@ func (e *entry) firstSegment() (string, bool) {
 	return first, complete && first != ""
 }
 
-// matches reports whether every key of the route matches k.
-func (e *entry) matches(k *requestKeys) bool {
+// addMember adds m to the group e leads. Every member declares the lead's
+// keys.
+func (e *entry) addMember(m *entry) error {
+	if m.tier != e.tier || m.route.Match.key() != e.route.Match.key() ||
+		!slices.Equal(m.route.Match.Methods, e.route.Match.Methods) {
+		return fmt.Errorf("%w: %s route %s does not declare the keys of group %s, %s", ErrBadRoute,
+			m.route.Service, m.route.Match.describe(), e.route.Group, e.route.Match.describe())
+	}
+
+	e.members = append(e.members, m)
+
+	return nil
+}
+
+// claim returns the entry that serves k when the route's keys match it: the
+// route itself, or for a group the first member that accepts the request.
+// It returns nil when the route does not claim k.
+func (e *entry) claim(k *requestKeys) *entry {
+	if !e.keysMatch(k) {
+		return nil
+	}
+
+	if e.members == nil {
+		if e.route.Owns == nil || e.route.Owns(k.r) {
+			return e
+		}
+
+		return nil
+	}
+
+	for _, m := range e.members {
+		if (m.route.Owns == nil || m.route.Owns(k.r)) && (m.route.Probe == nil || m.route.Probe(k.r)) {
+			return m
+		}
+	}
+
+	return nil
+}
+
+// keysMatch reports whether every key of the route matches k.
+func (e *entry) keysMatch(k *requestKeys) bool {
 	m := &e.route.Match
 
 	if len(m.Methods) > 0 && !slices.Contains(m.Methods, k.r.Method) {
@@ -318,11 +384,7 @@ func (e *entry) matches(k *requestKeys) bool {
 		return false
 	}
 
-	if len(m.Query) > 0 && !queryMatches(m.Query, k.query()) {
-		return false
-	}
-
-	return e.route.Owns == nil || e.route.Owns(k.r)
+	return len(m.Query) == 0 || queryMatches(m.Query, k.query())
 }
 
 func (e *entry) awsKeysMatch(k *requestKeys) bool {
@@ -408,15 +470,29 @@ func hostOf(r *http.Request) string {
 
 func hostMatches(patterns []string, host string) bool {
 	for _, p := range patterns {
-		if suffix, ok := strings.CutPrefix(p, "*"); ok {
-			if strings.HasSuffix(host, suffix) && len(host) > len(suffix) {
-				return true
-			}
-
-			continue
+		if globMatch(p, host) {
+			return true
 		}
+	}
 
-		if host == p {
+	return false
+}
+
+// globMatch reports whether s fits pattern p, in which each * matches one or
+// more characters.
+func globMatch(p, s string) bool {
+	lit, rest, wild := strings.Cut(p, "*")
+	if !wild {
+		return p == s
+	}
+
+	tail, ok := strings.CutPrefix(s, lit)
+	if !ok {
+		return false
+	}
+
+	for i := 1; i <= len(tail); i++ {
+		if globMatch(rest, tail[i:]) {
 			return true
 		}
 	}

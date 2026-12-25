@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
@@ -79,6 +80,21 @@ func New(d driver.SESV2) *Handler {
 // segment is a known SES collection root. The version prefix makes this
 // unambiguous with the S3 catch-all (no real bucket path begins with /v2/email/).
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claimsRequest(r)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "ses"
+
+// Routes declares the SES v2 REST API, every path under /v2/email/.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: h.claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -180,4 +196,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ses" }
+func (*Handler) IAMService() string { return signingName }

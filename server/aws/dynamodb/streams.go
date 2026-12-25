@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -59,6 +60,11 @@ func NewStreams(db dbdriver.Database) *StreamsHandler {
 // disjoint from DynamoDB_20120810.* (control plane) and AmazonSQS.*.
 func (*StreamsHandler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), streamsTargetPrefix)
+}
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*StreamsHandler) Routes() []server.Route {
+	return []server.Route{{Service: iamServicePrefix, Match: server.Match{TargetPrefix: streamsTargetPrefix}}}
 }
 
 // ServeHTTP dispatches DynamoDB Streams operations based on X-Amz-Target.

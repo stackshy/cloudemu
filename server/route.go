@@ -21,12 +21,27 @@ type Route struct {
 	Owns func(*http.Request) bool
 	// Catchall routes are consulted after every other route. They need Owns.
 	Catchall bool
+	// Operation is the operation a REST route serves, when the route alone
+	// names it.
+	Operation string
+	// Group joins routes of several handlers that declare the same keys and
+	// tell their requests apart by stored state, which a request alone cannot
+	// show. The router tries the members in declared order; the first whose
+	// Owns and Probe accept the request serves it, and when none does,
+	// routing goes on past the group. Groups are the only routes that read
+	// stored state.
+	Group string
+	// Probe reports, reading stored state, whether this member of Group
+	// serves the request. A member without Probe serves every request its
+	// keys and Owns accept, so it is the group's fallback.
+	Probe func(*http.Request) bool
 }
 
 // Match holds the request keys a route matches on.
 type Match struct {
-	// Hosts are exact hosts or "*.suffix" wildcards, compared without the
-	// port and case-insensitively.
+	// Hosts are exact hosts or patterns in which each * matches one or more
+	// characters ("*.blob.core.windows.net", "*.execute-api.*"), compared
+	// without the port and case-insensitively.
 	Hosts []string
 	// SigningName is the service of the request's AWS SigV4 credential scope,
 	// from the Authorization header or a presigned query.
@@ -226,7 +241,7 @@ func rankOf(e *entry) rank {
 
 	for _, h := range m.Hosts {
 		score := len(h)
-		if !strings.HasPrefix(h, "*") {
+		if !strings.Contains(h, "*") {
 			score += exactHost
 		}
 

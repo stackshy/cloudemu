@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ardriver "github.com/stackshy/cloudemu/v2/services/apprunner/driver"
@@ -55,6 +56,14 @@ func New(d ardriver.AppRunner) *Handler {
 // "AppRunner.<Operation>").
 func (*Handler) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), TargetPrefix)
+}
+
+// signingName is the SigV4 signing name of the service.
+const signingName = "apprunner"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}}
 }
 
 // ServeHTTP dispatches an App Runner operation based on X-Amz-Target.
@@ -146,7 +155,7 @@ func mapWire[T any, W any](items []T, conv func(T) W) []W {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "apprunner" }
+func (*Handler) IAMService() string { return signingName }
 
 // registerIf calls register with the driver when it implements capability T.
 func registerIf[T any](h *Handler, register func(T)) {

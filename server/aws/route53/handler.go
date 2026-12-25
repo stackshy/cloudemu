@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -62,6 +63,18 @@ func New(d dnsdriver.DNS) *Handler {
 // path space, disjoint from every other AWS handler. Registered before the S3
 // REST fallback so those paths aren't swallowed by the catch-all.
 func (*Handler) Matches(r *http.Request) bool {
+	return claimsRequest(r)
+}
+
+// Routes declares the Route 53 REST API, every path under its version prefix.
+func (*Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: serviceName, Match: server.Match{PathPrefix: "/2013-04-01/"}, Owns: claimsRequest},
+	}
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return r.URL.Path == pathPrefix ||
 		strings.HasPrefix(r.URL.Path, pathPrefix+"/") ||
 		r.URL.Path == healthCheckPrefix ||
