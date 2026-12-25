@@ -875,6 +875,19 @@ jobs:
           esac
           go test -count=1 -json -timeout 20m -run "TestTerraformLifecycle/^${fixture}\$/serve/" . | tee "$RUNNER_TEMP/terraform.json" > /dev/null
           ! grep -h 'servetest-skip(' "$RUNNER_TEMP/terraform.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
       - name: keep the test output of a failed leg
         if: failure()
         uses: actions/upload-artifact@v4
@@ -995,6 +1008,19 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 30m -run '^TestServeLoad$' ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-race.json" > /dev/null
           ! grep -h 'servetest-skip(' "$RUNNER_TEMP/nightly-race.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
       - name: keep the test output of a failed leg
         if: failure()
         uses: actions/upload-artifact@v4

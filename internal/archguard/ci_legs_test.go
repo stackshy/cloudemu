@@ -191,6 +191,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	out = append(out, checkTerraformCI(wf)...)
 	out = append(out, checkNightlyCI(wf, legs, imageID)...)
 	out = append(out, checkEnginesImageCI(wf, imageID)...)
+	out = append(out, checkFailedTestsShown(wf)...)
 
 	return append(out, checkFailsThePR(wf, imageID)...)
 }
@@ -506,6 +507,32 @@ func checkTerraformImageStep(st ciStep, legs []string) []string {
 	}
 
 	return append(out, checkSkipLine(st)...)
+}
+
+// checkFailedTestsShown wants every job that runs go test -json to print the
+// failed tests when it fails. The JSON goes to a file, so without that step a
+// red job's log shows only the exit code.
+func checkFailedTestsShown(wf ciWorkflow) []string {
+	var out []string
+
+	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
+		j := wf.Jobs[id]
+
+		if slices.ContainsFunc(j.Steps, runsJSONTests) && !slices.ContainsFunc(j.Steps, showsFailedTests) {
+			out = append(out, fmt.Sprintf("%s: job %q runs go test -json but has no if: failure() step that prints the failed "+
+				"tests with jq", id, j.Name))
+		}
+	}
+
+	return out
+}
+
+func runsJSONTests(st ciStep) bool {
+	return strings.Contains(st.Run, "go test") && strings.Contains(st.Run, " -json")
+}
+
+func showsFailedTests(st ciStep) bool {
+	return strings.Contains(st.If, "failure()") && strings.Contains(st.Run, "jq ") && strings.Contains(st.Run, `.Action == "fail"`)
 }
 
 // lintRun matches a golangci-lint run command, quoted binary path or not.
@@ -929,6 +956,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "README.md|docs/*.md)", "README.md)", 1) })
 			})
 		}, "with a docker run line as root"},
+		"failed-tests-hidden": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) { j.Steps = slices.DeleteFunc(j.Steps, showsFailedTests) })
+		}, "prints the failed tests"},
 		"nightly-skip-allowed": {func(wf *ciWorkflow) {
 			editJob(wf, nightlyJobName, func(j *ciJob) {
 				editRunSteps(j, "TestServeLoad", func(st *ciStep) {
