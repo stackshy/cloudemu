@@ -82,6 +82,20 @@ func IDInResourceGroup(id, subscription, resourceGroup string) bool {
 	return got == want || strings.HasPrefix(got, want+"/")
 }
 
+// IDAtOrBelow reports whether the ARM scope or resource id is ancestor or
+// lies under it. Leading and trailing slashes are ignored, the prefix compares
+// case-insensitively and stops at a segment boundary. The root "/" contains
+// every id.
+func IDAtOrBelow(id, ancestor string) bool {
+	if strings.Trim(ancestor, "/") == "" {
+		return true
+	}
+
+	_, ok := MovedID(id, ancestor, ancestor)
+
+	return ok
+}
+
 // Move describes one ARM resource moving to another resource group or
 // subscription, for re-keying state kept by its id.
 type Move struct {

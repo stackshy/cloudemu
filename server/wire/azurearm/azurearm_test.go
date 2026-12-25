@@ -112,6 +112,9 @@ func TestWriteCErrMapping(t *testing.T) {
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "dup"), http.StatusConflict, "Conflict"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "bad"), http.StatusBadRequest, "InvalidParameter"},
 		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "PreconditionFailed"},
+		{"PermissionDenied", cerrors.New(cerrors.PermissionDenied, "no"), http.StatusForbidden, "AuthorizationFailed"},
+		{"PermissionDenied with a reason", cerrors.NewReason(cerrors.PermissionDenied, "LinkedAuthorizationFailed", "no"),
+			http.StatusForbidden, "LinkedAuthorizationFailed"},
 		{"Unknown", errors.New("boom"), http.StatusInternalServerError, "InternalError"},
 	}
 

@@ -58,7 +58,9 @@ const (
 //     only description, condition, conditionVersion, principalType and the
 //     delegated identity may change (FailedPrecondition otherwise);
 //   - a (principal, role definition, scope) triple is bound at most once
-//     (AlreadyExists for a second id).
+//     (AlreadyExists for a second id);
+//   - the role definition exists and one of its assignable scopes covers the
+//     assignment's scope (InvalidArgument).
 func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error) {
 	if !IsGUID(cfg.ID) {
 		return nil, false, cerrors.Newf(cerrors.InvalidArgument,
@@ -95,6 +97,10 @@ func (m *Mock) putRoleAssignment(in *RoleAssignmentConfig, allowUpdate bool) (*R
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkAssignable(cfg.RoleDefinitionID, cfg.Scope); err != nil {
+		return nil, false, err
+	}
 
 	now := m.opts.Clock.Now().UTC().Format(timeFormat)
 
@@ -303,33 +309,34 @@ func (m *Mock) ListRoleAssignments(_ context.Context) ([]RoleAssignmentInfo, err
 }
 
 // RoleAssignmentsForRoleDefinition returns every stored role assignment whose
-// roleDefinitionId resolves (by trailing GUID) to roleDefinitionGUID. The
-// wire layer's RoleDefinition delete guard uses this reverse lookup to reject
-// deleting a role definition that active assignments still reference,
-// matching real Azure's RoleDefinitionHasAssignments error.
+// roleDefinitionId resolves (by trailing GUID) to roleDefinitionGUID.
 func (m *Mock) RoleAssignmentsForRoleDefinition(_ context.Context, roleDefinitionGUID string) ([]RoleAssignmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
+	return m.assignmentsOfRoleLocked(roleDefinitionGUID), nil
+}
+
+// assignmentsOfRoleLocked returns the assignments that name the role
+// definition, ordered by id. GUIDs compare case-insensitively, as ARM ids do.
+func (m *Mock) assignmentsOfRoleLocked(roleDefinitionGUID string) []RoleAssignmentInfo {
 	var out []RoleAssignmentInfo
 
 	for _, a := range m.roleAssignments {
-		if roleAssignmentGUID(a.RoleDefinitionID) == roleDefinitionGUID {
+		if strings.EqualFold(roleAssignmentGUID(a.RoleDefinitionID), roleDefinitionGUID) {
 			out = append(out, *a)
 		}
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 
-	return out, nil
+	return out
 }
 
 // roleAssignmentGUID returns the trailing GUID segment of a roleDefinitionId,
-// i.e. everything after the final "/". A bare id with no slash is returned
-// unchanged. This mirrors server/azure/iam's roleDefinitionGUID helper so a
-// relative reference and a fully scope-qualified one to the same role compare
-// equal; the two packages don't share the helper to avoid a needless coupling
-// over a two-line string operation.
+// i.e. everything after the final "/", so a relative reference and a fully
+// scope-qualified one to the same role compare equal. A bare id with no slash
+// is returned unchanged.
 func roleAssignmentGUID(roleDefinitionID string) string {
 	trimmed := strings.TrimRight(roleDefinitionID, "/")
 	if idx := strings.LastIndex(trimmed, "/"); idx >= 0 {

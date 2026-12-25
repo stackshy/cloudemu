@@ -52,6 +52,17 @@ Azure's `iam` service · portable interface `driver.IAM` · [Azure index](./READ
 
 Discovered by type assertion; only some providers implement these.
 
+### AzureRoleDefinitions
+
+AzureRoleDefinitions is an optional capability: Azure RBAC role definitions.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteRoleDefinition` | DeleteRoleDefinition removes a custom role that has no role assignments. |
+| `GetRoleDefinition` | GetRoleDefinition returns the custom or built-in role with the id. |
+| `ListRoleDefinitions` | ListRoleDefinitions returns the roles available at a scope. |
+| `UpsertRoleDefinition` | UpsertRoleDefinition creates a custom role or replaces the one it names. |
+
 ### AzureTokens
 
 AzureTokens is an optional capability: Entra ID access tokens on the clock.
