@@ -136,23 +136,21 @@ func TestKeyVaultBackupRestore(t *testing.T) {
 // keyVaultTestClockNow is the instant newTestMock's FakeClock is pinned to.
 var keyVaultTestClockNow = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // read-only test fixture
 
-// TestGetKeyVaultSecretExpiredWindow proves the expired/not-yet-valid gate is
-// driven by the injected clock (deterministic under FakeClock), not wall time,
-// and that the boundaries match real Key Vault: exp is exclusive (blocked at
-// and after exp), nbf is inclusive (usable at and after nbf).
-func TestGetKeyVaultSecretExpiredWindow(t *testing.T) {
+// TestGetKeyVaultSecretOutsideValidityWindow proves a secret's exp and nbf do
+// not block a get, by current version or by id: real Key Vault serves expired
+// and not-yet-valid secrets, and only refuses a disabled one.
+func TestGetKeyVaultSecretOutsideValidityWindow(t *testing.T) {
 	tests := []struct {
 		name    string
 		attrs   driver.KVAttributes
 		wantErr bool
 	}{
-		{"expired at boundary", driver.KVAttributes{Enabled: true, Expires: keyVaultTestClockNow.Unix()}, true},
-		{"expired in the past", driver.KVAttributes{Enabled: true, Expires: keyVaultTestClockNow.Add(-time.Hour).Unix()}, true},
-		{"not yet valid", driver.KVAttributes{Enabled: true, NotBefore: keyVaultTestClockNow.Add(time.Hour).Unix()}, true},
-		{"valid at nbf boundary", driver.KVAttributes{Enabled: true, NotBefore: keyVaultTestClockNow.Unix()}, false},
+		{"expired", driver.KVAttributes{Enabled: true, Expires: keyVaultTestClockNow.Add(-time.Hour).Unix()}, false},
+		{"not yet valid", driver.KVAttributes{Enabled: true, NotBefore: keyVaultTestClockNow.Add(time.Hour).Unix()}, false},
 		{"within window", driver.KVAttributes{
 			Enabled: true, NotBefore: keyVaultTestClockNow.Add(-time.Hour).Unix(), Expires: keyVaultTestClockNow.Add(time.Hour).Unix(),
 		}, false},
+		{"disabled and expired", driver.KVAttributes{Expires: keyVaultTestClockNow.Add(-time.Hour).Unix()}, true},
 	}
 
 	for _, tt := range tests {
@@ -160,24 +158,31 @@ func TestGetKeyVaultSecretExpiredWindow(t *testing.T) {
 			m := newTestMock()
 			ctx := context.Background()
 
-			_, err := m.SetKeyVaultSecret(ctx, "default", "s", driver.KVSetParams{Value: []byte("v"), Attributes: tt.attrs})
+			set, err := m.SetKeyVaultSecret(ctx, "default", "s", driver.KVSetParams{Value: []byte("v"), Attributes: tt.attrs})
 			require.NoError(t, err)
 
-			_, err = m.GetKeyVaultSecret(ctx, "default", "s", "")
-			if tt.wantErr {
-				require.Error(t, err)
-				assert.True(t, errors.IsPermissionDenied(err))
-			} else {
+			for _, version := range []string{"", set.Version} {
+				got, err := m.GetKeyVaultSecret(ctx, "default", "s", version)
+				if tt.wantErr {
+					require.Error(t, err)
+					assert.True(t, errors.IsPermissionDenied(err))
+
+					continue
+				}
+
 				require.NoError(t, err)
+				assert.Equal(t, "v", string(got.Value))
+				assert.Equal(t, tt.attrs.Expires, got.Expires)
+				assert.Equal(t, tt.attrs.NotBefore, got.NotBefore)
 			}
 		})
 	}
 }
 
-// TestGetKeyVaultSecretExpiredWindowSpecificVersion proves the gate applies to
-// an explicitly named version too: real Key Vault never falls back to an
-// earlier, usable version when the requested one is disabled or out of window.
-func TestGetKeyVaultSecretExpiredWindowSpecificVersion(t *testing.T) {
+// TestGetKeyVaultSecretDisabledSpecificVersion proves the enabled check applies
+// to the requested version only: real Key Vault never falls back to an earlier,
+// enabled version when the requested one is disabled.
+func TestGetKeyVaultSecretDisabledSpecificVersion(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
