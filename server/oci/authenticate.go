@@ -28,7 +28,8 @@ type SigningKeys interface {
 // --enforce-auth a request needs an OCI request signature made with an API key
 // a user holds, or the admin token as a bearer token. Anything else gets OCI's
 // 401 NotAuthenticated. A pre-authenticated request URL needs neither: its
-// token is the credential.
+// token is the credential. An object read without credentials goes on marked
+// anonymous, for a public bucket to serve.
 func newAuthGate(keys SigningKeys, adminToken string, clock config.Clock) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if adminToken != "" && subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(adminToken)) == 1 {
@@ -37,6 +38,10 @@ func newAuthGate(keys SigningKeys, adminToken string, clock config.Clock) func(h
 
 		if objectstorage.IsPARRedemption(r.URL.Path) {
 			return r, true
+		}
+
+		if r.Header.Get("Authorization") == "" && objectstorage.IsAnonymousRead(r) {
+			return objectstorage.Anonymous(r), true
 		}
 
 		if !signedByKnownKey(r, keys, clock) {

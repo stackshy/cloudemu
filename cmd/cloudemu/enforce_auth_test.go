@@ -85,6 +85,11 @@ func TestServeEnforceAuth(t *testing.T) {
 			Run:  ociSignedKeyWorks,
 		},
 		{
+			Name: "oci/auth/public-bucket",
+			Opts: append(auth, servetest.WithProviders(servetest.OCI)),
+			Run:  ociPublicBucketAnonymous,
+		},
+		{
 			Name: "k8s/auth/anonymous",
 			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.K8s)),
 			Run:  k8sAnonymousRefused,
@@ -1009,6 +1014,74 @@ func ociSignedKeyWorks(t *testing.T, inst *servetest.Instance) error {
 	_, err = vcn.GetVcn(ctx, get)
 
 	return wantOCIError("GetVcn after its key was deleted", err, http.StatusUnauthorized, "NotAuthenticated")
+}
+
+// ociPublicBucketAnonymous: under --enforce-auth an object in a bucket with
+// publicAccessType ObjectRead is read with curl and no credentials, as on real
+// OCI, while the same object in a private bucket stays hidden (404) and a
+// write without credentials is refused.
+func ociPublicBucketAnonymous(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	base := inst.URL[servetest.OCI]
+	admin := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + inst.AdminToken}
+
+	resp, err := rawCall(ctx, inst, http.MethodGet, base+"/n/", "", admin)
+	if err != nil {
+		return err
+	}
+
+	var ns string
+	if err := json.Unmarshal(resp.Body, &ns); err != nil || ns == "" {
+		return fmt.Errorf("%w: GetNamespace: %s", errUnexpected, resp.Body)
+	}
+
+	for bucket, access := range map[string]string{"pub": "ObjectRead", "priv": "NoPublicAccess"} {
+		resp, err = rawCall(ctx, inst, http.MethodPost, base+"/n/"+ns+"/b",
+			`{"name":"`+bucket+`","compartmentId":"`+config.DefaultTenancyOCID+`","publicAccessType":"`+access+`"}`, admin)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("CreateBucket "+bucket, http.StatusOK); err != nil {
+			return err
+		}
+
+		resp, err = rawCall(ctx, inst, http.MethodPut, base+"/n/"+ns+"/b/"+bucket+"/o/hello.txt", "hello",
+			map[string]string{"Authorization": "Bearer " + inst.AdminToken})
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("PutObject "+bucket, http.StatusOK); err != nil {
+			return err
+		}
+	}
+
+	for _, c := range []struct {
+		name, method, path, body string
+		status                   int
+	}{
+		{"anonymous GetObject, public bucket", http.MethodGet, "/b/pub/o/hello.txt", "", http.StatusOK},
+		{"anonymous HeadObject, public bucket", http.MethodHead, "/b/pub/o/hello.txt", "", http.StatusOK},
+		{"anonymous ListObjects, public bucket", http.MethodGet, "/b/pub/o", "", http.StatusOK},
+		{"anonymous GetObject, private bucket", http.MethodGet, "/b/priv/o/hello.txt", "", http.StatusNotFound},
+		{"anonymous PutObject, public bucket", http.MethodPut, "/b/pub/o/new.txt", "x", http.StatusUnauthorized},
+	} {
+		resp, err = rawCall(ctx, inst, c.method, base+"/n/"+ns+c.path, c.body, nil)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want(c.name, c.status); err != nil {
+			return err
+		}
+
+		if c.name == "anonymous GetObject, public bucket" && string(resp.Body) != "hello" {
+			return fmt.Errorf("%w: %s: body %q, want hello", errUnexpected, c.name, resp.Body)
+		}
+	}
+
+	return nil
 }
 
 // ociUserWithAPIKey creates user name with the admin token and uploads a new

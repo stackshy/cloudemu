@@ -224,6 +224,122 @@ func TestEnforcedOCIRefusesUnsignedBody(t *testing.T) {
 	require.NoError(t, err, "PutObject signs only the generic headers")
 }
 
+// anonymousSigner signs nothing: the SDK then sends the request without
+// credentials, as a browser or curl reads a public object.
+type anonymousSigner struct{}
+
+func (anonymousSigner) Sign(*http.Request) error { return nil }
+
+// TestEnforcedOCIServesPublicBucketsAnonymously: under --enforce-auth an
+// object in a public bucket is read without credentials, as on real OCI:
+// ObjectRead allows GetObject, HeadObject and ListObjects, ObjectReadWithoutList
+// the first two. A private bucket answers as if it did not exist, and writes,
+// bucket reads and bad signatures still need a valid signature.
+func TestEnforcedOCIServesPublicBucketsAnonymously(t *testing.T) {
+	host, idm := newEnforcedHost(t)
+	cp, _ := signerFor(t, idm)
+	ctx := t.Context()
+
+	osc, err := objectstorage.NewObjectStorageClientWithConfigurationProvider(cp)
+	require.NoError(t, err)
+
+	osc.Host = host
+
+	nsResp, err := osc.GetNamespace(ctx, objectstorage.GetNamespaceRequest{RequestMetadata: sdkMeta})
+	require.NoError(t, err)
+
+	ns := nsResp.Value
+
+	for name, access := range map[string]objectstorage.CreateBucketDetailsPublicAccessTypeEnum{
+		"pub-read":    objectstorage.CreateBucketDetailsPublicAccessTypeObjectread,
+		"pub-nolist":  objectstorage.CreateBucketDetailsPublicAccessTypeObjectreadwithoutlist,
+		"pub-private": objectstorage.CreateBucketDetailsPublicAccessTypeNopublicaccess,
+	} {
+		_, err = osc.CreateBucket(ctx, objectstorage.CreateBucketRequest{
+			NamespaceName: ns,
+			CreateBucketDetails: objectstorage.CreateBucketDetails{
+				Name: common.String(name), CompartmentId: common.String(config.DefaultTenancyOCID), PublicAccessType: access,
+			},
+			RequestMetadata: sdkMeta,
+		})
+		require.NoError(t, err)
+
+		_, err = osc.PutObject(ctx, objectstorage.PutObjectRequest{
+			NamespaceName: ns, BucketName: common.String(name), ObjectName: common.String("hello.txt"),
+			PutObjectBody: io.NopCloser(strings.NewReader("hello")), ContentLength: common.Int64(5), RequestMetadata: sdkMeta,
+		})
+		require.NoError(t, err)
+	}
+
+	anon := osc
+	anon.Signer = anonymousSigner{}
+
+	get := func(bucket string) error {
+		resp, err := anon.GetObject(ctx, objectstorage.GetObjectRequest{
+			NamespaceName: ns, BucketName: common.String(bucket), ObjectName: common.String("hello.txt"), RequestMetadata: sdkMeta,
+		})
+		if err == nil {
+			body, _ := io.ReadAll(resp.Content)
+			_ = resp.Content.Close()
+			assert.Equal(t, "hello", string(body), bucket)
+		}
+
+		return err
+	}
+	head := func(bucket string) error {
+		_, err := anon.HeadObject(ctx, objectstorage.HeadObjectRequest{
+			NamespaceName: ns, BucketName: common.String(bucket), ObjectName: common.String("hello.txt"), RequestMetadata: sdkMeta,
+		})
+
+		return err
+	}
+	list := func(bucket string) error {
+		resp, err := anon.ListObjects(ctx, objectstorage.ListObjectsRequest{
+			NamespaceName: ns, BucketName: common.String(bucket), RequestMetadata: sdkMeta,
+		})
+		if err == nil {
+			require.Len(t, resp.Objects, 1, bucket)
+			assert.Equal(t, "hello.txt", *resp.Objects[0].Name, bucket)
+		}
+
+		return err
+	}
+
+	require.NoError(t, get("pub-read"), "GetObject, ObjectRead")
+	require.NoError(t, head("pub-read"), "HeadObject, ObjectRead")
+	require.NoError(t, list("pub-read"), "ListObjects, ObjectRead")
+	require.NoError(t, get("pub-nolist"), "GetObject, ObjectReadWithoutList")
+	require.NoError(t, head("pub-nolist"), "HeadObject, ObjectReadWithoutList")
+	assertServiceError(t, list("pub-nolist"), http.StatusNotFound, "NotAuthorizedOrNotFound")
+	assertServiceError(t, get("pub-private"), http.StatusNotFound, "NotAuthorizedOrNotFound")
+	assertServiceError(t, list("pub-private"), http.StatusNotFound, "NotAuthorizedOrNotFound")
+	assertStatus(t, head("pub-private"), http.StatusNotFound)
+	assertStatus(t, head("missing"), http.StatusNotFound)
+
+	_, err = anon.PutObject(ctx, objectstorage.PutObjectRequest{
+		NamespaceName: ns, BucketName: common.String("pub-read"), ObjectName: common.String("w.txt"),
+		PutObjectBody: io.NopCloser(strings.NewReader("w")), ContentLength: common.Int64(1), RequestMetadata: sdkMeta,
+	})
+	assertServiceError(t, err, http.StatusUnauthorized, "NotAuthenticated")
+
+	_, err = anon.GetBucket(ctx, objectstorage.GetBucketRequest{
+		NamespaceName: ns, BucketName: common.String("pub-read"), RequestMetadata: sdkMeta,
+	})
+	assertServiceError(t, err, http.StatusUnauthorized, "NotAuthenticated")
+
+	assert.Equal(t, http.StatusUnauthorized, rawStatus(t, host+"/n/"+*ns+"/b/pub-read/o/hello.txt", "Bearer wrong"),
+		"a bad credential is refused even for a public object")
+}
+
+// assertStatus checks that an SDK call failed with HTTP status.
+func assertStatus(t *testing.T, err error, status int) {
+	t.Helper()
+
+	svcErr, ok := common.IsServiceError(err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, status, svcErr.GetHTTPStatusCode())
+}
+
 // TestEnforcedOCITakesPARWithoutSignature redeems a pre-authenticated request
 // with no signature, as real OCI does: the URL's token is the credential.
 func TestEnforcedOCITakesPARWithoutSignature(t *testing.T) {
@@ -266,8 +382,8 @@ func TestEnforcedOCITakesPARWithoutSignature(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, http.StatusOK, rawStatus(t, host+*par.AccessUri, ""), "a PAR URL needs no signature")
-	assert.Equal(t, http.StatusUnauthorized, rawStatus(t, host+"/n/"+*ns.Value+"/b/par/o/a.txt", ""),
-		"the object itself still does")
+	assert.Equal(t, http.StatusNotFound, rawStatus(t, host+"/n/"+*ns.Value+"/b/par/o/a.txt", ""),
+		"the object itself is hidden: its bucket is private")
 }
 
 func TestEnforcedOCITakesTheAdminToken(t *testing.T) {
