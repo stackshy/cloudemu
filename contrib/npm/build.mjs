@@ -108,10 +108,10 @@ writeJSON(join(main, "package.json"), {
   description: "Local emulator for AWS, Azure, GCP and Kubernetes",
   keywords: ["aws", "azure", "gcp", "kubernetes", "emulator", "mock", "testing", "localstack", "s3", "dynamodb"],
   ...common,
-  bin: { cloudemu: "bin/cloudemu.js" },
+  bin: { cloudemu: "cli.js" },
   main: "index.js",
   types: "index.d.ts",
-  files: ["bin", "index.js", "index.d.ts"],
+  files: ["cli.js", "index.js", "index.d.ts"],
   engines: { node: ">=18" },
   optionalDependencies,
 });

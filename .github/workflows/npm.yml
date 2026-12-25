@@ -69,7 +69,7 @@ jobs:
       - run: tar -xf packages.tar
       - run: npm install --install-links --no-save ./dist/${{ matrix.platform }} ./dist/cloudemu
       - run: npx --no-install cloudemu version
-      - run: python contrib/python/smoke_test.py node node_modules/cloudemu/bin/cloudemu.js
+      - run: python contrib/python/smoke_test.py node node_modules/cloudemu/cli.js
 
   publish:
     needs: test
