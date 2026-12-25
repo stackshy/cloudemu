@@ -67,6 +67,10 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 		// handlers split them by hint, path shape and ownership.
 		AlloyDB:           p.AlloyDB,
 		ResourceDiscovery: p.ResourceDiscovery,
+		CloudAsset:        p.CloudAsset,
+		Filestore:         p.Filestore,
+		CloudBilling:      p.CloudBilling,
+		ServiceNetworking: p.ServiceNetworking,
 		ResourceIAM:       p.ResourceIAM,
 		ResourceManager:   p.ResourceManager,
 		ProjectID:         p.ProjectID,

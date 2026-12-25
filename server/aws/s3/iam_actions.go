@@ -13,8 +13,8 @@ import (
 // takes the operation from classify, the same function ServeHTTP dispatches
 // on, so the authorized operation is always the one that runs. ok=false is
 // returned only for requests the handler answers with an error and no side
-// effect (an unsupported method, or a DeleteObjects or copy request it
-// cannot parse).
+// effect (an unsupported method, a bucket sub-resource it does not serve, or
+// a DeleteObjects or copy request it cannot parse).
 //
 // The actions follow the AWS Service Authorization Reference for Amazon S3:
 // for example DeleteBucketTagging needs s3:PutBucketTagging, HeadBucket
@@ -106,7 +106,8 @@ func versionedAction(r *http.Request, action, versioned string) string {
 }
 
 // iamRules maps every operation the handler runs to its checks. The two 405
-// operations are absent, so IAMChecks reports them as unknown.
+// operations and the 501 for an unknown sub-resource are absent, so IAMChecks
+// reports them as unknown.
 //
 //nolint:gochecknoglobals // static lookup table
 var iamRules = map[opID]iamRule{

@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -93,6 +94,8 @@ type Mock struct {
 	storageQueue ServiceBusDeliverer
 	// namespaces holds the Event Grid namespaces (v2) and their pull queues.
 	namespaces *namespaceStore
+	// background runs the publishes PublishInBackground queues; Close stops them.
+	background *lifecycle.Pool
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -148,6 +151,7 @@ func New(opts *config.Options) *Mock {
 		namespaces:  newNamespaceStore(),
 		opts:        opts,
 		httpClient:  &http.Client{Timeout: webhookDeliveryTimeout},
+		background:  lifecycle.NewPool(backgroundPublishers, lifecycle.DefaultQueue),
 	}
 }
 

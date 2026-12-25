@@ -16,6 +16,8 @@ import (
 var serviceStatus = map[string]int{
 	osprovider.CodeBucketAlreadyExists: http.StatusConflict,
 	osprovider.CodeBucketNotEmpty:      http.StatusConflict,
+	osprovider.CodeBucketNotFound:      http.StatusNotFound,
+	osprovider.CodeObjectNotFound:      http.StatusNotFound,
 	osprovider.CodeIfMatchFailed:       http.StatusPreconditionFailed,
 	osprovider.CodeIfNoneMatchFailed:   http.StatusPreconditionFailed,
 }

@@ -66,6 +66,14 @@ func newSDKClient(t *testing.T) (*awslambda.Client, *awsprovider.Provider) {
 	t.Helper()
 
 	cloud := cloudemu.NewAWS()
+
+	return sdkClientFor(t, cloud), cloud
+}
+
+// sdkClientFor serves cloud's Lambda backend and returns a real client for it.
+func sdkClientFor(t *testing.T, cloud *awsprovider.Provider) *awslambda.Client {
+	t.Helper()
+
 	srv := awsserver.New(awsserver.Drivers{Lambda: cloud.Lambda})
 
 	ts := httptest.NewServer(srv)
@@ -85,7 +93,7 @@ func newSDKClient(t *testing.T) (*awslambda.Client, *awsprovider.Provider) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
 
-	return client, cloud
+	return client
 }
 
 func TestSDKLambdaCreateGetDelete(t *testing.T) {

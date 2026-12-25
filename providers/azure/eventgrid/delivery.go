@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,36 @@ func dataVersionOrDefault(v string) string {
 // retry; this mock uses a shorter bound so a dead test endpoint can't hang a
 // publish call indefinitely.
 const webhookDeliveryTimeout = 10 * time.Second
+
+// backgroundPublishers is how many background publishes run at once.
+const backgroundPublishers = 8
+
+// PublishInBackground publishes events after the caller has returned, the way
+// Event Grid delivers the Azure Resource Manager events of a system topic. The
+// publish runs on the provider's pool, so it stops when the provider closes on
+// a reset or shutdown. When the queue is full the events are dropped and
+// counted as DroppedEventCount on their topic.
+func (m *Mock) PublishInBackground(ctx context.Context, events []driver.Event) {
+	depth := recursionguard.Depth(ctx)
+	events = slices.Clone(events) // PutEvents fills in ids and times
+
+	queued := m.background.Submit(func(poolCtx context.Context) {
+		_, _ = m.PutEvents(recursionguard.WithDepth(poolCtx, depth), events)
+	})
+	if queued {
+		return
+	}
+
+	for i := range events {
+		m.emitMetric(events[i].EventBus, map[string]float64{"DroppedEventCount": 1})
+	}
+}
+
+// Close stops the background publishes: queued ones are dropped and the
+// deliveries in flight are canceled.
+func (m *Mock) Close() error {
+	return m.background.Close()
+}
 
 // subscriptionDestination is the parsed form of an ARM
 // EventSubscriptionDestination (properties.destination on an event
@@ -137,8 +168,9 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 	}
 
 	// Decouple delivery from the caller's cancellation/deadline while carrying
-	// the re-entrant delivery depth forward onto a background-rooted context.
-	dctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(ctx))
+	// the re-entrant delivery depth forward. The delivery still ends when the
+	// provider closes on a reset or shutdown.
+	dctx := recursionguard.WithDepth(m.background.Context(), recursionguard.Depth(ctx))
 
 	// A system-topic producer stamps the source resource id on event.Topic (real
 	// Azure delivers the storage account id, not the Event Grid topic resource);

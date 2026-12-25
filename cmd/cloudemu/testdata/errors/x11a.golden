@@ -1,0 +1,9 @@
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "SecretNotFound",
+    "message": "secret \"missing\" not found"
+  }
+}
