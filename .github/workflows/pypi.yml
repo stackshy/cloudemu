@@ -2,7 +2,7 @@ name: PyPI
 
 # Puts the binaries of a release into Python wheels and publishes them, so that
 # `pip install cloudemu` works. Runs when a release is published, and by hand
-# for a release that is already out.
+# for a release that is already out. A pull request only builds and tests.
 #
 # There is no token: PyPI trusts this workflow and its `pypi` environment
 # (https://docs.pypi.org/trusted-publishers/). Renaming either breaks that.
@@ -15,6 +15,10 @@ on:
         description: Release to publish, with or without the leading v
         type: string
         required: true
+  pull_request:
+    paths:
+      - contrib/python/**
+      - .github/workflows/pypi.yml
 
 permissions:
   contents: read
@@ -29,21 +33,36 @@ jobs:
           python-version: "3.13"
       - name: Build the wheels
         env:
-          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+          # A pull request has no release of its own, any published one will do.
+          VERSION: ${{ inputs.version || github.event.release.tag_name || '2.16.0' }}
         run: python contrib/python/build_wheels.py "$VERSION" dist
-      - name: Install one and start it
-        run: |
-          pip install --no-index --find-links dist cloudemu
-          cloudemu start --aws-port 14566 --providers aws
-          curl -sS -o /dev/null http://127.0.0.1:14566
-          cloudemu stop
       - uses: actions/upload-artifact@v4
         with:
           name: wheels
           path: dist
 
-  publish:
+  test:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: dist
+      - run: pip install --no-index --find-links dist cloudemu
+      - run: python contrib/python/smoke_test.py
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: pypi
