@@ -4,9 +4,12 @@ import (
 	"go/ast"
 	"go/token"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestGuardProviderErrorsCarryNoHTTPStatus keeps HTTP statuses and wire error
@@ -19,7 +22,10 @@ import (
 // Error() string method) with an int field named like Status, StatusCode or
 // HTTPStatus, or a string field named like Code, ErrorCode, ARMCode or
 // Exception that carries the wire name. Product response fields (StatusCode
-// of an invoke result) are not errors and are not matched.
+// of an invoke result) are not errors and are not matched. A file with an F3
+// line keys one line for its error type, so every Code<X> wire name it
+// declares must be named by an F3 row of the Deferrals table that cites the
+// file: a new wire name grows the debt and is listed for the codec.
 func TestGuardProviderErrorsCarryNoHTTPStatus(t *testing.T) {
 	s := repo(t)
 
@@ -42,6 +48,100 @@ func TestGuardProviderErrorsCarryNoHTTPStatus(t *testing.T) {
 	}
 
 	checkRatchet(t, "provider_errors", append(sites, wireErrorTypes(s.fset, typeFiles)...))
+
+	for _, msg := range undeferredWireCodes(t, s) {
+		t.Error(msg)
+	}
+}
+
+// undeferredWireCodes returns a message for each Code<X> string constant of a
+// file with an F3 line in testdata/provider_errors.txt that no F3 Deferrals
+// row names in backticks with the file in its Where.
+func undeferredWireCodes(t *testing.T, s *source) []string {
+	t.Helper()
+
+	lines, err := readRatchet(filepath.Join("testdata", "provider_errors.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deferrals, err := servetest.Deferrals()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out []string
+
+	seen := map[string]bool{}
+
+	for _, l := range lines {
+		file := siteFile(l.Path)
+		if l.Issue != "F3" || seen[file] {
+			continue
+		}
+
+		seen[file] = true
+
+		f, err := s.parse(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, code := range wireCodeConsts(f) {
+			if !deferralNames(deferrals, file, code) {
+				out = append(out, file+": wire error name "+strconv.Quote(code)+" is in no F3 row of the Deferrals table in "+
+					servetest.ArchitectureDoc+" that cites the file; name it in that row (`"+code+"`) so WS3-10 or WS3-11 moves it into the codec")
+			}
+		}
+	}
+
+	return out
+}
+
+// wireCodeConsts returns the values of the exported Code<X> string constants
+// of f.
+func wireCodeConsts(f *ast.File) []string {
+	var out []string
+
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST {
+			continue
+		}
+
+		for _, spec := range g.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+
+			for i, name := range vs.Names {
+				if !strings.HasPrefix(name.Name, "Code") || !name.IsExported() || i >= len(vs.Values) {
+					continue
+				}
+
+				if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					if v, err := strconv.Unquote(lit.Value); err == nil {
+						out = append(out, v)
+					}
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+// deferralNames reports whether an F3 Deferrals row cites file in its Where
+// and names code in backticks.
+func deferralNames(deferrals []servetest.Deferral, file, code string) bool {
+	for _, d := range deferrals {
+		if d.Issue == "F3" && strings.Contains(d.Where, file+":") && strings.Contains(d.What, "`"+code+"`") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func TestProviderErrorsFixtures(t *testing.T) {
