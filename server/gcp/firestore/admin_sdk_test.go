@@ -580,7 +580,7 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 
 	// Unknown mask paths on databases.patch fail with 400 "invalid updateMask path".
-	for _, mask := range []string{"bogusField", "delete_protection_state,bogus"} {
+	for _, mask := range []string{"bogusField", "bogusField.kmsKeyName", "delete_protection_state,bogus"} {
 		out := expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
 			`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
 			http.StatusBadRequest, "INVALID_ARGUMENT")
@@ -593,7 +593,8 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 	// why they cannot be updated rather than claiming the path does not exist.
 	for _, mask := range []string{
 		"name", "locationId", "location_id", "databaseEdition", "database_edition",
-		"tags", "cmekConfig", "cmek_config", "uid", "createTime", "create_time",
+		"tags", "cmekConfig", "cmek_config", "cmekConfig.kmsKeyName", "cmek_config.kms_key_name",
+		"uid", "createTime", "create_time",
 		"updateTime", "update_time", "deleteTime", "delete_time",
 		"versionRetentionPeriod", "version_retention_period",
 		"earliestVersionTime", "earliest_version_time",

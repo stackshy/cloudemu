@@ -745,8 +745,8 @@ var (
 	}
 
 	// Known Database schema fields that cannot be updated via databases.patch.
-	// cmekConfig is immutable per Google Cloud Firestore CMEK docs (cannot be
-	// added or changed after database creation).
+	// cmekConfig is fixed at creation: "You can't enable CMEK on existing
+	// databases" (https://cloud.google.com/firestore/native/docs/cmek).
 	databaseMaskReadOnly = map[string]string{
 		"locationId":               maskReasonImmutable,
 		"location_id":              maskReasonImmutable,
@@ -829,7 +829,9 @@ func resolveMaskField(field string, allowed, readOnly map[string]string, support
 		return canonical, nil
 	}
 
-	if reason, ok := readOnly[field]; ok {
+	// A nested path (cmekConfig.kmsKeyName) is as fixed as the field that holds it.
+	root, _, _ := strings.Cut(field, ".")
+	if reason, ok := readOnly[root]; ok {
 		return "", cerrors.Newf(cerrors.InvalidArgument,
 			"cannot update field %q: %s; supported paths: %s", field, reason, supported)
 	}
