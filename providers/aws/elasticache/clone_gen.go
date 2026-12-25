@@ -21,6 +21,10 @@ func (x *cacheData) Clone() *cacheData {
 		p1 := *c.info.EnableNonSSLPort
 		c.info.EnableNonSSLPort = &p1
 	}
+	c.info.Zones = slices.Clone(c.info.Zones)
+	if c.info.Identity != nil {
+		c.info.Identity = c.info.Identity.Clone()
+	}
 	c.info.SecurityGroupIDs = slices.Clone(c.info.SecurityGroupIDs)
 	if c.info.MaintenancePolicy != nil {
 		p2 := *c.info.MaintenancePolicy

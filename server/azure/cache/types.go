@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -79,12 +80,14 @@ type accessKeysJSON struct {
 
 // redisJSON mirrors the armredis ResourceInfo / CreateParameters resource.
 type redisJSON struct {
-	ID         string            `json:"id,omitempty"`
-	Name       string            `json:"name,omitempty"`
-	Type       string            `json:"type,omitempty"`
-	Location   string            `json:"location,omitempty"`
-	Tags       map[string]string `json:"tags,omitempty"`
-	Properties *redisProperties  `json:"properties,omitempty"`
+	ID         string                  `json:"id,omitempty"`
+	Name       string                  `json:"name,omitempty"`
+	Type       string                  `json:"type,omitempty"`
+	Location   string                  `json:"location,omitempty"`
+	Tags       map[string]string       `json:"tags,omitempty"`
+	Zones      []string                `json:"zones,omitempty"`
+	Identity   *azureidentity.Identity `json:"identity,omitempty"`
+	Properties *redisProperties        `json:"properties,omitempty"`
 }
 
 type redisListResult struct {
@@ -166,6 +169,8 @@ func toRedisJSON(rp *azurearm.ResourcePath, info *cachedriver.CacheInfo) redisJS
 		Type:     redisResourceType,
 		Location: location,
 		Tags:     info.Tags,
+		Zones:    info.Zones,
+		Identity: info.Identity,
 		Properties: &redisProperties{
 			ProvisioningState:   provisioningStateSucceeded,
 			RedisVersion:        redisVersion,

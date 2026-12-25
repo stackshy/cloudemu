@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -163,6 +166,8 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		MinimumTLSVersion:   cfg.MinimumTLSVersion,
 		PublicNetworkAccess: publicNetworkAccess,
 		RedisVersion:        cfg.RedisVersion,
+		Zones:               slices.Clone(cfg.Zones),
+		Identity:            azureidentity.Resolve(cfg.Identity, cacheResourceID(&cfg.Scope, cfg.Name)),
 		PrimaryKey:          generateAccessKey(),
 		SecondaryKey:        generateAccessKey(),
 	}
@@ -276,6 +281,11 @@ const (
 	keySecondary = "Secondary"
 )
 
+// cacheResourceID is the ARM id of the cache name in scope s.
+func cacheResourceID(s *scope.Scope, name string) string {
+	return idgen.AzureID(s.Subscription, s.ResourceGroup, "Microsoft.Cache", "redis", name)
+}
+
 // applyCacheConfig applies the supplied mutable fields of cfg to info.
 func applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	applyCacheSizing(info, cfg)
@@ -322,6 +332,14 @@ func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 
 	if cfg.MinimumTLSVersion != "" {
 		info.MinimumTLSVersion = cfg.MinimumTLSVersion
+	}
+
+	if cfg.Zones != nil {
+		info.Zones = slices.Clone(cfg.Zones)
+	}
+
+	if cfg.Identity != nil {
+		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
 	}
 
 	if cfg.PublicNetworkAccess != "" {
