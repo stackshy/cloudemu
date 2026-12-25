@@ -209,17 +209,22 @@ func compareRatchet(rule string, lines []ratchetLine, sites []site) ([]string, [
 
 	var problems []string
 
+	fix := "fix it"
+	if r, ok := ratchetRules()[rule]; ok {
+		fix = r
+	}
+
 	for _, key := range slices.Sorted(maps.Keys(at)) {
 		l, ok := listed[key]
 
 		switch pos := at[key]; {
 		case !ok:
-			problems = append(problems, fmt.Sprintf("%s: new %s site %s: fix it; a ratchet line is only for a site that "+
-				"an open issue already owns", pos[0], rule, key))
+			problems = append(problems, fmt.Sprintf("%s: new %s site %s: %s; a ratchet line is only for a site that "+
+				"an open issue already owns", pos[0], rule, key, fix))
 		case len(pos) > l.Count:
 			problems = append(problems, fmt.Sprintf("%s: new %s site in %s: it holds %d sites (%s), testdata/%s.txt:%d "+
-				"counts %d. Fix the new site; a listed declaration does not cover a new site in it", pos[0], rule, key,
-				len(pos), strings.Join(pos, ", "), rule, l.Line, l.Count))
+				"counts %d: %s; a listed declaration does not cover a new site in it", pos[0], rule, key,
+				len(pos), strings.Join(pos, ", "), rule, l.Line, l.Count, fix))
 		}
 	}
 
@@ -246,6 +251,27 @@ func compareRatchet(rule string, lines []ratchetLine, sites []site) ([]string, [
 	slices.Sort(problems)
 
 	return problems, kept
+}
+
+// ratchetRules says, for a ratchet whose sites carry no reason of their
+// own, what the rule is and how to fix a new site. The other ratchets say it
+// in the site or keep "fix it".
+func ratchetRules() map[string]string {
+	return map[string]string{
+		"gate_stages": "every listener runs every gate stage (contract 1). Wire the stage into the listener's gate " +
+			"chain and add a stage line naming its function",
+		"handler_gate_stages": "a handler runs no gate stage of its own; the listener's gate chain authenticates, " +
+			"authorizes, checks the parent and locks and records the audit event (contract 1). Return a cerrors " +
+			"code and let the gate and the codec answer",
+		"interceptors": "interceptors run once per driver, in the portable wrapper services/<svc> (contract 1). " +
+			"Call the driver through the wrapper and drop the feature or the latency wait",
+		"provider_errors": "a provider error carries a cerrors code and a message, never an HTTP status or a wire " +
+			"error name (contract 1). Return cerrors.New(code, msg) and let the wire codec map it",
+		"provider_import": "a handler reaches state through a services/*/driver interface or a portable wrapper, " +
+			"never a provider package (contract 1). Add the method to the driver interface and call it there",
+		"server_state": "state lives only in providers: cmd/, server/, services/, features/ and internal/ hold no " +
+			"resource state (contract 1). Move it into the provider and reach it through the driver",
+	}
 }
 
 func formatRatchet(lines []ratchetLine) string {

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -370,10 +372,10 @@ func CheckNoCatchAll[H Matcher](tb testing.TB, cloud string, handlers []H, probe
 			claimed[key] = true
 
 			if !known[key] {
-				tb.Errorf("%s claims the probe %s (%s), a request no %s handler owns: a Matches answers only for the "+
-					"routes its service declares, and an unknown route gets the cloud's not-implemented answer "+
+				tb.Errorf("%s: %T claims the probe %s (%s), a request no %s handler owns: a Matches answers only for "+
+					"the routes its service declares, and an unknown route gets the cloud's not-implemented answer "+
 					"(contract 1, Router). Narrow its Matches; %s lists only the catch-alls an open issue owns",
-					fmt.Sprintf("%T", h), name, describeProbe(probe()), cloud, CatchAllFile)
+					matchesAt(h), h, name, describeProbe(probe()), cloud, CatchAllFile)
 			}
 		}
 	}
@@ -383,6 +385,29 @@ func CheckNoCatchAll[H Matcher](tb testing.TB, cloud string, handlers []H, probe
 			tb.Errorf("%s: %s no longer claims its probe: remove the line", CatchAllFile, key)
 		}
 	}
+}
+
+// matchesAt returns where h's Matches method is declared, relative to the
+// repository root, or its type when the runtime does not know.
+func matchesAt(h any) string {
+	m, ok := reflect.TypeOf(h).MethodByName("Matches")
+	if !ok {
+		return fmt.Sprintf("%T", h)
+	}
+
+	fn := runtime.FuncForPC(m.Func.Pointer())
+	if fn == nil {
+		return fmt.Sprintf("%T", h)
+	}
+
+	file, line := fn.FileLine(fn.Entry())
+	if root, err := RepoRoot(); err == nil {
+		if rel, relErr := filepath.Rel(root, file); relErr == nil && !strings.HasPrefix(rel, "..") {
+			file = filepath.ToSlash(rel)
+		}
+	}
+
+	return fmt.Sprintf("%s:%d", file, line)
 }
 
 func describeProbe(r *http.Request) string {
