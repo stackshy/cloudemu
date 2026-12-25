@@ -5,6 +5,7 @@ package rtest
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,4 +69,25 @@ func CreateResourceGroup(t *testing.T, ts *httptest.Server, sub, rg string) {
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create resource group %s: status %d", rg, resp.StatusCode)
 	}
+}
+
+// FreePort returns a TCP port on 127.0.0.1 that was free a moment ago. A
+// hard-coded port such as 55450 sits in Linux's ephemeral range (32768-60999),
+// so any outgoing connection on the runner can hold it and the engine fails to
+// start with "process already listening".
+func FreePort(t *testing.T) int {
+	t.Helper()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("free port: %v", err)
+	}
+	defer l.Close()
+
+	addr, ok := l.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("free port: unexpected address %v", l.Addr())
+	}
+
+	return addr.Port
 }
