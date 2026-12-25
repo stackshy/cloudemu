@@ -392,12 +392,7 @@ type natSubnetwork struct {
 // subnetRefs returns every subnetwork reference of the gateway: those it
 // translates and, for Private NAT, those its rules take NAT addresses from.
 func (n *natGateway) subnetRefs() []string {
-	total := len(n.Subnetworks) + len(n.Nat64Subnetworks)
-	for i := range n.Rules {
-		total += len(n.Rules[i].Action.SourceNatActiveRanges) + len(n.Rules[i].Action.SourceNatDrainRanges)
-	}
-
-	refs := make([]string, 0, total)
+	refs := make([]string, 0, len(n.Subnetworks))
 
 	for _, s := range n.Subnetworks {
 		refs = append(refs, s.Name)
