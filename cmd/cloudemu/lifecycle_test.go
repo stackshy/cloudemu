@@ -3,14 +3,23 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 func TestRunDir(t *testing.T) {
@@ -262,4 +271,72 @@ func TestRunLifecycleUnknown(t *testing.T) {
 	if err := runLifecycle("bogus", nil); err == nil {
 		t.Fatal("runLifecycle(bogus) = nil, want error")
 	}
+}
+
+// TestCLILifecycle holds the background daemon rows: `cloudemu start`,
+// `status`, `logs`, `stop` and `delete` as a user runs them.
+func TestCLILifecycle(t *testing.T) {
+	runServeRows(t, []serveRow{
+		// The instance only supplies the harness's cloudemu binary; the row
+		// runs its own daemon under a private --home.
+		{Name: "CL7", Leg: servetest.LegAWS, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)}, Run: cliLifecycle},
+	})
+}
+
+// cliLifecycle is CL7: start a persisting daemon, see it running, create a
+// bucket, read its log, stop it, start it again with the bucket still there,
+// delete it.
+func cliLifecycle(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	home := t.TempDir()
+	port := servetest.Port(t)
+	start := []string{"start", "--home", home, "--persist", "--providers", "aws", "--aws-port", port, "--k8s-port", ""}
+
+	t.Cleanup(func() { _, _ = inst.CLI(context.Background(), "delete", "--home", home) })
+
+	if _, err := cloudemuVerb(ctx, inst, start...); err != nil {
+		return err
+	}
+
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "running") {
+		return fmt.Errorf("%w: status after start = %q, %v", errUnexpected, out, err)
+	}
+
+	daemon := s3.NewFromConfig(sdkconfig.AWS("http://127.0.0.1:"+port, "us-east-1", "test", "test", ""), func(o *s3.Options) {
+		o.UsePathStyle = true
+	})
+
+	if _, err := daemon.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("cl7-bucket")}); err != nil {
+		return fmt.Errorf("CreateBucket on the daemon: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "logs", "--home", home); err != nil {
+		return err
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "stop", "--home", home); err != nil {
+		return err
+	}
+
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "stopped") {
+		return fmt.Errorf("%w: status after stop = %q, %v", errUnexpected, out, err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, start...); err != nil {
+		return err
+	}
+
+	if _, err := daemon.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String("cl7-bucket")}); err != nil {
+		return fmt.Errorf("bucket after restart: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "delete", "--home", home); err != nil {
+		return err
+	}
+
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "stopped") {
+		return fmt.Errorf("%w: status after delete = %q, %v", errUnexpected, out, err)
+	}
+
+	return nil
 }

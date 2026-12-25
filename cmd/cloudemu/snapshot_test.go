@@ -3,13 +3,20 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 func TestValidSnapshotName(t *testing.T) {
@@ -101,4 +108,67 @@ func TestSnapshotSaveDaemonDown(t *testing.T) {
 	if err := snapshotSave(dir, "x", false); !errors.Is(err, errSnapDaemonDown) {
 		t.Fatalf("save(no daemon) = %v, want errSnapDaemonDown", err)
 	}
+}
+
+// TestCLISnapshot holds the `cloudemu snapshot` rows, run against a serve
+// instance as a user runs them against a daemon.
+func TestCLISnapshot(t *testing.T) {
+	runServeRows(t, []serveRow{
+		{Name: "CL6", Leg: servetest.LegAWS, Run: cliSnapshot},
+	})
+}
+
+// cliSnapshot is CL6: save a snapshot, list it, lose the state, load it back,
+// delete it.
+func cliSnapshot(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	s3c := awsS3(inst)
+
+	if _, err := s3c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("cl6-bucket")}); err != nil {
+		return fmt.Errorf("CreateBucket: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "save", "cl6"); err != nil {
+		return err
+	}
+
+	if list, err := cloudemuVerb(ctx, inst, "snapshot", "list"); err != nil || !strings.Contains(list, "cl6") {
+		return fmt.Errorf("%w: snapshot list = %q, %v", errUnexpected, list, err)
+	}
+
+	if _, err := s3c.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: aws.String("cl6-bucket")}); err != nil {
+		return fmt.Errorf("DeleteBucket: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "load", "cl6"); err != nil {
+		return err
+	}
+
+	if _, err := s3c.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String("cl6-bucket")}); err != nil {
+		return fmt.Errorf("bucket after snapshot load: %w", err)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "delete", "cl6"); err != nil {
+		return err
+	}
+
+	if list, err := cloudemuVerb(ctx, inst, "snapshot", "list"); err != nil || strings.Contains(list, "cl6") {
+		return fmt.Errorf("%w: snapshot list after delete = %q, %v", errUnexpected, list, err)
+	}
+
+	return nil
+}
+
+// cloudemuVerb runs a cloudemu verb against inst and fails on a non-zero exit.
+func cloudemuVerb(ctx context.Context, inst *servetest.Instance, args ...string) (string, error) {
+	exit, err := inst.CLI(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+
+	if exit.Code != 0 {
+		return exit.Output, fmt.Errorf("%w: cloudemu %s exited %d: %s", errUnexpected, strings.Join(args, " "), exit.Code, exit.Output)
+	}
+
+	return exit.Output, nil
 }
