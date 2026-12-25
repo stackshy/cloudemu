@@ -1,15 +1,4 @@
-aws@<region>/aps T1
-aws@<region>/bedrock T1
-aws@<region>/bedrockagent T1
-aws@<region>/bedrockagentruntime T1
-aws@<region>/cognito T1
 aws@<region>/ecr T1
-aws@<region>/grafana T1
-aws@<region>/guardduty T1
-aws@<region>/healthlake T1
-aws@<region>/kendra T1
-aws@<region>/sagemaker T1
-aws@<region>/ssm T1
 azure/acr T1
 azure/ai T1
 azure/aks T1

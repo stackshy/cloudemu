@@ -118,8 +118,8 @@ type Workspace struct {
 	WorkspaceRoleArn         string
 	StackSetName             string
 	Configuration            string
-	VpcConfiguration         json.RawMessage
-	NetworkAccessControl     json.RawMessage
+	VpcConfiguration         json.RawMessage `json:",omitempty"`
+	NetworkAccessControl     json.RawMessage `json:",omitempty"`
 	Tags                     map[string]string
 }
 

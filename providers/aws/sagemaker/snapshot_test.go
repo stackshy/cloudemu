@@ -220,3 +220,23 @@ func TestSnapshot_RoundTripAllNewFamilies(t *testing.T) { // T16
 	require.NoError(t, err)
 	assert.Equal(t, wantSched, gotSched)
 }
+
+// TestSnapshotKeepsUnsetLastDeploymentConfig proves an endpoint that was never
+// updated has no last deployment config after a restore, instead of null.
+func TestSnapshotKeepsUnsetLastDeploymentConfig(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateEndpoint(ctx, driver.EndpointSpec{EndpointName: "ep", ConfigName: seedConfig(t, src, "a", 2, 1)})
+	require.NoError(t, err)
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, raw))
+
+	got, err := dst.DescribeEndpoint(ctx, "ep")
+	require.NoError(t, err)
+	assert.Nil(t, got.LastDeploymentConfig)
+}

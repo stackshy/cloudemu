@@ -90,11 +90,11 @@ type Index struct {
 	Description                       string
 	Status                            string
 	UserContextPolicy                 string
-	ServerSideEncryptionConfiguration json.RawMessage
-	CapacityUnits                     json.RawMessage
-	DocumentMetadataConfigurations    json.RawMessage
-	UserGroupResolutionConfiguration  json.RawMessage
-	UserTokenConfigurations           json.RawMessage
+	ServerSideEncryptionConfiguration json.RawMessage `json:",omitempty"`
+	CapacityUnits                     json.RawMessage `json:",omitempty"`
+	DocumentMetadataConfigurations    json.RawMessage `json:",omitempty"`
+	UserGroupResolutionConfiguration  json.RawMessage `json:",omitempty"`
+	UserTokenConfigurations           json.RawMessage `json:",omitempty"`
 	CreatedAt                         time.Time
 	UpdatedAt                         time.Time
 	Tags                              []Tag
@@ -132,9 +132,9 @@ type DataSource struct {
 	Schedule                              string
 	LanguageCode                          string
 	Status                                string
-	Configuration                         json.RawMessage
-	VpcConfiguration                      json.RawMessage
-	CustomDocumentEnrichmentConfiguration json.RawMessage
+	Configuration                         json.RawMessage `json:",omitempty"`
+	VpcConfiguration                      json.RawMessage `json:",omitempty"`
+	CustomDocumentEnrichmentConfiguration json.RawMessage `json:",omitempty"`
 	CreatedAt                             time.Time
 	UpdatedAt                             time.Time
 	Tags                                  []Tag

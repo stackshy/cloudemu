@@ -92,10 +92,10 @@ type Agent struct {
 	AgentCollaboration          string
 	OrchestrationType           string
 	CustomerEncryptionKeyArn    string
-	PromptOverrideConfiguration json.RawMessage
-	GuardrailConfiguration      json.RawMessage
-	MemoryConfiguration         json.RawMessage
-	CustomOrchestration         json.RawMessage
+	PromptOverrideConfiguration json.RawMessage `json:",omitempty"`
+	GuardrailConfiguration      json.RawMessage `json:",omitempty"`
+	MemoryConfiguration         json.RawMessage `json:",omitempty"`
+	CustomOrchestration         json.RawMessage `json:",omitempty"`
 }
 
 // AgentAliasRoute is one routingConfiguration entry of an agent alias.
@@ -160,7 +160,7 @@ type KnowledgeBase struct {
 	Description                string
 	Status                     string
 	KnowledgeBaseConfiguration json.RawMessage
-	StorageConfiguration       json.RawMessage
+	StorageConfiguration       json.RawMessage `json:",omitempty"`
 	CreatedAt                  string
 	UpdatedAt                  string
 }
@@ -221,7 +221,7 @@ type Flow struct {
 	Status                   string
 	Version                  string
 	CustomerEncryptionKeyArn string
-	Definition               json.RawMessage
+	Definition               json.RawMessage `json:",omitempty"`
 	CreatedAt                string
 	UpdatedAt                string
 }
@@ -245,7 +245,7 @@ type Prompt struct {
 	Version                  string
 	DefaultVariant           string
 	CustomerEncryptionKeyArn string
-	Variants                 json.RawMessage
+	Variants                 json.RawMessage `json:",omitempty"`
 	CreatedAt                string
 	UpdatedAt                string
 }
