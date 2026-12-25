@@ -14,8 +14,10 @@
 package repos
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -200,6 +202,12 @@ func (h *Handler) list(w http.ResponseWriter) {
 		views = append(views, view(rp))
 	}
 	h.mu.RUnlock()
+
+	// The map has no order. List in path order, the order paging with
+	// next_page_token needs, so two lists of the same repos match.
+	slices.SortFunc(views, func(a, b repoView) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), cmp.Compare(a.ID, b.ID))
+	})
 
 	writeJSON(w, listResponse{Repos: views})
 }
