@@ -1592,6 +1592,22 @@ func (e *GCSAPIError) Error() string { return e.Message }
 // Unwrap returns the canonical error for the failure.
 func (e *GCSAPIError) Unwrap() error { return e.Cause }
 
+// GCSBadKMSKeyError reports a default Cloud KMS key name that is not a key
+// resource name.
+type GCSBadKMSKeyError struct {
+	Name string
+}
+
+func (e *GCSBadKMSKeyError) Error() string {
+	return "Bad Cloud KMS key: '" + e.Name + "'. encryption.defaultKmsKeyName must have the form " +
+		"projects/PROJECT/locations/LOCATION/keyRings/KEY_RING/cryptoKeys/KEY."
+}
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSBadKMSKeyError) Unwrap() error {
+	return cerrors.New(cerrors.InvalidArgument, e.Error())
+}
+
 // GCSRewriteRequest describes an Objects: rewrite (or legacy copy).
 type GCSRewriteRequest struct {
 	SrcBucket, SrcKey string

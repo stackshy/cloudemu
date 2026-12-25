@@ -329,7 +329,6 @@ providers/gcp/gcs/gcs.go:Mock.PutObjectTagging	debt	A10	WS4-25
 providers/gcp/gcs/gcs.go:Mock.SetBucketAttrsGCS	debt	A10	WS4-25	2
 providers/gcp/gcs/gcs.go:Mock.SetBucketVersioning	debt	A10	WS4-25	2
 providers/gcp/gcs/gcs.go:Mock.TouchBucket	debt	A10	WS4-25	2
-providers/gcp/gcs/gcs.go:Mock.UploadPart	debt	A10	WS4-25
 providers/gcp/gcs/iamconfig.go:Mock.SetBucketIAMConfigGCS	debt	A10	WS4-25	5
 providers/gcp/gcs/lifecycle.go:Mock.PutLifecycleConfig	debt	A10	WS4-25	2
 providers/gcp/gcs/lifecycle.go:Mock.SetLifecycleGCS	debt	A10	WS4-25	2

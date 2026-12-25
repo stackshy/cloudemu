@@ -2279,6 +2279,12 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	msg := cerrors.Message(err)
 
+	var badKey *storagedriver.GCSBadKMSKeyError
+	if errors.As(err, &badKey) {
+		writeError(w, http.StatusBadRequest, "cloudKmsBadKey", msg)
+		return
+	}
+
 	switch {
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "notFound", msg)
