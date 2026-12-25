@@ -64,6 +64,9 @@ POST - /20190828/query body={} -> *nosql.Handler
 GET - /20180608/secrets -> *vault.Handler
 GET - /20190301/secretbundles/ocid1.vaultsecret.oc1..x1 -> *vault.Handler
 
+# The Kubernetes data plane under /k8s/{uid}, as on every other cloud port.
+GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
+
 # E1: no handler claims an unknown OCI path, so it gets a plain-text 501. It
 # gets OCI's JSON NotImplemented once the router declares the cloud's
 # not-implemented route.

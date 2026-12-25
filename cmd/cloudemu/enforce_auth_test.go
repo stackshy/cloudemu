@@ -118,6 +118,11 @@ func enforceAuthRows() []serveRow {
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  k8sCloudPortNeedsClusterToken,
 		},
+		{
+			Name: "k8s/auth/every-cloud-port",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI, servetest.K8s)),
+			Run:  k8sSameOnEveryCloudPort,
+		},
 	}
 }
 
@@ -1635,6 +1640,78 @@ func k8sCloudPortNeedsClusterToken(t *testing.T, inst *servetest.Instance) error
 
 		if err := resp.want("read ConfigMap "+name+" on the Kubernetes listener", want); err != nil {
 			return err
+		}
+	}
+
+	return nil
+}
+
+// k8sSameOnEveryCloudPort: a cluster's API is mounted under /k8s on the
+// Kubernetes listener and on every cloud port, and each cloud port answers
+// it like the listener, with auth on or off: an anonymous list, a list with
+// the cluster token and a request for a cluster that does not exist.
+func k8sSameOnEveryCloudPort(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	c, err := aksCluster(ctx, inst, "rg-every-port", "aks-every-port")
+	if err != nil {
+		return err
+	}
+
+	u, err := url.Parse(c.endpoint)
+	if err != nil {
+		return err
+	}
+
+	anonymous, withToken := http.StatusOK, http.StatusOK
+	if inst.AdminToken != "" { // --enforce-auth: AKS refuses an anonymous request
+		anonymous = http.StatusForbidden
+	}
+
+	namespaces := u.Path + "/api/v1/namespaces"
+	cases := []struct {
+		name, path, token string
+		want              int
+	}{
+		{"anonymous list", namespaces, "", anonymous},
+		{"list with the cluster token", namespaces, c.token, withToken},
+		{"list in a cluster that does not exist", "/k8s/no-such-cluster/api/v1/namespaces", c.token, http.StatusNotFound},
+	}
+
+	for _, tc := range cases {
+		hc, err := k8sHTTPClient(c.endpoint, c.ca, tc.token)
+		if err != nil {
+			return err
+		}
+
+		ref, err := k8sCall(ctx, hc, http.MethodGet, inst.URL[servetest.K8s]+tc.path, "")
+		if err != nil {
+			return err
+		}
+
+		if err := ref.want(tc.name+" on the Kubernetes listener", tc.want); err != nil {
+			return err
+		}
+
+		for _, cloud := range []servetest.Cloud{servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI} {
+			var header map[string]string
+			if tc.token != "" {
+				header = map[string]string{"Authorization": "Bearer " + tc.token}
+			}
+
+			resp, err := rawCall(ctx, inst, http.MethodGet, inst.URL[cloud]+tc.path, "", header)
+			if err != nil {
+				return err
+			}
+
+			op := fmt.Sprintf("%s on the %s port", tc.name, cloud)
+			if err := resp.want(op, tc.want); err != nil {
+				return err
+			}
+
+			if got, want := resp.jsonField("kind"), ref.jsonField("kind"); got != want {
+				return fmt.Errorf("%w: %s: kind %v, want %v like the Kubernetes listener", errUnexpected, op, got, want)
+			}
 		}
 	}
 

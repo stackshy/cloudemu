@@ -58,6 +58,11 @@ func TestServeRouter(t *testing.T) {
 		{Name: "aws/router/ocm-unknown", Run: awsOCMUnknown},
 		{Name: "k8s/router/unknown-cluster", Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: k8sUnknownCluster},
 		{
+			Name: "k8s/router/every-cloud-port",
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI, servetest.K8s)},
+			Run:  k8sSameOnEveryCloudPort,
+		},
+		{
 			Name: "aws/router/sns-subscribe-confirm",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.GCP)},
 			Run:  awsSNSSubscribeConfirm,
