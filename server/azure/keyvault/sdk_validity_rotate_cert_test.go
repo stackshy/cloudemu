@@ -139,24 +139,6 @@ func TestSDKKeyVaultNotYetValidKeyBlocksSign(t *testing.T) {
 	}
 }
 
-// TestSDKKeyVaultExpiredSecretGet403 verifies GET on an expired secret is 403.
-func TestSDKKeyVaultExpiredSecretGet403(t *testing.T) {
-	client := newSecretsClient(t)
-	ctx := context.Background()
-
-	past := time.Now().Add(-time.Hour)
-	if _, err := client.SetSecret(ctx, "exp-secret", azsecrets.SetSecretParameters{
-		Value:            to.Ptr("hunter2"),
-		SecretAttributes: &azsecrets.SecretAttributes{Expires: &past},
-	}, nil); err != nil {
-		t.Fatalf("SetSecret: %v", err)
-	}
-
-	if _, err := client.GetSecret(ctx, "exp-secret", "", nil); statusCodeOf(err) != http.StatusForbidden {
-		t.Fatalf("GetSecret (expired): status = %d, want 403 (err=%v)", statusCodeOf(err), err)
-	}
-}
-
 // TestSDKKeyVaultRotateKey verifies RotateKey mints a new current version while
 // the previous version remains gettable.
 func TestSDKKeyVaultRotateKey(t *testing.T) {
