@@ -115,6 +115,7 @@ func TestSnapshotSaveDaemonDown(t *testing.T) {
 func TestCLISnapshot(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "CL6", Leg: servetest.LegAWS, Run: cliSnapshot},
+		{Name: "CLP3", Leg: servetest.LegAWS, Run: cliSnapshotAfterReset},
 	})
 }
 
@@ -154,6 +155,48 @@ func cliSnapshot(t *testing.T, inst *servetest.Instance) error {
 
 	if list, err := cloudemuVerb(ctx, inst, "snapshot", "list"); err != nil || strings.Contains(list, "cl6") {
 		return fmt.Errorf("%w: snapshot list after delete = %q, %v", errUnexpected, list, err)
+	}
+
+	return nil
+}
+
+// cliSnapshotAfterReset is CLP3: a bucket made with the aws CLI survives
+// `cloudemu snapshot save`, a reset and `cloudemu snapshot load`.
+func cliSnapshotAfterReset(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	awsc := awsCLI(t, inst)
+
+	if _, err := awsc.ok(ctx, "s3", "mb", "s3://clp3-bucket"); err != nil {
+		return err
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "save", "clp3"); err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Reset(ctx); err != nil {
+		return err
+	}
+
+	ls, err := awsc.ok(ctx, "s3", "ls")
+	if err != nil {
+		return err
+	}
+
+	if strings.Contains(ls, "clp3-bucket") {
+		return fmt.Errorf("%w: s3 ls after the reset = %q, want no clp3-bucket", errUnexpected, ls)
+	}
+
+	if _, err := cloudemuVerb(ctx, inst, "snapshot", "load", "clp3"); err != nil {
+		return err
+	}
+
+	if ls, err = awsc.ok(ctx, "s3", "ls"); err != nil {
+		return err
+	}
+
+	if !strings.Contains(ls, "clp3-bucket") {
+		return fmt.Errorf("%w: s3 ls after snapshot load = %q, want clp3-bucket", errUnexpected, ls)
 	}
 
 	return nil

@@ -5,8 +5,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/netip"
 	"strings"
 
 	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
@@ -18,6 +21,7 @@ import (
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/container/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
 	spanner "google.golang.org/api/spanner/v1"
@@ -27,6 +31,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -59,6 +64,7 @@ func gcpRows() []servetest.Case {
 			Name: "gcp/compute/ip-after-reset", Flags: []string{"--project-id", s108Project},
 			Create: ipCreate, Read: ipRead, Check: ipCheck,
 		},
+		{Name: "gcp/compute/ip-not-reused-after-restore", Create: ipRestoreCreate, Read: ipRestoreRead, Check: ipRestoreCheck},
 	}
 }
 
@@ -748,6 +754,126 @@ func ipCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 
 	if again["ip"] != r["ip"] {
 		return fmt.Errorf("%w: first IP after a reset %s, want %s", errMismatch, again["ip"], r["ip"])
+	}
+
+	return nil
+}
+
+const (
+	c10Network = "rt-ipr-network"
+	c10Subnet  = "rt-ipr-subnet"
+	c10CIDR    = "10.109.0.0/24"
+	c10First   = "rt-ipr-vm-1"
+	c10Second  = "rt-ipr-vm-2"
+	c10Address = "rt-ipr-first-ip"
+)
+
+func c10SubnetLink() string {
+	return "projects/" + gcpProject + "/regions/" + gcpRegion + "/subnetworks/" + c10Subnet
+}
+
+// c10Instance inserts an e2-micro instance in the row's subnet and returns
+// its internal IP.
+func c10Instance(ctx context.Context, svc *compute.Service, name string) (string, error) {
+	if _, err := svc.Instances.Insert(gcpProject, gcpZone, &compute.Instance{
+		Name: name, MachineType: "zones/" + gcpZone + "/machineTypes/e2-micro",
+		NetworkInterfaces: []*compute.NetworkInterface{{Subnetwork: c10SubnetLink()}},
+		Disks: []*compute.AttachedDisk{{
+			Boot: true, AutoDelete: true,
+			InitializeParams: &compute.AttachedDiskInitializeParams{SourceImage: "projects/debian-cloud/global/images/family/debian-12"},
+		}},
+	}).Context(ctx).Do(); err != nil {
+		return "", err
+	}
+
+	vm, err := svc.Instances.Get(gcpProject, gcpZone, name).Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	return vm.NetworkInterfaces[0].NetworkIP, nil
+}
+
+// ipRestoreCreate makes a network, a subnet and one instance, which takes
+// the subnet's first host IP.
+func ipRestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Networks.Insert(gcpProject, &compute.Network{
+		Name: c10Network, AutoCreateSubnetworks: false, ForceSendFields: []string{"AutoCreateSubnetworks"},
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Subnetworks.Insert(gcpProject, gcpRegion, &compute.Subnetwork{
+		Name: c10Subnet, Network: "projects/" + gcpProject + "/global/networks/" + c10Network, IpCidrRange: c10CIDR,
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	ip, err := c10Instance(ctx, svc, c10First)
+	if err != nil {
+		return nil, err
+	}
+
+	if want := ipalloc.FirstFree(c10CIDR, nil); ip != want {
+		return nil, fmt.Errorf("%w: first instance got %s, want the first host IP %s", errMismatch, ip, want)
+	}
+
+	return servetest.Ref{"ip": ip}, nil
+}
+
+func ipRestoreRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	vm, err := svc.Instances.Get(gcpProject, gcpZone, c10First).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	return servetest.Observed{"vm.id": fmt.Sprint(vm.Id), "vm.ip": vm.NetworkInterfaces[0].NetworkIP}, nil
+}
+
+// ipRestoreCheck runs after the round trip: a second instance in the subnet
+// gets the next IP, not the first one again, and an address asking for the
+// first IP is refused because the restored instance holds it.
+func ipRestoreCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return err
+	}
+
+	ip, err := c10Instance(ctx, svc, c10Second)
+	if err != nil {
+		return err
+	}
+
+	next, err := netip.ParseAddr(r["ip"])
+	if err != nil {
+		return err
+	}
+
+	if ip != next.Next().String() {
+		return fmt.Errorf("%w: second instance after the round trip got %s, want %s", errMismatch, ip, next.Next())
+	}
+
+	_, err = svc.Addresses.Insert(gcpProject, gcpRegion, &compute.Address{
+		Name: c10Address, AddressType: "INTERNAL", Subnetwork: c10SubnetLink(), Address: r["ip"],
+	}).Context(ctx).Do()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest || !strings.Contains(gerr.Message, "already being used") {
+		return fmt.Errorf("%w: address for the restored instance's IP %s: %v, want 400 already being used", errMismatch, r["ip"], err)
 	}
 
 	return nil

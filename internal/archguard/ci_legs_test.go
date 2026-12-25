@@ -40,6 +40,7 @@ type ciJob struct {
 
 type ciStep struct {
 	Name             string            `yaml:"name"`
+	If               string            `yaml:"if"`
 	Uses             string            `yaml:"uses"`
 	Run              string            `yaml:"run"`
 	Env              map[string]string `yaml:"env"`
@@ -104,7 +105,8 @@ func fixedSkipMarkers() []string {
 // pick their rows with CLOUDEMU_TF_LEG. Nightly and on manual dispatch,
 // "Real-user nightly" runs every leg with CLOUDEMU_SCALE=1, every round-trip
 // mode on the image and the load rows on a race-built serve, and Race runs
-// the whole tree with -timeout 40m.
+// the whole tree with -timeout 40m. The other leg also runs the
+// contrib/server engine rows in one blocking step.
 func TestGuardRealUserLegs(t *testing.T) {
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
@@ -353,7 +355,7 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 		out = append(out, fmt.Sprintf("the Real-user job must need the %q job", imageJobName))
 	}
 
-	var binary, image, terraform int
+	var binary, image, terraform, engine int
 
 	for _, st := range j.Steps {
 		if !strings.Contains(st.Run, "go test") {
@@ -364,6 +366,14 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 			terraform++
 
 			out = append(out, checkTerraformImageStep(st, legs)...)
+
+			continue
+		}
+
+		if st.WorkingDirectory == engineStepDir {
+			engine++
+
+			out = append(out, checkEngineStep(st)...)
 
 			continue
 		}
@@ -383,6 +393,30 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 
 	if terraform != 1 {
 		out = append(out, fmt.Sprintf("the Real-user job runs %d Terraform image steps, want one", terraform))
+	}
+
+	if engine != 1 {
+		out = append(out, fmt.Sprintf("the Real-user job runs %d %s engine steps, want one", engine, engineStepDir))
+	}
+
+	return out
+}
+
+// engineStepDir is where the Real-user engine step runs its tests.
+const engineStepDir = "contrib/server"
+
+// checkEngineStep wants the contrib/server engine rows in the other leg only,
+// blocking: a failing row fails the leg.
+func checkEngineStep(st ciStep) []string {
+	var out []string
+
+	if strings.TrimSpace(st.If) != "matrix.leg == 'other'" {
+		out = append(out, fmt.Sprintf("engine step %q must run only in the other leg (if: matrix.leg == 'other'), got %q", st.Name, st.If))
+	}
+
+	if !strings.Contains(st.Run, "go test -count=1") || !strings.Contains(st.Run, " -run ") ||
+		strings.Contains(st.Run, "||") || truthy(st.ContinueOnError) {
+		out = append(out, fmt.Sprintf("engine step %q must run go test -count=1 -run <rows> and fail the leg on a failure", st.Name))
 	}
 
 	return out
@@ -742,6 +776,17 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"terraform-image-binary": {func(wf *ciWorkflow) {
 			editJob(wf, realUserLegName, func(j *ciJob) { editRunSteps(j, "TestTerraformLifecycle", func(st *ciStep) { st.Env = nil }) })
 		}, "with CLOUDEMU_IMAGE"},
+		"engine-step-missing": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				j.Steps = slices.DeleteFunc(j.Steps, func(st ciStep) bool { return st.WorkingDirectory == engineStepDir })
+			})
+		}, "0 contrib/server engine steps"},
+		"engine-step-every-leg": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) { editEngineStep(j, func(st *ciStep) { st.If = "" }) })
+		}, "only in the other leg"},
+		"engine-step-advisory": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) { editEngineStep(j, func(st *ciStep) { st.Run += " || echo advisory" }) })
+		}, "fail the leg"},
 		"testcontainers-no-image": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "testcontainers"},
@@ -820,6 +865,14 @@ func editJob(wf *ciWorkflow, name string, fn func(*ciJob)) {
 	j := wf.Jobs[id]
 	fn(&j)
 	wf.Jobs[id] = j
+}
+
+func editEngineStep(j *ciJob, fn func(*ciStep)) {
+	for i := range j.Steps {
+		if j.Steps[i].WorkingDirectory == engineStepDir {
+			fn(&j.Steps[i])
+		}
+	}
 }
 
 func editRunSteps(j *ciJob, run string, fn func(*ciStep)) {

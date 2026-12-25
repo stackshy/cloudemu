@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,172 @@ func TestCLI(t *testing.T) {
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 	})
+}
+
+// cliRestartRow is one TestCLIRestart row: real CLI calls, a --persist
+// restart, then real CLI calls again. Each call starts with the name of its
+// tool, one of tools. want is a regexp the output of the last after call
+// must match.
+type cliRestartRow struct {
+	name   string
+	leg    servetest.Leg
+	tools  []string
+	before [][]string
+	after  [][]string
+	want   string
+	gap    *servetest.Gap
+}
+
+// TestCLIRestart holds the rows that use a real CLI, restart serve with
+// --persist, and use the CLI again. Each row runs on its own instance.
+func TestCLIRestart(t *testing.T) {
+	runCLIRestartRows(t, []cliRestartRow{
+		{
+			name: "CLP1", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{{"aws", "s3", "mb", "s3://clp1-bucket"}},
+			after:  [][]string{{"aws", "s3", "ls"}},
+			want:   `clp1-bucket`,
+		},
+		{
+			name: "CLP2", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{{"az", "group", "create", "-n", "clp2-rg", "-l", "eastus"}},
+			after:  [][]string{{"az", "group", "show", "-n", "clp2-rg", "--query", "name", "-o", "tsv"}},
+			want:   `(?m)^clp2-rg$`,
+		},
+	})
+}
+
+// cliRestartBudget bounds one TestCLIRestart row.
+const cliRestartBudget = 6 * time.Minute
+
+func runCLIRestartRows(t *testing.T, rows []cliRestartRow) {
+	t.Helper()
+
+	seen := map[string]bool{}
+
+	for _, r := range rows {
+		if seen[r.name] {
+			t.Fatalf("row %s is listed twice", r.name)
+		}
+
+		seen[r.name] = true
+	}
+
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			clouds, err := cliClouds(r.tools)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			inst := servetest.Start(t, servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled"))
+
+			servetest.Expect(t, r.gap, r.name, func() error { return runCLIRestart(t, inst, r) })
+		})
+	}
+}
+
+// cliTool is a CLI a TestCLIRestart row can use: the listener it talks to
+// and how it is set up against an instance.
+type cliTool struct {
+	cloud servetest.Cloud
+	setup func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error)
+}
+
+func cliRestartTools() map[string]cliTool {
+	return map[string]cliTool{
+		"aws": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			return awsCLI(t, inst), nil
+		}},
+		"az": {cloud: servetest.Azure, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+				return cli{}, err
+			}
+
+			return azCLI(ctx, t, inst)
+		}},
+	}
+}
+
+// cliClouds maps a row's tools to the listeners it needs.
+func cliClouds(tools []string) ([]servetest.Cloud, error) {
+	known := cliRestartTools()
+
+	var clouds []servetest.Cloud
+
+	for _, name := range tools {
+		tool, ok := known[name]
+		if !ok {
+			return nil, fmt.Errorf("%w: TestCLIRestart has no setup for tool %q", errUnexpected, name)
+		}
+
+		clouds = append(clouds, tool.cloud)
+	}
+
+	return clouds, nil
+}
+
+// cliTools sets up every tool of a row against inst.
+func cliTools(ctx context.Context, t *testing.T, inst *servetest.Instance, tools []string) (map[string]cli, error) {
+	known := cliRestartTools()
+	out := map[string]cli{}
+
+	for _, name := range tools {
+		c, err := known[name].setup(ctx, t, inst)
+		if err != nil {
+			return nil, err
+		}
+
+		out[name] = c
+	}
+
+	return out, nil
+}
+
+func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) error {
+	ctx, cancel := context.WithTimeout(t.Context(), cliRestartBudget)
+	defer cancel()
+
+	tools, err := cliTools(ctx, t, inst, r.tools)
+	if err != nil {
+		return err
+	}
+
+	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+		return err
+	}
+
+	inst.Restart(servetest.StopGraceful)
+
+	out, err := runCLISteps(ctx, tools, r.after)
+	if err != nil {
+		return fmt.Errorf("after the restart: %w", err)
+	}
+
+	if !regexp.MustCompile(r.want).MatchString(out) {
+		return fmt.Errorf("%w: after the restart %s printed %q, want %s", errUnexpected, strings.Join(r.after[len(r.after)-1], " "), out, r.want)
+	}
+
+	return nil
+}
+
+// runCLISteps runs the calls in order and returns the output of the last.
+func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (string, error) {
+	var out string
+
+	for _, step := range steps {
+		c, ok := tools[step[0]]
+		if !ok {
+			return "", fmt.Errorf("%w: step %v uses a tool the row does not list", errUnexpected, step)
+		}
+
+		var err error
+		if out, err = c.ok(ctx, step[1:]...); err != nil {
+			return "", err
+		}
+	}
+
+	return out, nil
 }
 
 // cliRun is how one CLI call ended.

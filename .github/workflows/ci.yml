@@ -790,6 +790,30 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
           ! grep -h 'servetest-skip(' "$RUNNER_TEMP/image.json" | grep -v -e 'servetest-skip(other-leg)' -e 'servetest-skip(other-mode)'
+      # The engine rows of contrib/server (RDS on embedded Postgres), in the
+      # other leg only. Blocking, unlike the advisory full run of the
+      # Contrib (server) job. The module and embedded-Postgres caches use that
+      # job's keys, so the two jobs share them.
+      - name: Go module cache (contrib/server)
+        if: matrix.leg == 'other'
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-server-${{ hashFiles('contrib/server/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-server-
+      - name: embedded Postgres cache
+        if: matrix.leg == 'other'
+        uses: actions/cache@v4
+        with:
+          path: ~/.embedded-postgres-go
+          key: embedded-postgres-${{ runner.os }}
+      - name: engine rows
+        if: matrix.leg == 'other'
+        working-directory: contrib/server
+        env:
+          CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
+        run: go test -count=1 -timeout 20m -run 'TestRDSEmbeddedPostgresRoundTrip' ./...
       # The leg's Terraform fixture on the image (OCI runs in its
       # Terraform (oci) job, so the other leg runs k8s-core).
       - name: Terraform on the image
