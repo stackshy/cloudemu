@@ -429,3 +429,30 @@ func TestLabelsAndAnnotationsValidation(t *testing.T) {
 	_, err = m.UpdateService(ctx, svc)
 	wantCode(t, err, cerrors.InvalidArgument, "invalid label key")
 }
+
+func TestServiceDescriptionLimit(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	exact := svcCfg()
+	exact.Description = strings.Repeat("d", 512)
+	_, err := m.CreateService(ctx, exact)
+	requireNoError(t, err)
+
+	over := svcCfg()
+	over.Name = "over"
+	over.Description = strings.Repeat("d", 513)
+	_, err = m.CreateService(ctx, over)
+	wantCode(t, err, cerrors.InvalidArgument, "512")
+
+	// Multi-byte runes count as characters, not bytes.
+	unicodeOK := svcCfg()
+	unicodeOK.Name = "uni-ok"
+	unicodeOK.Description = strings.Repeat("é", 512)
+	_, err = m.CreateService(ctx, unicodeOK)
+	requireNoError(t, err)
+
+	exact.Description = strings.Repeat("d", 513)
+	_, err = m.UpdateService(ctx, exact)
+	wantCode(t, err, cerrors.InvalidArgument, "512")
+}

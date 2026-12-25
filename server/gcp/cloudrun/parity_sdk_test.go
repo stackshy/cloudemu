@@ -578,3 +578,23 @@ func TestSDKLabelsAndAnnotationsValidation(t *testing.T) {
 	_, err = jobs.Create(parent, badJob).JobId("bad-job").Context(ctx).Do()
 	wantInvalidArgument(t, err, "reserved namespace")
 }
+
+func TestSDKServiceDescriptionLimit(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs := svc.Projects.Locations.Services
+
+	in := sdkService()
+	in.Description = strings.Repeat("d", 513)
+	_, err := svcs.Create(parent, in).ServiceId("long-desc").Context(ctx).Do()
+	wantInvalidArgument(t, err, "512")
+
+	in.Description = strings.Repeat("d", 512)
+	if _, err := svcs.Create(parent, in).ServiceId("ok-desc").Context(ctx).Do(); err != nil {
+		t.Fatalf("create with 512-char description: %v", err)
+	}
+
+	in.Description = strings.Repeat("d", 513)
+	_, err = svcs.Patch(parent+"/services/ok-desc", in).Context(ctx).Do()
+	wantInvalidArgument(t, err, "512")
+}

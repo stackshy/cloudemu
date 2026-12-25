@@ -12,14 +12,15 @@ import (
 )
 
 const (
-	maxServiceIDLen        = 49
-	maxJobIDLen            = 63
-	maxLabels              = 64
-	maxLabelLen            = 63
-	maxAnnotationPrefixLen = 253
-	maxAnnotationNameLen   = 63
-	fieldLabels            = "labels"
-	fieldAnnotations       = "annotations"
+	maxServiceIDLen          = 49
+	maxJobIDLen              = 63
+	maxServiceDescriptionLen = 512
+	maxLabels                = 64
+	maxLabelLen              = 63
+	maxAnnotationPrefixLen   = 253
+	maxAnnotationNameLen     = 63
+	fieldLabels              = "labels"
+	fieldAnnotations         = "annotations"
 )
 
 // resourceIDPattern is the RFC1035 label shape Cloud Run requires of service
@@ -122,7 +123,20 @@ func isValidAnnotationKey(key string) bool {
 	return len(name) > 0 && len(name) <= maxAnnotationNameLen && annotationNamePattern.MatchString(name)
 }
 
+func validateServiceDescription(desc string) error {
+	if n := utf8.RuneCountInString(desc); n > maxServiceDescriptionLen {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"description: must be at most %d characters, got %d.", maxServiceDescriptionLen, n)
+	}
+
+	return nil
+}
+
 func validateServiceMetadata(svc *driver.Service) error {
+	if err := validateServiceDescription(svc.Description); err != nil {
+		return err
+	}
+
 	if err := validateLabels(fieldLabels, svc.Labels); err != nil {
 		return err
 	}
