@@ -12,6 +12,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
+// The shared-core machine types, which have a fixed name instead of a size.
+const (
+	machineTypeE2Micro  = "e2-micro"
+	machineTypeE2Small  = "e2-small"
+	machineTypeE2Medium = "e2-medium"
+	machineTypeF1Micro  = "f1-micro"
+	machineTypeG1Small  = "g1-small"
+)
+
 var _ driver.GCPMachineTypeCatalog = (*Mock)(nil)
 
 const (
@@ -146,14 +155,14 @@ var machineFamilies = []machineFamily{ //nolint:gochecknoglobals // static looku
 	{"e2-standard-*", []machineShape{{2, 8}, {4, 16}, {8, 32}, {16, 64}, {32, 128}}},
 	{"e2-highmem-*", []machineShape{{2, 16}, {4, 32}, {8, 64}, {16, 128}}},
 	{"e2-highcpu-*", []machineShape{{2, 2}, {4, 4}, {8, 8}, {16, 16}, {32, 32}}},
-	{"e2-micro", []machineShape{{2, 1}}},
-	{"e2-small", []machineShape{{2, 2}}},
-	{"e2-medium", []machineShape{{2, 4}}},
+	{machineTypeE2Micro, []machineShape{{2, 1}}},
+	{machineTypeE2Small, []machineShape{{2, 2}}},
+	{machineTypeE2Medium, []machineShape{{2, 4}}},
 	{"n1-standard-*", []machineShape{{1, 3.75}, {2, 7.5}, {4, 15}, {8, 30}, {16, 60}, {32, 120}, {64, 240}, {96, 360}}},
 	{"n1-highmem-*", []machineShape{{2, 13}, {4, 26}, {8, 52}, {16, 104}, {32, 208}, {64, 416}, {96, 624}}},
 	{"n1-highcpu-*", []machineShape{{2, 1.8}, {4, 3.6}, {8, 7.2}, {16, 14.4}, {32, 28.8}, {64, 57.6}, {96, 86.4}}},
-	{"f1-micro", []machineShape{{1, 0.6}}},
-	{"g1-small", []machineShape{{1, 1.7}}},
+	{machineTypeF1Micro, []machineShape{{1, 0.6}}},
+	{machineTypeG1Small, []machineShape{{1, 1.7}}},
 	{"t2a-standard-*", []machineShape{{1, 4}, {2, 8}, {4, 16}, {8, 32}, {16, 64}, {32, 128}, {48, 192}}},
 	{"t2d-standard-*", []machineShape{{1, 4}, {2, 8}, {4, 16}, {8, 32}, {16, 64}, {32, 128}, {48, 192}, {60, 240}}},
 
@@ -291,7 +300,7 @@ func describeMachineType(name string, shape machineShape) string {
 	}
 
 	switch name {
-	case "e2-micro", "e2-small", "e2-medium", "f1-micro", "g1-small":
+	case machineTypeE2Micro, machineTypeE2Small, machineTypeE2Medium, machineTypeF1Micro, machineTypeG1Small:
 		desc += " (shared)"
 	}
 

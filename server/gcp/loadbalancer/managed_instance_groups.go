@@ -62,12 +62,12 @@ func managedInstanceGroupJSON(igm *computedriver.GCPInstanceGroupManager, rp gcp
 	}
 
 	out := map[string]any{
-		"kind":              resourceKind[resourceInstanceGroups],
-		"id":                numericID(scopeName + "/" + igm.Name),
-		"name":              igm.Name,
-		"creationTimestamp": igm.CreatedAt,
-		"size":              igm.TargetSize,
-		"selfLink":          gcprest.SelfLink(host, rp.Project, scope, scopeName, resourceInstanceGroups, igm.Name),
+		fieldKind:              resourceKind[resourceInstanceGroups],
+		fieldID:                numericID(scopeName + "/" + igm.Name),
+		fieldName:              igm.Name,
+		fieldCreationTimestamp: igm.CreatedAt,
+		"size":                 igm.TargetSize,
+		fieldSelfLink:          gcprest.SelfLink(host, rp.Project, scope, scopeName, resourceInstanceGroups, igm.Name),
 	}
 	if scope == gcprest.ScopeRegions {
 		out["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + scopeName
