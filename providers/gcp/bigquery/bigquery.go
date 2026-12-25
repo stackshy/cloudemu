@@ -178,7 +178,7 @@ func (m *Mock) DeleteDataset(_ context.Context, project, datasetID string, delet
 
 	if nonEmpty && !deleteContents {
 		return cerrors.Newf(cerrors.FailedPrecondition,
-			"dataset %s:%s is still in use; set deleteContents to delete it with its tables", project, datasetID)
+			"Dataset %s:%s is still in use", project, datasetID)
 	}
 
 	m.datasets.Delete(key)

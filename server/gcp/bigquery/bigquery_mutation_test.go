@@ -18,6 +18,31 @@ func mustDo(t *testing.T, ts *httptest.Server, method, path, body string) map[st
 	return out
 }
 
+func wantError(t *testing.T, ts *httptest.Server, method, path, body string, status int, reason, code string) string {
+	t.Helper()
+
+	got, out := do(t, ts, method, path, body)
+	if got != status {
+		t.Fatalf("%s %s %s = %d, want %d (%v)", method, path, body, got, status, out)
+	}
+
+	envelope, _ := out["error"].(map[string]any)
+	details, _ := envelope["errors"].([]any)
+
+	if len(details) != 1 {
+		t.Fatalf("errors[] = %v, want one entry", envelope["errors"])
+	}
+
+	detail, _ := details[0].(map[string]any)
+	if detail["reason"] != reason || envelope["status"] != code {
+		t.Fatalf("reason = %v, status = %v, want %s, %s", detail["reason"], envelope["status"], reason, code)
+	}
+
+	msg, _ := envelope["message"].(string)
+
+	return msg
+}
+
 func wantLabels(t *testing.T, res map[string]any, want map[string]any) {
 	t.Helper()
 
@@ -53,5 +78,24 @@ func TestLabelNullRemovesLabel(t *testing.T) {
 		// PUT replaces the labels, so a null value there is not stored either.
 		res = mustDo(t, ts, http.MethodPut, path, `{"labels":{"a":null,"b":""}}`)
 		wantLabels(t, res, map[string]any{"b": ""})
+	}
+}
+
+func TestDeleteNonEmptyDatasetResourceInUse(t *testing.T) {
+	ts := newServer(t)
+	path := datasetsPath() + "/ds1"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+	mustDo(t, ts, http.MethodPost, path+"/tables", `{"tableReference":{"tableId":"t1"}}`)
+
+	msg := wantError(t, ts, http.MethodDelete, path, "", http.StatusBadRequest, "resourceInUse", "FAILED_PRECONDITION")
+	if want := "Dataset " + wireProject + ":ds1 is still in use"; msg != want {
+		t.Fatalf("message = %q, want %q", msg, want)
+	}
+
+	mustDo(t, ts, http.MethodGet, path+"/tables/t1", "")
+
+	if status, out := do(t, ts, http.MethodDelete, path+"?deleteContents=true", ""); status != http.StatusNoContent {
+		t.Fatalf("delete with contents = %d (%v)", status, out)
 	}
 }

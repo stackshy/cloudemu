@@ -3,6 +3,7 @@ package bigquery
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -109,7 +110,15 @@ func (h *Handler) deleteDataset(w http.ResponseWriter, r *http.Request, rt route
 	deleteContents := r.URL.Query().Get("deleteContents") == "true"
 
 	if err := h.bq.DeleteDataset(r.Context(), rt.project, rt.dataset, deleteContents); err != nil {
+		// BigQuery answers a dataset that still holds tables with HTTP 400
+		// resourceInUse, not with the 409 other GCP services use.
+		if cerrors.IsFailedPrecondition(err) {
+			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUse", cerrors.Message(err))
+			return
+		}
+
 		gcprest.WriteCErr(w, err)
+
 		return
 	}
 
