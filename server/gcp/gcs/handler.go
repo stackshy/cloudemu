@@ -598,7 +598,13 @@ func (h *Handler) getBucket(w http.ResponseWriter, r *http.Request, name string)
 
 	for _, b := range buckets {
 		if b.Name == name {
-			if status, short := h.bucketReadPrecondition(r, name); short {
+			status, short, pErr := h.bucketReadPrecondition(r, name)
+			if pErr != nil {
+				writePreconditionOrErr(w, pErr)
+				return
+			}
+
+			if short {
 				writeConditionalRead(w, status)
 				return
 			}
@@ -899,27 +905,19 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 // semantics real GCS applies to bucket updates (the object write path already
 // enforces the equivalent generation/metageneration preconditions).
 func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name string) error {
-	q := r.URL.Query()
-
-	matchStr := q.Get("ifMetagenerationMatch")
-	notMatchStr := q.Get("ifMetagenerationNotMatch")
-
-	if matchStr == "" && notMatchStr == "" {
-		return nil
+	pre, err := bucketPrecondition(r.URL.Query())
+	if err != nil {
+		return err
 	}
 
 	metageneration := h.bucketMetageneration(r.Context(), name)
 
-	if matchStr != "" {
-		if want, err := strconv.ParseInt(matchStr, 10, 64); err == nil && metageneration != want {
-			return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
-		}
+	if want := pre.IfMetagenerationMatch; want != nil && metageneration != *want {
+		return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: " + paramIfMetagenerationMatch}
 	}
 
-	if notMatchStr != "" {
-		if want, err := strconv.ParseInt(notMatchStr, 10, 64); err == nil && metageneration == want {
-			return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
-		}
+	if want := pre.IfMetagenerationNotMatch; want != nil && metageneration == *want {
+		return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: " + paramIfMetagenerationNotMatch}
 	}
 
 	return nil
@@ -1555,11 +1553,18 @@ func writeConditionalRead(w http.ResponseWriter, status int) {
 }
 
 // writePreconditionOrErr maps a *GCSPreconditionError to a 412 conditionNotMet
-// response and any other error through writeErr.
+// response, an *invalidParameterError to a 400 invalidParameter one and any
+// other error through writeErr.
 func writePreconditionOrErr(w http.ResponseWriter, err error) {
 	var preErr *storagedriver.GCSPreconditionError
 	if errors.As(err, &preErr) {
 		writeError(w, http.StatusPreconditionFailed, "conditionNotMet", preErr.Error())
+		return
+	}
+
+	var paramErr *invalidParameterError
+	if errors.As(err, &paramErr) {
+		writeError(w, http.StatusBadRequest, reasonInvalidParameter, paramErr.Error())
 		return
 	}
 

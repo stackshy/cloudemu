@@ -281,3 +281,31 @@ func TestBucketLabelsNullPatch(t *testing.T) {
 		}
 	}
 }
+
+// TestBucketMalformedMetagenerationCondition checks that a bucket request with
+// a metageneration condition that is not an integer is rejected, not served as
+// if it had no condition.
+func TestBucketMalformedMetagenerationCondition(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("bad-cond")
+
+	const path = "/storage/v1/b/bad-cond"
+
+	for _, param := range []string{"ifMetagenerationMatch", "ifMetagenerationNotMatch"} {
+		for _, method := range []string{http.MethodGet, http.MethodPatch, http.MethodPut, http.MethodDelete} {
+			status, _, resp := g.do(method, path+"?"+param+"=notanumber", `{"labels":{"a":"b"}}`)
+			if status != http.StatusBadRequest || !strings.Contains(resp, `"reason":"invalidParameter"`) ||
+				!strings.Contains(resp, param) || !strings.Contains(resp, "'notanumber'") {
+				t.Errorf("%s %s: got %d %s, want 400 invalidParameter naming the parameter and value", method, param, status, resp)
+			}
+		}
+	}
+
+	if status, _, resp := g.do(http.MethodGet, path, ""); status != http.StatusOK || strings.Contains(resp, `"labels"`) {
+		t.Fatalf("a rejected request changed the bucket: %d %s", status, resp)
+	}
+
+	if status, _, resp := g.do(http.MethodDelete, path+"?ifMetagenerationMatch=1", ""); status != http.StatusNoContent {
+		t.Errorf("delete with the current metageneration: got %d %s, want 204", status, resp)
+	}
+}

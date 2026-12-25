@@ -6,10 +6,55 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // downloadAPIPrefix is the media download form of the JSON API path.
 const downloadAPIPrefix = "/download" + jsonAPIPrefix
+
+const (
+	paramIfMetagenerationMatch    = "ifMetagenerationMatch"
+	paramIfMetagenerationNotMatch = "ifMetagenerationNotMatch"
+
+	// reasonInvalidParameter is the GCS error reason for a bad URL parameter.
+	reasonInvalidParameter = "invalidParameter"
+)
+
+// invalidParameterError reports an integer query parameter with another value.
+type invalidParameterError struct {
+	name, value string
+}
+
+func (e *invalidParameterError) Error() string {
+	return "Invalid value '" + e.value + "' for query parameter " + e.name + ": must be an integer."
+}
+
+// queryInt64 reads an optional integer query parameter, nil when absent.
+func queryInt64(q url.Values, name string) (*int64, error) {
+	v := q.Get(name)
+	if v == "" {
+		return nil, nil //nolint:nilnil // an absent parameter is not an error
+	}
+
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return nil, &invalidParameterError{name: name, value: v}
+	}
+
+	return &n, nil
+}
+
+// bucketPrecondition reads the metageneration conditions of a bucket request.
+func bucketPrecondition(q url.Values) (pre storagedriver.GCSPrecondition, err error) {
+	if pre.IfMetagenerationMatch, err = queryInt64(q, paramIfMetagenerationMatch); err != nil {
+		return pre, err
+	}
+
+	pre.IfMetagenerationNotMatch, err = queryInt64(q, paramIfMetagenerationNotMatch)
+
+	return pre, err
+}
 
 // queryBool reads a boolean query parameter; gcloud sends "True".
 func queryBool(q url.Values, name string) bool {
