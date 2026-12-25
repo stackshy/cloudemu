@@ -269,6 +269,7 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 
 	cfg := jobConfigFromWire(p.name, &body)
 	cfg.ValidateOnly = validateOnly(r)
+	cfg.AllowMissing = boolParam(r, "allowMissing")
 	cfg.Location = p.location
 	cfg.Project = p.project
 

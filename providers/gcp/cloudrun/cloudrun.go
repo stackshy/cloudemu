@@ -96,7 +96,14 @@ func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 		return nil, err
 	}
 
-	if err := validateJobConfig(&cfg); err != nil {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.createJobLocked(ref, &cfg)
+}
+
+func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.Job, error) {
+	if err := validateJobConfig(cfg); err != nil {
 		return nil, err
 	}
 
@@ -105,18 +112,15 @@ func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 		taskCount = defaultTaskCount
 	}
 
-	applyJobDefaults(&cfg)
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	applyJobDefaults(cfg)
 
 	if m.jobs.Has(ref.key()) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", ref.id)
 	}
 
 	now := m.opts.Clock.Now()
 	job := &driver.Job{
-		Name:                 name,
+		Name:                 ref.id,
 		Location:             ref.location,
 		LocationDefaulted:    parseRef(cfg.Name, "", cfg.Location).location == "",
 		Project:              ref.project,
@@ -168,6 +172,14 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 
 	job, ok := m.jobs.Get(m.resolve(ctx, m.jobs.Keys(), parseRef(cfg.Name, cfg.Project, cfg.Location)))
 	if !ok {
+		if cfg.AllowMissing {
+			if err := validateJobID(name); err != nil {
+				return nil, err
+			}
+
+			return m.createJobLocked(m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location), &cfg)
+		}
+
 		return nil, notFound("job", name)
 	}
 

@@ -185,6 +185,8 @@ type JobConfig struct {
 	VPCAccess            *VpcAccess
 	Labels               map[string]string
 	Annotations          map[string]string
+	// AllowMissing turns an update of a missing job into a create.
+	AllowMissing bool
 	// ValidateOnly validates the request and returns the defaulted job
 	// without persisting anything.
 	ValidateOnly bool

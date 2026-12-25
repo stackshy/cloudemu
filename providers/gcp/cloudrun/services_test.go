@@ -213,3 +213,47 @@ func TestDefaultMaxInstanceCount(t *testing.T) {
 	_, err = m.CreateService(ctx, tooHigh)
 	wantCode(t, err, cerrors.InvalidArgument, "maxInstanceCount")
 }
+
+func TestUpdateJobAllowMissing(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cfg := jobCfg()
+	cfg.Name = "created-by-patch"
+	cfg.AllowMissing = true
+
+	job, err := m.UpdateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	if job.Name != "created-by-patch" || job.Generation != 1 || job.MaxRetries != defaultMaxRetries || job.Timeout != defaultJobTimeout {
+		t.Fatalf("created job = %+v", job)
+	}
+
+	got, err := m.GetJob(ctx, "created-by-patch")
+	requireNoError(t, err)
+
+	if got.UID != job.UID {
+		t.Fatalf("persisted UID = %q, want %q", got.UID, job.UID)
+	}
+
+	// Patching an existing job with allowMissing=true updates in place.
+	cfg.TaskCount = 4
+	updated, err := m.UpdateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	if updated.Generation != 2 || updated.TaskCount != 4 || updated.UID != job.UID {
+		t.Fatalf("updated job = %+v", updated)
+	}
+
+	// validateOnly=true with allowMissing=true does not persist.
+	dryRun := jobCfg()
+	dryRun.Name = "dry-run-job"
+	dryRun.AllowMissing = true
+	dryRun.ValidateOnly = true
+	_, err = m.UpdateJob(ctx, dryRun)
+	requireNoError(t, err)
+
+	if _, err := m.GetJob(ctx, "dry-run-job"); !cerrors.IsNotFound(err) {
+		t.Fatalf("validateOnly allowMissing persisted job: %v", err)
+	}
+}

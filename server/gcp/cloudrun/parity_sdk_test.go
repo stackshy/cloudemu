@@ -652,3 +652,39 @@ func TestSDKChildOpsRequireMatchingParent(t *testing.T) {
 		t.Fatalf("execution vanished after wrong-parent delete: %v", err)
 	}
 }
+
+func TestSDKJobPatchAllowMissing(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+	name := parent + "/jobs/allow-missing-job"
+
+	_, err := jobs.Patch(name, jobWith(1, 0, "busybox")).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "allow-missing-job")
+
+	op, err := jobs.Patch(name, jobWith(2, 0, "busybox")).AllowMissing(true).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Patch with allowMissing=true: %v", err)
+	}
+
+	var created run.GoogleCloudRunV2Job
+	decodeOpResponse(t, op, &created)
+
+	if created.Name != name || created.Generation != 1 || created.Template.TaskCount != 2 {
+		t.Fatalf("created job = %+v", created)
+	}
+
+	got, err := jobs.Get(name).Context(ctx).Do()
+	if err != nil || got.Generation != 1 || got.Template.TaskCount != 2 {
+		t.Fatalf("get after allowMissing patch = %+v, err=%v", got, err)
+	}
+
+	if _, err := jobs.Patch(name, jobWith(3, 0, "busybox")).AllowMissing(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("second Patch with allowMissing=true: %v", err)
+	}
+
+	got, err = jobs.Get(name).Context(ctx).Do()
+	if err != nil || got.Generation != 2 || got.Template.TaskCount != 3 {
+		t.Fatalf("get after update = %+v, err=%v", got, err)
+	}
+}
