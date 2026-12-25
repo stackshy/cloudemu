@@ -2,11 +2,15 @@ package compute_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
@@ -100,6 +104,7 @@ func TestSDKMachineTypesList(t *testing.T) {
 
 	found := false
 	count := 0
+	listed := map[string]bool{}
 
 	for {
 		mt, err := it.Next()
@@ -112,6 +117,8 @@ func TestSDKMachineTypesList(t *testing.T) {
 		}
 
 		count++
+
+		listed[mt.GetName()] = true
 
 		if mt.GetName() == "n1-standard-1" {
 			found = true
@@ -128,6 +135,12 @@ func TestSDKMachineTypesList(t *testing.T) {
 
 	if !found {
 		t.Fatal("MachineTypes.List did not include n1-standard-1")
+	}
+
+	for _, name := range []string{"c2-standard-4", "a2-highgpu-1g", "m2-ultramem-208"} {
+		if !listed[name] {
+			t.Errorf("MachineTypes.List did not include %s", name)
+		}
 	}
 }
 
@@ -160,6 +173,15 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 		{"a2-megagpu-16g", 96, 1392640},
 		{"a3-highgpu-8g", 208, 1916928},
 		{"g2-standard-4", 4, 16384},
+		{"c2d-highcpu-4", 4, 8192},
+		{"c4-standard-4", 4, 15360},
+		{"m1-megamem-96", 96, 1468006},
+		{"n1-megamem-96", 96, 1468006},
+		{"m2-ultramem-208", 208, 6029312},
+		{"n1-standard-8", 8, 30720},
+		{"n1-highcpu-2", 2, 1843},
+		{"n2-highmem-128", 128, 884736},
+		{"x4-480-6t-metal", 480, 6291456},
 	}
 
 	for _, tc := range cases {
@@ -179,11 +201,28 @@ func TestSDKMachineTypesGetMatchesInsert(t *testing.T) {
 		}
 	}
 
-	if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
-		Project:     testProject,
-		Zone:        testZone,
-		MachineType: "nope-99",
-	}); err == nil {
-		t.Error("MachineTypes.Get(nope-99) returned nil, want 404")
+	// A name with a valid shape that Google does not offer is unknown to both.
+	for i, name := range []string{"nope-99", "c2-standard-5", "a2-highgpu-3g", "n2-custom-4"} {
+		if _, err := machineTypes.Get(ctx, &computepb.GetMachineTypeRequest{
+			Project: testProject, Zone: testZone, MachineType: name,
+		}); !isNotFound(err) {
+			t.Errorf("MachineTypes.Get(%s): err=%v, want 404", name, err)
+		}
+
+		if _, err := instances.Insert(ctx, &computepb.InsertInstanceRequest{
+			Project: testProject, Zone: testZone,
+			InstanceResource: &computepb.Instance{
+				Name:        ptrStr("mt-bad-" + strconv.Itoa(i)),
+				MachineType: ptrStr("zones/" + testZone + "/machineTypes/" + name),
+			},
+		}); !isNotFound(err) {
+			t.Errorf("Instances.Insert(%s): err=%v, want 404", name, err)
+		}
 	}
+}
+
+func isNotFound(err error) bool {
+	var gerr *googleapi.Error
+
+	return errors.As(err, &gerr) && gerr.Code == http.StatusNotFound
 }

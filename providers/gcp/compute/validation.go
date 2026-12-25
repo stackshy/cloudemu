@@ -27,18 +27,6 @@ var (
 	// Label keys and values allow international letters that have no upper case.
 	labelKeyRe   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
 	labelValueRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
-
-	// machineTypeRe covers the predefined shapes ({series}-{class}-{size}) of
-	// the published machine families (TPU VMs included), the shared-core and
-	// bare metal types and custom shapes.
-	machineTypeRe = regexp.MustCompile(`^(` +
-		`f1-micro|g1-small|e2-(micro|small|medium)|x4-[0-9]+-[0-9]+t-metal|` +
-		`(e2|n1|n2|n2d|n4|n4a|n4d|c2|c2d|c3|c3d|c4|c4a|c4d|c4n|t2a|t2d|h3|h4d|z3|` +
-		`m1|m2|m3|m4|x4|a2|a3|a4|a4x|g2|g4|ct3|ct3p|ct4p|ct5e|ct5l|ct5lp|ct5p|ct6e)-` +
-		`(standard|highmem|highcpu|megamem|ultramem|hypermem|highgpu|megagpu|ultragpu|edgegpu|maxgpu|hightpu)` +
-		`(-[0-9]+[a-z]*)+(-(lssd|metal|standardlssd|highlssd|nolssd))*|` +
-		`((e2|n1|n2|n2d|n4|n4a|n4d|g2)-)?custom(-(micro|small|medium))?(-[0-9]+)+(-ext)?` +
-		`)$`)
 )
 
 // ValidateResourceName checks a new resource's name against RFC 1035.
@@ -98,12 +86,6 @@ func ValidateHostname(hostname string) error {
 	}
 
 	return nil
-}
-
-// KnownMachineType reports whether name has the shape of a Compute Engine
-// machine type.
-func KnownMachineType(name string) bool {
-	return machineTypeRe.MatchString(name)
 }
 
 // CPUPlatformAutomatic clears a minimum CPU platform.
