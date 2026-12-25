@@ -38,7 +38,8 @@ func TestGCPFirestoreTypesAndAdminRecordsPersist(t *testing.T) {
 	after := gcpserver.New(gcpserver.Drivers{Firestore: dst.Firestore})
 
 	for _, c := range []wireCall{
-		{http.MethodPost, "/v1/projects/p/databases?databaseId=named", `{"locationId":"eur3"}`},
+		{http.MethodPost, "/v1/projects/p/databases?databaseId=named",
+			`{"locationId":"eur3","realtimeUpdatesMode":"REALTIME_UPDATES_MODE_ENABLED"}`},
 		{http.MethodPatch, fsDoc, everyFirestoreValue},
 		{http.MethodPost, fsDB + "/collectionGroups/c/indexes",
 			`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","arrayConfig":"CONTAINS"}]}`},
@@ -57,8 +58,10 @@ func TestGCPFirestoreTypesAndAdminRecordsPersist(t *testing.T) {
 	// The database's earliestVersionTime tracks the current time, so compare
 	// the stored attributes only.
 	code, body := doWire(t, after, wireCall{method: http.MethodGet, path: fsDB})
-	if code != http.StatusOK || !strings.Contains(body, `"locationId":"eur3"`) {
-		t.Errorf("GET database after restore = %d %s", code, body)
+	for _, want := range []string{`"locationId":"eur3"`, `"realtimeUpdatesMode":"REALTIME_UPDATES_MODE_ENABLED"`} {
+		if code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("GET database after restore = %d %s, missing %s", code, body, want)
+		}
 	}
 }
 

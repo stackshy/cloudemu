@@ -33,6 +33,12 @@ const (
 
 	deleteProtectionEnabled  = "DELETE_PROTECTION_ENABLED"
 	deleteProtectionDisabled = "DELETE_PROTECTION_DISABLED"
+
+	realtimeUpdatesEnabled  = "REALTIME_UPDATES_MODE_ENABLED"
+	realtimeUpdatesDisabled = "REALTIME_UPDATES_MODE_DISABLED"
+
+	dataAccessEnabled  = "DATA_ACCESS_MODE_ENABLED"
+	dataAccessDisabled = "DATA_ACCESS_MODE_DISABLED"
 )
 
 //nolint:gochecknoglobals // static enum lookup tables (int→name) shared by request normalization.
@@ -48,6 +54,10 @@ var (
 	pitrByInt = map[int32]string{1: pitrEnabled, 2: pitrDisabled}
 
 	deleteProtectionByInt = map[int32]string{1: deleteProtectionDisabled, 2: deleteProtectionEnabled}
+
+	realtimeUpdatesByInt = map[int32]string{1: realtimeUpdatesEnabled, 2: realtimeUpdatesDisabled}
+
+	dataAccessByInt = map[int32]string{1: dataAccessEnabled, 2: dataAccessDisabled}
 )
 
 //nolint:gochecknoglobals // compiled database ID validation patterns from firestore_admin.proto.
@@ -152,8 +162,9 @@ func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool, emp
 	return next, nil
 }
 
-// patchModes applies the concurrency / delete-protection / PITR / app-engine
-// enum fields of a patch, keeping patchDBRecord within complexity limits.
+// patchModes applies the concurrency / delete-protection / PITR / app-engine /
+// realtime-updates / data-access enum fields of a patch, keeping patchDBRecord
+// within complexity limits.
 func patchModes(next *dbRecord, body map[string]any, mask map[string]bool) error {
 	fields := []struct {
 		key   string
@@ -164,6 +175,9 @@ func patchModes(next *dbRecord, body map[string]any, mask map[string]bool) error
 		{"appEngineIntegrationMode", appEngineByInt, &next.appEngineMode},
 		{"pointInTimeRecoveryEnablement", pitrByInt, &next.pointInTimeRecovery},
 		{"deleteProtectionState", deleteProtectionByInt, &next.deleteProtection},
+		{"realtimeUpdatesMode", realtimeUpdatesByInt, &next.realtimeUpdates},
+		{"firestoreDataAccessMode", dataAccessByInt, &next.firestoreAccess},
+		{"mongodbCompatibleDataAccessMode", dataAccessByInt, &next.mongodbDataAccess},
 	}
 
 	for _, f := range fields {
@@ -194,6 +208,9 @@ func assignEnums(rec *dbRecord, body map[string]any) error {
 		{"appEngineIntegrationMode", appEngineByInt, &rec.appEngineMode},
 		{"pointInTimeRecoveryEnablement", pitrByInt, &rec.pointInTimeRecovery},
 		{"deleteProtectionState", deleteProtectionByInt, &rec.deleteProtection},
+		{"realtimeUpdatesMode", realtimeUpdatesByInt, &rec.realtimeUpdates},
+		{"firestoreDataAccessMode", dataAccessByInt, &rec.firestoreAccess},
+		{"mongodbCompatibleDataAccessMode", dataAccessByInt, &rec.mongodbDataAccess},
 	}
 
 	for _, a := range assignments {
@@ -237,7 +254,7 @@ func versionRetention(rec *dbRecord) (string, time.Time) {
 func renderDatabase(rec *dbRecord) map[string]any {
 	retentionPeriod, earliest := versionRetention(rec)
 
-	return map[string]any{
+	out := map[string]any{
 		"name":                          dbKey(rec.project, rec.databaseID),
 		"uid":                           rec.uid,
 		"type":                          rec.dbType,
@@ -252,6 +269,18 @@ func renderDatabase(rec *dbRecord) map[string]any {
 		"updateTime":                    rec.updateTime.Format(time.RFC3339Nano),
 		"etag":                          rec.etag,
 	}
+
+	for key, mode := range map[string]string{
+		"realtimeUpdatesMode":             rec.realtimeUpdates,
+		"firestoreDataAccessMode":         rec.firestoreAccess,
+		"mongodbCompatibleDataAccessMode": rec.mongodbDataAccess,
+	} {
+		if mode != "" {
+			out[key] = mode
+		}
+	}
+
+	return out
 }
 
 // databaseAnyResponse wraps a rendered database as a google.longrunning

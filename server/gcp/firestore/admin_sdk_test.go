@@ -648,6 +648,40 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 		`{"type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
 }
 
+// TestSDKFirestoreAdminAccessModes checks that the data access and realtime
+// update modes, which gcloud sets through databases.patch, are stored and
+// returned, by enum name and by the integer the Go SDK sends.
+func TestSDKFirestoreAdminAccessModes(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const dbPath = "/v1/projects/modeproj/databases/dbone"
+
+	created := expectREST(t, ts, http.MethodPost, "/v1/projects/modeproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1","realtimeUpdatesMode":"REALTIME_UPDATES_MODE_ENABLED"}`,
+		http.StatusOK, `"realtimeUpdatesMode":"REALTIME_UPDATES_MODE_ENABLED"`)
+	if strings.Contains(created, "DataAccessMode") {
+		t.Errorf("unset data access modes should be omitted: %s", created)
+	}
+
+	for _, tc := range []struct{ mask, body, want string }{
+		{"realtimeUpdatesMode", `{"realtimeUpdatesMode":2}`, `"realtimeUpdatesMode":"REALTIME_UPDATES_MODE_DISABLED"`},
+		{
+			"firestore_data_access_mode", `{"firestoreDataAccessMode":"DATA_ACCESS_MODE_ENABLED"}`,
+			`"firestoreDataAccessMode":"DATA_ACCESS_MODE_ENABLED"`,
+		},
+		{
+			"mongodbCompatibleDataAccessMode", `{"mongodbCompatibleDataAccessMode":"DATA_ACCESS_MODE_DISABLED"}`,
+			`"mongodbCompatibleDataAccessMode":"DATA_ACCESS_MODE_DISABLED"`,
+		},
+	} {
+		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+tc.mask, tc.body, http.StatusOK, tc.want)
+		expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, tc.want)
+	}
+
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=realtimeUpdatesMode",
+		`{"realtimeUpdatesMode":"BOGUS"}`, http.StatusBadRequest, "BOGUS")
+}
+
 // TestSDKFirestoreAdminPatchMissingDatabaseMessage checks that patching a
 // missing database returns a 404 naming the requested database id.
 func TestSDKFirestoreAdminPatchMissingDatabaseMessage(t *testing.T) {

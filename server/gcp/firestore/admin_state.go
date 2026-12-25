@@ -32,6 +32,9 @@ type databaseState struct {
 	Etag                string    `json:"etag"`
 	CreateTime          time.Time `json:"createTime"`
 	UpdateTime          time.Time `json:"updateTime"`
+	RealtimeUpdates     string    `json:"realtimeUpdates,omitempty"`
+	FirestoreAccess     string    `json:"firestoreAccess,omitempty"`
+	MongodbDataAccess   string    `json:"mongodbDataAccess,omitempty"`
 }
 
 type indexFieldState struct {
@@ -93,6 +96,7 @@ func (h *AdminHandler) ExportState() (json.RawMessage, error) {
 		snap.Databases = append(snap.Databases, databaseState{
 			r.project, r.databaseID, r.locationID, r.dbType, r.concurrencyMode, r.appEngineMode,
 			r.pointInTimeRecovery, r.deleteProtection, r.uid, r.etag, r.createTime, r.updateTime,
+			r.realtimeUpdates, r.firestoreAccess, r.mongodbDataAccess,
 		})
 	}
 
@@ -128,6 +132,7 @@ func (h *AdminHandler) ImportState(data json.RawMessage) error {
 		h.databases.Set(dbKey(s.Project, s.DatabaseID), dbRecord{
 			s.Project, s.DatabaseID, s.LocationID, s.Type, s.ConcurrencyMode, s.AppEngineMode,
 			s.PointInTimeRecovery, s.DeleteProtection, s.UID, s.Etag, s.CreateTime, s.UpdateTime,
+			s.RealtimeUpdates, s.FirestoreAccess, s.MongodbDataAccess,
 		})
 	}
 

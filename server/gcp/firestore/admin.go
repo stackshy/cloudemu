@@ -76,6 +76,11 @@ type dbRecord struct {
 	etag                string
 	createTime          time.Time
 	updateTime          time.Time
+
+	// Empty when never set; the database then reports no value for them.
+	realtimeUpdates   string
+	firestoreAccess   string
+	mongodbDataAccess string
 }
 
 // operationRec is a completed long-running operation: the typed response a poll
@@ -700,22 +705,29 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 }
 
 const (
-	databaseMaskSupported = "type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, deleteProtectionState"
-	fieldMaskSupported    = "indexConfig, ttlConfig"
+	databaseMaskSupported = "type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, " +
+		"deleteProtectionState, realtimeUpdatesMode, firestoreDataAccessMode, mongodbCompatibleDataAccessMode"
+	fieldMaskSupported = "indexConfig, ttlConfig"
 )
 
 //nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
 var (
 	databaseMaskFields = map[string]string{
-		"type":                              "type",
-		"concurrencyMode":                   "concurrencyMode",
-		"concurrency_mode":                  "concurrencyMode",
-		"appEngineIntegrationMode":          "appEngineIntegrationMode",
-		"app_engine_integration_mode":       "appEngineIntegrationMode",
-		"pointInTimeRecoveryEnablement":     "pointInTimeRecoveryEnablement",
-		"point_in_time_recovery_enablement": "pointInTimeRecoveryEnablement",
-		"deleteProtectionState":             "deleteProtectionState",
-		"delete_protection_state":           "deleteProtectionState",
+		"type":                                "type",
+		"concurrencyMode":                     "concurrencyMode",
+		"concurrency_mode":                    "concurrencyMode",
+		"appEngineIntegrationMode":            "appEngineIntegrationMode",
+		"app_engine_integration_mode":         "appEngineIntegrationMode",
+		"pointInTimeRecoveryEnablement":       "pointInTimeRecoveryEnablement",
+		"point_in_time_recovery_enablement":   "pointInTimeRecoveryEnablement",
+		"deleteProtectionState":               "deleteProtectionState",
+		"delete_protection_state":             "deleteProtectionState",
+		"realtimeUpdatesMode":                 "realtimeUpdatesMode",
+		"realtime_updates_mode":               "realtimeUpdatesMode",
+		"firestoreDataAccessMode":             "firestoreDataAccessMode",
+		"firestore_data_access_mode":          "firestoreDataAccessMode",
+		"mongodbCompatibleDataAccessMode":     "mongodbCompatibleDataAccessMode",
+		"mongodb_compatible_data_access_mode": "mongodbCompatibleDataAccessMode",
 	}
 
 	fieldMaskFields = map[string]string{
