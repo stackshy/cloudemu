@@ -1,5 +1,3 @@
-providers/aws/dynamodb/dynamodb.go:Mock.Query	debt	J2	WS4-35a server/aws/dynamodb TestQueryScanPaginators
-providers/aws/dynamodb/dynamodb.go:Mock.Scan	debt	J2	WS4-35a server/aws/dynamodb TestQueryScanPaginators
 providers/aws/sagemaker/lineage.go:Mock.QueryLineage	allow	-	pages the vertices a graph walk reaches from one start ARN, not a store listing
 providers/azure/cosmosdb/cosmosdb.go:Mock.Query	debt	J2	WS4-36 server/azure/cosmosdb TestQueryScanPaginators
 providers/azure/cosmosdb/cosmosdb.go:Mock.Scan	debt	J2	WS4-36 server/azure/cosmosdb TestQueryScanPaginators

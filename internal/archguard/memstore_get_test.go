@@ -14,7 +14,7 @@ import (
 // TestGuardNoWriteThroughGet keeps stored values behind the store's lock. A
 // value a memstore.Store or memstore.Cell hands out is shared with every
 // reader: the result of Get, All, Filter, SortedValues, Page and Cell.Load,
-// the value parameter of an Any, Filter or RangeFrom callback, and what a
+// the value parameter of an Any, Filter, RangeFrom or RangeBefore callback, and what a
 // same-package function returns from one of those. Nothing writes through
 // it: no assignment, ++, --, delete, clear, copy, maps.Copy, in-place sort or
 // json.Unmarshal that reaches the stored object (a pointer store) or a map,
@@ -646,7 +646,7 @@ func isMutator(method string, cell bool) bool {
 }
 
 func isCallbackSource(method string) bool {
-	return method == "Any" || method == "Filter" || method == "RangeFrom"
+	return method == "Any" || method == "Filter" || method == "RangeFrom" || method == "RangeBefore"
 }
 
 // storedValue is the binding of one value of store sf.

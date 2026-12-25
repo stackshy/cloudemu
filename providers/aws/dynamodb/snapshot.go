@@ -107,6 +107,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		td := &tableData{
 			config:        ts.Config,
 			items:         memstore.New[item](),
+			order:         memstore.New[string](),
 			ttlConfig:     ts.TTLConfig,
 			streamConfig:  ts.StreamConfig,
 			streamRecords: ts.StreamRecords,
@@ -118,7 +119,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		td.seqCounter.Store(ts.SeqCounter)
 
 		for key, item := range ts.Items {
-			td.items.Set(key, expr.RetypeItem(item))
+			td.setItem(key, expr.RetypeItem(item))
 		}
 
 		m.tables[name] = td

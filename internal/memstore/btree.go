@@ -266,3 +266,35 @@ func (n *bnode) ascend(after string, strict bool, fn func(key string) bool) bool
 
 	return true
 }
+
+// descend calls fn for each key in reverse order, starting before `before`
+// when strict is set and at the last key otherwise, until fn returns false.
+// It costs O(log n) to find the start and O(1) per key after that.
+func (t *btree) descend(before string, strict bool, fn func(key string) bool) {
+	if t.root != nil {
+		t.root.descend(before, strict, fn)
+	}
+}
+
+func (n *bnode) descend(before string, strict bool, fn func(key string) bool) bool {
+	i := len(n.keys)
+	if strict {
+		i = sort.Search(len(n.keys), func(j int) bool { return n.keys[j] >= before })
+	}
+
+	if !n.leaf() && !n.children[i].descend(before, strict, fn) {
+		return false
+	}
+
+	for i--; i >= 0; i-- {
+		if !fn(n.keys[i]) {
+			return false
+		}
+
+		if !n.leaf() && !n.children[i].descend(before, strict, fn) {
+			return false
+		}
+	}
+
+	return true
+}

@@ -91,6 +91,11 @@ type tableData struct {
 	// keyed by index name ("" for the table itself; see contributorinsights.go).
 	kinesisDests map[string]driver.KinesisDestination
 	ci           map[string]ciRecord
+	// order indexes items in DynamoDB key order for Query and Scan: one entry
+	// per item and view (the table and each secondary index), mapping the view
+	// name and the item's order key to its key in items (see query.go). It
+	// is derived from items and config and never saved.
+	order *memstore.Store[string]
 }
 
 // DynamoDB table/GSI lifecycle states and their settle durations. A real table
@@ -550,7 +555,7 @@ func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 
-	td := &tableData{items: memstore.New[item]()}
+	td := &tableData{items: memstore.New[item](), order: memstore.New[string]()}
 
 	if cfg.StreamEnabled {
 		viewType := cfg.StreamViewType
@@ -706,7 +711,7 @@ func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (m
 	}
 
 	if m.isItemExpired(td, item) {
-		td.items.Delete(k)
+		m.deleteExpired(td, k)
 		m.emitReadMetrics(ctx, table, opGetItem, 1, 0, start)
 
 		return nil, cerrors.New(cerrors.NotFound, "item not found")
@@ -733,75 +738,6 @@ func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any)
 	_, err := m.DeleteItemConditional(ctx, table, key, driver.Condition{})
 
 	return err
-}
-
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	start := m.opts.Clock.Now()
-
-	m.mu.RLock()
-	td, exists := m.tables[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
-	}
-
-	node, err := prepareQuery(&input)
-	if err != nil {
-		return nil, err
-	}
-
-	pkField, skField, err := resolveKeyFields(td, input.IndexName)
-	if err != nil {
-		return nil, err
-	}
-
-	candidates := m.keyMatchedItems(td, pkField, skField, &input)
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	// Order by the queried keys (index keys for GSI queries); the
-	// continuation key carries base + index keys like the real service.
-	keyFields := []string{td.config.PartitionKey, td.config.SortKey}
-	if input.IndexName != "" {
-		keyFields = append(keyFields, pkField, skField)
-	}
-	// Page the key-matched items FIRST. AWS reads up to Limit items and only
-	// then applies the FilterExpression. The returned page is the evaluated
-	// window, and PageOrdered's LastEvaluatedKey already points at the last
-	// evaluated item, present whenever more key-matched items remain (even if
-	// every item on this page is later filtered out).
-	result, err := driver.PageOrdered(candidates, pkField, skField, keyFields,
-		limit, input.PageToken, input.ExclusiveStartKey, input.SortDescending,
-		func(it map[string]any) string { return itemKey(td.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	// ScannedCount is the number of items evaluated for this page, before the
-	// FilterExpression is applied; the filter then trims Items and Count.
-	result.ScannedCount = len(result.Items)
-	if err = applyFilter(node, input.Filters, result); err != nil {
-		return nil, err
-	}
-
-	// A GSI query only exposes the index's projected attributes; an LSI query
-	// with no projection defaults to ALL_PROJECTED_ATTRIBUTES. When a
-	// ProjectionExpression is supplied, an LSI can fetch non-projected base-table
-	// attributes, so the full base item is left intact for the wire layer.
-	if attrs, filtered := indexProjection(td.config, input.IndexName, input.ProjectionRequested); filtered {
-		for i, it := range result.Items {
-			result.Items[i] = projectToIndex(it, attrs)
-		}
-	}
-
-	m.emitReadMetrics(ctx, input.Table, opQuery, float64(len(result.Items)), len(result.Items), start)
-
-	return result, nil
 }
 
 func resolveKeyFields(td *tableData, indexName string) (pkField, skField string, err error) {
@@ -924,30 +860,6 @@ func projectToIndex(item map[string]any, attrs map[string]struct{}) map[string]a
 	return out
 }
 
-// keyMatchedItems returns the live (non-expired) items whose key attributes
-// satisfy the KeyConditionExpression, in arbitrary order. The FilterExpression
-// is deliberately NOT applied here: AWS reads up to Limit of these items and
-// only then filters, so filtering happens after paging (see applyFilter).
-func (m *Mock) keyMatchedItems(
-	td *tableData, pkField, skField string, input *driver.QueryInput,
-) []map[string]any {
-	var matched []map[string]any
-
-	for _, item := range td.items.All() {
-		if m.isItemExpired(td, item) {
-			continue
-		}
-
-		if !matchesKeyCondition(item, pkField, skField, input) {
-			continue
-		}
-
-		matched = append(matched, item)
-	}
-
-	return matched
-}
-
 // applyFilter applies the FilterExpression (or legacy Filters) to an
 // already-paged result in place: it trims Items to those that pass and updates
 // Count. ScannedCount and LastEvaluatedKey are left untouched. AWS filters
@@ -1064,37 +976,6 @@ func passesFilter(node expr.Node, legacy []driver.ScanFilter, item map[string]an
 	return matchesFilters(item, legacy), nil
 }
 
-// scanCandidates walks the table's items, skipping expired ones and (for an
-// index scan) those lacking the index partition key. For a parallel scan
-// (total != nil) only items whose stable primary-key hash falls in segment are
-// kept. The FilterExpression is applied after paging (AWS reads up to Limit
-// items, then filters), so it is not applied here.
-func (m *Mock) scanCandidates(
-	td *tableData, idxPK string, segment, total *int32,
-) []map[string]any {
-	var matched []map[string]any
-
-	for _, item := range td.items.All() {
-		if m.isItemExpired(td, item) {
-			continue
-		}
-
-		if idxPK != "" {
-			if _, ok := item[idxPK]; !ok {
-				continue
-			}
-		}
-
-		if !itemInSegment(itemKey(td.config, item), segment, total) {
-			continue
-		}
-
-		matched = append(matched, item)
-	}
-
-	return matched
-}
-
 // maxParallelScanSegments is the DynamoDB ceiling on a parallel scan's
 // TotalSegments.
 const maxParallelScanSegments = 1000000
@@ -1155,69 +1036,6 @@ func itemInSegment(key string, segment, total *int32) bool {
 	return int64(h.Sum32())%int64(*total) == int64(*segment)
 }
 
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	start := m.opts.Clock.Now()
-
-	m.mu.RLock()
-	td, exists := m.tables[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
-	}
-
-	node, err := compileScanFilter(&input)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = validateScanSegments(input.Segment, input.TotalSegments); err != nil {
-		return nil, err
-	}
-
-	// A scan on a secondary index only visits items carrying that index's
-	// partition key (a sparse index), so resolve it up front. This also
-	// validates the index exists.
-	idxPK, err := resolveScanIndexPK(td, input.IndexName)
-	if err != nil {
-		return nil, err
-	}
-
-	candidates := m.scanCandidates(td, idxPK, input.Segment, input.TotalSegments)
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	// Page FIRST, then filter. AWS reads up to Limit items and applies the
-	// FilterExpression to that evaluated window (see Query for the full note).
-	result, err := driver.PageOrdered(candidates,
-		td.config.PartitionKey, td.config.SortKey,
-		[]string{td.config.PartitionKey, td.config.SortKey},
-		limit, input.PageToken, input.ExclusiveStartKey, false,
-		func(it map[string]any) string { return itemKey(td.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	result.ScannedCount = len(result.Items)
-	if err = applyFilter(node, input.Filters, result); err != nil {
-		return nil, err
-	}
-
-	if attrs, filtered := indexProjection(td.config, input.IndexName, input.ProjectionRequested); filtered {
-		for i, it := range result.Items {
-			result.Items[i] = projectToIndex(it, attrs)
-		}
-	}
-
-	m.emitReadMetrics(ctx, input.Table, opScan, float64(len(result.Items)), len(result.Items), start)
-
-	return result, nil
-}
-
 func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
 	m.mu.Lock()
 
@@ -1236,7 +1054,7 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 	for _, item := range items {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		td.items.Set(key, item)
+		td.setItem(key, item)
 
 		m.recordStreamEvent(td, oldItem, item, hadOld)
 	}
@@ -1596,7 +1414,7 @@ func (m *Mock) applyTransactPuts(td *tableData, puts []map[string]any) {
 	for _, item := range puts {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		td.items.Set(key, item)
+		td.setItem(key, item)
 		m.recordStreamEvent(td, oldItem, item, hadOld)
 	}
 }
@@ -1605,7 +1423,7 @@ func (m *Mock) applyTransactDeletes(td *tableData, deletes []map[string]any) {
 	for _, key := range deletes {
 		k := itemKey(td.config, key)
 		oldItem, hadOld := td.items.Get(k)
-		td.items.Delete(k)
+		td.deleteItem(k)
 
 		if hadOld {
 			m.recordStreamRemove(td, oldItem)
@@ -1614,6 +1432,18 @@ func (m *Mock) applyTransactDeletes(td *tableData, deletes []map[string]any) {
 }
 
 // isItemExpired checks if an item has expired based on TTL config.
+// deleteExpired removes the item under k if it is still expired. It takes
+// the write lock so the delete and its index update do not interleave with a
+// write of the same item.
+func (m *Mock) deleteExpired(td *tableData, k string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if it, ok := td.items.Get(k); ok && m.isItemExpired(td, it) {
+		td.deleteItem(k)
+	}
+}
+
 func (m *Mock) isItemExpired(td *tableData, item map[string]any) bool {
 	if !td.ttlConfig.Enabled {
 		return false
@@ -1827,6 +1657,7 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 	}
 
 	td.config.GSIs = append(td.config.GSIs, cfg)
+	td.indexItems(indexNamed(&td.config, cfg.Name))
 
 	now := m.opts.Clock.Now()
 	key := gsiSettleKey(table, cfg.Name)
@@ -1853,6 +1684,7 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 	for i, gsi := range td.config.GSIs {
 		if gsi.Name == indexName {
 			td.config.GSIs = append(td.config.GSIs[:i], td.config.GSIs[i+1:]...)
+			td.dropIndex(indexName)
 
 			m.gsiSettle.Clear(gsiSettleKey(table, indexName))
 

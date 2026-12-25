@@ -93,6 +93,26 @@ func ascendAll(tr *btree, after string, strict bool) []string {
 	return out
 }
 
+func descendAll(tr *btree, before string, strict bool) []string {
+	var out []string
+
+	tr.descend(before, strict, func(k string) bool {
+		out = append(out, k)
+
+		return true
+	})
+
+	return out
+}
+
+// reversed returns a reversed copy of keys.
+func reversed(keys []string) []string {
+	out := slices.Clone(keys)
+	slices.Reverse(out)
+
+	return out
+}
+
 // TestBTreeInsertDeleteAscend drives the index through enough keys for a
 // three-level tree, in random order, and checks it after every phase.
 func TestBTreeInsertDeleteAscend(t *testing.T) {
@@ -117,6 +137,10 @@ func TestBTreeInsertDeleteAscend(t *testing.T) {
 	require.Equal(t, keys[101:], ascendAll(tr, keys[100], true))
 	require.Equal(t, keys[101:], ascendAll(tr, keys[100]+"!", true), "after need not be a key")
 	require.Empty(t, ascendAll(tr, keys[n-1], true))
+	require.Equal(t, reversed(keys), descendAll(tr, "", false))
+	require.Equal(t, reversed(keys[:100]), descendAll(tr, keys[100], true))
+	require.Equal(t, reversed(keys[:101]), descendAll(tr, keys[100]+"!", true), "before need not be a key")
+	require.Empty(t, descendAll(tr, keys[0], true))
 
 	deleted := map[string]bool{}
 
@@ -131,6 +155,7 @@ func TestBTreeInsertDeleteAscend(t *testing.T) {
 	want := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return deleted[k] })
 	require.Equal(t, want, checkBTree(t, tr), "deleting an absent key changes nothing")
 	require.Equal(t, want, ascendAll(tr, "", false))
+	require.Equal(t, reversed(want), descendAll(tr, "", false))
 
 	for _, k := range want {
 		tr.delete(k)
@@ -188,6 +213,16 @@ func TestBTreeAscendStops(t *testing.T) {
 
 	require.Equal(t, []string{"", "a", "b"}, seen, "the empty key sorts first and fn stops the walk")
 	require.Equal(t, []string{"a", "b", "c"}, ascendAll(tr, "", true), "strict starts after the empty key")
+
+	seen = nil
+
+	tr.descend("", false, func(k string) bool {
+		seen = append(seen, k)
+
+		return k != "b"
+	})
+
+	require.Equal(t, []string{"c", "b"}, seen, "a descent starts at the last key and fn stops it")
 }
 
 const maxFuzzOps = 8192
@@ -276,8 +311,8 @@ func hasKey(m map[string]int, k string) bool {
 }
 
 // checkOrdered compares a page, a full walk through the pages, a filtered
-// page and RangeFrom with the sorted reference, and the index with the
-// reference keys.
+// page, RangeFrom and RangeBefore with the sorted reference, and the index
+// with the reference keys.
 func checkOrdered(t *testing.T, s *Store[int], ref map[string]int, after string, limit int) {
 	t.Helper()
 
@@ -319,6 +354,24 @@ func checkOrdered(t *testing.T, s *Store[int], ref map[string]int, after string,
 	})
 
 	require.Equal(t, nilIfEmpty(keys[start:]), nilIfEmpty(ranged))
+
+	end := sort.SearchStrings(keys, after)
+	if after == "" {
+		end = len(keys)
+	}
+
+	var down []string
+
+	s.RangeBefore(after, limit%4, func(k string, v int) bool {
+		require.Equal(t, ref[k], v)
+
+		down = append(down, k)
+
+		return true
+	})
+
+	slices.Reverse(down)
+	require.Equal(t, nilIfEmpty(keys[:end]), nilIfEmpty(down))
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()

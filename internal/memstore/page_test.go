@@ -106,6 +106,31 @@ func TestRangeFrom(t *testing.T) {
 	}
 }
 
+func TestRangeBefore(t *testing.T) {
+	s := lettered("c", "a", "e", "b", "d")
+
+	collect := func(before string, chunk int) []string {
+		var out []string
+
+		s.RangeBefore(before, chunk, func(k, v string) bool {
+			assert.Equal(t, "v-"+k, v)
+
+			out = append(out, k)
+
+			return true
+		})
+
+		return out
+	}
+
+	for _, chunk := range []int{-1, 0, 1, 2, 5, 6, 100} {
+		assert.Equal(t, []string{"e", "d", "c", "b", "a"}, collect("", chunk), "chunk %d", chunk)
+		assert.Equal(t, []string{"b", "a"}, collect("c", chunk), "chunk %d", chunk)
+		assert.Equal(t, []string{"c", "b", "a"}, collect("c!", chunk), "chunk %d", chunk)
+		assert.Empty(t, collect("a", chunk), "chunk %d", chunk)
+	}
+}
+
 // numbered returns a store with keys k000..k<n-1>.
 func numbered(n int) *Store[int] {
 	s := New[int]()
