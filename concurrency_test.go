@@ -33,8 +33,7 @@ var errChildFailed = errors.New("child failed")
 // for exit 0.
 func TestLibraryModifyInstanceCrash(t *testing.T) {
 	t.Run("library/modify-instance-crash", func(t *testing.T) {
-		servetest.Expect(t, &servetest.Gap{Issues: []string{"A10"}, Symptom: "fatal error: concurrent map", Flaky: true},
-			"library/modify-instance-crash", func() error { return runCrashChild(t) })
+		servetest.Expect(t, nil, "library/modify-instance-crash", func() error { return runCrashChild(t) })
 	})
 }
 

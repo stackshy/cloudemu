@@ -996,8 +996,8 @@ jobs:
             echo "nightly: full-tree race detector"
             go test -race -timeout 40m ./...
           else
-            echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence)"
-            go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard
+            echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute)"
+            go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
             go test -race -count=1 -run 'TestFailedSaveIsLoud' ./server/serverkit
           fi
       # PRs only restore; development pushes and the nightly run save a fresh

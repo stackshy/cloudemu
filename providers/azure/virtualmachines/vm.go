@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -365,57 +366,41 @@ func (m *Mock) nextIP() string {
 	return fmt.Sprintf("10.0.%d.%d", n/ipSegmentSize, n%ipSegmentSize)
 }
 
+// toInstance returns a deep copy of d as a driver.Instance, with non-nil tag
+// and security-group containers.
 func toInstance(d *instanceData) driver.Instance {
-	sg := make([]string, len(d.SecurityGroups))
-	copy(sg, d.SecurityGroups)
-
-	tags := make(map[string]string, len(d.Tags))
-
-	for k, v := range d.Tags {
-		tags[k] = v
-	}
-
-	return driver.Instance{
+	out := driver.Instance{
 		ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
-		SecurityGroups: sg, Tags: tags, LaunchTime: d.LaunchTime,
+		SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 		OSType: d.OSType, Priority: d.Priority, LicenseType: d.LicenseType,
-		Zones:  append([]string(nil), d.Zones...),
+		Zones:  d.Zones,
 		Region: d.Region, ResourceGroup: d.ResourceGroup,
 		PowerState:  d.PowerState,
 		Generalized: d.Generalized,
-		Identity:    copyIdentity(d.Identity),
-		Plan:        copyPlan(d.Plan),
+		Identity:    d.Identity,
+		Plan:        d.Plan,
+	}.Clone()
+
+	if out.SecurityGroups == nil {
+		out.SecurityGroups = []string{}
 	}
+
+	if out.Tags == nil {
+		out.Tags = map[string]string{}
+	}
+
+	return out
 }
 
-// copyPlan deep-copies a MarketplacePlan so a caller holding the returned
-// driver.Instance cannot mutate the stored instanceData through it.
+// copyPlan copies a caller's MarketplacePlan before it is stored, so the
+// caller cannot change the stored instance through it.
 func copyPlan(in *driver.MarketplacePlan) *driver.MarketplacePlan {
 	if in == nil {
 		return nil
 	}
 
 	out := *in
-
-	return &out
-}
-
-// copyIdentity deep-copies a ManagedIdentity so a caller holding the returned
-// driver.Instance cannot mutate the stored instanceData through it.
-func copyIdentity(in *driver.ManagedIdentity) *driver.ManagedIdentity {
-	if in == nil {
-		return nil
-	}
-
-	out := *in
-
-	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]driver.UserAssignedIdentity, len(in.UserAssigned))
-		for k, v := range in.UserAssigned {
-			out.UserAssigned[k] = v
-		}
-	}
 
 	return &out
 }
@@ -1078,12 +1063,22 @@ func (m *Mock) DescribeInstances(
 }
 
 // ModifyInstance modifies attributes of a stopped virtual machine instance.
+// The edit goes to a clone under the store lock, so a concurrent describe or
+// snapshot never sees the tag map change under it.
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
+	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
+		return modifyStopped(*p, instanceID, input)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
+	return err
+}
+
+// modifyStopped applies a ModifyInstance input to inst, which must be
+// stopped.
+func modifyStopped(inst *instanceData, instanceID string, input driver.ModifyInstanceInput) error {
 	if inst.State != compute.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 	}
@@ -1092,11 +1087,11 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 		inst.InstanceType = input.InstanceType
 	}
 
-	if input.Tags != nil {
-		for k, v := range input.Tags {
-			inst.Tags[k] = v
-		}
+	if len(input.Tags) > 0 && inst.Tags == nil {
+		inst.Tags = make(map[string]string, len(input.Tags))
 	}
+
+	maps.Copy(inst.Tags, input.Tags)
 
 	return nil
 }

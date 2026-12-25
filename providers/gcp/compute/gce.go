@@ -295,21 +295,24 @@ func (m *Mock) nextIP() string {
 	return fmt.Sprintf("10.128.%d.%d", n/ipSegmentSize, n%ipSegmentSize)
 }
 
+// toInstance returns a deep copy of d as a driver.Instance, with non-nil tag
+// and security-group containers.
 func toInstance(d *instanceData) driver.Instance {
-	sg := make([]string, len(d.SecurityGroups))
-	copy(sg, d.SecurityGroups)
-
-	tags := make(map[string]string, len(d.Tags))
-
-	for k, v := range d.Tags {
-		tags[k] = v
-	}
-
-	return driver.Instance{
+	out := driver.Instance{
 		ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
-		SecurityGroups: sg, Tags: tags, LaunchTime: d.LaunchTime,
+		SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
+	}.Clone()
+
+	if out.SecurityGroups == nil {
+		out.SecurityGroups = []string{}
 	}
+
+	if out.Tags == nil {
+		out.Tags = map[string]string{}
+	}
+
+	return out
 }
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
@@ -624,15 +627,14 @@ func (m *Mock) settleInstanceDisks(instanceID string) {
 // copy-on-write, so a concurrent DescribeInstances (which ranges the tag map)
 // never races with an in-place mutation.
 func (m *Mock) MutateInstanceGCP(instanceID string, set map[string]string, remove []string, machineType string) error {
-	if !m.instances.Update(instanceID, func(old *instanceData) *instanceData {
-		clone := *old
-		clone.Tags = mergeTags(clone.Tags, set, remove)
+	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
+		inst.Tags = mergeTags(inst.Tags, set, remove)
 
 		if machineType != "" {
-			clone.InstanceType = machineType
+			inst.InstanceType = machineType
 		}
 
-		return &clone
+		return inst
 	}) {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
@@ -716,27 +718,31 @@ func containsValue(values []string, target string) bool {
 	return false
 }
 
+// ModifyInstance modifies attributes of a stopped instance. The edit goes to
+// a clone under the store lock, so a concurrent describe or snapshot never
+// sees the label map change under it.
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
+	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
+		inst := *p
+		if inst.State != compute.StateStopped {
+			return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
+		}
+
+		if input.InstanceType != "" {
+			inst.InstanceType = input.InstanceType
+		}
+
+		if len(input.Tags) > 0 {
+			inst.Tags = mergeTags(inst.Tags, input.Tags, nil)
+		}
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	if inst.State != compute.StateStopped {
-		return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
-	}
-
-	if input.InstanceType != "" {
-		inst.InstanceType = input.InstanceType
-	}
-
-	if input.Tags != nil {
-		for k, v := range input.Tags {
-			inst.Tags[k] = v
-		}
-	}
-
-	return nil
+	return err
 }
 
 // SetInstanceVPC sets the VPC ID on an existing instance. This is a test
