@@ -3,6 +3,7 @@ package route53
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sync"
 	"testing"
 
@@ -202,5 +203,27 @@ func TestDeleteZoneConcurrentWithBatch(t *testing.T) {
 		case batchErr != nil && (!errors.IsNotFound(batchErr) || deleteErr != nil):
 			t.Fatalf("batch %v, delete %v", batchErr, deleteErr)
 		}
+	}
+}
+
+var changeIDShape = regexp.MustCompile(`^C[A-Z0-9]{14}$`)
+
+// TestNewChangeSubmittedAtUsesClock: a change record carries a fresh id and
+// the provider clock time.
+func TestNewChangeSubmittedAtUsesClock(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	a, b := m.NewChange(ctx), m.NewChange(ctx)
+	if !changeIDShape.MatchString(a.ID) || a.ID == b.ID {
+		t.Fatalf("change ids %q, %q, want two distinct C + 14 uppercase alphanumerics", a.ID, b.ID)
+	}
+
+	if a.Status != "INSYNC" || !a.SubmittedAt.Equal(m.opts.Clock.Now()) {
+		t.Fatalf("NewChange = %+v, want INSYNC at %v", a, m.opts.Clock.Now())
+	}
+
+	if got := m.GetChange(ctx, a.ID); got.ID != a.ID || got.Status != "INSYNC" || !got.SubmittedAt.Equal(m.opts.Clock.Now()) {
+		t.Fatalf("GetChange = %+v, want %s INSYNC at %v", got, a.ID, m.opts.Clock.Now())
 	}
 }

@@ -238,6 +238,17 @@ func (m *Mock) ResolveFunctionURL(_ context.Context, host string) (*driver.Funct
 	return nil, cerrors.Newf(cerrors.NotFound, "no function url found for host %s", host)
 }
 
+// ResolveFunctionURLRequest is ResolveFunctionURL for one invoke through the
+// URL, stamped with the request time on the provider clock.
+func (m *Mock) ResolveFunctionURLRequest(ctx context.Context, host string) (*driver.FunctionURLRequest, error) {
+	cfg, err := m.ResolveFunctionURL(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.FunctionURLRequest{Config: *cfg, Time: m.opts.Clock.Now().UTC()}, nil
+}
+
 // functionURLHost extracts the lowercase host from a generated FunctionURL
 // (https://<url-id>.lambda-url.<region>.on.aws/), or "" if u isn't a valid URL.
 func functionURLHost(u string) string {

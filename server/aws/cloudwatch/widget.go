@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
@@ -16,17 +14,15 @@ import (
 // GetMetricWidgetImage limits from the API reference and the MetricWidget
 // structure page.
 const (
-	maxWidgetMetrics   = 100
-	maxWidgetBytes     = 100 * 1024
-	maxWidgetSeries    = 500
-	minWidgetSize      = 1
-	maxWidgetSize      = 2000
-	defaultWidgetW     = 600
-	defaultWidgetH     = 400
-	defaultWidgetStart = "-PT3H"
-	defaultWidgetEnd   = "-PT0H"
-	defaultWidgetStat  = "Average"
-	defaultWidgetPer   = 300
+	maxWidgetMetrics  = 100
+	maxWidgetBytes    = 100 * 1024
+	maxWidgetSeries   = 500
+	minWidgetSize     = 1
+	maxWidgetSize     = 2000
+	defaultWidgetW    = 600
+	defaultWidgetH    = 400
+	defaultWidgetStat = "Average"
+	defaultWidgetPer  = 300
 
 	formatPNG      = "png"
 	formatImagePNG = "image/png"
@@ -62,6 +58,12 @@ type widgetOptions struct {
 	Expression string `json:"expression"`
 }
 
+// widgetRanger is the AWS-local capability that resolves a widget's start and
+// end on the provider clock.
+type widgetRanger interface {
+	WidgetRange(start, end string) (time.Time, time.Time, error)
+}
+
 func widgetErr(format string, a ...any) error {
 	return newWireError(errInvalidParameterValue, fmt.Sprintf(format, a...))
 }
@@ -83,9 +85,14 @@ func (h *Handler) widgetImageCore(ctx context.Context, widget, format string, ra
 		return nil, err
 	}
 
-	start, end, err := widgetRange(spec, time.Now().UTC())
+	ranger, ok := h.monitoring.(widgetRanger)
+	if !ok {
+		return nil, newWireError(errUnknownOperation, "metric widget images are not supported")
+	}
+
+	start, end, err := ranger.WidgetRange(spec.Start, spec.End)
 	if err != nil {
-		return nil, err
+		return nil, invalidParameterError(err)
 	}
 
 	series, err := h.widgetSeries(ctx, spec, start, end)
@@ -189,66 +196,6 @@ func widgetSize(spec *widgetSpec) (width, height int, err error) {
 	}
 
 	return width, height, nil
-}
-
-func widgetRange(spec *widgetSpec, now time.Time) (start, end time.Time, err error) {
-	s, e := spec.Start, spec.End
-
-	if s == "" {
-		s = defaultWidgetStart
-	}
-
-	if e == "" {
-		e = defaultWidgetEnd
-	}
-
-	if start, err = parseWidgetTime("start", s, now); err != nil {
-		return start, end, err
-	}
-
-	if end, err = parseWidgetTime("end", e, now); err != nil {
-		return start, end, err
-	}
-
-	if !end.After(start) {
-		return start, end, widgetErr("The end time must be after the start time.")
-	}
-
-	return start, end, nil
-}
-
-var widgetDuration = regexp.MustCompile(`^-?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$`)
-
-// parseWidgetTime reads an absolute RFC 3339 time or an ISO 8601 duration
-// back from now, written with or without the leading minus.
-func parseWidgetTime(name, v string, now time.Time) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
-		return t.UTC(), nil
-	}
-
-	m := widgetDuration.FindStringSubmatch(v)
-	if m == nil || v == "P" || strings.HasSuffix(v, "T") {
-		return time.Time{}, widgetErr("The %s value '%s' is not an ISO 8601 time or duration.", name, v)
-	}
-
-	unit := []time.Duration{7 * 24 * time.Hour, 24 * time.Hour, time.Hour, time.Minute, time.Second}
-
-	var d time.Duration
-
-	for i, u := range unit {
-		if m[i+1] == "" {
-			continue
-		}
-
-		n, err := strconv.Atoi(m[i+1])
-		if err != nil {
-			return time.Time{}, widgetErr("The %s value '%s' is not valid.", name, v)
-		}
-
-		d += time.Duration(n) * u
-	}
-
-	return now.Add(-d), nil
 }
 
 // widgetQueries turns the metrics rows into GetMetricData queries.

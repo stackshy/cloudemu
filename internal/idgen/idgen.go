@@ -173,6 +173,14 @@ func prefixed(prefix string, n int, alphabet string) (string, error) {
 // AWS access key id (prefix + 16 = 20 chars total).
 const accessKeyRandLen = 16
 
+// route53ChangeIDLen is the number of characters after the "C" of a Route 53
+// change id.
+const route53ChangeIDLen = 14
+
+// Route53ChangeID returns a Route 53 change id: "C" plus 14 random uppercase
+// alphanumerics. crypto/rand.Text never fails.
+func Route53ChangeID() string { return "C" + rand.Text()[:route53ChangeIDLen] }
+
 // AccessKeyID returns an AWS-shaped IAM access key id: the "AKIA" prefix plus 16
 // uppercase base32 characters (20 chars total). The AWS SDKs and CLI validate the
 // shape client-side (minimum length 16) before sending UpdateAccessKey /

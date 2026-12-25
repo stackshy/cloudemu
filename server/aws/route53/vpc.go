@@ -77,7 +77,7 @@ func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Requ
 
 	wire.WriteXML(w, http.StatusOK, associateVPCResponse{
 		Xmlns:      xmlns,
-		ChangeInfo: newChangeInfo(),
+		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
 }
 
@@ -130,7 +130,7 @@ func (h *Handler) disassociateVPCFromHostedZone(w http.ResponseWriter, r *http.R
 
 	wire.WriteXML(w, http.StatusOK, disassociateVPCResponse{
 		Xmlns:      xmlns,
-		ChangeInfo: newChangeInfo(),
+		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
 }
 

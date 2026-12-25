@@ -1,7 +1,10 @@
 // Package driver defines the interface for serverless function service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // FunctionVersion represents a published version of a function.
 type FunctionVersion struct {
@@ -72,6 +75,14 @@ type FunctionURLConfig struct {
 	Cors         *FunctionURLCors
 	CreationTime string
 	LastModified string
+}
+
+// FunctionURLRequest is a Function URL resolved for one inbound invoke request.
+type FunctionURLRequest struct {
+	Config FunctionURLConfig
+	// Time is when the request arrived, on the provider clock. The invoke
+	// event's requestContext carries it.
+	Time time.Time
 }
 
 // FunctionURLCors is the CORS configuration of a Function URL.

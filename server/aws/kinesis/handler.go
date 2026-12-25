@@ -30,20 +30,16 @@ type Handler struct {
 	// subscriptionLifetime bounds one SubscribeToShard connection and
 	// subscriptionPoll is how often it pushes newly arrived records; see
 	// streaming_ops.go. Tests shorten them so they never wait real minutes.
-	// subscriptionHeartbeat is how long an idle subscription waits before
-	// pushing an empty event.
-	subscriptionLifetime  time.Duration
-	subscriptionPoll      time.Duration
-	subscriptionHeartbeat time.Duration
+	subscriptionLifetime time.Duration
+	subscriptionPoll     time.Duration
 }
 
 // New returns a Kinesis handler backed by d.
 func New(d kinesisdriver.Kinesis) *Handler {
 	h := &Handler{
-		kinesis:               d,
-		subscriptionLifetime:  defaultSubscriptionLifetime,
-		subscriptionPoll:      defaultSubscriptionPoll,
-		subscriptionHeartbeat: defaultSubscriptionHeartbeat,
+		kinesis:              d,
+		subscriptionLifetime: defaultSubscriptionLifetime,
+		subscriptionPoll:     defaultSubscriptionPoll,
 	}
 	h.routes = map[string]http.HandlerFunc{
 		"CreateStream":                  h.createStream,

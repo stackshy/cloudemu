@@ -117,7 +117,7 @@ func (h *Handler) serveZoneOp(w http.ResponseWriter, r *http.Request, op opID, a
 func (h *Handler) serveOtherOp(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) bool {
 	switch op {
 	case opGetChange:
-		h.getChange(w, a.id)
+		h.getChange(w, r, a.id)
 	case opGetHostedZoneCount, opListHostedZonesByName, opListHostedZonesByVPC, opTestDNSAnswer:
 		h.serveAccountOp(w, r, op)
 	case opCreateHealthCheck:

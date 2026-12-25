@@ -138,6 +138,16 @@ func (a *API) DisassociateVPC(ctx context.Context, zoneID string, vpc driver.VPC
 		func(ctx context.Context) error { return a.Mock.DisassociateVPC(ctx, zoneID, vpc) })
 }
 
+func (a *API) GetChange(ctx context.Context, id string) driver.ChangeInfo {
+	if a.chain == nil {
+		return a.Mock.GetChange(ctx, id)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "GetChange"},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) driver.ChangeInfo { return a.Mock.GetChange(ctx, id) })
+}
+
 func (a *API) GetHealthCheck(ctx context.Context, id string) (*driver.HealthCheckInfo, error) {
 	if a.chain == nil {
 		return a.Mock.GetHealthCheck(ctx, id)
@@ -208,6 +218,16 @@ func (a *API) ListZones(ctx context.Context, filter scope.Scope) ([]driver.ZoneI
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "ListZones", CanFail: true},
 		func() map[string]any { return map[string]any{"filter": filter} },
 		func(ctx context.Context) ([]driver.ZoneInfo, error) { return a.Mock.ListZones(ctx, filter) })
+}
+
+func (a *API) NewChange(ctx context.Context) driver.ChangeInfo {
+	if a.chain == nil {
+		return a.Mock.NewChange(ctx)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "NewChange"},
+		nil,
+		func(ctx context.Context) driver.ChangeInfo { return a.Mock.NewChange(ctx) })
 }
 
 func (a *API) SetHealthCheckStatus(ctx context.Context, id string, status string) error {

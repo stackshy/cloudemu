@@ -17,6 +17,7 @@ import (
 	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	kinesisserver "github.com/stackshy/cloudemu/v2/server/aws/kinesis"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
@@ -35,21 +36,22 @@ func newLiveFixture(t *testing.T, lifetime time.Duration) *liveFixture {
 	return newLiveFixtureWith(t, lifetime, nil, nil)
 }
 
-// newLiveFixtureWith is newLiveFixture plus an optional handler tweak (e.g. a
-// shorter heartbeat) and an optional shutdown notifier stamped onto every
-// request's base context, the way cloudemu serve does.
+// newLiveFixtureWith is newLiveFixture plus an optional provider clock and an
+// optional shutdown notifier stamped onto every request's base context, the
+// way cloudemu serve does.
 func newLiveFixtureWith(
-	t *testing.T, lifetime time.Duration, tweak func(*kinesisserver.Handler), shutdown *wire.ShutdownNotifier,
+	t *testing.T, lifetime time.Duration, clock config.Clock, shutdown *wire.ShutdownNotifier,
 ) *liveFixture {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	var opts []config.Option
+	if clock != nil {
+		opts = append(opts, config.WithClock(clock))
+	}
+
+	cloud := cloudemu.NewAWS(opts...)
 	h := kinesisserver.New(cloud.Kinesis)
 	h.SetSubscriptionTimings(lifetime, 20*time.Millisecond)
-
-	if tweak != nil {
-		tweak(h)
-	}
 
 	f := &liveFixture{}
 
@@ -289,9 +291,8 @@ func TestSDKSubscribeToShardSignalsShardEnd(t *testing.T) {
 // subscription that delivers nothing for ~35s), each carrying the unchanged
 // continuation so the consumer's checkpoint still advances.
 func TestSDKSubscribeToShardHeartbeatsWhenIdle(t *testing.T) {
-	f := newLiveFixtureWith(t, time.Minute, func(h *kinesisserver.Handler) {
-		h.SetSubscriptionHeartbeat(100 * time.Millisecond)
-	}, nil)
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	f := newLiveFixtureWith(t, time.Minute, fc, nil)
 
 	stream, _ := f.subscribe(t, "idle", kinesistypes.ShardIteratorTypeLatest)
 	defer stream.Close()
@@ -304,6 +305,8 @@ func TestSDKSubscribeToShardHeartbeatsWhenIdle(t *testing.T) {
 	cont := aws.ToString(first.ContinuationSequenceNumber)
 
 	for i := range 2 {
+		fc.Advance(heartbeat)
+
 		ev := nextEvent(t, stream)
 		if ev == nil {
 			t.Fatalf("heartbeat %d: stream closed on an idle shard", i)

@@ -811,6 +811,21 @@ type RestoreClusterInput struct {
 	Tags     map[string]string
 }
 
+// ClusterCredentialsInput is a Redshift GetClusterCredentials request.
+// DurationSeconds 0 takes the default.
+type ClusterCredentialsInput struct {
+	ClusterID       string
+	DBUser          string
+	DurationSeconds int
+}
+
+// ClusterCredentials are temporary database credentials for a Redshift cluster.
+type ClusterCredentials struct {
+	DBUser     string
+	DBPassword string
+	Expiration time.Time
+}
+
 // RelationalDB is the interface that relational-database providers must satisfy.
 //
 //cloudemu:primary

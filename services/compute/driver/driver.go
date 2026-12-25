@@ -1,7 +1,10 @@
 // Package driver defines the interface for compute service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // InstanceConfig describes a virtual machine instance to create.
 type InstanceConfig struct {
@@ -1275,6 +1278,13 @@ type KeyPairGenerator interface {
 // do not support console output (Azure, GCP) are unaffected.
 type ConsoleReader interface {
 	GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, error)
+}
+
+// ConsoleOutput is an instance's console output and when it was last updated,
+// the two values AWS GetConsoleOutput returns.
+type ConsoleOutput struct {
+	Output    []byte
+	Timestamp time.Time
 }
 
 // CopySnapshotInput describes an AWS EC2 CopySnapshot request. SourceRegion is

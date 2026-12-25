@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -273,6 +274,13 @@ type HealthCheckInfo struct {
 	ChildHealthChecks            []string
 	AlarmIdentifier              *HealthCheckAlarm
 	InsufficientDataHealthStatus string
+}
+
+// ChangeInfo is a Route 53 change: its id, status and submit time.
+type ChangeInfo struct {
+	ID          string
+	Status      string
+	SubmittedAt time.Time
 }
 
 // DNS is the interface that DNS provider implementations must satisfy.

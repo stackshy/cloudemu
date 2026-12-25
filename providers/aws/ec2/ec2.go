@@ -1227,6 +1227,17 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 	return computeengine.ConsoleOutput(ctx, m.opts.ComputeEngine, instanceID)
 }
 
+// ConsoleOutput is GetConsoleOutput with the output's timestamp: the read time
+// on the provider clock, since the engine output is captured on each read.
+func (m *Mock) ConsoleOutput(ctx context.Context, instanceID string) (*driver.ConsoleOutput, error) {
+	out, err := m.GetConsoleOutput(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.ConsoleOutput{Output: out, Timestamp: m.opts.Clock.Now().UTC()}, nil
+}
+
 func (m *Mock) DescribeInstances(
 	_ context.Context, instanceIDs []string, filters []driver.DescribeFilter, opts ...driver.DescribeInstancesOptions,
 ) ([]driver.Instance, error) {

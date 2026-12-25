@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -653,19 +652,24 @@ func attrForm(name string) string {
 	}
 }
 
+// consoleOutputReader is the AWS-local capability behind GetConsoleOutput.
+type consoleOutputReader interface {
+	ConsoleOutput(ctx context.Context, instanceID string) (*computedriver.ConsoleOutput, error)
+}
+
 // getConsoleOutput handles Action=GetConsoleOutput. The console output is read
 // from the real ComputeEngine backing the instance (empty for an instance with
 // no engine wired). Real EC2 returns the output base64-encoded in <output>.
 func (h *Handler) getConsoleOutput(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("InstanceId")
 
-	reader, ok := h.compute.(computedriver.ConsoleReader)
+	reader, ok := h.compute.(consoleOutputReader)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "console output is not supported"))
 		return
 	}
 
-	out, err := reader.GetConsoleOutput(r.Context(), id)
+	out, err := reader.ConsoleOutput(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -675,8 +679,8 @@ func (h *Handler) getConsoleOutput(w http.ResponseWriter, r *http.Request) {
 		Xmlns:      awsquery.Namespace,
 		RequestID:  awsquery.RequestID,
 		InstanceID: id,
-		Timestamp:  formatTime(time.Now().UTC()),
-		Output:     base64.StdEncoding.EncodeToString(out),
+		Timestamp:  formatTime(out.Timestamp),
+		Output:     base64.StdEncoding.EncodeToString(out.Output),
 	})
 }
 

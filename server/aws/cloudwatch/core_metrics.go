@@ -515,23 +515,21 @@ func (h *Handler) putMetricDataCore(ctx context.Context, in *putMetricDataInput)
 	return h.monitoring.PutMetricData(ctx, data)
 }
 
+// toMetricDatum leaves Timestamp zero when the request has none; the provider
+// stamps the receive time.
 func toMetricDatum(namespace string, d *putMetricDatumCBR) mondriver.MetricDatum {
-	// AWS stamps a datum without a timestamp with the time it was received.
-	// The Go zero time would put it outside every query and alarm window.
-	ts := time.Now().UTC()
-	if d.Timestamp != nil {
-		ts = *d.Timestamp
-	}
-
 	datum := mondriver.MetricDatum{
 		Namespace:  namespace,
 		MetricName: d.MetricName,
 		Value:      d.Value,
 		Unit:       d.Unit,
 		Dimensions: toDimensionMap(d.Dimensions),
-		Timestamp:  ts,
 		Values:     d.Values,
 		Counts:     d.Counts,
+	}
+
+	if d.Timestamp != nil {
+		datum.Timestamp = *d.Timestamp
 	}
 
 	if s := d.StatisticValues; s != nil {

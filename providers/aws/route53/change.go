@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -227,4 +228,19 @@ func fqdn(name string) string {
 	}
 
 	return name + "."
+}
+
+// changeStatusInsync is the status of every change: changes apply synchronously.
+const changeStatusInsync = "INSYNC"
+
+// NewChange returns the change record of a mutating call: a fresh id, INSYNC,
+// and the submit time on the provider clock.
+func (m *Mock) NewChange(context.Context) driver.ChangeInfo {
+	return driver.ChangeInfo{ID: idgen.Route53ChangeID(), Status: changeStatusInsync, SubmittedAt: m.opts.Clock.Now().UTC()}
+}
+
+// GetChange reports any change id INSYNC as of now on the provider clock.
+// Changes apply synchronously and are not stored.
+func (m *Mock) GetChange(_ context.Context, id string) driver.ChangeInfo {
+	return driver.ChangeInfo{ID: id, Status: changeStatusInsync, SubmittedAt: m.opts.Clock.Now().UTC()}
 }

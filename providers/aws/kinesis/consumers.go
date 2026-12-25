@@ -211,6 +211,8 @@ func (m *Mock) SubscribeToShard(
 		res.ChildShards = childShardsOf(sd.shards, shard.shard.ShardID)
 	}
 
+	stampEvent(&in, res, m.now())
+
 	return res, nil
 }
 

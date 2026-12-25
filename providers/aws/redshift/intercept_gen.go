@@ -297,6 +297,18 @@ func (a *API) DescribeTags(ctx context.Context, resourceName string) (map[string
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.DescribeTags(ctx, resourceName) })
 }
 
+func (a *API) GetClusterCredentials(ctx context.Context, in rdbdriver.ClusterCredentialsInput) (*rdbdriver.ClusterCredentials, error) {
+	if a.chain == nil {
+		return a.Mock.GetClusterCredentials(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "GetClusterCredentials", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*rdbdriver.ClusterCredentials, error) {
+			return a.Mock.GetClusterCredentials(ctx, in)
+		})
+}
+
 func (a *API) ModifyCluster(ctx context.Context, id string, input rdbdriver.ModifyInstanceInput) (*rdbdriver.Cluster, error) {
 	if a.chain == nil {
 		return a.Mock.ModifyCluster(ctx, id, input)

@@ -33,18 +33,7 @@ providers/gcp/resourcemanager/resourcemanager.go:New	debt	G2	WS2-13
 providers/kubernetes/apiserver.go:NewAPIServer	debt	G2	WS3-16
 providers/kubernetes/state.go:newClusterState	debt	G2	WS3-16
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
-server/aws/cloudwatch/core_metrics.go:toMetricDatum	debt	G1	WS3-15b
-server/aws/cloudwatch/widget.go:Handler.widgetImageCore	debt	G1	WS3-15b
 server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS3-15b
-server/aws/ec2/operations.go:Handler.getConsoleOutput	debt	G1	WS3-15b
-server/aws/keyspaces/tables.go:extractRestoreTimestamp	debt	G1	WS3-15b
-server/aws/kinesis/streaming_ops.go:Handler.pushSubscription	debt	G1	WS3-15b	2
-server/aws/kinesis/streaming_ops.go:idleWithinHeartbeat	debt	G1	WS3-15b
-server/aws/lambda/functionurl_invoke.go:buildFunctionURLEvent	debt	G1	WS3-15b
-server/aws/redshift/operations.go:Handler.getClusterCredentials	debt	G1	WS3-15b
-server/aws/route53/change.go:newChangeID	debt	G1	WS3-15b
-server/aws/route53/change.go:nowRFC3339	debt	G1	WS3-15b
-server/aws/route53/operations.go:newChangeInfo	debt	G1	WS3-15b
 server/aws/sts/operations.go:Handler.synthCredentials	debt	G1	WS3-15b
 server/aws/sts/sessions.go:NewSessionStore	debt	G1	WS3-15b
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-15c

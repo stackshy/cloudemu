@@ -17,8 +17,9 @@ import (
 
 // extractRestoreTimestamp reads the request body, removes the epoch-number
 // restoreTimestamp field (which cannot decode into a time.Time), and returns
-// the resolved timestamp (defaulting to now when absent) plus the remaining
-// body for normal decoding. It writes an error and returns ok=false on failure.
+// the timestamp (zero when absent; the provider restores to now) plus the
+// remaining body for normal decoding. It writes an error and returns ok=false
+// on failure.
 func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time, []byte, bool) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -32,7 +33,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 		return time.Time{}, nil, false
 	}
 
-	at := time.Now().UTC()
+	var at time.Time
 
 	if tok, present := fields["restoreTimestamp"]; present {
 		var epoch float64
@@ -249,8 +250,8 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 	// restoreTimestamp arrives as an AWS-JSON epoch number, which can't decode
-	// into the SDK input's time.Time. Pull it out (it's optional; default to
-	// now) and decode the rest of the body normally.
+	// into the SDK input's time.Time. Pull it out (it's optional) and decode the
+	// rest of the body normally.
 	restoreAt, body, ok := extractRestoreTimestamp(w, r)
 	if !ok {
 		return

@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -73,7 +72,7 @@ func (h *Handler) createHostedZone(w http.ResponseWriter, r *http.Request) {
 	resp := createHostedZoneResponse{
 		Xmlns:         xmlns,
 		HostedZone:    hz,
-		ChangeInfo:    newChangeInfo(),
+		ChangeInfo:    h.newChangeInfo(r.Context()),
 		DelegationSet: delegationSetXML{NameServers: delegationSetNameServers(nameServers, info.Private)},
 	}
 
@@ -244,7 +243,7 @@ func (h *Handler) deleteHostedZone(w http.ResponseWriter, r *http.Request, id st
 
 	wire.WriteXML(w, http.StatusOK, changeResourceRecordSetsResponse{
 		Xmlns:      xmlns,
-		ChangeInfo: newChangeInfo(),
+		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
 }
 
@@ -297,7 +296,7 @@ func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Reques
 
 	wire.WriteXML(w, http.StatusOK, changeResourceRecordSetsResponse{
 		Xmlns:      xmlns,
-		ChangeInfo: newChangeInfo(),
+		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
 }
 
@@ -568,17 +567,6 @@ func recordConfig(zoneID string, rr *resourceRecordSetXML) dnsdriver.RecordConfi
 	}
 
 	return cfg
-}
-
-// newChangeInfo returns a synthetic INSYNC ChangeInfo for a mutating op. Each
-// call gets a distinct change id so two changes are distinguishable (real
-// Route 53 assigns a fresh id per change); GetChange reports INSYNC for any id.
-func newChangeInfo() changeInfoXML {
-	return changeInfoXML{
-		Id:          newChangeID(),
-		Status:      changeStatusInsync,
-		SubmittedAt: time.Now().UTC().Format(time.RFC3339),
-	}
 }
 
 // cleanMsg returns a cloudemu error's message without the leading canonical

@@ -717,6 +717,18 @@ func (a *API) ResolveFunctionURL(ctx context.Context, host string) (*driver.Func
 		})
 }
 
+func (a *API) ResolveFunctionURLRequest(ctx context.Context, host string) (*driver.FunctionURLRequest, error) {
+	if a.chain == nil {
+		return a.Mock.ResolveFunctionURLRequest(ctx, host)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "ResolveFunctionURLRequest", CanFail: true},
+		func() map[string]any { return map[string]any{"host": host} },
+		func(ctx context.Context) (*driver.FunctionURLRequest, error) {
+			return a.Mock.ResolveFunctionURLRequest(ctx, host)
+		})
+}
+
 func (a *API) SetFunctionAWSConfig(ctx context.Context, name string, cfg driver.AWSFunctionConfig, create bool) error {
 	if a.chain == nil {
 		return a.Mock.SetFunctionAWSConfig(ctx, name, cfg, create)

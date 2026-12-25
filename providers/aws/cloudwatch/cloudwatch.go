@@ -143,6 +143,8 @@ func New(opts *config.Options) *Mock {
 }
 
 // PutMetricData stores metric data points and evaluates any matching alarms.
+// A datum without a timestamp gets the time it was received, as in AWS; the
+// zero time would put it outside every query and alarm window.
 func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
 	if len(data) == 0 {
 		return errors.Newf(errors.InvalidArgument, "metric data is required")
@@ -152,12 +154,17 @@ func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) err
 
 	m.mu.Lock()
 	for i := range data {
-		key := metricKey{
-			Namespace:  data[i].Namespace,
-			MetricName: data[i].MetricName,
+		d := data[i]
+		if d.Timestamp.IsZero() {
+			d.Timestamp = received.UTC()
 		}
-		m.metrics[key] = append(m.metrics[key], data[i])
-		m.lastReceived[seriesSig(key, data[i].Dimensions)] = received
+
+		key := metricKey{
+			Namespace:  d.Namespace,
+			MetricName: d.MetricName,
+		}
+		m.metrics[key] = append(m.metrics[key], d)
+		m.lastReceived[seriesSig(key, d.Dimensions)] = received
 	}
 	m.mu.Unlock()
 

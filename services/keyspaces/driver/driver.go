@@ -194,8 +194,9 @@ type RestoreTableConfig struct {
 	CapacitySpecification   *CapacitySpecification
 	EncryptionSpecification *EncryptionSpecification
 	PointInTimeRecovery     string
-	RestoreTimestamp        time.Time
-	Tags                    map[string]string
+	// RestoreTimestamp is the point in time to restore; zero means now.
+	RestoreTimestamp time.Time
+	Tags             map[string]string
 }
 
 // Keyspaces is the core Amazon Keyspaces control plane.

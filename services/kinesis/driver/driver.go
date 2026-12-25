@@ -208,6 +208,9 @@ type SubscribeToShardInput struct {
 	// already holding open (the push loop re-reading the shard). Only a fresh
 	// subscription is subject to the 5-second same-consumer-and-shard rule.
 	Renewal bool
+	// LastEventAt is, on a Renewal, the At of the last event the server pushed.
+	// The provider uses it to decide when an idle shard is due an empty event.
+	LastEventAt time.Time
 }
 
 // SubscribeToShardResult carries one enhanced fan-out event's worth of records
@@ -219,6 +222,12 @@ type SubscribeToShardResult struct {
 	ContinuationSequenceNumber string
 	MillisBehindLatest         int64
 	ChildShards                []ChildShard
+	// At is the provider clock time of this read. The server passes it back
+	// as LastEventAt once it has pushed the event.
+	At time.Time
+	// Idle is set on a Renewal that found nothing new on an open shard less
+	// than one heartbeat after LastEventAt: there is nothing to push yet.
+	Idle bool
 }
 
 // ShardFilter narrows ListShards to a subset of shards. Type is one of the

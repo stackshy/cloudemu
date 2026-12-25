@@ -61,6 +61,16 @@ func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error
 		func(ctx context.Context) error { return a.Mock.CancelSpotRequests(ctx, requestIDs) })
 }
 
+func (a *API) ConsoleOutput(ctx context.Context, instanceID string) (*driver.ConsoleOutput, error) {
+	if a.chain == nil {
+		return a.Mock.ConsoleOutput(ctx, instanceID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ConsoleOutput", CanFail: true},
+		func() map[string]any { return map[string]any{"instanceID": instanceID} },
+		func(ctx context.Context) (*driver.ConsoleOutput, error) { return a.Mock.ConsoleOutput(ctx, instanceID) })
+}
+
 func (a *API) CopyImage(ctx context.Context, input driver.CopyImageInput) (*driver.ImageInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CopyImage(ctx, input)
