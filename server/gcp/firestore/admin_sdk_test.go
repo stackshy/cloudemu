@@ -693,6 +693,7 @@ func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
 	for _, typ := range []string{"DATASTORE_MODE", "FIRESTORE_NATIVE"} {
 		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
 			`{"type":"`+typ+`"}`, http.StatusOK, `"type":"`+typ+`"`)
+		expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"`+typ+`"`)
 	}
 
 	// Once the database holds a document, a type change fails.
