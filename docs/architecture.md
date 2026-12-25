@@ -134,3 +134,193 @@ Until every service is in, OCI differs in two documented ways:
 
 - The provider is only partly populated. `providers/oci.Provider` declares each service as a bare driver interface, so a service that hasn't been added yet is `nil` instead of a compile error. The generated [capability coverage](coverage/README.md) is the source of truth for what exists.
 - Resource discovery has no OCI branch. The ARN/ID formatters in `services/resourcediscovery` fall through to a default for OCI, so discovery doesn't return native OCIDs yet. This will be filled in as services that produce discoverable resources are added.
+
+## Open architecture issues
+
+The architecture audit found the issues below. `internal/servetest` parses this table (`servetest.Issues()`), and the guards check every `Gap` and ratchet line against it, so keep one row per line, sorted by id.
+
+- `Status` is `open` or `fixed`. Only the commit named in `Closed by` sets `fixed`; earlier commits of the same issue remove only their own gaps and ratchet lines.
+- `GitHub` is `-` or `#N`. Agents always write `-`; the owner may add a number later.
+- G1 and T1 stay open on purpose: G1 keeps `G1-def-server-rules` and T1 keeps `T1-def-keys-without-row` in [Deferrals](#deferrals). Closers of the partial issues D1, D2, H3 and J1 add their Deferrals rows in the same commit.
+
+| Id | Status | GitHub | Closed by | Title |
+|---|---|---|---|---|
+| A1 | open | - | WS2-53 | No single rule for where data lives |
+| A2 | open | - | WS2-36 | Data lost on restore, restart and rewind |
+| A3 | open | - | WS2-37 | Counters restart after restore |
+| A4 | open | - | WS2-38 | Cosmos TTL never expires after restore |
+| A5 | open | - | WS2-36 | Databricks data shared by every workspace |
+| A6 | open | - | WS2-43 | Uploads in progress dropped |
+| A7 | open | - | WS2-40 | STS and GCP OAuth credentials die on restart |
+| A8 | open | - | WS2-20 | Savings Plans per region |
+| A9 | open | - | WS3-35 | Handler-held data missing from resource lists |
+| A10 | open | - | WS4-26 | Store hands out shared pointers |
+| A11 | open | - | WS1-P05 | Counters and locks survive reset |
+| A12 | open | - | WS1-P15a | Kubernetes serving CA changes on every start |
+| B1 | open | - | WS1-P18 | Bad state file silently replaced |
+| B2 | open | - | WS1-P03a | Bad snapshots handled three ways |
+| B3 | open | - | WS1-P12 | Snapshot not taken at one moment |
+| B4 | open | - | WS1-P19 | Every save rewrites everything; reads save; gRPC writes missed |
+| B5 | open | - | WS1-P16 | Save and restore build everything in memory |
+| B6 | open | - | WS1-P08 | Snapshot names from Go field names |
+| B7 | open | - | W0-05 | Docker image cannot write a /data volume |
+| C1 | open | - | WS2-15 | Polling built four ways |
+| D1 | open | - | WS3-31 | Gates wired differently per cloud; the Kubernetes and OCM listeners have no gates |
+| D2 | open | - | WS3-33 | OCI, gRPC, ECR registry and Azure data planes ignore --enforce-auth |
+| D3 | open | - | WS3-39 | Parent rules differ per cloud |
+| D4 | open | - | WS3-41 | Azure api-version |
+| E1 | open | - | WS3-21 | Catch-all handlers |
+| E2 | open | - | WS3-22 | AWS query routed without the service |
+| F1 | open | - | WS3-14 | Error mapping copied per handler |
+| F2 | open | - | WS3-31 | AWS auth errors in one shape |
+| F3 | open | - | WS1-P10 | Providers speak HTTP (statuses in errors, net/http, outbound clients) |
+| G1 | open | - | - | Business rules, data and time in the server layer |
+| G2 | open | - | WS1-P16 | Real clock outside the Server layer |
+| H1 | open | - | WS4-03b | Interceptor features on neither path |
+| H2 | open | - | WS4-08 | WithLatency does nothing |
+| H3 | open | - | WS4-31 | Serve features per cloud |
+| I1 | open | - | WS2-52 | Background jobs not stopped |
+| I2 | open | - | WS4-14 | Lock held while calling another service |
+| J1 | open | - | WS4-32 | Metrics grow forever |
+| J2 | open | - | WS4-36 | Lists copy the whole store |
+| T1 | open | - | - | Snapshot keys without a real-user round-trip row |
+
+## Deferrals
+
+Gaps left on purpose, each with the place in the code where it sits. `servetest.Deferrals()` parses this table.
+
+- `Id` is `<issue>-def-<slug>`, or `def-<slug>` for an item that belongs to no issue.
+- `Where` is one or more `path:line` that exist at the commit that writes the row.
+- The commit that leaves a gap adds its row in the same commit, and the pull request description repeats the table.
+- `GitHub` is `-` or `#N`. Agents do not file GitHub issues; the owner decides (OD-9).
+
+| Id | Issue | What | Where | Why | Fix locus | GitHub |
+|---|---|---|---|---|---|---|
+
+## Rules and guards
+
+A guard is a Go test named `TestGuard<Name>` in the root module or in `contrib/terraform`. This table lists every guard, sorted by name. `TestGuardDocsNameEveryGuard` compares it with the code both ways, so a commit that adds a guard adds its row in the same commit.
+
+Ratchet guards read a file in `internal/archguard/testdata/`. Each line is `path<TAB>class<TAB>issue<TAB>note`, sorted. A `debt` or `lock` line names an open issue and the commit that removes it; an `allow` line has `-` and a reason. A new site, a missing line and a stale line all fail; `-update` only removes lines.
+
+| Guard | Rule | File | Added by |
+|---|---|---|---|
+
+## Planned guards
+
+Guards that later commits add. This list is not parsed. Each guard moves to the table above in the commit that adds it.
+
+- W0-03: `TestGuardOneServeLauncher`, `TestGuardKnownIssueIDs`, `TestGuardDocsNameEveryGuard`, `TestGuardLeanBuildsHaveNoTestSupport`, `TestGuardCLIEnvHasNoRealCloudSettings`.
+- W0-04: `TestGuardRealUserLegs`. W0-05: `TestGuardDockerfileDataDir`.
+- W0-06: `TestGuardClock`, `TestGuardGoroutines`, `TestGuardServerImportsDriver`, `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`, `TestGuardOneErrorMapperPerCodec`, `TestGuardHandlersCallNoOtherService`, `TestGuardStructure`, `TestGuardWiringParityAWS`, `TestGuardWiringParityAzure`, `TestGuardWiringParityGCP`, `TestGuardWiringParityOCI`.
+- W0-07: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`, `TestGuardPackageState`, `TestGuardNoWriteThroughGet`, `TestGuardNoServiceCallUnderLock`, `TestGuardDriverMethodsOnlyGrow`, `TestGuardSnapshotKeys`.
+- W0-08: `TestGuardEveryPersistStrategyRestarts`. W0-10: `TestGuardStateRowsCoverSnapshotKeys`. W0-11: `TestGuardEveryListenerEnforcesAuth`. W0-15: `TestGuardEveryFixtureRuns`.
+- W0-Z1: `TestGuardOneFakeCredential`. W0-Z2: `TestGuardIssueTableClosed`, `TestGuardRowsRunInEveryMode`.
+- Operation guards, all in `internal/archguard/operation_test.go`: `TestGuardOperationSlotSites`, `TestGuardOperationMarkersNotPathP` and `TestGuardOperationMarkersHaveRecorder` (ratchet `testdata/operation_recorder.txt`) from WS4-37; the async header and poll path guards of WS2-15.
+- WS1: `TestGuardSnapshotImports`, `TestGuardNoDetachedScope`, `TestGuardRestoreHasNoSideEffects`, `TestGuardNoEngineTypeAssertion`, `TestGuardNoIPAllocInHandlers`, `TestGuardFormatBump`, `TestGuardNoReadersOfOlderLayouts`, `TestGuardGlobalTagsMatchGlobalServices`, `TestGuardRestoreAllOrNothing`, `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.
+- WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
+- WS3: `TestGuardNoImportOfServer`, `TestGuardCodecCoversEveryCode`, `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardDriversFromSetsClock`, `TestGuardRoutesDeclared`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.
+- WS4: `TestGuardEveryDriverCallIsIntercepted`, `TestGuardWiringUsesRawMocks`, `TestGuardServerWiringPassesAPI`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInjectReachesEveryListener`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardStoredTypesClone`, `TestGuardStoredTypesHoldNoLock`, `TestGuardContainerFieldsUnderLock`, `TestGuardBucketSubresourcesNeverHitBucketCRUD`, `TestGuardMetricsThroughStore`, `TestGuardKeyedPages`.
+
+## Rules this PR enforces
+
+One line per rule, with the guards that enforce it.
+
+- State lives only in providers. Handlers, gates, the server layer and features hold no durable state: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`.
+- The Kubernetes data plane is `providers/kubernetes`, a provider like the others, with no exception for its state: `TestGuardStructure`, `TestGuardServerState`.
+- A shared concern is built once and every cloud plugs into it. A per-cloud copy is a violation: `TestGuardOneErrorMapperPerCodec`, `TestGuardStagesPerCloud`, `TestGuardOneServeLauncher`, `TestGuardWiringParityAWS` and its Azure, GCP and OCI siblings.
+- Providers, services, features and internal packages take time from `config.Clock`: `TestGuardClock`.
+- Goroutines start only through the lifecycle package, with a context and a `Close`: `TestGuardGoroutines`.
+- Providers speak no HTTP: no `net/http`, no HTTP status in errors, outbound calls only through `internal/outbound`: `TestGuardProvidersSpeakNoHTTP`, `TestGuardProviderErrorsCarryNoHTTPStatus`, `TestGuardOutboundOnlyThroughOutbound`.
+- Clean break: no aliases for old snapshot keys, no deprecated adapters, no shims. Driver interfaces only grow unless an owner decision allows a break: `TestGuardDriverMethodsOnlyGrow`, `TestGuardSnapshotKeys`.
+- Folders follow [STRUCTURE.md](STRUCTURE.md), including the fixed list of top-level folders: `TestGuardStructure`.
+
+## Testing like a real user
+
+Real-user tests drive CloudEmu the way a user does: real SDKs, real CLIs and real Terraform against `cloudemu serve` and the Docker image, plus persistence round trips. They live in `cmd/cloudemu/<feature>_test.go` and `contrib/terraform`, on the harness in `internal/servetest`. SDK clients come from `internal/sdkconfig`. See [STRUCTURE.md: Where tests live](STRUCTURE.md#8-where-tests-live).
+
+### Environment
+
+| Env | Meaning |
+|---|---|
+| `CLOUDEMU_BIN` | binary for serve (binary mode) and for host-side `cloudemu` verbs in both modes |
+| unset `CLOUDEMU_BIN` | build `./cmd/cloudemu` once per test process with the caller's `GOCACHE`, `GOMODCACHE`, `GOFLAGS` and `GOEXPERIMENT`; only the serve process gets the minimal environment |
+| `CLOUDEMU_IMAGE` | Docker mode |
+| `CLOUDEMU_SERVE_RACE=1` | build serve with `-race` |
+| `CLOUDEMU_PORT_BASE`, `CLOUDEMU_PORT_COUNT` | fixed port range with a lock file in `os.TempDir()`; unset: free ports, 3 retries |
+| `CLOUDEMU_REQUIRE_TOOLS=docker,aws,kubectl,az,gcloud,tofu` | a listed tool that is missing fails instead of skipping |
+| `CLOUDEMU_LEG=aws\|azure\|gcp\|other` | run only this CI leg's instances; unset runs all |
+| `CLOUDEMU_SERVE=guards` | Test job only: start only instances marked `InTestJob()` (guards and harness self-tests); every other serve test skips with `servetest-skip(real-user-job)` |
+| `CLOUDEMU_HEAVY=1` | run tests that call `servetest.Heavy(t)` |
+| `CLOUDEMU_SCALE=1` | large sizes of the scale rows (nightly and manual dispatch) |
+| `CLOUDEMU_TF_LEG=aws\|azure\|gcp\|k8s\|oci` | Terraform rows of one cloud; unset runs all |
+| `CLOUDEMU_DOCKER_MODES=all` | image mode runs every round-trip mode (nightly); unset: AdminRestore, Crash, Volume |
+
+The serve process gets only `PATH` and a temporary `HOME`, so no real cloud setting reaches it. CLI tests build their environment from scratch (`servetest.CLIEnv`): fake credentials, private config folders, a dead proxy, and `CLOUDSDK_CONFIG` on every `gcloud` call. Tests talk to 127.0.0.1 only.
+
+### Legs
+
+CI runs the real-user tests in four legs: `aws`, `azure`, `gcp` and `other`. A row's leg is the first segment of its name (`oci`, `k8s` and `openshift` map to `other`). A test whose name starts with something else declares its leg with `servetest.WithLeg(...)`; `Start` without a leg fails the test. A test that drives several clouds, the Kubernetes data plane, OCI, OpenShift, or no cloud API at all takes `other`, and so does every `servetest.Heavy` test. The `cloudemu` verb rows run in the `aws` leg. A skipped test prints one of the fixed markers `servetest-skip(other-leg|other-mode|real-user-job|heavy|tool-missing)`, so CI can tell an allowed skip from a hidden one.
+
+### Round-trip modes
+
+Every state row runs through each persistence mode. `TestServeStateRoundTrip/<mode>/<cloud>/<service>/<resource>` is one cell.
+
+| Mode | Subtest | What it does |
+|---|---|---|
+| AdminRestore | `admin-restore` | GET the snapshot, reset, POST it back |
+| Rewind | `rewind` | save a named snapshot, reset, rewind |
+| CrossProcessRestore | `cross-process-restore` | `cloudemu snapshot save s` on A, stop A, start a fresh B on the same home, `cloudemu snapshot load s` |
+| Graceful | `graceful` | `--persist on-shutdown`, graceful stop, start again |
+| Crash | `crash` | `--persist on-request`, a sentinel write, wait for the state file, kill, start again |
+| Volume | `volume` | Docker only: named volume, `docker rm -v`, `docker run` |
+
+Binary mode runs every row in the five non-Docker modes. Docker mode runs AdminRestore, Crash and Volume on every PR, and the other modes nightly.
+
+### Row names
+
+A row is named `<cloud>/<service>/<resource>`, for example `aws/s3/bucket`. Rows that belong to no single cloud start with `serve/`, `cli/` or `library/`. Names are unique across every table. Run one row in every mode with an empty first element: `go test -run 'TestServeStateRoundTrip//aws/s3/bucket' ./cmd/cloudemu`.
+
+### Known gaps and the closer rule
+
+A row that fails today because of an open issue carries a gap:
+
+```go
+Gap: &servetest.Gap{Issues: []string{"B7"}, Symptom: `permission denied|NoSuchBucket`}
+```
+
+- `Symptom` is a regular expression. A failure that matches it logs `known gap <ids>` and passes; any other failure fails the test.
+- A row whose gap starts passing fails with `<ids> fixed here: remove the Gap`, so the fix commit must remove the gap. `Flaky` gaps (races) may pass.
+- A gap may name only open issues from the table above. The issue test (a `.t` commit) adds the gap and lands right before the fix commit that removes it.
+- A gap or ratchet line may name an issue only if that issue's closer comes at or after the commit that removes the gap or line. `TestGuardKnownIssueIDs` fails at the closer if this was broken.
+- A commit that moves a ratchet site updates the line's path in the same commit. A commit between a `.t` and its fix that changes how a gap row fails updates the row's `Symptom`.
+- A row that fails only in some modes or Terraform steps keeps the passing part in the baseline (`Case.Modes`, fixture `Steps`); the issue test adds the failing part with its gap.
+
+### Databricks and Kusto hosts
+
+The Databricks data plane is served at the workspace host (`adb-<id>.<n>.azuredatabricks.net`) and Kusto at the cluster host (`<cluster>.<region>.kusto.windows.net`). Tests use `sdkconfig.Databricks` and `sdkconfig.Kusto`, whose transport dials the Azure listener but keeps that host as the `Host` header and TLS server name. To do the same as a user, add a hosts file entry that points the workspace or cluster host at 127.0.0.1, and use the Azure port.
+
+### Per-commit check
+
+CI runs only on pushed heads, so every commit of a branch is checked on its own in a clean worktree:
+
+```bash
+cd -P "$WT"   # clean worktree of the branch
+for c in $(git rev-list --reverse "$STAGE_START"..HEAD); do
+  git checkout -q "$c"
+  pkgs=$(git diff-tree --no-commit-id --name-only -r "$c" | grep '\.go$' | xargs -n1 dirname | sort -u | sed 's|^|./|')
+  GOMAXPROCS=2 go build ./... && go vet $pkgs \
+    && go test -count=1 -run "$(verify_run "$c")" $(verify_pkgs "$c") \
+    && go test -count=1 -run TestGuard ./internal/archguard ./persist \
+    || echo "FAIL $c"
+done
+```
+
+`verify_run` and `verify_pkgs` read the commit's `RUN=` and `PKGS=` from its plan item. `cmd/cloudemu` and `contrib/terraform` always get `-run`.
+
+## CI must protect every fix
+
+- Every new PR adds or keeps the real-user tests and guards for what it changes, so no later PR can break a fix without CI going red.
+- Real-user tests cover every way to run CloudEmu: the Docker image, the `cloudemu serve` binary and its commands, the in-process SDK-compat server, the typed Go library with its interceptor features, real SDKs, real CLIs, real Terraform, and persistence round trips.
+- Guards run in the normal Test job. The "Real-user (Docker)" job and "Contrib (terraform)" fail the PR. Format (`gofmt -l .`) and Lint (`golangci-lint --new-from-rev`) fail the PR from W0-04 on. No check is report-only or `continue-on-error`.
+- After this PR merges, the owner marks "Real-user (Docker)" and "Contrib (terraform)" as required checks on `development`. No agent changes GitHub settings.

@@ -47,7 +47,8 @@ jobs:
   #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
   #   code    : root OR any contrib (kept for existing gates)
   # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
-  # go.mod/go.sum or Makefile changes force everything. push/schedule always run
+  # go.mod/go.sum or Makefile changes force everything. docs/architecture.md and
+  # AGENTS.md count as root: the guard tests parse their tables. push/schedule always run
   # the full pipeline. If this job fails, outputs are empty and every
   # `!= 'false'` gate RUNS (a classifier hiccup never silently skips tests).
   changes:
@@ -92,6 +93,7 @@ jobs:
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
+              docs/architecture.md|AGENTS.md) root=true ;;              # hold tables the guards parse
               *.md|docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;          # docs only
               .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
               contrib/*/*) m="${f#contrib/}"; m="${m%%/*}"

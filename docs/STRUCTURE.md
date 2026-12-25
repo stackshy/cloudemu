@@ -20,12 +20,24 @@ providers/<cloud>/<service>/     # in-memory mock for one cloud
 server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
 ```
 
-- `<cloud>` is one of `aws`, `azure`, `gcp`.
-- `providers/kubernetes` is the in-memory Kubernetes data plane (API server and its state).
-  It belongs to no single cloud: EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it.
+- `<cloud>` is one of `aws`, `azure`, `gcp`, `oci`, `openshift`.
+- Cloud-neutral providers: `kubernetes`, `operations`. They belong to no single cloud.
+  `providers/kubernetes` is the in-memory Kubernetes data plane (API server and its state);
+  EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it. `providers/operations` is
+  the one registry of long-running operation records that every cloud renders in its own wire shape.
 - Not every service has all three layers. A product-specific mock (e.g. `bedrock`)
   may have no cross-cloud `services/` abstraction, and some services have no wire
   handler yet. The naming rules below still apply to whichever layers exist.
+
+### Folder rules
+
+- A directory directly under `providers/` is a `<cloud>` or a cloud-neutral provider
+  (`kubernetes`, `operations`).
+- A directory directly under `server/` is a `<cloud>`, `kubernetes`, or a shared package:
+  `admin`, `authctx`, `grpc`, `serveflags`, `serverkit`, `wire`.
+- The top-level folders are fixed: `cmd`, `compat`, `config`, `contrib`, `docs`, `errors`,
+  `examples`, `features`, `internal`, `persist`, `providers`, `seed`, `server`, `services`.
+  New code, test suites included, goes inside one of them; there is no new `tests/` or `e2e/` root.
 
 ### Sibling modules under `contrib/`
 
@@ -231,3 +243,23 @@ little at a time, not all at once:
 
 The `Structure` CI job fails on a new cloud-prefixed directory, and an advisory step
 flags a feature whose filename differs between the provider and wire layers.
+
+---
+
+## 8. Where tests live
+
+| Kind | Where |
+|---|---|
+| Serve harness: start the binary or the image, ports, TLS, admin client, CLI environment, gaps, issue parser, listeners, legs and skip markers, round-trip runner | `internal/servetest/` (standard library only, so `contrib/terraform` can import it) |
+| SDK client builders, `EnsureGCPProject`, `EnsureAzureSubscription` | `internal/sdkconfig/` |
+| Real-user tests against serve and the image | `cmd/cloudemu/<feature>_test.go`, one file per feature, named like the feature's source file where it has one (`snapshot.go` and `snapshot_test.go`) |
+| Thin client wrappers for rows | `cmd/cloudemu/clients_test.go` (calls `internal/sdkconfig` only) |
+| Error goldens | `cmd/cloudemu/testdata/errors/<row>.golden` |
+| Terraform | `contrib/terraform/` |
+| Typed Go library rows | root package: `library_features_test.go`, `concurrency_test.go`, `reset_test.go`, `latency_test.go` |
+| In-process SDK-compat server | `internal/compat` (the compat suite) and the Terraform `inprocess` backend |
+| Static guards | `internal/archguard/` (`doc.go` and `_test.go` files only) |
+| Snapshot key golden | `persist/snapshot_keys_test.go`, `persist/testdata/snapshot_keys.golden` |
+
+How to run them, and the rules for rows and gaps, are in
+[architecture.md: Testing like a real user](architecture.md#testing-like-a-real-user).

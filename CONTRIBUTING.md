@@ -37,6 +37,31 @@ go test ./...      # run all tests
 go vet ./...       # static analysis
 ```
 
+### Run the real-user suite
+
+The real-user tests in `cmd/cloudemu` and `contrib/terraform` start the `cloudemu` binary or the Docker image and drive it with real SDKs, CLIs and Terraform. Run named tests, not the whole tree:
+
+```bash
+BIN="$(mktemp -d)/cloudemu" && go build -o "$BIN" ./cmd/cloudemu
+CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
+docker build -t cloudemu:local .
+CLOUDEMU_IMAGE=cloudemu:local CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
+(cd contrib/terraform && CLOUDEMU_BIN="$BIN" CLOUDEMU_TF_LEG=aws go test -count=1 -run 'TestTerraformLifecycle' ./...)
+go test -count=1 -race ./internal/archguard ./internal/servetest
+```
+
+`CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` pin a port range when several runs share a machine. The other settings, the row names and the gap rules are in [docs/architecture.md: Testing like a real user](docs/architecture.md#testing-like-a-real-user).
+
+### CI checks that fail a PR
+
+- Build, Test (every shard and the Test gate), Race, Tidy, Compat matrix and Structure.
+- Real-user (Docker): the real-user tests on the binary and on the Docker image, one leg per cloud.
+- Contrib (terraform) and the other Contrib modules.
+- CodeQL (SAST) and Dependency Review.
+- Format (`gofmt -l .`) and Lint (`golangci-lint --new-from-rev`).
+
+Guard tests (`TestGuard*`) run in the Test job and fail it when an architecture rule breaks. A PR adds or keeps the real-user tests and guards for what it changes.
+
 ## Code standards
 
 - Max line length: 140 characters
