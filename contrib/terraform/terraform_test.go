@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,9 +46,42 @@ func tfBinary(t *testing.T) string {
 func onTFLeg(t *testing.T, leg string) {
 	t.Helper()
 
-	if want := os.Getenv(envTFLeg); want != "" && want != leg {
-		servetest.SkipOtherLeg(t, "Terraform leg "+leg, envTFLeg+"="+want)
+	if want, _ := tfLegEnv(t); want != "" && want != leg {
+		servetest.SkipOtherLeg(t, "Terraform leg "+leg, envTFLeg+"="+os.Getenv(envTFLeg))
 	}
+}
+
+// onTFBackend skips a backend that CLOUDEMU_TF_LEG leaves to another leg.
+func onTFBackend(t *testing.T, b backend) {
+	t.Helper()
+
+	if _, want := tfLegEnv(t); want != "" && want != b {
+		servetest.SkipOtherLeg(t, "backend "+string(b), envTFLeg+"="+os.Getenv(envTFLeg))
+	}
+}
+
+// tfLegEnv reads CLOUDEMU_TF_LEG: a leg (aws), or a leg and one backend
+// (aws-serve) when CI splits a leg's rows by backend to keep each job short.
+func tfLegEnv(t *testing.T) (string, backend) {
+	t.Helper()
+
+	leg, b, ok := splitTFLeg(os.Getenv(envTFLeg))
+	if !ok {
+		t.Fatalf("%s=%q: want <leg> or <leg>-<backend> with a backend of %v", envTFLeg, os.Getenv(envTFLeg), allBackends())
+	}
+
+	return leg, b
+}
+
+// splitTFLeg splits a CLOUDEMU_TF_LEG value; the backend is empty when the
+// value names only a leg.
+func splitTFLeg(v string) (string, backend, bool) {
+	leg, b, cut := strings.Cut(v, "-")
+	if !cut {
+		return leg, "", true
+	}
+
+	return leg, backend(b), slices.Contains(allBackends(), backend(b))
 }
 
 // copyFixture copies the .tf files and the committed dependency lock file of

@@ -34,6 +34,8 @@ func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 	wrapper := wrapperPath(t)
 
 	t.Run(string(backendInProcess), func(t *testing.T) {
+		onTFBackend(t, backendInProcess)
+
 		srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
 		defer srv.Close()
 
@@ -41,6 +43,8 @@ func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 	})
 
 	t.Run(string(backendServe), func(t *testing.T) {
+		onTFBackend(t, backendServe)
+
 		inst := servetest.Start(t, servetest.WithLeg(servetest.LegAWS), servetest.WithProviders(servetest.AWS))
 
 		runWrapperLifecycle(t, bin, wrapper, inst.URL[servetest.AWS])

@@ -74,6 +74,8 @@ const (
 	backendServe     backend = "serve"     // cloudemu serve through servetest (binary, or CLOUDEMU_IMAGE)
 )
 
+func allBackends() []backend { return []backend{backendInProcess, backendServe} }
+
 // Terraform legs: one CI job per cloud (Contrib (terraform)), on every PR.
 const (
 	legAWS   = "aws"
@@ -168,7 +170,10 @@ func TestTerraformLifecycle(t *testing.T) {
 			bin := tfBinary(t)
 
 			for _, b := range row.Backends {
-				t.Run(string(b), func(t *testing.T) { runLifecycle(t, bin, row, b) })
+				t.Run(string(b), func(t *testing.T) {
+					onTFBackend(t, b)
+					runLifecycle(t, bin, row, b)
+				})
 			}
 		})
 	}
@@ -1143,10 +1148,11 @@ func planSummary(out string) string {
 // TestGuardEveryFixtureRuns keeps every fixture in a CI leg: each directory
 // under fixtures/ is a row of TestTerraformLifecycle with a known leg (or a
 // special fixture another test runs), every row's backends and steps are
-// valid, and every leg of the Terraform (<cloud>) matrix in ci.yml has a row.
-// The fixture each Real-user leg runs on the image is a serve row of that
-// leg. No test of the package skips except through servetest, whose markers
-// the CI steps check, so no leg passes with its rows skipped.
+// valid, each backend of a row runs in exactly one leg of the Terraform
+// matrix in ci.yml, and every matrix leg runs a row. The fixture each
+// Real-user leg runs on the image is a serve row of that leg. No test of the
+// package skips except through servetest, whose markers the CI steps check,
+// so no leg passes with its rows skipped.
 func TestGuardEveryFixtureRuns(t *testing.T) {
 	ci := ciLines(t)
 	rows := lifecycleRows()
@@ -1165,8 +1171,15 @@ func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) 
 
 	var out []string
 
+	for _, m := range matrix {
+		if leg, _, ok := splitTFLeg(m); !ok || !slices.Contains(allLegs(), leg) {
+			out = append(out, fmt.Sprintf("Terraform matrix leg %q is not <leg> or <leg>-<backend> with a leg of %v and a backend of %v",
+				m, allLegs(), allBackends()))
+		}
+	}
+
 	names := map[string]bool{}
-	legRows := map[string]int{}
+	legRuns := map[string]int{}
 	used := map[string]bool{}
 
 	for _, r := range rows {
@@ -1176,9 +1189,20 @@ func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) 
 
 		names[r.Name] = true
 		used[r.fixture()] = true
-		legRows[r.Leg]++
 
-		out = append(out, checkRow(r, dirs, matrix)...)
+		for _, b := range r.Backends {
+			in := matrixLegsRunning(matrix, r.Leg, b)
+			if len(in) != 1 {
+				out = append(out, fmt.Sprintf("row %s: backend %s of leg %q runs in %d legs of the Terraform matrix %v, want one",
+					r.Name, b, r.Leg, len(in), matrix))
+			}
+
+			for _, m := range in {
+				legRuns[m]++
+			}
+		}
+
+		out = append(out, checkRow(r, dirs)...)
 	}
 
 	special := specialFixtures()
@@ -1196,23 +1220,35 @@ func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) 
 	}
 
 	for _, leg := range matrix {
-		if legRows[leg] == 0 {
-			out = append(out, fmt.Sprintf("the Terraform matrix leg %s has no fixture", leg))
+		if legRuns[leg] == 0 {
+			out = append(out, fmt.Sprintf("the Terraform matrix leg %s runs no row", leg))
 		}
 	}
 
 	return out
 }
 
-func checkRow(r lifecycleRow, dirs, matrix []string) []string {
+func allLegs() []string { return []string{legAWS, legAzure, legGCP, legK8s, legOCI} }
+
+// matrixLegsRunning returns the matrix legs that run backend b of a row of
+// leg: the leg itself, or the leg split to that backend.
+func matrixLegsRunning(matrix []string, leg string, b backend) []string {
+	var out []string
+
+	for _, m := range matrix {
+		if ml, mb, ok := splitTFLeg(m); ok && ml == leg && (mb == "" || mb == b) {
+			out = append(out, m)
+		}
+	}
+
+	return out
+}
+
+func checkRow(r lifecycleRow, dirs []string) []string {
 	var out []string
 
 	if !slices.Contains(dirs, r.fixture()) {
 		out = append(out, fmt.Sprintf("row %s: no directory fixtures/%s", r.Name, r.fixture()))
-	}
-
-	if !slices.Contains(matrix, r.Leg) {
-		out = append(out, fmt.Sprintf("row %s: leg %q is not in the Terraform matrix %v", r.Name, r.Leg, matrix))
 	}
 
 	if len(r.Backends) == 0 {
@@ -1357,12 +1393,12 @@ func testFuncs(t *testing.T) map[string]bool {
 	return out
 }
 
-// terraformMatrixJob is the name of the per-cloud job behind the
+// terraformMatrixJob is the name of the per-leg job behind the
 // "Contrib (terraform)" gate.
-const terraformMatrixJob = "name: Terraform (${{ matrix.cloud }})"
+const terraformMatrixJob = "name: Terraform (${{ matrix.leg }})"
 
 var (
-	matrixCloud  = regexp.MustCompile(`^\s+cloud:\s*\[([^\]]*)\]\s*$`)
+	matrixLeg    = regexp.MustCompile(`^\s+leg:\s*\[([^\]]*)\]\s*$`)
 	imageFixture = regexp.MustCompile(`^\s+([a-z0-9]+)\) fixture=([A-Za-z0-9_-]+) ;;\s*$`)
 	topLevelJob  = regexp.MustCompile(`^  [A-Za-z0-9_-]+:\s*$`)
 )
@@ -1381,7 +1417,7 @@ func ciLines(t *testing.T) []string {
 	return strings.Split(string(b), "\n")
 }
 
-// terraformMatrixLegs reads the cloud list of the Terraform matrix job.
+// terraformMatrixLegs reads the leg list of the Terraform matrix job.
 func terraformMatrixLegs(t *testing.T, lines []string) []string {
 	t.Helper()
 
@@ -1393,7 +1429,7 @@ func terraformMatrixLegs(t *testing.T, lines []string) []string {
 			break
 		}
 
-		if m := matrixCloud.FindStringSubmatch(l); m != nil {
+		if m := matrixLeg.FindStringSubmatch(l); m != nil {
 			var legs []string
 			for _, v := range strings.Split(m[1], ",") {
 				legs = append(legs, strings.TrimSpace(v))
@@ -1403,7 +1439,7 @@ func terraformMatrixLegs(t *testing.T, lines []string) []string {
 		}
 	}
 
-	t.Fatalf("the %q job has no `cloud: [...]` matrix line", terraformMatrixJob)
+	t.Fatalf("the %q job has no `leg: [...]` matrix line", terraformMatrixJob)
 
 	return nil
 }
@@ -1424,35 +1460,45 @@ func realUserImageFixtures(lines []string) map[string]string {
 
 // TestEveryFixtureRunsCatches proves the fixture guard reports an
 // unlisted directory, an unknown leg, an oci row when oci is not in the
-// matrix, a matrix leg without a fixture, an in-process row outside AWS, a
-// gap on a step the row skips, a Real-user image fixture that is not a serve
-// row of its leg, and a skip that bypasses servetest.
+// matrix, a matrix leg without a row, a backend no leg or two legs run, a
+// malformed matrix leg, an in-process row outside AWS, a gap on a step the
+// row skips, a Real-user image fixture that is not a serve row of its leg,
+// and a skip that bypasses servetest.
 func TestEveryFixtureRunsCatches(t *testing.T) {
 	dirs := []string{"a", "wrapper"}
 	matrix := []string{legAWS, "gcp"}
 	ok := lifecycleRow{Name: "a", Leg: legAWS, Backends: []backend{backendServe}}
+	both := lifecycleRow{Name: "a", Leg: legAWS, Backends: []backend{backendInProcess, backendServe}}
 
-	if p := checkFixtureRows(t, []lifecycleRow{ok}, dirs, []string{legAWS}); len(p) > 0 {
-		t.Fatalf("a valid table fails: %v", p)
+	for _, valid := range [][]string{{legAWS}, {"aws-inprocess", "aws-serve"}} {
+		if p := checkFixtureRows(t, []lifecycleRow{both}, dirs, valid); len(p) > 0 {
+			t.Fatalf("a valid table with matrix %v fails: %v", valid, p)
+		}
 	}
 
 	for name, tc := range map[string]struct {
-		rows []lifecycleRow
-		dirs []string
-		want string
+		rows   []lifecycleRow
+		dirs   []string
+		matrix []string
+		want   string
 	}{
-		"unlisted-dir": {[]lifecycleRow{ok}, append(dirs, "b"), "fixtures/b is not a row"},
-		"unknown-leg":  {[]lifecycleRow{{Name: "a", Leg: "mars", Backends: []backend{backendServe}}}, dirs, `leg "mars"`},
+		"unlisted-dir": {[]lifecycleRow{ok}, append(dirs, "b"), matrix, "fixtures/b is not a row"},
+		"unknown-leg":  {[]lifecycleRow{{Name: "a", Leg: "mars", Backends: []backend{backendServe}}}, dirs, matrix, `leg "mars"`},
 		"oci-off-matrix": {[]lifecycleRow{ok, {Name: "o", Fixture: "a", Leg: legOCI, Backends: []backend{backendServe}}},
-			dirs, `leg "oci" is not in the Terraform matrix`},
-		"leg-uncovered": {[]lifecycleRow{ok}, dirs, "leg gcp has no fixture"},
-		"inprocess-gcp": {[]lifecycleRow{ok, {Name: "g", Fixture: "a", Leg: "gcp", Backends: []backend{backendInProcess}}}, dirs, "in-process"},
+			dirs, matrix, `of leg "oci" runs in 0 legs`},
+		"leg-uncovered":     {[]lifecycleRow{ok}, dirs, matrix, "matrix leg gcp runs no row"},
+		"split-uncovered":   {[]lifecycleRow{both}, dirs, []string{"aws-serve"}, `backend inprocess of leg "aws" runs in 0 legs`},
+		"split-twice":       {[]lifecycleRow{both}, dirs, []string{legAWS, "aws-serve"}, `backend serve of leg "aws" runs in 2 legs`},
+		"split-bad-backend": {[]lifecycleRow{both}, dirs, []string{legAWS, "aws-docker"}, `matrix leg "aws-docker" is not`},
+		"split-bad-leg":     {[]lifecycleRow{both}, dirs, []string{legAWS, "mars-serve"}, `matrix leg "mars-serve" is not`},
+		"inprocess-gcp": {[]lifecycleRow{ok, {Name: "g", Fixture: "a", Leg: "gcp", Backends: []backend{backendInProcess}}},
+			dirs, matrix, "in-process"},
 		"gap-off-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},
-			Steps: []step{stepInit}, Gaps: map[step]*servetest.Gap{stepDestroy: {}}}}, dirs, "does not run"},
-		"missing-dir": {[]lifecycleRow{ok, {Name: "c", Leg: "gcp", Backends: []backend{backendServe}}}, dirs, "no directory fixtures/c"},
+			Steps: []step{stepInit}, Gaps: map[step]*servetest.Gap{stepDestroy: {}}}}, dirs, matrix, "does not run"},
+		"missing-dir": {[]lifecycleRow{ok, {Name: "c", Leg: "gcp", Backends: []backend{backendServe}}}, dirs, matrix, "no directory fixtures/c"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := checkFixtureRows(t, tc.rows, tc.dirs, matrix)
+			p := checkFixtureRows(t, tc.rows, tc.dirs, tc.matrix)
 			require.Contains(t, strings.Join(p, "\n"), tc.want)
 		})
 	}
@@ -1489,5 +1535,12 @@ func c(t *testing.T) { t.Skipf("%s", "no marker") }
 		require.Len(t, got, 2, "%v", got)
 		require.Contains(t, got[0], "p_test.go:3")
 		require.Contains(t, got[1], "p_test.go:4")
+	})
+
+	t.Run("tf-leg-values", func(t *testing.T) {
+		for v, want := range map[string]bool{"": true, "aws": true, "aws-serve": true, "aws-inprocess": true, "aws-docker": false} {
+			_, _, got := splitTFLeg(v)
+			require.Equal(t, want, got, v)
+		}
 	})
 }

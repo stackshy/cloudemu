@@ -520,10 +520,11 @@ jobs:
   # --persist restart, destroy and import of the destroyed objects, on the
   # in-process server and on cloudemu serve. The leg's rows come from
   # CLOUDEMU_TF_LEG; TestGuardEveryFixtureRuns keeps every fixture in a leg.
-  # A skip other than a test of another leg fails the step, like a Real-user
-  # mode step.
+  # The aws rows run in two legs, one per backend (aws-inprocess, aws-serve),
+  # so each finishes well inside the timeout. A skip other than a test of
+  # another leg fails the step, like a Real-user mode step.
   terraform:
-    name: Terraform (${{ matrix.cloud }})
+    name: Terraform (${{ matrix.leg }})
     runs-on: ubuntu-latest
     needs: [changes, build-vet]
     # Fail-safe: run unless the change was a genuine docs-only skip
@@ -535,10 +536,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cloud: [aws, azure, gcp, k8s, oci]
+        leg: [aws-inprocess, aws-serve, azure, gcp, k8s, oci]
     env:
       CLOUDEMU_REQUIRE_TOOLS: tofu
-      CLOUDEMU_TF_LEG: ${{ matrix.cloud }}
+      CLOUDEMU_TF_LEG: ${{ matrix.leg }}
       TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.tf-plugin-cache
     steps:
       - uses: actions/checkout@v4

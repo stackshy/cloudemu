@@ -74,7 +74,7 @@ const (
 	realUserLegName   = "Real-user (${{ matrix.leg }})"
 	imageJobName      = "Docker image"
 	terraformGateName = "Contrib (terraform)"
-	terraformLegName  = "Terraform (${{ matrix.cloud }})"
+	terraformLegName  = "Terraform (${{ matrix.leg }})"
 	buildJobName      = "Build"
 	nightlyJobName    = "Real-user nightly (${{ matrix.leg }})"
 	raceJobName       = "Race"
@@ -105,8 +105,9 @@ func fixedSkipMarkers() []string {
 // every skip servetest prints carries one of the fixed markers; Format,
 // Lint, the contrib lint steps, the image job and Contrib (testcontainers)
 // fail the PR instead of reporting. The "Contrib (terraform)" gate needs the
-// Terraform (<cloud>) matrix, whose legs cover every cloud, require tofu and
-// pick their rows with CLOUDEMU_TF_LEG. Nightly and on manual dispatch,
+// Terraform (<leg>) matrix, whose legs cover every cloud (a cloud's leg may be
+// split by backend, as <cloud>-<backend>), require tofu and pick their rows
+// with CLOUDEMU_TF_LEG. Nightly and on manual dispatch,
 // "Real-user nightly" runs every leg with CLOUDEMU_SCALE=1, every round-trip
 // mode on the image and the load rows on a race-built serve, and Race runs
 // the whole tree with -timeout 40m. The other leg also runs the
@@ -309,8 +310,10 @@ func nightlyRaceStep(j ciJob) bool {
 }
 
 // checkTerraformCI wants the "Contrib (terraform)" gate over the
-// Terraform (<cloud>) matrix: each leg needs the Build job (for its binary),
-// fails when tofu is missing, selects its rows with CLOUDEMU_TF_LEG and runs
+// Terraform (<leg>) matrix, whose legs cover every cloud, as <cloud> or split
+// by backend as <cloud>-<backend>: each leg needs the Build job (for its
+// binary), fails when tofu is missing, selects its rows with CLOUDEMU_TF_LEG
+// and runs
 // go test with -count=1, because the test cache cannot see the binary, and
 // with -json under the mode step skip rule, so a leg whose rows all skip
 // fails.
@@ -324,16 +327,16 @@ func checkTerraformCI(wf ciWorkflow) []string {
 
 	leg := wf.Jobs[legID]
 
-	clouds := matrixValues(leg.Strategy.Matrix["cloud"])
+	legs := matrixValues(leg.Strategy.Matrix["leg"])
 	for _, c := range terraformClouds() {
-		if !slices.Contains(clouds, c) {
-			out = append(out, fmt.Sprintf("%q matrix %v has no %s leg", terraformLegName, clouds, c))
+		if !slices.ContainsFunc(legs, func(l string) bool { return l == c || strings.HasPrefix(l, c+"-") }) {
+			out = append(out, fmt.Sprintf("%q matrix %v has no %s leg", terraformLegName, legs, c))
 		}
 	}
 
 	if !slices.Contains(strings.Split(leg.Env["CLOUDEMU_REQUIRE_TOOLS"], ","), "tofu") ||
-		leg.Env["CLOUDEMU_TF_LEG"] != "${{ matrix.cloud }}" {
-		out = append(out, fmt.Sprintf("%q must set CLOUDEMU_REQUIRE_TOOLS=tofu and CLOUDEMU_TF_LEG=${{ matrix.cloud }}", terraformLegName))
+		leg.Env["CLOUDEMU_TF_LEG"] != "${{ matrix.leg }}" {
+		out = append(out, fmt.Sprintf("%q must set CLOUDEMU_REQUIRE_TOOLS=tofu and CLOUDEMU_TF_LEG=${{ matrix.leg }}", terraformLegName))
 	}
 
 	if build := jobByName(wf, buildJobName); build == "" || !slices.Contains(leg.Needs, build) {
@@ -855,7 +858,7 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, terraformGateName, func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "Contrib (terraform)\" must need"},
 		"terraform-no-tofu": {func(wf *ciWorkflow) {
-			editJob(wf, terraformLegName, func(j *ciJob) { j.Env = map[string]string{"CLOUDEMU_TF_LEG": "${{ matrix.cloud }}"} })
+			editJob(wf, terraformLegName, func(j *ciJob) { j.Env = map[string]string{"CLOUDEMU_TF_LEG": "${{ matrix.leg }}"} })
 		}, "CLOUDEMU_REQUIRE_TOOLS=tofu"},
 		"terraform-cached": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) {
@@ -907,8 +910,11 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "testcontainers"},
 		"terraform-no-oci": {func(wf *ciWorkflow) {
-			editJob(wf, terraformLegName, func(j *ciJob) { j.Strategy.Matrix["cloud"] = []any{"aws", "azure", "gcp", "k8s"} })
+			editJob(wf, terraformLegName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"aws-serve", "azure", "gcp", "k8s"} })
 		}, "has no oci leg"},
+		"terraform-no-aws": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"awsx", "azure", "gcp", "k8s", "oci"} })
+		}, "has no aws leg"},
 		"no-dispatch": {func(wf *ciWorkflow) { delete(wf.On, "workflow_dispatch") }, "run on workflow_dispatch"},
 		"race-short-timeout": {func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) {

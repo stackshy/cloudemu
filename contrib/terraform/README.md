@@ -70,6 +70,7 @@ ARN it tags by) get an empty account. Keep the `sts` endpoint set.
 cd contrib/terraform
 go test -count=1 ./...                         # every leg; needs `tofu` (preferred) or `terraform`
 CLOUDEMU_TF_LEG=aws go test -count=1 ./...     # one leg: aws, azure, gcp, k8s or oci
+CLOUDEMU_TF_LEG=aws-serve go test -count=1 ./...  # one backend of a leg (inprocess or serve), as CI splits aws
 CLOUDEMU_BIN=/path/to/cloudemu go test ./...   # serve rows on a binary you built
 CLOUDEMU_IMAGE=cloudemu:local go test ./...    # serve rows on the Docker image
 ```
