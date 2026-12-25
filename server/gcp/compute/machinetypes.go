@@ -3,9 +3,9 @@ package compute
 import (
 	"net/http"
 
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 type machineTypeResponse struct {
@@ -28,7 +28,7 @@ type machineTypeListResponse struct {
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -39,17 +39,23 @@ func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	if rp.ResourceName == "" {
-		listMachineTypes(w, r, rp)
+	catalog, ok := h.compute.(computedriver.GCPMachineTypeCatalog)
+	if !ok {
+		writeNotImplemented(w, "machineTypes")
 		return
 	}
 
-	getMachineType(w, r, rp)
+	if rp.ResourceName == "" {
+		listMachineTypes(w, r, rp, catalog)
+		return
+	}
+
+	getMachineType(w, r, rp, catalog)
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	mt, ok := gcecompute.LookupMachineType(rp.ResourceName)
+func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, catalog computedriver.GCPMachineTypeCatalog) {
+	mt, ok := catalog.LookupMachineTypeGCP(rp.ResourceName)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown machine type: "+rp.ResourceName)
 		return
@@ -59,9 +65,9 @@ func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourceP
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, catalog computedriver.GCPMachineTypeCatalog) {
 	host := hostFromRequest(r)
-	all := gcecompute.PredefinedMachineTypes()
+	all := catalog.PredefinedMachineTypesGCP()
 	items := make([]machineTypeResponse, 0, len(all))
 
 	for i := range all {
@@ -83,7 +89,7 @@ func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.Resourc
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func toMachineTypeResponse(mt *gcecompute.MachineType, rp gcprest.ResourcePath, host string) machineTypeResponse {
+func toMachineTypeResponse(mt *computedriver.GCPMachineType, rp gcprest.ResourcePath, host string) machineTypeResponse {
 	return machineTypeResponse{
 		Kind:        "compute#machineType",
 		ID:          numericID(rp.ScopeName + "/" + mt.Name),

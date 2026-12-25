@@ -104,17 +104,17 @@ func TestPredefinedMachineTypes(t *testing.T) {
 
 func TestLookupMachineType(t *testing.T) {
 	for _, want := range []MachineType{
-		{"e2-medium", "Efficient Instance, 2 vCPUs (shared), 4 GB RAM", 2, 4096},
-		{"f1-micro", "1 vCPU (shared), 0.6 GB RAM", 1, 614},
-		{"n1-standard-1", "1 vCPU, 3.75 GB RAM", 1, 3840},
-		{"c4d-standard-384-lssd-metal", "384 vCPUs, 1536 GB RAM", 384, 1572864},
-		{"m1-megamem-96", "96 vCPUs, 1433.6 GB RAM", 96, 1468006},
-		{"c4n-standard-192-lssd", "192 vCPUs, 720 GB RAM", 192, 737280},
-		{"c4n-highmem-192-lssd", "192 vCPUs, 1488 GB RAM", 192, 1523712},
-		{"a3-edgegpu-8g", "208 vCPUs, 1872 GB RAM", 208, 1916928},
-		{"ct4p-hightpu-4t", "240 vCPUs", 240, 0},
-		{"n2-custom-4-8192-ext", "Custom (4 vCPUs, 8192 MiB)", 4, 8192},
-		{"e2-custom-micro-1024", "Custom (2 vCPUs, 1024 MiB)", 2, 1024},
+		{Name: "e2-medium", Description: "Efficient Instance, 2 vCPUs (shared), 4 GB RAM", GuestCPUs: 2, MemoryMb: 4096},
+		{Name: "f1-micro", Description: "1 vCPU (shared), 0.6 GB RAM", GuestCPUs: 1, MemoryMb: 614},
+		{Name: "n1-standard-1", Description: "1 vCPU, 3.75 GB RAM", GuestCPUs: 1, MemoryMb: 3840},
+		{Name: "c4d-standard-384-lssd-metal", Description: "384 vCPUs, 1536 GB RAM", GuestCPUs: 384, MemoryMb: 1572864},
+		{Name: "m1-megamem-96", Description: "96 vCPUs, 1433.6 GB RAM", GuestCPUs: 96, MemoryMb: 1468006},
+		{Name: "c4n-standard-192-lssd", Description: "192 vCPUs, 720 GB RAM", GuestCPUs: 192, MemoryMb: 737280},
+		{Name: "c4n-highmem-192-lssd", Description: "192 vCPUs, 1488 GB RAM", GuestCPUs: 192, MemoryMb: 1523712},
+		{Name: "a3-edgegpu-8g", Description: "208 vCPUs, 1872 GB RAM", GuestCPUs: 208, MemoryMb: 1916928},
+		{Name: "ct4p-hightpu-4t", Description: "240 vCPUs", GuestCPUs: 240, MemoryMb: 0},
+		{Name: "n2-custom-4-8192-ext", Description: "Custom (4 vCPUs, 8192 MiB)", GuestCPUs: 4, MemoryMb: 8192},
+		{Name: "e2-custom-micro-1024", Description: "Custom (2 vCPUs, 1024 MiB)", GuestCPUs: 2, MemoryMb: 1024},
 	} {
 		if got, ok := LookupMachineType(want.Name); !ok || got != want {
 			t.Errorf("LookupMachineType(%s) = %+v, %v, want %+v", want.Name, got, ok, want)

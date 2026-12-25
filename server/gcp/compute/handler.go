@@ -270,7 +270,7 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 	case resourceImages:
 		h.serveImagesRoute(w, r, rp)
 	case resourceMachineTyp:
-		serveMachineTypesRoute(w, r, rp)
+		h.serveMachineTypesRoute(w, r, rp)
 	case resourceDiskTypes:
 		serveDiskTypesRoute(w, r, rp)
 	case resourceMIGs:

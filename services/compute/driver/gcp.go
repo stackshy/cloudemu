@@ -1,0 +1,22 @@
+package driver
+
+// GCPMachineType is a predefined or custom Compute Engine machine type. MemoryMb
+// is 0 when Google does not publish the memory of the type.
+type GCPMachineType struct {
+	Name        string
+	Description string
+	GuestCPUs   int64
+	MemoryMb    int64
+}
+
+// GCPMachineTypeCatalog is an OPTIONAL, type-asserted capability implemented
+// only by the GCP compute provider. It serves the machine types instances can
+// use (compute.machineTypes get and list).
+type GCPMachineTypeCatalog interface {
+	// LookupMachineTypeGCP returns the predefined or custom machine type of the
+	// given name, or false when there is none.
+	LookupMachineTypeGCP(name string) (GCPMachineType, bool)
+	// PredefinedMachineTypesGCP returns every predefined machine type, sorted by
+	// name.
+	PredefinedMachineTypesGCP() []GCPMachineType
+}
