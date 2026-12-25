@@ -1,8 +1,6 @@
 package iam
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -181,6 +179,9 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	user, err := s.UndeleteUser(r.Context(), name)
 	if err != nil {
 		writeCErr(w, err)
@@ -195,48 +196,6 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 	sa.Disabled = s.UserDisabled(user.Name)
 
 	writeJSON(w, map[string]any{"restoredAccount": toServiceAccountJSON(project, user.Name, &sa)})
-}
-
-func (*Handler) signBlob(w http.ResponseWriter, r *http.Request, email string) {
-	// The iam.googleapis.com signBlob uses bytesToSign/signature (base64).
-	var body struct {
-		BytesToSign string `json:"bytesToSign"`
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// Deterministic non-cryptographic "signature": a hash of the SA + payload.
-	// Real clients only need a stable, base64 blob back.
-	sig := sha256.Sum256([]byte(email + ":" + body.BytesToSign))
-
-	writeJSON(w, map[string]string{
-		jsonKeyID:   "key-" + email,
-		"signature": base64.StdEncoding.EncodeToString(sig[:]),
-	})
-}
-
-func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
-	var body struct {
-		Payload string `json:"payload"` // JSON claims string
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// A JWT-shaped (header.payload.signature) string; not cryptographically
-	// valid, but structurally what clients expect to parse.
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	claims := base64.RawURLEncoding.EncodeToString([]byte(body.Payload))
-	sig := sha256.Sum256([]byte(email + body.Payload))
-	sigStr := base64.RawURLEncoding.EncodeToString(sig[:])
-
-	writeJSON(w, map[string]string{
-		jsonKeyID:   "key-" + email,
-		"signedJwt": header + "." + claims + "." + sigStr,
-	})
 }
 
 // generateAccessToken mints a real emulator access token for the service
@@ -265,6 +224,11 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request contains an invalid argument.")
 		return
 	}
+
+	// Held until the token is stored, so a delete and re-create cannot run in
+	// between and leave the new account with a token of the old one.
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
 
 	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
@@ -350,6 +314,10 @@ func (h *Handler) routeKeyVerb(w http.ResponseWriter, r *http.Request, rt *route
 func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, keyID string, disabled bool) {
 	s, ok := h.store(w)
 	if !ok {
+		return
+	}
+
+	if !h.mutableKey(w, r, email, keyID) {
 		return
 	}
 

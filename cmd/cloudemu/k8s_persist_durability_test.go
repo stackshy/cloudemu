@@ -205,10 +205,12 @@ func k8sDataPlaneCrashCase(t *testing.T, bin, strategy string) {
 	// The synchronous reconciler brings the Pods up Running immediately.
 	waitPodsRunning(t, k8s, endpoint, 2, 5*time.Second)
 
-	// Wait for a background save capturing the cluster UID + the Deployment to
-	// land BEFORE the hard kill: that's the durability window under test.
+	// Wait for a background save capturing the cluster UID, the Deployment and the
+	// Service to land BEFORE the hard kill: that's the durability window under test.
+	// A save can run between the two creates, so check for both.
 	waitFileContains(t, p.state, uid, 5*time.Second)
 	waitFileContains(t, p.state, "persist-deploy", 5*time.Second)
+	waitFileContains(t, p.state, "persist-svc", 5*time.Second)
 
 	killHard(t, cmd)
 

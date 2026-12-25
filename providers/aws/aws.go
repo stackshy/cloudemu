@@ -396,6 +396,15 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 	}
 }
 
+// wireAppFlow gives AppFlow the services its flow runs report to (CloudWatch and
+// the default EventBridge bus) and the Lambda functions that describe custom
+// connectors.
+func wireAppFlow(p *Provider) {
+	p.AppFlow.SetMonitoring(p.CloudWatch)
+	p.AppFlow.SetEventPublisher(p.EventBridge)
+	p.AppFlow.SetLambdaInvoker(p.Lambda)
+}
+
 // wireBedrockAgentRuntime links Bedrock Agents to the services they use: the
 // control plane's ingestion jobs read S3; the runtime reads agents, aliases,
 // knowledge bases and flows from the control plane, answers with the Bedrock
@@ -461,6 +470,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.Athena.SetMonitoring(p.CloudWatch)
 	p.Athena.SetCatalog(p.Glue)
 	p.EMR.SetMonitoring(p.CloudWatch)
+	wireAppFlow(p)
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC)
 	p.ElastiCache.SetSubnetResolver(p.VPC)
@@ -678,10 +688,12 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
+	// SQS, EFS, Kafka, ELB, RDS, Athena, EMR and AppFlow run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
-	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// AWS/RDS, AWS/Athena, AWS/ElasticMapReduce and AWS/AppFlow metrics they just published.
+	return []config.Tickable{
+		p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.AppFlow, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch,
+	}
 }
 
 // Close tears down any real engines wired into the provider via

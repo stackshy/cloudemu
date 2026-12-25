@@ -526,11 +526,14 @@ func TestEchoDoesNotLeakNotificationHubCredentials(t *testing.T) {
 			"registrationTtl": "P1D",
 			"gcmCredential":   map[string]any{"properties": map[string]any{"googleApiKey": "GKEY"}},
 			"apnsCredential":  map[string]any{"properties": map[string]any{"token": "APNS-TOKEN"}},
+			"browserCredential": map[string]any{
+				"properties": map[string]any{"subject": "s", "vapidPrivateKey": "VAPID"},
+			},
 		},
 	})
 
 	got := props(t, getJSON(t, c, hubURL))
-	for _, k := range []string{"gcmCredential", "apnsCredential"} {
+	for _, k := range []string{"gcmCredential", "apnsCredential", "browserCredential"} {
 		if _, leaked := got[k]; leaked {
 			t.Fatalf("GET leaked write-only Notification Hubs %s", k)
 		}

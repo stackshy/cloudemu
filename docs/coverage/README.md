@@ -20,7 +20,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 34 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
-| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
+| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 24 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
 | `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 5 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
@@ -61,7 +61,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `composer` | - | - | [Composer](./gcp/composer.md) | - | 6 |
 | `compute` | [EC2](./aws/ec2.md) | [VirtualMachines](./azure/virtualmachines.md) | [GCE](./gcp/gce.md) | [Compute](./oci/compute.md) | 37 |
 | `configservice` | [Config](./aws/config.md) | - | - | - | 102 |
-| `containerapps` | - | [ContainerApps](./azure/containerapps.md) | - | - | 28 |
+| `containerapps` | - | [ContainerApps](./azure/containerapps.md) | - | - | 45 |
 | `containerinstances` | - | [ContainerInstances](./azure/containerinstances.md) | - | - | 10 |
 | `containerregistry` | [ECR](./aws/ecr.md) | [ACR](./azure/acr.md) | [ArtifactRegistry](./gcp/artifactregistry.md) | - | 15 |
 | `cosmosaccount` | - | [Cosmosaccount](./azure/cosmosaccount.md) | - | - | 10 |
@@ -98,7 +98,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
 | `glue` | [Glue](./aws/glue.md) | - | - | - | 299 |
-| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 12 |
+| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 25 |
 | `guardduty` | [GuardDuty](./aws/guardduty.md) | - | - | - | 87 |
 | `healthcareapis` | - | [HealthcareApis](./azure/healthcareapis.md) | - | - | 16 |
 | `healthlake` | [HealthLake](./aws/healthlake.md) | - | - | - | 7 |

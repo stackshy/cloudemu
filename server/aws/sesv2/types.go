@@ -313,11 +313,14 @@ type suppressionAttributesJSON struct {
 }
 
 type getAccountResponse struct {
-	SendingEnabled          bool                      `json:"SendingEnabled"`
-	ProductionAccessEnabled bool                      `json:"ProductionAccessEnabled"`
-	EnforcementStatus       string                    `json:"EnforcementStatus,omitempty"`
-	SendQuota               sendQuotaJSON             `json:"SendQuota"`
-	SuppressionAttributes   suppressionAttributesJSON `json:"SuppressionAttributes"`
+	SendingEnabled               bool                      `json:"SendingEnabled"`
+	ProductionAccessEnabled      bool                      `json:"ProductionAccessEnabled"`
+	DedicatedIPAutoWarmupEnabled bool                      `json:"DedicatedIpAutoWarmupEnabled"`
+	EnforcementStatus            string                    `json:"EnforcementStatus,omitempty"`
+	SendQuota                    sendQuotaJSON             `json:"SendQuota"`
+	SuppressionAttributes        suppressionAttributesJSON `json:"SuppressionAttributes"`
+	VdmAttributes                vdmAttributesJSON         `json:"VdmAttributes"`
+	Details                      *accountDetailsJSON       `json:"Details,omitempty"`
 }
 
 type putAccountSendingRequest struct {

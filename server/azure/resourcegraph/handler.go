@@ -464,6 +464,7 @@ var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // sta
 	"cognitiveservices/Account":           "microsoft.cognitiveservices/accounts",
 	"containerapps/ManagedEnvironment":    "microsoft.app/managedenvironments",
 	"containerapps/ContainerApp":          "microsoft.app/containerapps",
+	"containerapps/ContainerAppJob":       "microsoft.app/jobs",
 	"loadtesting/LoadTest":                "microsoft.loadtestservice/loadtests",
 	"signalr/SignalR":                     "microsoft.signalrservice/signalr",
 	"webpubsub/WebPubSub":                 "microsoft.signalrservice/webpubsub",

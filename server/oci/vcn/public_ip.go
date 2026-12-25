@@ -138,7 +138,12 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request) {
 		out = append(out, h.toPublicIPResponse(&infos[i]))
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, paginate(w, r, out))
+	page, ok := paginate(w, r, out)
+	if !ok {
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, page)
 }
 
 func (h *Handler) getPublicIP(w http.ResponseWriter, r *http.Request, id string) {

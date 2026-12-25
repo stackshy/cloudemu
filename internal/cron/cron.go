@@ -1,4 +1,6 @@
-package scheduler
+// Package cron parses five-field unix-cron schedules and works out when they
+// next fire. It has no timer: callers ask with the time they are at.
+package cron
 
 import (
 	"strconv"
@@ -6,63 +8,62 @@ import (
 	"time"
 )
 
-// Unix-cron field bounds, in the order Cloud Scheduler reads them: minute,
-// hour, day of month, month, day of week.
-// https://cloud.google.com/scheduler/docs/configuring/cron-job-schedules
+// Unix-cron field bounds, in order: minute, hour, day of month, month,
+// day of week.
 const (
-	cronFieldCount = 5
+	fieldCount = 5
 
-	minuteMax  = 59
-	hourMax    = 23
-	domMin     = 1
-	domMax     = 31
-	monthMin   = 1
-	monthMax   = 12
-	dowMax     = 6
-	dowSunday7 = 7 // 7 is accepted as an alias for Sunday (0)
-	nameLen    = 3 // month and weekday names are three-letter abbreviations
-	// searchYears is how far ahead nextFire looks before giving up. Leap days
+	minuteMax      = 59
+	hourMax        = 23
+	domMin         = 1
+	domMax         = 31
+	monthMin       = 1
+	monthMax       = 12
+	dowSunday7     = 7 // 7 is accepted as an alias for Sunday (0)
+	minutesPerHour = 60
+	nameLen        = 3 // month and weekday names are three-letter abbreviations
+	// searchYears is how far ahead Next looks before giving up. Leap days
 	// can be eight years apart (2096 to 2104), so a 29 February schedule needs
 	// at least that.
 	searchYears = 9
 )
 
-// cronField is the accepted range of one unix-cron field, and whether it takes
+// fieldRange is the accepted range of one unix-cron field, and whether it takes
 // month or weekday names.
-type cronField struct {
+type fieldRange struct {
 	lo, hi int
 	names  func(string) (int, bool)
 }
 
-// cronSpec is a parsed unix-cron schedule. Each field is a bitset of the values
+// Schedule is a parsed unix-cron schedule. Each field is a bitset of the values
 // it matches. domStar and dowStar record whether the day-of-month and
 // day-of-week fields were left unrestricted, which decides how they combine.
-type cronSpec struct {
+type Schedule struct {
 	minute, hour, dom, month, dow uint64
 	domStar, dowStar              bool
 }
 
-// parseCron parses a five-field unix-cron schedule. It reports false for
-// anything Cloud Scheduler rejects: a wrong field count, a value out of range,
-// an inverted range, a zero or oversized step, or an unknown name.
-func parseCron(expr string) (*cronSpec, bool) {
+// Parse parses a five-field unix-cron schedule. It reports false for a wrong
+// field count, a value out of range, an inverted range, a zero or oversized
+// step, or an unknown name.
+func Parse(expr string) (*Schedule, bool) {
 	fields := strings.Fields(expr)
-	if len(fields) != cronFieldCount {
+	if len(fields) != fieldCount {
 		return nil, false
 	}
 
-	specs := [cronFieldCount]cronField{
+	specs := [fieldCount]fieldRange{
 		{lo: 0, hi: minuteMax},
 		{lo: 0, hi: hourMax},
 		{lo: domMin, hi: domMax},
-		{lo: monthMin, hi: monthMax, names: monthNumber},
-		{lo: 0, hi: dowSunday7, names: weekdayNumber},
+		{lo: monthMin, hi: monthMax, names: Month},
+		{lo: 0, hi: dowSunday7, names: Weekday},
 	}
 
-	var bits [cronFieldCount]uint64
+	var bits [fieldCount]uint64
 
 	for i, f := range fields {
-		b, ok := parseCronField(f, specs[i])
+		b, ok := parseField(f, specs[i])
 		if !ok {
 			return nil, false
 		}
@@ -77,19 +78,19 @@ func parseCron(expr string) (*cronSpec, bool) {
 		bits[dowIdx] = bits[dowIdx]&^(1<<dowSunday7) | 1
 	}
 
-	return &cronSpec{
+	return &Schedule{
 		minute: bits[0], hour: bits[1], dom: bits[2], month: bits[3], dow: bits[dowIdx],
 		domStar: strings.HasPrefix(fields[2], "*"),
 		dowStar: strings.HasPrefix(fields[dowIdx], "*"),
 	}, true
 }
 
-// parseCronField parses one comma-separated field into a bitset.
-func parseCronField(field string, spec cronField) (uint64, bool) {
+// parseField parses one comma-separated field into a bitset.
+func parseField(field string, spec fieldRange) (uint64, bool) {
 	var bits uint64
 
 	for _, part := range strings.Split(field, ",") {
-		b, ok := parseCronPart(part, spec)
+		b, ok := parsePart(part, spec)
 		if !ok {
 			return 0, false
 		}
@@ -100,14 +101,14 @@ func parseCronField(field string, spec cronField) (uint64, bool) {
 	return bits, true
 }
 
-// parseCronPart parses one list item: "*", "N", "A-B", optionally with "/STEP".
-func parseCronPart(part string, spec cronField) (uint64, bool) {
+// parsePart parses one list item: "*", "N", "A-B", optionally with "/STEP".
+func parsePart(part string, spec fieldRange) (uint64, bool) {
 	base, stepStr, hasStep := strings.Cut(part, "/")
 
 	step := 1
 
 	if hasStep {
-		n, ok := atoiDigits(stepStr)
+		n, ok := Digits(stepStr)
 		if !ok || n < 1 || n > spec.hi {
 			return 0, false
 		}
@@ -115,7 +116,7 @@ func parseCronPart(part string, spec cronField) (uint64, bool) {
 		step = n
 	}
 
-	lo, hi, ok := parseCronRange(base, spec)
+	lo, hi, ok := parseRange(base, spec)
 	if !ok {
 		return 0, false
 	}
@@ -133,15 +134,15 @@ func parseCronPart(part string, spec cronField) (uint64, bool) {
 	return bits, true
 }
 
-// parseCronRange parses "*", "N" or "A-B" into an inclusive range.
-func parseCronRange(base string, spec cronField) (lo, hi int, ok bool) {
+// parseRange parses "*", "N" or "A-B" into an inclusive range.
+func parseRange(base string, spec fieldRange) (lo, hi int, ok bool) {
 	if base == "*" {
 		return spec.lo, spec.hi, true
 	}
 
 	from, to, isRange := strings.Cut(base, "-")
 
-	lo, ok = cronValue(from, spec)
+	lo, ok = value(from, spec)
 	if !ok {
 		return 0, 0, false
 	}
@@ -150,7 +151,7 @@ func parseCronRange(base string, spec cronField) (lo, hi int, ok bool) {
 		return lo, lo, true
 	}
 
-	hi, ok = cronValue(to, spec)
+	hi, ok = value(to, spec)
 	if !ok || hi < lo {
 		return 0, 0, false
 	}
@@ -158,15 +159,15 @@ func parseCronRange(base string, spec cronField) (lo, hi int, ok bool) {
 	return lo, hi, true
 }
 
-// cronValue parses a single number or name within the field's range.
-func cronValue(s string, spec cronField) (int, bool) {
+// value parses a single number or name within the field's range.
+func value(s string, spec fieldRange) (int, bool) {
 	if spec.names != nil {
 		if v, ok := spec.names(s); ok {
 			return v, true
 		}
 	}
 
-	v, ok := atoiDigits(s)
+	v, ok := Digits(s)
 	if !ok || v < spec.lo || v > spec.hi {
 		return 0, false
 	}
@@ -175,12 +176,12 @@ func cronValue(s string, spec cronField) (int, bool) {
 }
 
 // maxDigits bounds a schedule number's length so parsing can never overflow;
-// no field or interval Cloud Scheduler accepts needs more.
+// no field or interval needs more.
 const maxDigits = 9
 
-// atoiDigits parses a plain run of ASCII digits. Unlike strconv.Atoi it
+// Digits parses a plain run of ASCII digits. Unlike strconv.Atoi it
 // rejects a sign ("+5", "-5") and overlong numbers.
-func atoiDigits(s string) (int, bool) {
+func Digits(s string) (int, bool) {
 	if s == "" || len(s) > maxDigits {
 		return 0, false
 	}
@@ -196,13 +197,13 @@ func atoiDigits(s string) (int, bool) {
 	return n, err == nil
 }
 
-// monthNumber maps a three-letter month name (JAN..DEC) to 1..12.
-func monthNumber(s string) (int, bool) {
+// Month maps a three-letter month name (JAN..DEC) to 1..12.
+func Month(s string) (int, bool) {
 	return nameIndex(s, "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC", monthMin)
 }
 
-// weekdayNumber maps a three-letter weekday name (SUN..SAT) to 0..6.
-func weekdayNumber(s string) (int, bool) {
+// Weekday maps a three-letter weekday name (SUN..SAT) to 0..6.
+func Weekday(s string) (int, bool) {
 	return nameIndex(s, "SUNMONTUEWEDTHUFRISAT", 0)
 }
 
@@ -221,24 +222,24 @@ func nameIndex(s, packed string, base int) (int, bool) {
 	return i/nameLen + base, true
 }
 
-// nextFire returns the first minute strictly after `after` that the schedule
+// Next returns the first minute strictly after `after` that the schedule
 // matches, evaluated in loc's wall clock. It reports false when nothing matches
 // within searchYears (e.g. "0 0 30 2 *", which names February 30).
-func (c *cronSpec) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
+func (c *Schedule) Next(after time.Time, loc *time.Location) (time.Time, bool) {
 	t := after.In(loc).Truncate(time.Minute).Add(time.Minute)
 	limit := t.AddDate(searchYears, 0, 0)
 
 	for t.Before(limit) {
 		switch {
-		case !has(c.month, int(t.Month())):
+		case !Has(c.month, int(t.Month())):
 			t = forward(t, time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc))
 		case !c.dayMatches(t):
 			t = forward(t, time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc))
-		case !has(c.hour, t.Hour()):
+		case !Has(c.hour, t.Hour()):
 			// Step by elapsed time, not wall clock: a wall-clock hour that falls
 			// in a daylight-saving gap normalizes backwards in time.Date.
 			t = t.Add(time.Duration(minutesPerHour-t.Minute()) * time.Minute)
-		case !has(c.minute, t.Minute()):
+		case !Has(c.minute, t.Minute()):
 			t = t.Add(time.Minute)
 		default:
 			return t, true
@@ -262,9 +263,9 @@ func forward(t, next time.Time) time.Time {
 // dayMatches applies the unix-cron day rule: when both day fields are
 // restricted, a day matches if EITHER matches; otherwise the restricted one
 // decides.
-func (c *cronSpec) dayMatches(t time.Time) bool {
-	domOK := has(c.dom, t.Day())
-	dowOK := has(c.dow, int(t.Weekday()))
+func (c *Schedule) dayMatches(t time.Time) bool {
+	domOK := Has(c.dom, t.Day())
+	dowOK := Has(c.dow, int(t.Weekday()))
 
 	if !c.domStar && !c.dowStar {
 		return domOK || dowOK
@@ -273,7 +274,7 @@ func (c *cronSpec) dayMatches(t time.Time) bool {
 	return domOK && dowOK
 }
 
-// has reports whether bit v is set.
-func has(bits uint64, v int) bool {
+// Has reports whether bit v is set.
+func Has(bits uint64, v int) bool {
 	return bits&(1<<uint(v)) != 0
 }

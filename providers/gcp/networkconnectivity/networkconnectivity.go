@@ -27,6 +27,9 @@ const (
 	hubsColl   = "hubs"
 	spokesColl = "spokes"
 
+	// mockProjectNumber is the projectNumber every implicit project reports.
+	mockProjectNumber = "123456789012"
+
 	// activeState is the lifecycle state a hub and a linked spoke are minted
 	// with. Real Network Connectivity Center auto-activates a hub and a VPC spoke,
 	// so a stable ACTIVE lets a Terraform refresh reconcile clean.
@@ -43,8 +46,21 @@ type Mock struct {
 	spokes     *memstore.Store[nccdriver.Resource]
 	operations *memstore.Store[nccdriver.Operation]
 
+	// projectByNumber maps a project number to its project ID. It is nil until
+	// SetProjectNumberResolver wires it to the Resource Manager mock.
+	projectByNumber func(number string) (string, bool)
+
 	opSeq atomic.Uint64
 	opts  *config.Options
+}
+
+// SetProjectNumberResolver lets a spoke's hub reference name its project by the
+// project's real number (as Resource Manager reports it), not only by ID.
+func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.projectByNumber = fn
 }
 
 // New creates a new Network Connectivity Center mock.
@@ -79,10 +95,12 @@ func (m *Mock) newOp(project, location, opType, target string) *nccdriver.Operat
 
 // create provisions a new resource in the given collection with computed output
 // fields (uniqueId, state, createTime, updateTime) minted deterministically, and
-// returns the completed LRO.
-func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cfg *nccdriver.Config) (
-	*nccdriver.Resource, *nccdriver.Operation, error,
-) {
+// returns the completed LRO. If check is non-nil it runs under the same write
+// lock as the insert, so a precondition it tests (for example that a referenced
+// hub exists) cannot change between the check and the store.
+func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cfg *nccdriver.Config,
+	check func() error,
+) (*nccdriver.Resource, *nccdriver.Operation, error) {
 	if cfg.ID == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
 	}
@@ -93,6 +111,12 @@ func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cf
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if check != nil {
+		if err := check(); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	key := resourceName(coll, cfg.Project, cfg.Location, cfg.ID)
 	if store.Has(key) {
@@ -203,7 +227,7 @@ func (m *Mock) del(store *memstore.Store[nccdriver.Resource], coll, project, loc
 
 // CreateHub provisions a new hub.
 func (m *Mock) CreateHub(_ context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
-	return m.create(m.hubs, hubsColl, cfg)
+	return m.create(m.hubs, hubsColl, cfg, nil)
 }
 
 // GetHub returns a hub by identity.
@@ -230,7 +254,60 @@ func (m *Mock) DeleteHub(_ context.Context, project, location, id string) (*nccd
 
 // CreateSpoke provisions a new spoke.
 func (m *Mock) CreateSpoke(_ context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
-	return m.create(m.spokes, spokesColl, cfg)
+	return m.create(m.spokes, spokesColl, cfg, func() error { return m.checkSpokeHub(cfg) })
+}
+
+// checkSpokeHub rejects a spoke whose "hub" field names a hub that does not
+// exist. The field may be a full resource name (projects/{p}/locations/{l}/hubs/{h})
+// or a bare hub id in the spoke's project. A spoke without a hub field is not
+// checked here. The caller holds the write lock.
+func (m *Mock) checkSpokeHub(cfg *nccdriver.Config) error {
+	raw, ok := cfg.Fields["hub"]
+	if !ok {
+		return nil
+	}
+
+	var hub string
+	if err := json.Unmarshal(raw, &hub); err != nil || hub == "" {
+		return nil
+	}
+
+	project, location, id := m.hubRef(hub, cfg.Project)
+	if !m.hubs.Has(resourceName(hubsColl, project, location, id)) {
+		return notFoundErr(hubsColl, project, location, id)
+	}
+
+	return nil
+}
+
+// hubRef resolves a spoke's hub field to the project, location and hub id it
+// names. A bare id lives in the spoke's project at global. A full name may use
+// the project ID or the project number; every implicit project reports the same
+// number (mockProjectNumber), so that number resolves to the spoke's project, and
+// any other number resolves through the Resource Manager mock. A malformed full
+// name resolves to an id no hub can have, so it reports NOT_FOUND. The caller
+// holds the write lock.
+func (m *Mock) hubRef(hub, specProject string) (project, location, id string) {
+	if !strings.HasPrefix(hub, "projects/") {
+		return specProject, "global", hub
+	}
+
+	parts := strings.Split(hub, "/")
+	if len(parts) != 6 || parts[0] != "projects" || parts[2] != "locations" || parts[4] != hubsColl {
+		return specProject, "global", hub
+	}
+
+	project = parts[1]
+	switch {
+	case project == mockProjectNumber:
+		project = specProject
+	case m.projectByNumber != nil:
+		if idOf, ok := m.projectByNumber(project); ok {
+			project = idOf
+		}
+	}
+
+	return project, parts[3], parts[5]
 }
 
 // GetSpoke returns a spoke by identity.

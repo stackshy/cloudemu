@@ -54,7 +54,7 @@ const (
 	ServiceAzureML    = "machinelearningservices"
 	ServiceCognitive  = "cognitiveservices"
 	// ServiceContainerApps buckets Azure Container Apps resources: managed
-	// environments and the container apps that run in them (Microsoft.App).
+	// environments and the apps and jobs that run in them (Microsoft.App).
 	ServiceContainerApps = "containerapps"
 	// ServiceLoadTesting buckets Azure Load Testing resources
 	// (Microsoft.LoadTestService/loadTests).
@@ -217,11 +217,12 @@ const (
 )
 
 // Container Apps portable types (ServiceContainerApps). ManagedEnvironment is the
-// isolation boundary; ContainerApp is the workload. Both are Azure-only, so they
+// isolation boundary; apps and jobs run in it. All are Azure-only, so they
 // live in their own block rather than reflowing the shared type table above.
 const (
 	TypeManagedEnvironment = "ManagedEnvironment"
 	TypeContainerApp       = "ContainerApp"
+	TypeContainerAppJob    = "ContainerAppJob"
 )
 
 // TypeLoadTest is the portable type for an Azure Load Testing resource

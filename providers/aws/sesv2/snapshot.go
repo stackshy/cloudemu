@@ -40,11 +40,15 @@ type sesv2Snapshot struct {
 	RepEntities  json.RawMessage `json:"repEntities,omitempty"`
 	Endpoints    json.RawMessage `json:"endpoints,omitempty"`
 
-	Sent              []driver.SentMessage `json:"sent,omitempty"`
-	Account           driver.Account       `json:"account"`
-	DashboardEnabled  bool                 `json:"dashboardEnabled,omitempty"`
-	VDMEnabled        bool                 `json:"vdmEnabled,omitempty"`
-	AutoWarmupEnabled bool                 `json:"autoWarmupEnabled,omitempty"`
+	Sent             []driver.SentMessage `json:"sent,omitempty"`
+	Account          driver.Account       `json:"account"`
+	DashboardEnabled bool                 `json:"dashboardEnabled,omitempty"`
+	// VDMEnabled is all that older files have of the VDM configuration.
+	VDMEnabled bool                  `json:"vdmEnabled,omitempty"`
+	VDM        *driver.VdmAttributes `json:"vdm,omitempty"`
+	// AutoWarmupEnabled is missing in older files when it was never set, which
+	// means the default: enabled.
+	AutoWarmupEnabled *bool `json:"autoWarmupEnabled,omitempty"`
 }
 
 // identitySnapshot mirrors identityData (its driver.Identity is behind an
@@ -226,8 +230,9 @@ func (m *Mock) snapshotScalarState(snap *sesv2Snapshot) {
 
 	m.dashMu.RLock()
 	snap.DashboardEnabled = m.dashboardEnabled
-	snap.VDMEnabled = m.vdmEnabled
-	snap.AutoWarmupEnabled = m.autoWarmupEnabled
+	vdm, warmup := m.vdm, m.autoWarmupEnabled
+	snap.VDMEnabled, snap.VDM = vdm.Status == driver.FeatureEnabled, &vdm
+	snap.AutoWarmupEnabled = &warmup
 	m.dashMu.RUnlock()
 }
 
@@ -325,6 +330,17 @@ func (m *Mock) restoreStores(snap *sesv2Snapshot) error {
 	return nil
 }
 
+func restoredVdm(snap *sesv2Snapshot) driver.VdmAttributes {
+	switch {
+	case snap.VDM != nil:
+		return *snap.VDM
+	case snap.VDMEnabled:
+		return driver.VdmAttributes{Status: driver.FeatureEnabled}
+	default:
+		return driver.VdmAttributes{Status: driver.FeatureDisabled}
+	}
+}
+
 func (m *Mock) restoreScalarState(snap *sesv2Snapshot) {
 	m.sentMu.Lock()
 	if snap.Sent != nil {
@@ -338,7 +354,7 @@ func (m *Mock) restoreScalarState(snap *sesv2Snapshot) {
 
 	m.dashMu.Lock()
 	m.dashboardEnabled = snap.DashboardEnabled
-	m.vdmEnabled = snap.VDMEnabled
-	m.autoWarmupEnabled = snap.AutoWarmupEnabled
+	m.vdm = restoredVdm(snap)
+	m.autoWarmupEnabled = snap.AutoWarmupEnabled == nil || *snap.AutoWarmupEnabled
 	m.dashMu.Unlock()
 }

@@ -57,6 +57,8 @@ func workspaceToWire(w *driver.Workspace) map[string]any {
 	putNonEmpty(out, "organizationRoleName", w.OrganizationRoleName)
 	putNonEmpty(out, "workspaceRoleArn", w.WorkspaceRoleArn)
 	putNonEmpty(out, "stackSetName", w.StackSetName)
+	putNonEmpty(out, "licenseType", w.LicenseType)
+	putNonEmpty(out, "grafanaToken", w.GrafanaToken)
 
 	if len(w.VpcConfiguration) > 0 {
 		out["vpcConfiguration"] = w.VpcConfiguration
@@ -73,6 +75,12 @@ func workspaceToWire(w *driver.Workspace) map[string]any {
 	return out
 }
 
+// workspaceResponse wraps a workspace the way every operation that returns one
+// does.
+func workspaceResponse(w *driver.Workspace) map[string]any {
+	return map[string]any{"workspace": workspaceToWire(w)}
+}
+
 // workspaceSummaryToWire renders a workspace as its ListWorkspaces
 // WorkspaceSummary object.
 func workspaceSummaryToWire(w *driver.Workspace) map[string]any {
@@ -87,6 +95,9 @@ func workspaceSummaryToWire(w *driver.Workspace) map[string]any {
 		"modified":       epochOrNil(w.Modified),
 		"authentication": authenticationSummary(w),
 	}
+
+	putNonEmpty(out, "licenseType", w.LicenseType)
+	putNonEmpty(out, "grafanaToken", w.GrafanaToken)
 
 	if len(w.NotificationDestinations) > 0 {
 		out["notificationDestinations"] = w.NotificationDestinations

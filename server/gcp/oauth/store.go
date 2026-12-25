@@ -93,6 +93,26 @@ func (s *Store) Lookup(token string) (email string, ok bool) {
 	return e.email, true
 }
 
+// Revoke drops every token issued to the service account email.
+func (s *Store) Revoke(email string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for t, e := range s.tokens {
+		if e.email == email {
+			delete(s.tokens, t)
+		}
+	}
+}
+
+// drop removes one token.
+func (s *Store) drop(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.tokens, token)
+}
+
 // Len reports how many tokens are held, expired ones included until pruned.
 func (s *Store) Len() int {
 	s.mu.Lock()

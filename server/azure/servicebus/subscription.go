@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -67,39 +66,36 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, sp 
 		return
 	}
 
-	now := time.Now().UTC()
-	lockSeconds := lockDurationSeconds(req.Properties.LockDuration)
-
 	rec, existed := t.Subs[name]
-	if !existed {
-		// Duplicate detection is a topic-level property; the subscription backing
-		// store inherits it so a repeated MessageId published to the topic is
-		// deduplicated per subscription (the same observable result as topic-level
-		// detection).
-		dup := topicDupDetection(t)
 
-		url, dlqURL, err := h.createSubQueue(r, sp.namespace, topic, name, lockSeconds, &req.Properties, dup)
-		if err != nil {
-			h.mu.Unlock()
-			azurearm.WriteCErr(w, err)
+	if err := checkSubscriptionLimits(&req.Properties, rec); err != nil {
+		h.mu.Unlock()
+		writeRequestError(w, err)
 
-			return
-		}
-
-		rec = &subscriptionRecord{Name: name, DriverURL: url, DLQURL: dlqURL, Rules: map[string]*ruleRecord{}, CreatedAt: now}
-		rec.Rules[defaultRuleName] = defaultRule()
-		t.Subs[name] = rec
-	} else if rec.DriverURL != "" {
-		// PUT is create-or-update: propagate a LockDuration, MaxDeliveryCount or
-		// deadLetteringOnMessageExpiration change onto the backing store so, e.g.,
-		// lowering maxDeliveryCount dead-letters at the new threshold.
-		_ = h.mq.SetQueueAttributes(r.Context(), rec.DriverURL, map[string]int{
-			"VisibilityTimeout":      lockSeconds,
-			"MaxDeliveryCount":       effectiveSubMaxDeliveryCount(&req.Properties),
-			"DeadLetterOnExpiration": boolToInt(req.Properties.DeadLetteringOnExpiration),
-		})
+		return
 	}
 
+	now := time.Now().UTC()
+	cfg := subStoreConfig(sp.namespace+"/"+topic+"/"+segSubs+"/"+name, &req.Properties, t)
+	maxDelivery := effectiveSubMaxDeliveryCount(&req.Properties)
+
+	var err error
+
+	if !existed {
+		rec = &subscriptionRecord{Name: name, Rules: map[string]*ruleRecord{defaultRuleName: defaultRule()}, CreatedAt: now}
+		rec.DriverURL, rec.DLQURL, err = h.ensureEntityStores(r.Context(), cfg, maxDelivery)
+	} else {
+		err = h.updateEntityStores(r.Context(), rec.DriverURL, rec.DLQURL, cfg, maxDelivery)
+	}
+
+	if err != nil {
+		h.mu.Unlock()
+		azurearm.WriteCErr(w, err)
+
+		return
+	}
+
+	t.Subs[name] = rec
 	rec.Props = buildSubProps(&req.Properties, rec.CreatedAt, now)
 	rec.UpdatedAt = now
 
@@ -152,57 +148,18 @@ func (h *Handler) deleteSubscription(w http.ResponseWriter, sp sbPath, topic, na
 	w.WriteHeader(http.StatusOK)
 }
 
-// dupConfig captures the parent topic's duplicate-detection settings that a
-// subscription backing store inherits.
-type dupConfig struct {
-	enabled bool
-	window  time.Duration
-}
-
-// topicDupDetection resolves a topic's duplicate-detection settings for its
-// subscriptions' backing stores.
-func topicDupDetection(t *topicRecord) dupConfig {
-	return dupConfig{
-		enabled: t.Props.RequiresDuplicateDetection,
-		window:  dupDetectionWindow(t.Props.DuplicateDetectionHistoryTimeWindow),
+// subStoreConfig is the backing-store configuration of a subscription.
+// Duplicate detection is a topic-level property: the store inherits it, so a
+// MessageId published twice to the topic arrives once per subscription.
+func subStoreConfig(name string, p *subscriptionProperties, t *topicRecord) *mqdriver.QueueConfig {
+	return &mqdriver.QueueConfig{
+		Name:                       name,
+		VisibilityTimeout:          lockDurationSeconds(p.LockDuration),
+		DeadLetterOnExpiration:     p.DeadLetteringOnExpiration,
+		RequiresDuplicateDetection: t.Props.RequiresDuplicateDetection,
+		DuplicateDetectionWindow:   dupDetectionWindow(t.Props.DuplicateDetectionHistoryTimeWindow),
+		RequiresSession:            p.RequiresSession,
 	}
-}
-
-// createSubQueue provisions the backing message store for a new subscription
-// plus its paired $DeadLetterQueue, honoring the subscription's LockDuration,
-// MaxDeliveryCount and deadLetteringOnMessageExpiration, plus the parent topic's
-// duplicate detection. It returns the primary and dead-letter store URLs.
-func (h *Handler) createSubQueue(
-	r *http.Request, namespace, topic, sub string, lockSeconds int, props *subscriptionProperties, dup dupConfig,
-) (url, dlqURL string, err error) {
-	name := namespace + "/" + topic + "/" + segSubs + "/" + sub
-
-	dlqURL, err = h.provisionDLQ(r, name)
-	if err != nil {
-		return "", "", err
-	}
-
-	info, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{
-		Name:              name,
-		VisibilityTimeout: lockSeconds,
-		DeadLetterQueue: &mqdriver.DeadLetterConfig{
-			TargetQueueURL:  dlqURL,
-			MaxReceiveCount: effectiveSubMaxDeliveryCount(props),
-		},
-		DeadLetterOnExpiration:     props.DeadLetteringOnExpiration,
-		RequiresDuplicateDetection: dup.enabled,
-		DuplicateDetectionWindow:   dup.window,
-		RequiresSession:            props.RequiresSession,
-	})
-	if err != nil && !cerrors.IsAlreadyExists(err) {
-		return "", "", err
-	}
-
-	if info != nil {
-		return info.URL, dlqURL, nil
-	}
-
-	return "", dlqURL, nil
 }
 
 // effectiveSubMaxDeliveryCount mirrors effectiveMaxDeliveryCount for a
@@ -241,7 +198,6 @@ func (h *Handler) lookupSub(sp sbPath, topic, name string) (*subscriptionRecord,
 
 func buildSubProps(in *subscriptionProperties, created, updated time.Time) subscriptionProperties {
 	out := *in
-	out.Status = statusActive
 
 	if out.LockDuration == "" {
 		out.LockDuration = defaultLockDuration
@@ -279,17 +235,10 @@ func buildSubProps(in *subscriptionProperties, created, updated time.Time) subsc
 }
 
 // toSubResource renders a subscription's ARM shape, refreshing its live message
-// counts from the backing stores (mirroring toQueueResource): activeMessageCount
-// from the subscription store and deadLetterMessageCount from its paired
-// $DeadLetterQueue, with messageCount as their sum.
+// counts from the backing stores (mirroring toQueueResource).
 func (h *Handler) toSubResource(sp sbPath, topic string, rec *subscriptionRecord) subscriptionResource {
 	props := rec.Props
-
-	active := h.approxCount(rec.DriverURL)
-	dead := h.approxCount(rec.DLQURL)
-
-	props.MessageCount = active + dead
-	props.CountDetails = &countDetails{ActiveMessageCount: active, DeadLetterMessageCount: dead}
+	props.MessageCount, props.CountDetails = h.entityCounts(rec.DriverURL, rec.DLQURL)
 
 	return subscriptionResource{
 		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +
@@ -300,18 +249,39 @@ func (h *Handler) toSubResource(sp sbPath, topic string, rec *subscriptionRecord
 	}
 }
 
-// approxCount reports the approximate visible-message count of a backing store,
-// or 0 when the URL is empty or the store is unavailable.
-func (h *Handler) approxCount(url string) int64 {
+// entityCounts reads an entity's live message counts from its backing store
+// and its $DeadLetterQueue store. Active messages are the deliverable and the
+// locked ones; scheduled messages are those not yet enqueued; messageCount is
+// the total of active, dead-lettered and scheduled messages, as Service Bus
+// reports it.
+func (h *Handler) entityCounts(url, dlqURL string) (int64, *countDetails) {
+	cd := &countDetails{}
+
+	if a := h.storeAttributes(url); a != nil {
+		cd.ScheduledMessageCount = int64(a.ApproximateDelayedCount)
+		cd.ActiveMessageCount = int64(a.ApproximateMessageCount + a.ApproximateNotVisibleCount - a.ApproximateDelayedCount)
+	}
+
+	if a := h.storeAttributes(dlqURL); a != nil {
+		cd.DeadLetterMessageCount = int64(a.ApproximateMessageCount + a.ApproximateNotVisibleCount)
+	}
+
+	return cd.ActiveMessageCount + cd.DeadLetterMessageCount + cd.ScheduledMessageCount, cd
+}
+
+// storeAttributes returns a backing store's attributes, or nil when the URL is
+// empty or the store is unavailable.
+func (h *Handler) storeAttributes(url string) *mqdriver.QueueAttributes {
 	if url == "" {
-		return 0
+		return nil
 	}
 
-	if info, err := h.mq.GetQueueInfo(context.Background(), url); err == nil && info != nil {
-		return int64(info.ApproxMessageCount)
+	a, err := h.mq.GetQueueAttributes(context.Background(), url)
+	if err != nil {
+		return nil
 	}
 
-	return 0
+	return a
 }
 
 // boolToInt encodes a bool as 0/1 for the int-only SetQueueAttributes map.
