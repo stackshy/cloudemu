@@ -234,8 +234,9 @@ func (anonymousSigner) Sign(*http.Request) error { return nil }
 // TestEnforcedOCIServesPublicBucketsAnonymously: under --enforce-auth an
 // object in a public bucket is read without credentials, as on real OCI:
 // ObjectRead allows GetObject, HeadObject and ListObjects, ObjectReadWithoutList
-// the first two. A private bucket answers as if it did not exist, and writes,
-// bucket reads and bad signatures still need a valid signature.
+// the first two. A private bucket answers BucketNotFound as if it did not
+// exist, a missing object ObjectNotFound, and writes, bucket reads and bad
+// signatures still need a valid signature.
 func TestEnforcedOCIServesPublicBucketsAnonymously(t *testing.T) {
 	host, idm := newEnforcedHost(t)
 	cp, _ := signerFor(t, idm)
@@ -311,11 +312,27 @@ func TestEnforcedOCIServesPublicBucketsAnonymously(t *testing.T) {
 	require.NoError(t, list("pub-read"), "ListObjects, ObjectRead")
 	require.NoError(t, get("pub-nolist"), "GetObject, ObjectReadWithoutList")
 	require.NoError(t, head("pub-nolist"), "HeadObject, ObjectReadWithoutList")
-	assertServiceError(t, list("pub-nolist"), http.StatusNotFound, "NotAuthorizedOrNotFound")
-	assertServiceError(t, get("pub-private"), http.StatusNotFound, "NotAuthorizedOrNotFound")
-	assertServiceError(t, list("pub-private"), http.StatusNotFound, "NotAuthorizedOrNotFound")
+	assertServiceError(t, list("pub-nolist"), http.StatusNotFound, "BucketNotFound")
+	assertServiceError(t, get("pub-private"), http.StatusNotFound, "BucketNotFound")
+	assertServiceError(t, list("pub-private"), http.StatusNotFound, "BucketNotFound")
+	assertServiceError(t, get("missing"), http.StatusNotFound, "BucketNotFound")
 	assertStatus(t, head("pub-private"), http.StatusNotFound)
 	assertStatus(t, head("missing"), http.StatusNotFound)
+
+	_, err = anon.GetObject(ctx, objectstorage.GetObjectRequest{
+		NamespaceName: ns, BucketName: common.String("pub-read"), ObjectName: common.String("nope.txt"), RequestMetadata: sdkMeta,
+	})
+	assertServiceError(t, err, http.StatusNotFound, "ObjectNotFound")
+
+	_, err = osc.GetObject(ctx, objectstorage.GetObjectRequest{
+		NamespaceName: ns, BucketName: common.String("pub-private"), ObjectName: common.String("nope.txt"), RequestMetadata: sdkMeta,
+	})
+	assertServiceError(t, err, http.StatusNotFound, "ObjectNotFound")
+
+	_, err = osc.GetBucket(ctx, objectstorage.GetBucketRequest{
+		NamespaceName: ns, BucketName: common.String("missing"), RequestMetadata: sdkMeta,
+	})
+	assertServiceError(t, err, http.StatusNotFound, "BucketNotFound")
 
 	_, err = anon.PutObject(ctx, objectstorage.PutObjectRequest{
 		NamespaceName: ns, BucketName: common.String("pub-read"), ObjectName: common.String("w.txt"),

@@ -1207,8 +1207,9 @@ func ociSignedKeyWorks(t *testing.T, inst *servetest.Instance) error {
 
 // ociPublicBucketAnonymous: under --enforce-auth an object in a bucket with
 // publicAccessType ObjectRead is read with curl and no credentials, as on real
-// OCI, while the same object in a private bucket stays hidden (404) and a
-// write without credentials is refused.
+// OCI, while the same object in a private bucket stays hidden (404
+// BucketNotFound), a missing object answers 404 ObjectNotFound and a write
+// without credentials is refused.
 func ociPublicBucketAnonymous(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	base := inst.URL[servetest.OCI]
@@ -1249,12 +1250,15 @@ func ociPublicBucketAnonymous(t *testing.T, inst *servetest.Instance) error {
 	for _, c := range []struct {
 		name, method, path, body string
 		status                   int
+		code                     string // the OCI error code, when the answer has a body
 	}{
-		{"anonymous GetObject, public bucket", http.MethodGet, "/b/pub/o/hello.txt", "", http.StatusOK},
-		{"anonymous HeadObject, public bucket", http.MethodHead, "/b/pub/o/hello.txt", "", http.StatusOK},
-		{"anonymous ListObjects, public bucket", http.MethodGet, "/b/pub/o", "", http.StatusOK},
-		{"anonymous GetObject, private bucket", http.MethodGet, "/b/priv/o/hello.txt", "", http.StatusNotFound},
-		{"anonymous PutObject, public bucket", http.MethodPut, "/b/pub/o/new.txt", "x", http.StatusUnauthorized},
+		{"anonymous GetObject, public bucket", http.MethodGet, "/b/pub/o/hello.txt", "", http.StatusOK, ""},
+		{"anonymous HeadObject, public bucket", http.MethodHead, "/b/pub/o/hello.txt", "", http.StatusOK, ""},
+		{"anonymous ListObjects, public bucket", http.MethodGet, "/b/pub/o", "", http.StatusOK, ""},
+		{"anonymous GetObject, private bucket", http.MethodGet, "/b/priv/o/hello.txt", "", http.StatusNotFound, "BucketNotFound"},
+		{"anonymous GetObject, missing bucket", http.MethodGet, "/b/nobucket/o/hello.txt", "", http.StatusNotFound, "BucketNotFound"},
+		{"anonymous GetObject, missing object", http.MethodGet, "/b/pub/o/nope.txt", "", http.StatusNotFound, "ObjectNotFound"},
+		{"anonymous PutObject, public bucket", http.MethodPut, "/b/pub/o/new.txt", "x", http.StatusUnauthorized, "NotAuthenticated"},
 	} {
 		resp, err = rawCall(ctx, inst, c.method, base+"/n/"+ns+c.path, c.body, nil)
 		if err != nil {
@@ -1263,6 +1267,10 @@ func ociPublicBucketAnonymous(t *testing.T, inst *servetest.Instance) error {
 
 		if err := resp.want(c.name, c.status); err != nil {
 			return err
+		}
+
+		if code := resp.jsonField("code"); c.code != "" && code != c.code {
+			return fmt.Errorf("%w: %s: code %v, want %s", errUnexpected, c.name, code, c.code)
 		}
 
 		if c.name == "anonymous GetObject, public bucket" && string(resp.Body) != "hello" {
