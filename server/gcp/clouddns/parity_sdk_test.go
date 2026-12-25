@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func wantAPIError(t *testing.T, err error, code int, reason string) {
@@ -253,7 +254,6 @@ func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 
 	for name, d := range map[string]dnsdriver.DNS{
 		"chaos": chaos.WrapDNS(cloudemu.NewGCP().CloudDNS, engine),
-		"plain": plainDNS{cloudemu.NewGCP().CloudDNS},
 	} {
 		base := newRawDNS(t, d)
 		rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
@@ -283,30 +283,34 @@ func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 	}
 }
 
-func TestPlainDriverRollsBackFailedAddition(t *testing.T) {
-	base := newRawDNS(t, failingCreate{cloudemu.NewGCP().CloudDNS})
+// TestPlainDriverChangeNotImplemented: changes are checked and applied by the
+// provider as one unit, so a driver that hides that answers 501 and the zone
+// keeps its records.
+func TestPlainDriverChangeNotImplemented(t *testing.T) {
+	d := cloudemu.NewGCP().CloudDNS
+	base := newRawDNS(t, plainDNS{d})
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
+
+	zones, err := d.ListZones(context.Background(), scope.Scope{})
+	if err != nil || len(zones) != 1 {
+		t.Fatalf("zones: %v %d", err, len(zones))
+	}
+
+	if _, err = d.CreateRecord(context.Background(), dnsdriver.RecordConfig{
+		ZoneID: zones[0].ID, Name: "a.ex.com.", Type: "A", TTL: 1, Values: []string{"1.1.1.1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
-	rawCall(t, http.MethodPost, base+"/z/rrsets", old)
 
 	code, body := rawCall(t, http.MethodPost, base+"/z/changes",
-		`{"deletions":[`+old+`],"additions":[{"name":"fail.ex.com.","type":"A","ttl":1,"rrdatas":["2.2.2.2"]}]}`)
-	if code == http.StatusOK {
-		t.Fatalf("want failure: %s", body)
+		`{"deletions":[`+old+`],"additions":[{"name":"b.ex.com.","type":"A","ttl":1,"rrdatas":["2.2.2.2"]}]}`)
+	if code != http.StatusNotImplemented {
+		t.Fatalf("change on a plain driver: %d %s", code, body)
 	}
 
 	if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
-		t.Fatalf("record not restored: %d %s", code, body)
+		t.Fatalf("record lost: %d %s", code, body)
 	}
-}
-
-// failingCreate fails to create one record name.
-type failingCreate struct{ dnsdriver.DNS }
-
-func (f failingCreate) CreateRecord(ctx context.Context, cfg dnsdriver.RecordConfig) (*dnsdriver.RecordInfo, error) {
-	if cfg.Name == "fail.ex.com." {
-		return nil, errors.New("boom")
-	}
-
-	return f.DNS.CreateRecord(ctx, cfg)
 }

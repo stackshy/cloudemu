@@ -8684,6 +8684,16 @@
             "doc": "ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata"
           }
         ]
+      },
+      {
+        "name": "RecordChangeBatcher",
+        "doc": "RecordChangeBatcher applies a batch of record changes as one unit.",
+        "operations": [
+          {
+            "name": "ApplyRecordChanges",
+            "doc": "ApplyRecordChanges applies every change of the batch or none of them."
+          }
+        ]
       }
     ],
     "providers": {

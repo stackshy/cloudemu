@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -350,22 +351,34 @@ func TestWeightedRecords(t *testing.T) {
 	assert.NotNil(t, rec.Weight)
 }
 
-func TestDeleteZoneCleansUpRecords(t *testing.T) {
+// TestDeleteZoneRefusesNonEmptyZone: like Cloud DNS, a zone holding a record
+// set besides the apex SOA and NS ones is not deleted (containerNotEmpty);
+// once it is empty the zone goes, apex record sets included.
+func TestDeleteZoneRefusesNonEmptyZone(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "example.com"})
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", DNSName: "example.com."})
 	require.NoError(t, err)
 
-	_, err = m.CreateRecord(ctx, driver.RecordConfig{
-		ZoneID: zone.ID, Name: "www.example.com", Type: "A", Values: []string{"1.2.3.4"},
-	})
-	require.NoError(t, err)
+	for _, cfg := range []driver.RecordConfig{
+		{ZoneID: zone.ID, Name: "example.com.", Type: "NS", TTL: 300, Values: []string{"ns1.example.net."}},
+		{ZoneID: zone.ID, Name: "www.example.com.", Type: "A", Values: []string{"1.2.3.4"}},
+	} {
+		_, err = m.CreateRecord(ctx, cfg)
+		require.NoError(t, err)
+	}
 
+	err = m.DeleteZone(ctx, zone.ID)
+	require.True(t, cerrors.IsFailedPrecondition(err), "DeleteZone with a record: %v", err)
+
+	_, err = m.GetRecord(ctx, zone.ID, "www.example.com.", "A")
+	require.NoError(t, err, "record lost by a refused DeleteZone")
+
+	require.NoError(t, m.DeleteRecord(ctx, zone.ID, "www.example.com.", "A"))
 	require.NoError(t, m.DeleteZone(ctx, zone.ID))
 
-	// Records should also be deleted - zone is gone so GetRecord should fail
-	_, err = m.GetRecord(ctx, zone.ID, "www.example.com", "A")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not found")
+	_, err = m.GetZone(ctx, zone.ID)
+	require.True(t, cerrors.IsNotFound(err))
+	assert.Zero(t, m.records.Len(), "records left after the zone was deleted")
 }

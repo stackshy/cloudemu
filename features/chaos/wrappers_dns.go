@@ -2,7 +2,9 @@ package chaos
 
 import (
 	"context"
+	"slices"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -50,6 +52,30 @@ func (c *chaosGCPDNS) ApplyChange(
 	}
 
 	return c.GCPExtras.ApplyChange(ctx, zoneID, deletions, additions)
+}
+
+// ApplyRecordChanges injects the record faults once, before the batch
+// applies, so an injected fault never leaves half a batch behind. A wrapped
+// driver that does not apply batches answers Unimplemented.
+func (c *chaosDNS) ApplyRecordChanges(ctx context.Context, zoneID string, changes []dnsdriver.RecordChange) error {
+	b, ok := c.DNS.(dnsdriver.RecordChangeBatcher)
+	if !ok {
+		return cerrors.New(cerrors.Unimplemented, "the wrapped DNS driver does not apply record change batches")
+	}
+
+	if slices.ContainsFunc(changes, func(ch dnsdriver.RecordChange) bool { return ch.Action == dnsdriver.RecordDelete }) {
+		if err := applyChaos(ctx, c.engine, "dns", "DeleteRecord"); err != nil {
+			return err
+		}
+	}
+
+	if slices.ContainsFunc(changes, func(ch dnsdriver.RecordChange) bool { return ch.Action != dnsdriver.RecordDelete }) {
+		if err := applyChaos(ctx, c.engine, "dns", "CreateRecord"); err != nil {
+			return err
+		}
+	}
+
+	return b.ApplyRecordChanges(ctx, zoneID, changes)
 }
 
 func (c *chaosDNS) CreateZone(ctx context.Context, cfg dnsdriver.ZoneConfig) (*dnsdriver.ZoneInfo, error) {

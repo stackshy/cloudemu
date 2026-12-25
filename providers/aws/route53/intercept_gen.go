@@ -26,6 +26,16 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) ApplyRecordChanges(ctx context.Context, zoneID string, changes []driver.RecordChange) error {
+	if a.chain == nil {
+		return a.Mock.ApplyRecordChanges(ctx, zoneID, changes)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "ApplyRecordChanges", CanFail: true},
+		func() map[string]any { return map[string]any{"zoneID": zoneID, "changes": changes} },
+		func(ctx context.Context) error { return a.Mock.ApplyRecordChanges(ctx, zoneID, changes) })
+}
+
 func (a *API) AssociateVPC(ctx context.Context, zoneID string, vpc driver.VPCAssociation) error {
 	if a.chain == nil {
 		return a.Mock.AssociateVPC(ctx, zoneID, vpc)

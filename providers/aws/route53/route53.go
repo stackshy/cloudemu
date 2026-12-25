@@ -31,6 +31,11 @@ type Mock struct {
 	// exactly one zone and HostedZoneAlreadyExists for the rest.
 	createMu sync.Mutex
 
+	// recMu guards the record sets as a whole: a change batch's check and
+	// writes, DeleteZone's empty check and delete, and every single record
+	// write hold it, so readers never see half a batch.
+	recMu sync.RWMutex
+
 	tagsMu   sync.Mutex
 	tagsByID map[string]map[string]string // ResourceId -> tags
 }
@@ -224,19 +229,31 @@ func (m *Mock) callerReferenceInUse(ref string) bool {
 	})) > 0
 }
 
-// DeleteZone deletes a DNS hosted zone by ID.
+// DeleteZone deletes a DNS hosted zone by ID. Like Route 53 it refuses a zone
+// that holds any record set besides the apex SOA and NS ones
+// (HostedZoneNotEmpty), and deletes those with the zone.
 func (m *Mock) DeleteZone(_ context.Context, id string) error {
-	if !m.zones.Delete(id) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	zone, ok := m.zones.Get(id)
+	if !ok {
 		return errors.Newf(errors.NotFound, "zone %q not found", id)
 	}
 
-	// Delete all records belonging to this zone. Index by key rather than
-	// ranging the value so a grown RecordInfo isn't copied each iteration.
-	all := m.records.All()
-	for key := range all {
-		if all[key].ZoneID == id {
-			m.records.Delete(key)
+	records := m.records.Filter(func(_ string, r driver.RecordInfo) bool { return r.ZoneID == id })
+
+	for key := range records {
+		if name, rtype := records[key].Name, records[key].Type; !sameDNSName(name, zone.Name) || (rtype != "SOA" && rtype != "NS") {
+			return errors.Newf(errors.FailedPrecondition,
+				"The hosted zone contains resource records that are not SOA or NS records, or a custom NS record: %s", name)
 		}
+	}
+
+	m.zones.Delete(id)
+
+	for key := range records {
+		m.records.Delete(key)
 	}
 
 	return nil
@@ -407,6 +424,9 @@ func copyVPCs(vpcs []driver.VPCAssociation) []driver.VPCAssociation {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", cfg.ZoneID)
 	}
@@ -456,6 +476,9 @@ func (m *Mock) DeleteRecord(ctx context.Context, zoneID, name, recordType string
 // same name+type but carry a different SetIdentifier. A DELETE of one
 // weighted/latency/failover/geo record must leave its siblings intact.
 func (m *Mock) DeleteRecordSet(_ context.Context, zoneID, name, recordType, setID string) error {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
@@ -476,6 +499,9 @@ func (m *Mock) DeleteRecordSet(_ context.Context, zoneID, name, recordType, setI
 
 // GetRecord retrieves a DNS record from the specified zone.
 func (m *Mock) GetRecord(_ context.Context, zoneID, name, recordType string) (*driver.RecordInfo, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
@@ -506,6 +532,9 @@ func (m *Mock) GetRecord(_ context.Context, zoneID, name, recordType string) (*d
 
 // ListRecords returns all DNS records for the specified zone.
 func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInfo, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
@@ -529,6 +558,9 @@ func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInf
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", cfg.ZoneID)
 	}

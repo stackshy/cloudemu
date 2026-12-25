@@ -26,6 +26,9 @@ type route53Snapshot struct {
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. Route 53 holds no
 // bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	var snap route53Snapshot
 
 	dumps := []struct {
@@ -83,6 +86,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("route53: parse snapshot: %w", err)
 	}
+
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
 
 	loads := []struct {
 		src json.RawMessage

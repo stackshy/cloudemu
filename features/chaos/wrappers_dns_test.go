@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -135,3 +136,40 @@ func TestWrapDNSUpdateRecordChaos(t *testing.T) {
 		t.Error("expected chaos error on UpdateRecord")
 	}
 }
+
+// TestWrapDNSApplyRecordChangesChaos: a batch forwards to the wrapped
+// provider, an outage fails it before anything applies, and a wrapped driver
+// without batches answers Unimplemented.
+func TestWrapDNSApplyRecordChangesChaos(t *testing.T) {
+	d, e := newChaosDNS(t)
+	ctx := context.Background()
+	z, _ := d.CreateZone(ctx, dnsdriver.ZoneConfig{Name: "batch.test."})
+	b, ok := d.(dnsdriver.RecordChangeBatcher)
+
+	if !ok {
+		t.Fatal("the wrapped Route 53 does not apply batches")
+	}
+
+	rec := dnsdriver.RecordConfig{Name: "a.batch.test.", Type: "A", TTL: 60, Values: []string{"192.0.2.1"}}
+	if err := b.ApplyRecordChanges(ctx, z.ID, []dnsdriver.RecordChange{{Action: dnsdriver.RecordCreate, Record: rec}}); err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+
+	e.Apply(chaos.ServiceOutage("dns", time.Hour))
+
+	if err := b.ApplyRecordChanges(ctx, z.ID, []dnsdriver.RecordChange{{Action: dnsdriver.RecordDelete, Record: rec}}); err == nil {
+		t.Error("expected chaos error on ApplyRecordChanges")
+	}
+
+	plain, ok := chaos.WrapDNS(plainDNS{cloudemu.NewAWS().Route53}, e).(dnsdriver.RecordChangeBatcher)
+	if !ok {
+		t.Fatal("the chaos wrapper does not offer batches")
+	}
+
+	if err := plain.ApplyRecordChanges(ctx, z.ID, nil); cerrors.GetCode(err) != cerrors.Unimplemented {
+		t.Errorf("batch on a driver without batches = %v, want Unimplemented", err)
+	}
+}
+
+// plainDNS hides every method beyond the DNS driver.
+type plainDNS struct{ dnsdriver.DNS }

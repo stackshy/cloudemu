@@ -1,0 +1,230 @@
+package route53
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+)
+
+// Compile-time check that Mock applies change batches.
+var _ driver.RecordChangeBatcher = (*Mock)(nil)
+
+// ApplyRecordChanges applies a Route 53 change batch. The changes run in
+// order, each checked against the zone as the earlier ones leave it; a DELETE
+// repeats the record set's current TTL and values; the apex SOA and NS record
+// sets survive the batch. Either every change applies or none does: the check
+// and the writes happen under the record lock, so batches sent through any
+// region's endpoint apply in one serial order.
+func (m *Mock) ApplyRecordChanges(_ context.Context, zoneID string, changes []driver.RecordChange) error {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	zone, ok := m.zones.Get(zoneID)
+	if !ok {
+		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
+	}
+
+	b := m.newBatch(zoneID)
+
+	for i := range changes {
+		if err := b.check(&changes[i]); err != nil {
+			return err
+		}
+	}
+
+	if err := b.checkApex(zone.Name); err != nil {
+		return err
+	}
+
+	m.applyBatch(zoneID, changes, b.stored)
+
+	return nil
+}
+
+// batch is the view of a zone's record sets a change batch is checked
+// against. Record sets are matched case-insensitively by name, type and set
+// id (foldKey). present tracks the batch's effect so far: true for a record
+// set that exists, false for one the batch deleted, absent for one it never
+// touched. before holds the record sets as they were before the batch; stored
+// maps each record set that exists before the batch to its store key.
+type batch struct {
+	zoneID  string
+	present map[string]bool
+	before  map[string]*driver.RecordInfo
+	stored  map[string]string
+}
+
+func (m *Mock) newBatch(zoneID string) *batch {
+	b := &batch{zoneID: zoneID, present: map[string]bool{}, before: map[string]*driver.RecordInfo{}, stored: map[string]string{}}
+
+	records := m.records.Filter(func(_ string, r driver.RecordInfo) bool { return r.ZoneID == zoneID })
+
+	for key := range records {
+		rec := records[key]
+		fk := foldKey(rec.Name, rec.Type, rec.SetID)
+		b.present[fk] = true
+		b.before[fk] = &rec
+		b.stored[fk] = key
+	}
+
+	return b
+}
+
+// foldKey identifies a record set the way Route 53 compares them: the name
+// and type are case-insensitive and the set id tells routing siblings apart.
+func foldKey(name, rtype, setID string) string {
+	return strings.ToLower(name) + "|" + strings.ToUpper(rtype) + "|" + setID
+}
+
+// check validates one change against the batch's view and folds its effect
+// into the view.
+func (b *batch) check(ch *driver.RecordChange) error {
+	rr := &ch.Record
+
+	if rr.Name == "" || rr.Type == "" {
+		return errors.New(errors.InvalidArgument, "record set name and type are required")
+	}
+
+	if err := b.fold(ch.Action, rr); err != nil {
+		return err
+	}
+
+	if ch.Action != driver.RecordDelete {
+		return driver.ValidateAddresses(rr.Type, rr.Values)
+	}
+
+	return nil
+}
+
+// fold checks the change's action against the record set's presence and
+// records its effect.
+func (b *batch) fold(action driver.RecordChangeAction, rr *driver.RecordConfig) error {
+	key := foldKey(rr.Name, rr.Type, rr.SetID)
+
+	switch action {
+	case driver.RecordCreate:
+		if b.present[key] {
+			return errors.Newf(errors.AlreadyExists, "record set %q %s already exists", rr.Name, rr.Type)
+		}
+
+		b.present[key] = true
+	case driver.RecordDelete:
+		if !b.present[key] {
+			return errors.Newf(errors.NotFound, "record set %q %s not found", rr.Name, rr.Type)
+		}
+
+		// A DELETE repeats the exact TTL and values of a record set that was
+		// there before the batch; one the batch created has none to match.
+		if cur, ok := b.before[key]; ok && !deleteMatchesRecord(cur, rr) {
+			return errors.Newf(errors.FailedPrecondition,
+				"Tried to delete resource record set [name=%s, type=%s] but the values provided do not match the current values",
+				fqdn(rr.Name), rr.Type)
+		}
+
+		b.present[key] = false
+	case driver.RecordUpsert:
+		b.present[key] = true
+	default:
+		return errors.Newf(errors.InvalidArgument, "unsupported change action %q", action)
+	}
+
+	return nil
+}
+
+// checkApex rejects a batch whose net effect deletes the zone's apex SOA or NS
+// record set. A DELETE and CREATE (or an UPSERT) of either in one batch nets to
+// present and is allowed. An apex record set the batch never touched is left
+// alone.
+func (b *batch) checkApex(zoneName string) error {
+	if seeded, touched := b.present[foldKey(zoneName, "SOA", "")]; touched && !seeded {
+		return errors.New(errors.FailedPrecondition, "A HostedZone must contain exactly one SOA record")
+	}
+
+	if seeded, touched := b.present[foldKey(zoneName, "NS", "")]; touched && !seeded {
+		return errors.New(errors.FailedPrecondition, "A HostedZone must contain at least one NS record for the zone itself")
+	}
+
+	return nil
+}
+
+// applyBatch writes a checked batch. stored maps each record set that exists
+// to its store key and is updated as the changes apply. The caller holds
+// recMu.
+func (m *Mock) applyBatch(zoneID string, changes []driver.RecordChange, stored map[string]string) {
+	delta := 0
+
+	for i := range changes {
+		cfg := changes[i].Record
+		cfg.ZoneID = zoneID
+		fk := foldKey(cfg.Name, cfg.Type, cfg.SetID)
+		old, exists := stored[fk]
+
+		switch changes[i].Action {
+		case driver.RecordDelete:
+			m.records.Delete(old)
+			delete(stored, fk)
+
+			delta--
+		case driver.RecordCreate, driver.RecordUpsert:
+			key := recordKey(zoneID, cfg.Name, cfg.Type, cfg.SetID)
+			if exists && old != key {
+				m.records.Delete(old)
+			}
+
+			m.records.Set(key, recordFromConfig(cfg))
+			stored[fk] = key
+
+			if !exists {
+				delta++
+			}
+		}
+	}
+
+	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
+		z.RecordCount += delta
+		return z
+	})
+}
+
+// deleteMatchesRecord reports whether a DELETE repeats the stored record set:
+// the same alias target for an alias record, else the same TTL and the same
+// values in any order.
+func deleteMatchesRecord(cur *driver.RecordInfo, rr *driver.RecordConfig) bool {
+	if cur.AliasTarget != nil || rr.AliasTarget != nil {
+		if cur.AliasTarget == nil || rr.AliasTarget == nil {
+			return false
+		}
+
+		return sameDNSName(cur.AliasTarget.DNSName, rr.AliasTarget.DNSName) &&
+			cur.AliasTarget.HostedZoneID == rr.AliasTarget.HostedZoneID
+	}
+
+	if cur.TTL != rr.TTL || len(cur.Values) != len(rr.Values) {
+		return false
+	}
+
+	got := slices.Clone(cur.Values)
+	want := slices.Clone(rr.Values)
+
+	slices.Sort(got)
+	slices.Sort(want)
+
+	return slices.Equal(got, want)
+}
+
+// sameDNSName reports whether two DNS names are equal, ignoring case and a
+// trailing dot.
+func sameDNSName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
+}
+
+func fqdn(name string) string {
+	if name == "" || strings.HasSuffix(name, ".") {
+		return name
+	}
+
+	return name + "."
+}

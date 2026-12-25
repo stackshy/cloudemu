@@ -31,6 +31,9 @@ type dnsSnapshot struct {
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
 // Cloud DNS holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	var snap dnsSnapshot
 
 	dumps := []struct {
@@ -67,6 +70,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("clouddns: parse snapshot: %w", err)
 	}
+
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
 
 	loads := []struct {
 		src json.RawMessage

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -378,20 +379,40 @@ func TestDeleteRecordSetKeepsSiblings(t *testing.T) {
 	assertError(t, m.DeleteRecordSet(ctx, z.ID, "app.example.com", "A", "green"), true)
 }
 
-func TestDeleteZoneCascadesRecords(t *testing.T) {
+// TestDeleteZoneRefusesNonEmptyZone: like Route 53, a zone holding a record
+// set besides the apex SOA and NS ones is not deleted (HostedZoneNotEmpty);
+// once it is empty the zone goes, apex record sets included.
+func TestDeleteZoneRefusesNonEmptyZone(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 	z := createTestZone(m)
 
-	_, _ = m.CreateRecord(ctx, driver.RecordConfig{
-		ZoneID: z.ID, Name: "www.example.com", Type: "A", TTL: 300, Values: []string{"1.1.1.1"},
-	})
+	for _, cfg := range []driver.RecordConfig{
+		{ZoneID: z.ID, Name: "example.com", Type: "NS", TTL: 300, Values: []string{"ns-1.example.net."}},
+		{ZoneID: z.ID, Name: "www.example.com", Type: "A", TTL: 300, Values: []string{"1.1.1.1"}},
+	} {
+		if _, err := m.CreateRecord(ctx, cfg); err != nil {
+			t.Fatalf("CreateRecord %s: %v", cfg.Name, err)
+		}
+	}
 
+	if err := m.DeleteZone(ctx, z.ID); !errors.IsFailedPrecondition(err) {
+		t.Fatalf("DeleteZone with a record = %v, want FailedPrecondition", err)
+	}
+
+	if _, err := m.GetRecord(ctx, z.ID, "www.example.com", "A"); err != nil {
+		t.Fatalf("record lost by a refused DeleteZone: %v", err)
+	}
+
+	requireNoError(t, m.DeleteRecord(ctx, z.ID, "www.example.com", "A"))
 	requireNoError(t, m.DeleteZone(ctx, z.ID))
 
-	// Zone and records should be gone
 	_, err := m.GetZone(ctx, z.ID)
 	assertError(t, err, true)
+
+	if n := m.records.Len(); n != 0 {
+		t.Fatalf("%d records left after the zone was deleted", n)
+	}
 }
 
 func requireNoError(t *testing.T, err error) {

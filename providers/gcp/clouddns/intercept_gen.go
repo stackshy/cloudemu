@@ -48,6 +48,16 @@ func (a *API) ApplyChange(ctx context.Context, zoneID string, deletions []driver
 		func(ctx context.Context) error { return a.Mock.ApplyChange(ctx, zoneID, deletions, additions) })
 }
 
+func (a *API) ApplyRecordChanges(ctx context.Context, zoneID string, changes []driver.RecordChange) error {
+	if a.chain == nil {
+		return a.Mock.ApplyRecordChanges(ctx, zoneID, changes)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "ApplyRecordChanges", CanFail: true},
+		func() map[string]any { return map[string]any{"zoneID": zoneID, "changes": changes} },
+		func(ctx context.Context) error { return a.Mock.ApplyRecordChanges(ctx, zoneID, changes) })
+}
+
 func (a *API) CreateHealthCheck(ctx context.Context, cfg driver.HealthCheckConfig) (*driver.HealthCheckInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CreateHealthCheck(ctx, cfg)

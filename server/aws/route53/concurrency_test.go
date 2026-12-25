@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -11,6 +12,10 @@ import (
 	awsr53 "github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/smithy-go"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 // Racing change batches: rounds, batches per client per round, and the
@@ -31,6 +36,25 @@ func TestRoute53ConcurrentChangeBatches(t *testing.T) {
 	client := newRoute53Client(t)
 
 	raceChangeBatches(t, []*awsr53.Client{client, client})
+}
+
+// TestRoute53ConcurrentChangeBatchesAcrossRegions races change batches through
+// two region servers built over one provider, the way serve builds a server
+// per region over the shared global Route 53: the batches still apply in one
+// serial order.
+func TestRoute53ConcurrentChangeBatchesAcrossRegions(t *testing.T) {
+	cloud := cloudemu.NewAWS()
+
+	var clients []*awsr53.Client
+
+	for _, region := range []string{"us-east-1", "eu-west-1"} {
+		ts := httptest.NewServer(awsserver.New(awsserver.Drivers{Route53: cloud.Route53}))
+		t.Cleanup(ts.Close)
+
+		clients = append(clients, awsr53.NewFromConfig(sdkconfig.AWS(ts.URL, region, "test", "test", "")))
+	}
+
+	raceChangeBatches(t, clients)
 }
 
 // raceChangeBatches runs raceRounds rounds of raceBatches batches from each

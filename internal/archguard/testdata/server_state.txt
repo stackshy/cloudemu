@@ -68,7 +68,6 @@ server/aws/globalaccelerator.Handler.routes	static	-	route table built once when
 server/aws/glue.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/route53.Handler.zoneMu	lock	G1	WS2-55
 server/aws/sts.SessionStore.mu	debt	A7	WS2-39
 server/aws/sts.SessionStore.sessions	debt	A7	WS2-39
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
@@ -161,7 +160,6 @@ server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
 server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27
 server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
-server/gcp/clouddns.Handler.applyMu	lock	G1	WS2-55
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/cloudfunctions.uploadStaging.byID	debt	A6	WS2-43

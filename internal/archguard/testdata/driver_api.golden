@@ -1715,6 +1715,7 @@ services/dns/driver.GCPExtras.UpdatePolicy(context.Context, string, *GCPPolicy) 
 services/dns/driver.GCPExtras.UpdateResponsePolicy(context.Context, string, *GCPResponsePolicy) (*GCPResponsePolicy, error)
 services/dns/driver.GCPExtras.UpdateResponsePolicyRule(context.Context, string, string, *GCPResponsePolicyRule) (*GCPResponsePolicyRule, error)
 services/dns/driver.GCPExtras.ValidateRecordSet(*RecordConfig) error
+services/dns/driver.RecordChangeBatcher.ApplyRecordChanges(context.Context, string, []RecordChange) error
 services/ecs/driver.ECS.CreateCapacityProvider(context.Context, CreateCapacityProviderInput) (*CapacityProvider, error)
 services/ecs/driver.ECS.CreateCluster(context.Context, CreateClusterInput) (*Cluster, error)
 services/ecs/driver.ECS.CreateService(context.Context, CreateServiceInput) (*Service, error)

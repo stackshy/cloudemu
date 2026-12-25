@@ -2,13 +2,11 @@ package clouddns
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -456,19 +454,16 @@ func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	// Hold applyMu across the empty-check and the delete so a concurrent
-	// changes.create cannot slip a record into the zone between the two.
-	h.applyMu.Lock()
-	defer h.applyMu.Unlock()
-
-	// Cloud DNS refuses to delete a zone that still holds user record sets; only
-	// the auto-created apex SOA/NS may remain. Anything else → 400 containerNotEmpty.
-	if ok := h.rejectIfNotEmpty(w, r, id); !ok {
-		return
-	}
-
+	// The provider refuses a zone that still holds user record sets (only the
+	// auto-created apex SOA/NS may remain), checking and deleting in one step.
 	if derr := h.dns.DeleteZone(r.Context(), id); derr != nil {
+		if cerrors.IsFailedPrecondition(derr) {
+			gcprest.WriteError(w, http.StatusBadRequest, "containerNotEmpty", cerrors.Message(derr))
+			return
+		}
+
 		gcprest.WriteCErr(w, derr)
+
 		return
 	}
 
@@ -476,33 +471,6 @@ func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rt *route) 
 
 	// Cloud DNS Delete returns an empty 200 body.
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
-}
-
-// rejectIfNotEmpty writes a 400 containerNotEmpty and returns false when the
-// zone holds any record set beyond the apex SOA/NS Cloud DNS auto-creates.
-func (h *Handler) rejectIfNotEmpty(w http.ResponseWriter, r *http.Request, id string) bool {
-	info, err := h.dns.GetZone(r.Context(), id)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	records, err := h.dns.ListRecords(r.Context(), id)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	dnsName := apexDNSName(info)
-	for i := range records {
-		if !isApexRRSet(records[i].Name, records[i].Type, dnsName) {
-			gcprest.WriteError(w, http.StatusBadRequest, "containerNotEmpty",
-				"the managed zone still has user-created record sets and cannot be deleted")
-			return false
-		}
-	}
-
-	return true
 }
 
 // isApexRRSet reports whether name/rtype is the zone's apex NS or SOA record set,
@@ -520,78 +488,82 @@ func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	id, info, ok := h.zoneOf(w, r, rt)
+	if !ok || !h.checkChange(w, id, info, &req) {
 		return
 	}
 
-	// Hold applyMu across validation and apply so a concurrent changes.create
-	// (or managedZones.delete) on the same zone cannot invalidate a decision
-	// this call already made. The dns driver has no multi-key transaction
-	// primitive, so this lock is what makes the batch's all-or-nothing
-	// semantics hold under concurrency, not just single-threaded.
-	h.applyMu.Lock()
-	defer h.applyMu.Unlock()
+	change, err := h.commitChange(r, id, &req)
+	if err != nil {
+		writeChangeErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, change)
+}
+
+// zoneOf resolves the route's zone. On failure it has written the error.
+func (h *Handler) zoneOf(w http.ResponseWriter, r *http.Request, rt *route) (string, *dnsdriver.ZoneInfo, bool) {
+	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return "", nil, false
+	}
 
 	info, err := h.dns.GetZone(r.Context(), id)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
-		return
+		return "", nil, false
 	}
 
-	h.submitChange(w, r, id, info, &req)
+	return id, info, true
 }
 
-// submitChange validates a whole batch against the zone's current records,
-// applies it, records it in the change log and writes the Change. The caller
-// holds applyMu.
-func (h *Handler) submitChange(w http.ResponseWriter, r *http.Request, id string, info *dnsdriver.ZoneInfo, req *changeJSON) {
-	if change, ok := h.commitChange(w, r, id, info, req); ok {
-		gcprest.WriteJSON(w, http.StatusOK, change)
-	}
-}
-
-// commitChange is submitChange without the response: it returns the recorded
-// change. On failure it has already written the error.
-func (h *Handler) commitChange(
-	w http.ResponseWriter, r *http.Request, id string, info *dnsdriver.ZoneInfo, req *changeJSON,
-) (changeJSON, bool) {
+// checkChange applies the checks that need only the change and the zone's DNS
+// name: no record set named twice, valid additions within the zone, and the
+// apex NS/SOA kept. On failure it has written the error. The provider checks
+// the change against the zone's record sets when it applies it.
+func (h *Handler) checkChange(w http.ResponseWriter, id string, info *dnsdriver.ZoneInfo, req *changeJSON) bool {
 	dropEmptyTargets(req.Additions)
 	dropEmptyTargets(req.Deletions)
 
-	// A batch that names the same (name,type) twice within its own additions or
-	// deletions can never apply cleanly: the driver has no multi-key primitive,
-	// so the first occurrence would land (mutating the zone) before the second
-	// fails, a half-applied "atomic" change. Reject such a batch outright,
-	// before any check that reads store state, so nothing is ever mutated.
 	if name, rtype, dup := duplicateRRSet(req.Deletions); dup {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 			"the change's deletions list the resource record set "+name+" ("+rtype+") more than once")
-		return changeJSON{}, false
+		return false
 	}
 
 	if name, rtype, dup := duplicateRRSet(req.Additions); dup {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 			"the change's additions list the resource record set "+name+" ("+rtype+") more than once")
-		return changeJSON{}, false
+		return false
 	}
 
 	dnsName := apexDNSName(info)
 
-	// Cloud DNS applies a change atomically: validate the whole batch up front
-	// (deletions resolve and don't strip the apex, additions don't collide, and no
-	// name is left with a CNAME beside another type) before any mutation, so a
-	// bad batch fails cleanly without half-applying.
-	if !h.checkRecordSets(w, id, req) ||
-		!h.checkDeletions(w, r, id, dnsName, req) ||
-		!h.checkAdditions(w, r, id, dnsName, req) ||
-		!h.checkCNAME(w, r, id, req) {
-		return changeJSON{}, false
+	return h.checkRecordSets(w, id, req) && checkApexDeletions(w, dnsName, req) && checkAdditionShapes(w, dnsName, req)
+}
+
+// commitChange applies a checked change through the provider, which checks it
+// against the zone's record sets and applies all of it or none, then records
+// it in the zone's change log.
+func (h *Handler) commitChange(r *http.Request, id string, req *changeJSON) (changeJSON, error) {
+	batcher, ok := h.dns.(dnsdriver.RecordChangeBatcher)
+	if !ok {
+		return changeJSON{}, cerrors.New(cerrors.Unimplemented, "the DNS backend does not apply record changes")
 	}
 
-	if !h.applyChange(w, r, id, req) {
-		return changeJSON{}, false
+	changes := make([]dnsdriver.RecordChange, 0, len(req.Deletions)+len(req.Additions))
+	for i := range req.Deletions {
+		changes = append(changes, dnsdriver.RecordChange{Action: dnsdriver.RecordDelete, Record: recordConfigFrom(id, &req.Deletions[i])})
+	}
+
+	for i := range req.Additions {
+		changes = append(changes, dnsdriver.RecordChange{Action: dnsdriver.RecordCreate, Record: recordConfigFrom(id, &req.Additions[i])})
+	}
+
+	if err := batcher.ApplyRecordChanges(r.Context(), id, changes); err != nil {
+		return changeJSON{}, err
 	}
 
 	change := changeJSON{
@@ -604,7 +576,25 @@ func (h *Handler) commitChange(
 
 	h.recordChange(r, id, &change)
 
-	return change, true
+	return change, nil
+}
+
+// writeChangeErr writes the Cloud DNS error for a change the provider refused:
+// a deletion that no longer matches is 412 conditionNotMet, a CNAME beside
+// another type is cnameResourceRecordSetConflict.
+func writeChangeErr(w http.ResponseWriter, err error) {
+	var cname *dnsdriver.CNAMEConflictError
+
+	switch {
+	case errors.As(err, &cname):
+		gcprest.WriteError(w, http.StatusBadRequest, "cnameResourceRecordSetConflict", cerrors.Message(err))
+	case cerrors.IsFailedPrecondition(err):
+		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
+	case cerrors.GetCode(err) == cerrors.Unimplemented:
+		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", cerrors.Message(err))
+	default:
+		gcprest.WriteCErr(w, err)
+	}
 }
 
 func dropEmptyTargets(sets []resourceRecordSetJSON) {
@@ -653,10 +643,10 @@ func recordConfigFrom(zoneID string, rr *resourceRecordSetJSON) dnsdriver.Record
 	}
 }
 
-// checkDeletions validates a change's deletions: each must resolve, and a pure
-// deletion of the apex NS/SOA (one not paired with a re-adding of the same
-// rrset) is rejected as Cloud DNS forbids removing them.
-func (h *Handler) checkDeletions(w http.ResponseWriter, r *http.Request, id, dnsName string, req *changeJSON) bool {
+// checkApexDeletions rejects a pure deletion of the apex NS/SOA (one not
+// paired with a re-adding of the same rrset), as Cloud DNS forbids removing
+// them.
+func checkApexDeletions(w http.ResponseWriter, dnsName string, req *changeJSON) bool {
 	adding := make(map[string]bool, len(req.Additions))
 	for i := range req.Additions {
 		adding[rrsetKey(req.Additions[i].Name, req.Additions[i].Type)] = true
@@ -667,51 +657,6 @@ func (h *Handler) checkDeletions(w http.ResponseWriter, r *http.Request, id, dns
 		if isApexRRSet(d.Name, d.Type, dnsName) && !adding[rrsetKey(d.Name, d.Type)] {
 			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 				"the resource record set at the zone apex ("+d.Type+") cannot be deleted")
-			return false
-		}
-
-		rec, gerr := h.dns.GetRecord(r.Context(), id, d.Name, d.Type)
-		if gerr != nil {
-			gcprest.WriteCErr(w, gerr)
-			return false
-		}
-
-		// Cloud DNS requires a deletion to name the record set exactly as it
-		// currently stands: same TTL and same rrdatas (order-independent). A
-		// mismatch is rejected 412 conditionNotMet and nothing is deleted.
-		if !rrsetDeletionMatches(rec, d) {
-			gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
-				"the deletion for "+d.Name+" ("+d.Type+") does not match the existing record set")
-			return false
-		}
-	}
-
-	return true
-}
-
-// rrsetDeletionMatches reports whether a deletion's TTL and rrdatas match the
-// existing record set exactly, comparing rrdatas order-independently.
-func rrsetDeletionMatches(rec *dnsdriver.RecordInfo, d *resourceRecordSetJSON) bool {
-	if int64(rec.TTL) != d.TTL {
-		return false
-	}
-
-	if !sameRouting(rec.RoutingPolicy, d.RoutingPolicy) {
-		return false
-	}
-
-	if len(rec.Values) != len(d.Rrdatas) {
-		return false
-	}
-
-	got := append([]string(nil), rec.Values...)
-	want := append([]string(nil), d.Rrdatas...)
-
-	sort.Strings(got)
-	sort.Strings(want)
-
-	for i := range got {
-		if got[i] != want[i] {
 			return false
 		}
 	}
@@ -733,24 +678,13 @@ func completeAddition(a *resourceRecordSetJSON) bool {
 	return a.Name != "" && a.Type != "" && (len(a.Rrdatas) > 0 || a.RoutingPolicy != nil) && a.TTL >= 0
 }
 
-// checkAdditions validates that no addition collides with an existing record
-// set. The canonical "update a record set" change deletes the old rrset and adds
-// a new one with the SAME name+type in one batch; such an addition is not a real
-// conflict (it replaces a record this same change removes), so exempt additions
-// whose (name,type) also appears in the deletions.
-func (h *Handler) checkAdditions(w http.ResponseWriter, r *http.Request, id, dnsName string, req *changeJSON) bool {
-	deleting := make(map[string]bool, len(req.Deletions))
-	for i := range req.Deletions {
-		deleting[rrsetKey(req.Deletions[i].Name, req.Deletions[i].Type)] = true
-	}
-
+// checkAdditionShapes checks every addition has a name, type, ttl and data,
+// and a name within the zone. The provider rejects one that collides with a
+// record set the change keeps.
+func checkAdditionShapes(w http.ResponseWriter, dnsName string, req *changeJSON) bool {
 	for i := range req.Additions {
 		a := &req.Additions[i]
 
-		// Validate every addition's shape before any mutation applies. The driver
-		// has no batch primitive, so a malformed addition caught only at apply
-		// time would land after the deletions. Reject it up front so the batch
-		// fails cleanly and the zone is left untouched.
 		if !completeAddition(a) {
 			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 				"an addition must have a name, type, a non-negative ttl, and at least one rrdata")
@@ -762,16 +696,6 @@ func (h *Handler) checkAdditions(w http.ResponseWriter, r *http.Request, id, dns
 		if !isWithinZone(a.Name, dnsName) {
 			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 				"the resource record set name "+a.Name+" is not within the managed zone's DNS name "+dnsName)
-			return false
-		}
-
-		if deleting[rrsetKey(a.Name, a.Type)] {
-			continue
-		}
-
-		if _, gerr := h.dns.GetRecord(r.Context(), id, a.Name, a.Type); gerr == nil {
-			gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists,
-				"record set %q %s already exists", a.Name, a.Type))
 			return false
 		}
 	}
@@ -805,129 +729,6 @@ func duplicateRRSet(sets []resourceRecordSetJSON) (name, rtype string, dup bool)
 	}
 
 	return "", "", false
-}
-
-// checkCNAME rejects a change that would leave any name with a CNAME record set
-// beside a record set of another type, which Cloud DNS forbids.
-func (h *Handler) checkCNAME(w http.ResponseWriter, r *http.Request, id string, req *changeJSON) bool {
-	current, err := h.dns.ListRecords(r.Context(), id)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	if name, bad := cnameConflict(postApplyTypes(current, req)); bad {
-		gcprest.WriteError(w, http.StatusBadRequest, "cnameResourceRecordSetConflict",
-			"the resource record set at "+name+" would have a CNAME alongside another type")
-		return false
-	}
-
-	return true
-}
-
-// applyChange performs the change's deletions then additions. A driver with the
-// GCP extras applies them as one unit; otherwise a failure is rolled back.
-func (h *Handler) applyChange(w http.ResponseWriter, r *http.Request, id string, req *changeJSON) bool {
-	additions := make([]dnsdriver.RecordConfig, len(req.Additions))
-	for i := range req.Additions {
-		additions[i] = recordConfigFrom(id, &req.Additions[i])
-	}
-
-	var err error
-	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
-		err = x.ApplyChange(r.Context(), id, recordsFromJSON(id, req.Deletions), additions)
-	} else {
-		err = h.applyWithRollback(r.Context(), id, req.Deletions, additions)
-	}
-
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
-}
-
-// applyWithRollback applies a change record by record and, on a failure, undoes
-// the steps already taken.
-func (h *Handler) applyWithRollback(
-	ctx context.Context, id string, deletions []resourceRecordSetJSON, additions []dnsdriver.RecordConfig,
-) error {
-	var undo []func()
-
-	rollback := func(err error) error {
-		for i := len(undo) - 1; i >= 0; i-- {
-			undo[i]()
-		}
-
-		return err
-	}
-
-	for i := range deletions {
-		d := &deletions[i]
-		if err := h.dns.DeleteRecord(ctx, id, d.Name, d.Type); err != nil {
-			return rollback(err)
-		}
-
-		old := recordConfigFrom(id, d)
-
-		undo = append(undo, func() { _, _ = h.dns.CreateRecord(ctx, old) })
-	}
-
-	for i := range additions {
-		a := additions[i]
-		if _, err := h.dns.CreateRecord(ctx, a); err != nil {
-			return rollback(err)
-		}
-
-		undo = append(undo, func() { _ = h.dns.DeleteRecord(ctx, id, a.Name, a.Type) })
-	}
-
-	return nil
-}
-
-// postApplyTypes computes, per record-set name, the set of record types present
-// after req's deletions and additions apply to the zone's current records.
-func postApplyTypes(current []dnsdriver.RecordInfo, req *changeJSON) map[string]map[string]bool {
-	deleting := make(map[string]bool, len(req.Deletions))
-	for i := range req.Deletions {
-		deleting[rrsetKey(req.Deletions[i].Name, req.Deletions[i].Type)] = true
-	}
-
-	byName := make(map[string]map[string]bool)
-	add := func(name, rtype string) {
-		if byName[name] == nil {
-			byName[name] = make(map[string]bool)
-		}
-
-		byName[name][rtype] = true
-	}
-
-	for i := range current {
-		if deleting[rrsetKey(current[i].Name, current[i].Type)] {
-			continue
-		}
-
-		add(current[i].Name, current[i].Type)
-	}
-
-	for i := range req.Additions {
-		add(req.Additions[i].Name, req.Additions[i].Type)
-	}
-
-	return byName
-}
-
-// cnameConflict reports the first name that would carry a CNAME record set
-// alongside a record set of another type.
-func cnameConflict(byName map[string]map[string]bool) (string, bool) {
-	for name, types := range byName {
-		if types["CNAME"] && len(types) > 1 {
-			return name, true
-		}
-	}
-
-	return "", false
 }
 
 // recordChange appends the change to the provider's per-zone log, which assigns

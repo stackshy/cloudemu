@@ -1,6 +1,7 @@
 package clouddns
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 
@@ -17,29 +18,6 @@ type rrsetPatchJSON struct {
 	RoutingPolicy *dnsdriver.RoutingPolicy `json:"routingPolicy"`
 }
 
-// lockedZone resolves the zone and takes applyMu. The returned func releases it.
-func (h *Handler) lockedZone(
-	w http.ResponseWriter, r *http.Request, rt *route,
-) (id string, info *dnsdriver.ZoneInfo, unlock func(), ok bool) {
-	zid, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return "", nil, nil, false
-	}
-
-	h.applyMu.Lock()
-
-	zone, err := h.dns.GetZone(r.Context(), zid)
-	if err != nil {
-		h.applyMu.Unlock()
-		gcprest.WriteCErr(w, err)
-
-		return "", nil, nil, false
-	}
-
-	return zid, zone, h.applyMu.Unlock, true
-}
-
 // createRRSet serves resourceRecordSets.create. Like every mutation it is a
 // single-addition Change, so it shows up in changes.list.
 func (h *Handler) createRRSet(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -48,13 +26,18 @@ func (h *Handler) createRRSet(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
-	id, info, unlock, ok := h.lockedZone(w, r, rt)
+	id, info, ok := h.zoneOf(w, r, rt)
 	if !ok {
 		return
 	}
-	defer unlock()
 
-	if _, ok = h.commitChange(w, r, id, info, &changeJSON{Additions: []resourceRecordSetJSON{rr}}); !ok {
+	req := &changeJSON{Additions: []resourceRecordSetJSON{rr}}
+	if !h.checkChange(w, id, info, req) {
+		return
+	}
+
+	if _, err := h.commitChange(r, id, req); err != nil {
+		writeChangeErr(w, err)
 		return
 	}
 
@@ -124,57 +107,87 @@ func patchedRRSet(old *resourceRecordSetJSON, req *rrsetPatchJSON) resourceRecor
 	return next
 }
 
+// rrsetAttempts bounds how often a patch or delete reads the record set
+// again after a concurrent change moved it first.
+const rrsetAttempts = 8
+
+// changeRRSet commits the change build makes from the record set as it
+// stands. A patch or delete names the record set by name and type only, so
+// when a concurrent change moves it between the read and the commit (the
+// deletion no longer matches) it reads it again, like Cloud DNS applying the
+// request to the current record set. build returns nil when there is nothing
+// to change. On failure it has written the error.
+func (h *Handler) changeRRSet(
+	w http.ResponseWriter, r *http.Request, rt *route, build func(rec *dnsdriver.RecordInfo) *changeJSON,
+) (*changeJSON, bool) {
+	id, info, ok := h.zoneOf(w, r, rt)
+	if !ok {
+		return nil, false
+	}
+
+	for attempt := 1; ; attempt++ {
+		rec, ok := h.existingRRSet(w, r, id, rt)
+		if !ok {
+			return nil, false
+		}
+
+		req := build(rec)
+		if req == nil {
+			return nil, true
+		}
+
+		if !h.checkChange(w, id, info, req) {
+			return nil, false
+		}
+
+		_, err := h.commitChange(r, id, req)
+		if err == nil {
+			return req, true
+		}
+
+		var cname *dnsdriver.CNAMEConflictError
+		if attempt == rrsetAttempts || !cerrors.IsFailedPrecondition(err) || errors.As(err, &cname) {
+			writeChangeErr(w, err)
+			return nil, false
+		}
+	}
+}
+
 func (h *Handler) patchRRSet(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req rrsetPatchJSON
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	id, info, unlock, ok := h.lockedZone(w, r, rt)
-	if !ok {
-		return
+	var unchanged resourceRecordSetJSON
+
+	change, ok := h.changeRRSet(w, r, rt, func(rec *dnsdriver.RecordInfo) *changeJSON {
+		old := toRecordSetJSON(rec)
+		next := patchedRRSet(&old, &req)
+
+		// A patch that changes nothing returns the record as is, without a change.
+		if next.TTL == old.TTL && slices.Equal(next.Rrdatas, old.Rrdatas) && sameRouting(next.RoutingPolicy, old.RoutingPolicy) {
+			unchanged = old
+			return nil
+		}
+
+		return &changeJSON{Deletions: []resourceRecordSetJSON{old}, Additions: []resourceRecordSetJSON{next}}
+	})
+
+	switch {
+	case !ok:
+	case change == nil:
+		gcprest.WriteJSON(w, http.StatusOK, unchanged)
+	default:
+		gcprest.WriteJSON(w, http.StatusOK, change.Additions[0])
 	}
-	defer unlock()
-
-	rec, ok := h.existingRRSet(w, r, id, rt)
-	if !ok {
-		return
-	}
-
-	old := toRecordSetJSON(rec)
-	next := patchedRRSet(&old, &req)
-
-	// A patch that changes nothing returns the record as is, without a change.
-	if next.TTL == old.TTL && slices.Equal(next.Rrdatas, old.Rrdatas) && sameRouting(next.RoutingPolicy, old.RoutingPolicy) {
-		gcprest.WriteJSON(w, http.StatusOK, old)
-
-		return
-	}
-
-	if _, ok = h.commitChange(w, r, id, info, &changeJSON{
-		Deletions: []resourceRecordSetJSON{old}, Additions: []resourceRecordSetJSON{next},
-	}); !ok {
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, next)
 }
 
 func (h *Handler) deleteRRSet(w http.ResponseWriter, r *http.Request, rt *route) {
-	id, info, unlock, ok := h.lockedZone(w, r, rt)
-	if !ok {
-		return
+	_, ok := h.changeRRSet(w, r, rt, func(rec *dnsdriver.RecordInfo) *changeJSON {
+		return &changeJSON{Deletions: []resourceRecordSetJSON{toRecordSetJSON(rec)}}
+	})
+	if ok {
+		gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 	}
-	defer unlock()
-
-	rec, ok := h.existingRRSet(w, r, id, rt)
-	if !ok {
-		return
-	}
-
-	if _, ok = h.commitChange(w, r, id, info, &changeJSON{Deletions: []resourceRecordSetJSON{toRecordSetJSON(rec)}}); !ok {
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }

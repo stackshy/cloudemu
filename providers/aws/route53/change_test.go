@@ -1,0 +1,206 @@
+package route53
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+)
+
+func aRecord(name, value string) driver.RecordConfig {
+	return driver.RecordConfig{Name: name, Type: "A", TTL: 60, Values: []string{value}}
+}
+
+func change(action driver.RecordChangeAction, cfg driver.RecordConfig) driver.RecordChange {
+	return driver.RecordChange{Action: action, Record: cfg}
+}
+
+// zoneWithApex is a zone holding its apex SOA and NS record sets and one A
+// record set, like a hosted zone made over the wire.
+func zoneWithApex(t *testing.T, m *Mock) string {
+	t.Helper()
+
+	z := createTestZone(m)
+	ns := driver.RecordConfig{Name: "example.com", Type: "NS", TTL: 172800, Values: []string{"ns-1.example.net."}}
+	soa := driver.RecordConfig{Name: "example.com", Type: "SOA", TTL: 900, Values: []string{"ns-1.example.net. admin. 1 7200 900 1209600 86400"}}
+
+	err := m.ApplyRecordChanges(context.Background(), z.ID, []driver.RecordChange{
+		change(driver.RecordCreate, ns), change(driver.RecordCreate, soa), change(driver.RecordCreate, aRecord("www.example.com", "192.0.2.1")),
+	})
+	requireNoError(t, err)
+
+	return z.ID
+}
+
+func TestApplyRecordChangesAllOrNothing(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name    string
+		changes []driver.RecordChange
+		code    func(error) bool
+	}{
+		{"delete of a missing record set", []driver.RecordChange{
+			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
+			change(driver.RecordDelete, aRecord("gone.example.com", "192.0.2.3")),
+		}, errors.IsNotFound},
+		{"create of an existing record set, any case", []driver.RecordChange{
+			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
+			change(driver.RecordCreate, aRecord("WWW.example.com", "192.0.2.9")),
+		}, errors.IsAlreadyExists},
+		{"delete with other values", []driver.RecordChange{
+			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
+			change(driver.RecordDelete, aRecord("www.example.com", "192.0.2.9")),
+		}, errors.IsFailedPrecondition},
+		{"apex SOA deleted outright", []driver.RecordChange{
+			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
+			change(driver.RecordDelete, driver.RecordConfig{Name: "example.com", Type: "SOA", TTL: 900,
+				Values: []string{"ns-1.example.net. admin. 1 7200 900 1209600 86400"}}),
+		}, errors.IsFailedPrecondition},
+		{"bad address", []driver.RecordChange{
+			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
+			change(driver.RecordUpsert, aRecord("www.example.com", "not-an-ip")),
+		}, errors.IsInvalidArgument},
+		{"unknown action", []driver.RecordChange{
+			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
+			change("MOVE", aRecord("www.example.com", "192.0.2.1")),
+		}, errors.IsInvalidArgument},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestMock()
+			zoneID := zoneWithApex(t, m)
+
+			if err := m.ApplyRecordChanges(ctx, zoneID, tc.changes); !tc.code(err) {
+				t.Fatalf("ApplyRecordChanges = %v", err)
+			}
+
+			if _, err := m.GetRecord(ctx, zoneID, "new.example.com", "A"); !errors.IsNotFound(err) {
+				t.Fatalf("a refused batch applied its first change: %v", err)
+			}
+
+			z, _ := m.GetZone(ctx, zoneID)
+			assertEqual(t, 3, z.RecordCount)
+		})
+	}
+}
+
+func TestApplyRecordChangesInOrder(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	zoneID := zoneWithApex(t, m)
+
+	// Delete with the stored values in another case, re-create, upsert a new
+	// record set and replace the apex NS: all in one batch.
+	err := m.ApplyRecordChanges(ctx, zoneID, []driver.RecordChange{
+		change(driver.RecordDelete, aRecord("WWW.example.com", "192.0.2.1")),
+		change(driver.RecordCreate, aRecord("www.example.com", "192.0.2.5")),
+		change(driver.RecordUpsert, aRecord("api.example.com", "192.0.2.6")),
+		change(driver.RecordUpsert, aRecord("api.example.com", "192.0.2.7")),
+		change(driver.RecordDelete, driver.RecordConfig{Name: "example.com", Type: "NS", TTL: 172800, Values: []string{"ns-1.example.net."}}),
+		change(driver.RecordCreate, driver.RecordConfig{Name: "example.com", Type: "NS", TTL: 300, Values: []string{"ns-2.example.net."}}),
+	})
+	requireNoError(t, err)
+
+	for name, want := range map[string]string{"www.example.com": "192.0.2.5", "api.example.com": "192.0.2.7"} {
+		rec, err := m.GetRecord(ctx, zoneID, name, "A")
+		requireNoError(t, err)
+		assertEqual(t, want, rec.Values[0])
+	}
+
+	z, _ := m.GetZone(ctx, zoneID)
+	assertEqual(t, 4, z.RecordCount)
+}
+
+// TestApplyRecordChangesConcurrent races batches that each swap the same token
+// record: they apply in one serial order, so exactly one wins and no refused
+// batch leaves a record. Run with -race.
+func TestApplyRecordChangesConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	zoneID := zoneWithApex(t, m)
+
+	const racers = 32
+
+	token := aRecord("token.example.com", "198.51.100.1")
+	requireNoError(t, m.ApplyRecordChanges(ctx, zoneID, []driver.RecordChange{change(driver.RecordCreate, token)}))
+
+	errs := make([]error, racers)
+	start := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	for i := range racers {
+		wg.Go(func() {
+			<-start
+
+			errs[i] = m.ApplyRecordChanges(ctx, zoneID, []driver.RecordChange{
+				change(driver.RecordCreate, aRecord(fmt.Sprintf("racer-%d.example.com", i), "192.0.2.10")),
+				change(driver.RecordDelete, token),
+				change(driver.RecordCreate, aRecord("token.example.com", fmt.Sprintf("203.0.113.%d", i+1))),
+			})
+		})
+	}
+
+	close(start)
+	wg.Wait()
+
+	winner := -1
+
+	for i, err := range errs {
+		_, gerr := m.GetRecord(ctx, zoneID, fmt.Sprintf("racer-%d.example.com", i), "A")
+
+		switch {
+		case err == nil && winner >= 0:
+			t.Fatalf("batches %d and %d both applied", winner, i)
+		case err == nil:
+			winner = i
+		case !errors.IsFailedPrecondition(err):
+			t.Fatalf("batch %d refused with %v, want FailedPrecondition", i, err)
+		case gerr == nil:
+			t.Fatalf("refused batch %d left its record", i)
+		}
+	}
+
+	rec, err := m.GetRecord(ctx, zoneID, "token.example.com", "A")
+	requireNoError(t, err)
+
+	if winner < 0 || rec.Values[0] != fmt.Sprintf("203.0.113.%d", winner+1) {
+		t.Fatalf("winner %d, token %v", winner, rec.Values)
+	}
+}
+
+// TestDeleteZoneConcurrentWithBatch races DeleteZone against a batch adding a
+// record: either the batch wins and the zone stays with its record, or the
+// zone goes and the batch finds no zone. Run with -race.
+func TestDeleteZoneConcurrentWithBatch(t *testing.T) {
+	ctx := context.Background()
+
+	for range 50 {
+		m := newTestMock()
+		z := createTestZone(m)
+
+		var batchErr, deleteErr error
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() {
+			batchErr = m.ApplyRecordChanges(ctx, z.ID, []driver.RecordChange{change(driver.RecordCreate, aRecord("www.example.com", "192.0.2.1"))})
+		})
+		wg.Go(func() { deleteErr = m.DeleteZone(ctx, z.ID) })
+		wg.Wait()
+
+		_, zerr := m.GetZone(ctx, z.ID)
+
+		switch {
+		case batchErr == nil && (deleteErr == nil || zerr != nil):
+			t.Fatalf("batch applied but the zone was deleted: delete %v", deleteErr)
+		case batchErr != nil && (!errors.IsNotFound(batchErr) || deleteErr != nil):
+			t.Fatalf("batch %v, delete %v", batchErr, deleteErr)
+		}
+	}
+}

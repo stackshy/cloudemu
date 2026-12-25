@@ -24,6 +24,18 @@ AWS's `dns` service · portable interface `driver.DNS` · [AWS index](./README.m
 | `UpdateRecord` |  |
 | `UpdateZone` | UpdateZone applies the mutable fields (tags) of an existing zone, |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### RecordChangeBatcher
+
+RecordChangeBatcher applies a batch of record changes as one unit.
+
+| Operation | Description |
+| --- | --- |
+| `ApplyRecordChanges` | ApplyRecordChanges applies every change of the batch or none of them. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

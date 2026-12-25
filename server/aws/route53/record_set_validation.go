@@ -23,7 +23,7 @@ const exactlyOneOfMsg = "Invalid request: Expected exactly one of [AliasTarget, 
 	"or TrafficPolicyInstanceId], but found %s in Change with [Name=%s, Type=%s]"
 
 // validateRecordType rejects a type outside the RRType enum. Case is ignored,
-// the same way rrSetKey ignores it.
+// the same way the provider matches record set types.
 func validateRecordType(rtype string) error {
 	if recordTypes[strings.ToUpper(rtype)] {
 		return nil

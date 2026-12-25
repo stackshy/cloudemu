@@ -41,11 +41,7 @@ func TestServeScope(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "aws/scope/region", Run: awsRegionScope},
 		{Name: "aws/scope/iam-global", Run: awsIAMGlobal},
-		{
-			Name: "aws/route53/cross-region-batch",
-			Gap:  &servetest.Gap{Issues: []string{"G1"}, Symptom: "lost record|partial batch"},
-			Run:  awsRoute53CrossRegionBatch,
-		},
+		{Name: "aws/route53/cross-region-batch", Run: awsRoute53CrossRegionBatch},
 		{
 			Name: "azure/scope/subscription",
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
