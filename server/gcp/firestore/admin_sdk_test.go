@@ -592,7 +592,7 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 	// Known output-only and immutable schema fields fail with 400, explaining
 	// why they cannot be updated rather than claiming the path does not exist.
 	for _, mask := range []string{
-		"name", "locationId", "location_id", "databaseEdition", "database_edition",
+		"locationId", "location_id", "databaseEdition", "database_edition",
 		"tags", "cmekConfig", "cmek_config", "cmekConfig.kmsKeyName", "cmek_config.kms_key_name",
 		"uid", "createTime", "create_time",
 		"updateTime", "update_time", "deleteTime", "delete_time",
@@ -620,6 +620,14 @@ func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
 	// changes nothing by itself.
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=etag",
 		`{}`, http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// The URL already names the database, so a mask with name does not need the
+	// name in the body. A different name in the body is still refused.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name,type",
+		`{"type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name",
+		`{"name":"projects/maskproj/databases/other"}`, http.StatusBadRequest, `cannot update field \"name\"`)
 
 	// Valid snake_case mask path is honored on databases.patch.
 	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=delete_protection_state",

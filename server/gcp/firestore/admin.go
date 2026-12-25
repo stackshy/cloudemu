@@ -448,7 +448,8 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 	}
 
 	// gcloud includes the resource name in updateMask even though it cannot change.
-	if name := stringField(body, "name"); mask["name"] && name != dbKey(p.project, p.database) {
+	// The URL already names the database, so the body may leave the name out.
+	if name := stringField(body, "name"); mask["name"] && name != "" && name != dbKey(p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
 			"cannot update field %q: resource name %q must match %q", "name", name, dbKey(p.project, p.database)))
 		return
