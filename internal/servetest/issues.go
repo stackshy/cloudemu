@@ -95,6 +95,12 @@ func ArchitectureTable(section string, columns ...string) ([][]string, error) {
 	return rows, err
 }
 
+// ParseArchitectureTable is ArchitectureTable on doc, the text of a revision
+// of docs/architecture.md, such as the base branch's.
+func ParseArchitectureTable(doc, section string, columns ...string) ([][]string, error) {
+	return readTable(strings.NewReader(doc), section, columns)
+}
+
 // Issues parses the issue table of docs/architecture.md, keyed by id.
 func Issues() (map[string]Issue, error) {
 	var out map[string]Issue

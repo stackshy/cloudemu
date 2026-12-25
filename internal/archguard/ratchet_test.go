@@ -371,7 +371,8 @@ func TestRatchetFormat(t *testing.T) {
 const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
 
 // debtLine is one line of a file that only shrinks. site identifies it;
-// group is the issue it belongs to (with the class for a ratchet line);
+// group is the issue it belongs to (with the class for a ratchet line, and
+// the file for a line with issue "-");
 // class is the ratchet class ("" in the site-issue formats); count is the
 // number of sites the line covers. A moved or renamed site keeps its group.
 type debtLine struct {
@@ -423,7 +424,9 @@ func shrinkFiles(t *testing.T, root string) []shrinkFile {
 
 // ratchetDebts reads every line of a ratchet file, whatever its class: a new
 // allow line lets a site stay as surely as a new debt line, so both only
-// shrink. Lines are grouped by class and issue.
+// shrink. Lines are grouped by class and issue, and a line with issue "-"
+// also by its file: a fixed allow site must not pay for a new one in another
+// file or layer.
 func ratchetDebts(name, text string) ([]debtLine, error) {
 	lines, err := parseRatchet(name, text)
 	if err != nil {
@@ -433,11 +436,33 @@ func ratchetDebts(name, text string) ([]debtLine, error) {
 	out := make([]debtLine, 0, len(lines))
 
 	for _, l := range lines {
-		out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, class: l.Class, line: l.Line,
-			count: l.Count, text: l.text()})
+		group := l.Class + " " + l.Issue
+		if l.Issue == "-" {
+			group += " " + siteFile(l.Path)
+		}
+
+		out = append(out, debtLine{site: l.Path, group: group, class: l.Class, line: l.Line, count: l.Count, text: l.text()})
 	}
 
 	return out, nil
+}
+
+// siteFile is the file of a ratchet key: the path of a path:Func key, a file
+// key itself, and the package directory of a <dir>.<Type>.<field> or package
+// directory key.
+func siteFile(key string) string {
+	if p, _, ok := strings.Cut(key, ":"); ok {
+		return p
+	}
+
+	if strings.HasSuffix(key, ".go") {
+		return key
+	}
+
+	slash := strings.LastIndex(key, "/") + 1
+	pkg, _, _ := strings.Cut(key[slash:], ".")
+
+	return key[:slash] + pkg
 }
 
 // ownerAllowSection is the docs/architecture.md section whose table lists the
@@ -461,23 +486,26 @@ func ownerAllowLists() map[string][]string {
 	}
 }
 
-// ownerAllowRows reads the "Owner-edited allow lines" table: file, key and
-// class of each line the owner approved.
-func ownerAllowRows(t *testing.T) map[[3]string]bool {
-	t.Helper()
+// ownerAllowRows reads the "Owner-edited allow lines" table of doc, a
+// revision of docs/architecture.md: file, key and class of each line the
+// owner approved. A revision without the section approves nothing.
+func ownerAllowRows(doc string) (map[[3]string]bool, error) {
+	out := map[[3]string]bool{}
 
-	rows, err := servetest.ArchitectureTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
-	if err != nil {
-		t.Fatal(err)
+	if !slices.Contains(strings.Split(doc, "\n"), "## "+ownerAllowSection) {
+		return out, nil
 	}
 
-	out := map[[3]string]bool{}
+	rows, err := servetest.ParseArchitectureTable(doc, ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	if err != nil {
+		return nil, err
+	}
 
 	for _, r := range rows {
 		out[[3]string{unquote(r[0]), unquote(r[1]), unquote(r[2])}] = true
 	}
 
-	return out
+	return out, nil
 }
 
 func unquote(cell string) string { return strings.Trim(cell, "`") }
@@ -560,15 +588,44 @@ func grownDebt(base, head []debtLine) []debtLine {
 	return out
 }
 
+// ratchetRev is one revision of a ratchet file: its name in messages, its
+// text, and the text of docs/architecture.md at that revision, which only the
+// base revision needs.
+type ratchetRev struct{ name, ratchet, doc string }
+
+// shrinkViolations returns the lines of a ratchet file that grew from base
+// to head and that no owner row approves. Only the base revision's rows
+// count: a row approves a line once it is on the base branch, so a pull
+// request cannot approve its own line.
+func shrinkViolations(f shrinkFile, base, head ratchetRev) ([]debtLine, error) {
+	baseDebts, err := f.debts(base.name, base.ratchet)
+	if err != nil {
+		return nil, err
+	}
+
+	headDebts, err := f.debts(head.name, head.ratchet)
+	if err != nil {
+		return nil, err
+	}
+
+	approved, err := ownerAllowRows(base.doc)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", base.name, err)
+	}
+
+	return unapproved(f.path, grownDebt(baseDebts, headDebts), approved), nil
+}
+
 // TestGuardRatchetsOnlyShrink compares every ratchet file with the base
 // revision in CLOUDEMU_RATCHET_BASE (the Ratchets CI job sets the pull
 // request's base branch): a line of any class is never added and its site
 // count never raised, except for a moved or renamed site that keeps its class
-// and issue, so a new violation cannot pass by adding its own line, allow
-// lines included, or counting itself into a listed declaration (owner
-// decision 17: ratchets only shrink). The one exception is a line of an
-// owner-edited allow-list that the owner approved in docs/architecture.md. A
-// file the base does not have starts a new ratchet. Unset, the test skips:
+// and issue (and, for an allow-class line, its file), so a new violation
+// cannot pass by adding its own line, allow lines included, or counting
+// itself into a listed declaration (owner decision 17: ratchets only
+// shrink). The one exception is a line of an owner-edited allow-list whose
+// row is in the base revision's docs/architecture.md. A file the base does
+// not have starts a new ratchet. Unset, the test skips:
 // the Test job's checkout has no history.
 func TestGuardRatchetsOnlyShrink(t *testing.T) {
 	base := os.Getenv(envRatchetBase)
@@ -585,7 +642,7 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 		t.Fatalf("%s=%s is not a commit of this checkout (fetch it, or check out with full history): %v %s", envRatchetBase, base, err, out)
 	}
 
-	approved := ownerAllowRows(t)
+	baseDoc, _ := gitShow(t, root, base, servetest.ArchitectureDoc)
 
 	for _, f := range shrinkFiles(t, root) {
 		baseText, ok := gitShow(t, root, base, f.path)
@@ -600,20 +657,16 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		baseDebts, err := f.debts(base+":"+f.path, baseText)
+		grown, err := shrinkViolations(f, ratchetRev{base + ":" + f.path, baseText, baseDoc}, ratchetRev{name: f.path, ratchet: string(b)})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		headDebts, err := f.debts(f.path, string(b))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		for _, l := range unapproved(f.path, grownDebt(baseDebts, headDebts), approved) {
+		for _, l := range grown {
 			t.Errorf("%s:%d: new line or higher site count %q: the %s lines grew compared with %s. Fix the site "+
-				"instead; a ratchet only shrinks, allow lines included, and a moved or renamed site keeps its class and "+
-				"issue. A line of an owner-edited allow-list passes once the owner adds its row to %q in %s",
+				"instead; a ratchet only shrinks, allow lines included, a moved or renamed site keeps its class and "+
+				"issue, and an allow-class site stays in its file. A line of an owner-edited allow-list passes once "+
+				"its row in %q of %s is on the base branch",
 				f.path, l.line, l.text, l.group, base, ownerAllowSection, servetest.ArchitectureDoc)
 		}
 	}
@@ -638,12 +691,14 @@ func gitShow(t *testing.T, root, rev, path string) (string, bool) {
 // TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new line of
 // any class (debt, lock, drift, allow or a guard's own class), a raised site
 // count, an allow line turned into debt, a debt line turned into an allow
-// line and a site moved to another issue, and passes a removed line, a
-// lowered count, a renamed or moved site of the same class and issue and a
-// changed note, in the ratchet format and the site-issue formats.
+// line, a site moved to another issue, an allow-class line moved to another
+// file and an owner row that only the head has, and passes a removed line, a
+// lowered count, a renamed or moved debt site of the same class and issue, an
+// allow-class site renamed within its file, a changed note and an owner row
+// on the base, in the ratchet format and the site-issue formats.
 func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 	const base = "a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nm.go\tdrift\t-\treason\n" +
-		"n.go:N\tdebt\tA2\tWS-2\t3\n"
+		"n.go:N\tdebt\tA2\tWS-2\t3\np.go:P\tallow\t-\treason\ns/x.T.f\ttransient\t-\treason\n"
 
 	for name, tc := range map[string]struct {
 		head string
@@ -656,7 +711,12 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 		"note-changed":  {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tdebt\tA1\tWS-2", 1), nil},
 		"new-allow":     {base + "d.go\tallow\t-\treason\n", []string{"d.go"}},
 		"new-transient": {base + "e.go\ttransient\t-\treason\n", []string{"e.go"}},
-		"moved-allow":   {strings.Replace(base, "c.go\tallow", "d/c.go\tallow", 1), nil},
+		"moved-allow":   {strings.Replace(base, "c.go\tallow", "d/c.go\tallow", 1), []string{"d/c.go"}},
+		"allow-renamed": {strings.Replace(base, "p.go:P", "p.go:Q", 1), nil},
+		"allow-to-file": {strings.Replace(base, "p.go:P", "q.go:P", 1), []string{"q.go:P"}},
+		"allow-swapped": {strings.Replace(base, "c.go\tallow\t-\treason\n", "", 1) + "d.go:H\tallow\t-\treason\n", []string{"d.go:H"}},
+		"field-renamed": {strings.Replace(base, "s/x.T.f", "s/x.U.g", 1), nil},
+		"field-to-pkg":  {strings.Replace(base, "s/x.T.f", "s/y.T.f", 1), []string{"s/y.T.f"}},
 		"reason-edited": {strings.Replace(base, "c.go\tallow\t-\treason", "c.go\tallow\t-\tother reason", 1), nil},
 		"debt-to-allow": {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tallow\t-\treason", 1), []string{"b.go:G"}},
 		"lower-count":   {strings.Replace(base, "WS-2\t3", "WS-2\t2", 1), nil},
@@ -669,7 +729,8 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 		"other-issue":   {strings.Replace(base, "b.go:G\tdebt\tA1", "b.go:G\tdebt\tA3", 1), []string{"b.go:G"}},
 		"allow-to-debt": {strings.Replace(base, "c.go\tallow\t-\treason", "c.go\tdebt\tA1\tWS-1", 1), []string{"c.go"}},
 		"swap-for-two": {"a.go:F\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nd.go:H\tdebt\tA1\tWS-1\ne.go:I\tdebt\tA1\tWS-1\n" +
-			"m.go\tdrift\t-\treason\nn.go:N\tdebt\tA2\tWS-2\t3\n", []string{"d.go:H", "e.go:I"}},
+			"m.go\tdrift\t-\treason\nn.go:N\tdebt\tA2\tWS-2\t3\np.go:P\tallow\t-\treason\ns/x.T.f\ttransient\t-\treason\n",
+			[]string{"d.go:H", "e.go:I"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, err := ratchetDebts("base", base)
@@ -718,6 +779,41 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 
 	if _, err := fieldDebts("\t")("bad", "gcp_grpc\n"); !errors.Is(err, errBadRatchet) {
 		t.Errorf("a line without an issue: err = %v, want errBadRatchet", err)
+	}
+
+	ownerRowsCount(t)
+}
+
+// ownerRowsCount proves an owner row approves a new line of an owner-edited
+// allow-list only once the base revision has it: a pull request that adds
+// the line and its row together fails.
+func ownerRowsCount(t *testing.T) {
+	t.Helper()
+
+	const (
+		file = "internal/archguard/testdata/server_state.txt"
+		head = "server/aws/sqs.Handler.cache\tstatic\t-\treason\n"
+	)
+
+	table := "## " + ownerAllowSection + "\n\n| File | Key | Class | Owner decision |\n|---|---|---|---|\n"
+	withRow := table + "| `" + file + "` | `server/aws/sqs.Handler.cache` | `static` | OD-99 |\n"
+
+	for name, tc := range map[string]struct {
+		baseDoc, headDoc string
+		want             int
+	}{
+		"row-in-head-only":     {table, withRow, 1},
+		"row-on-base":          {withRow, withRow, 0},
+		"base-without-section": {"# Architecture\n", withRow, 1},
+	} {
+		got, err := shrinkViolations(shrinkFile{file, ratchetDebts}, ratchetRev{"base", "", tc.baseDoc}, ratchetRev{"head", head, tc.headDoc})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(got) != tc.want {
+			t.Errorf("%s: %d lines fail, want %d", name, len(got), tc.want)
+		}
 	}
 }
 
