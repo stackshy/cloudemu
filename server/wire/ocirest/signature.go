@@ -25,6 +25,11 @@ const (
 	headerDate          = "date"
 	headerXDate         = "x-date"
 	headerContentSHA256 = "x-content-sha256"
+	headerContentLength = "content-length"
+	headerContentType   = "content-type"
+
+	// objectStoragePrefix roots every Object Storage path: /n/{namespace}/...
+	objectStoragePrefix = "/n/"
 )
 
 // Errors a request signature fails with.
@@ -95,15 +100,20 @@ func parseSignatureParams(s string) (map[string]string, bool) {
 }
 
 // Verify checks the signature of r against pub. The signature must cover the
-// request target, the host and the date (or x-date), the date must be within
-// five minutes of now, and when x-content-sha256 is signed it must be the hash
-// of body, the buffered request body.
+// request target, the host and the date (or x-date), and on a PUT or POST the
+// body headers too; the date must be within five minutes of now, and when
+// x-content-sha256 is signed it must be the hash of body, the buffered request
+// body.
 func (sig *Signature) Verify(r *http.Request, body []byte, pub *rsa.PublicKey, now time.Time) error {
 	if sig.Algorithm != "" && sig.Algorithm != signatureAlgorithm {
 		return ErrBadSignature
 	}
 
 	if !slices.Contains(sig.Headers, headerRequestTarget) || !slices.Contains(sig.Headers, headerHost) {
+		return ErrSignature
+	}
+
+	if !coversBody(r, sig.Headers) {
 		return ErrSignature
 	}
 
@@ -125,6 +135,31 @@ func (sig *Signature) Verify(r *http.Request, body []byte, pub *rsa.PublicKey, n
 	}
 
 	return nil
+}
+
+// coversBody reports whether the signature covers the body headers OCI's
+// signing spec requires on a PUT or POST: x-content-sha256, content-type and
+// content-length, so the body cannot change under the signature. An Object
+// Storage PUT (PutObject, UploadPart) streams its body and needs only the
+// generic headers, which is how the SDKs sign it.
+func coversBody(r *http.Request, headers []string) bool {
+	switch r.Method {
+	case http.MethodPost:
+	case http.MethodPut:
+		if strings.HasPrefix(r.URL.Path, objectStoragePrefix) {
+			return true
+		}
+	default:
+		return true
+	}
+
+	for _, name := range [...]string{headerContentSHA256, headerContentType, headerContentLength} {
+		if !slices.Contains(headers, name) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // checkSignedDate requires a signed date or x-date header within the skew.

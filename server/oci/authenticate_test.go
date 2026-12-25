@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -182,6 +183,45 @@ func TestEnforcedOCIRefusesUnknownSigners(t *testing.T) {
 	} {
 		assert.Equal(t, http.StatusUnauthorized, rawStatus(t, host+"/20160918/vcns?compartmentId="+config.DefaultTenancyOCID, auth), name)
 	}
+}
+
+// TestEnforcedOCIRefusesUnsignedBody: a POST or PUT whose signature leaves out
+// the body headers is refused as real OCI refuses it, so the body cannot be
+// changed under the signature. Object Storage PUTs are exempt, as the signing
+// spec says.
+func TestEnforcedOCIRefusesUnsignedBody(t *testing.T) {
+	host, idm := newEnforcedHost(t)
+	cp, _ := signerFor(t, idm)
+	ctx := t.Context()
+
+	vcn := vcnClient(t, cp, host)
+	vcn.Signer = common.RequestSignerExcludeBody(cp)
+
+	_, err := createVCN(ctx, vcn)
+	assertServiceError(t, err, http.StatusUnauthorized, "NotAuthenticated")
+
+	osc, err := objectstorage.NewObjectStorageClientWithConfigurationProvider(cp)
+	require.NoError(t, err)
+
+	osc.Host = host
+
+	ns, err := osc.GetNamespace(ctx, objectstorage.GetNamespaceRequest{RequestMetadata: sdkMeta})
+	require.NoError(t, err)
+
+	_, err = osc.CreateBucket(ctx, objectstorage.CreateBucketRequest{
+		NamespaceName: ns.Value,
+		CreateBucketDetails: objectstorage.CreateBucketDetails{
+			Name: common.String("signed"), CompartmentId: common.String(config.DefaultTenancyOCID),
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err, "a POST signed with its body headers")
+
+	_, err = osc.PutObject(ctx, objectstorage.PutObjectRequest{
+		NamespaceName: ns.Value, BucketName: common.String("signed"), ObjectName: common.String("a.txt"),
+		PutObjectBody: io.NopCloser(strings.NewReader("hello")), ContentLength: common.Int64(5), RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err, "PutObject signs only the generic headers")
 }
 
 // TestEnforcedOCITakesPARWithoutSignature redeems a pre-authenticated request

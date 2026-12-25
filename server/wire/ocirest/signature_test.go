@@ -28,10 +28,19 @@ func newSigner(t *testing.T) (*rsa.PrivateKey, common.HTTPRequestSigner) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	cp := common.NewRawConfigurationProvider("ocid1.tenancy.oc1..t", "ocid1.user.oc1..u", "us-ashburn-1", "aa:bb", string(keyPEM), nil)
+	return key, common.DefaultRequestSigner(sdkKeyProvider(key))
+}
 
-	return key, common.DefaultRequestSigner(cp)
+// bodylessSigner is the oci-go-sdk signer that leaves the body headers out,
+// the way the SDK signs PutObject and UploadPart.
+func bodylessSigner(key *rsa.PrivateKey) common.HTTPRequestSigner {
+	return common.RequestSignerExcludeBody(sdkKeyProvider(key))
+}
+
+func sdkKeyProvider(key *rsa.PrivateKey) common.ConfigurationProvider {
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+
+	return common.NewRawConfigurationProvider("ocid1.tenancy.oc1..t", "ocid1.user.oc1..u", "us-ashburn-1", "aa:bb", string(keyPEM), nil)
 }
 
 // signed builds a request the way the server sees it, with the headers the
@@ -141,6 +150,18 @@ func TestSignatureRejects(t *testing.T) {
 			req: func() *http.Request { return signed(t, signer, http.MethodGet, "/20160918/vcns", "") },
 			pub: &key.PublicKey, now: now.Add(-6 * time.Minute), want: ocirest.ErrSignature,
 		},
+		"a POST without the body headers": {
+			req: func() *http.Request {
+				return signed(t, bodylessSigner(key), http.MethodPost, "/20160918/vcns", body)
+			},
+			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
+		},
+		"a PUT without the body headers": {
+			req: func() *http.Request {
+				return signed(t, bodylessSigner(key), http.MethodPut, "/20160918/vcns/ocid1.vcn.oc1..v", body)
+			},
+			body: body, pub: &key.PublicKey, now: now, want: ocirest.ErrSignature,
+		},
 		"no request target signed": {
 			req: func() *http.Request {
 				r := signed(t, signer, http.MethodGet, "/20160918/vcns", "")
@@ -157,4 +178,18 @@ func TestSignatureRejects(t *testing.T) {
 		err := verify(t, c.req(), c.body, c.pub, c.now)
 		assert.ErrorIs(t, err, c.want, name)
 	}
+}
+
+// TestObjectStoragePutSignsOnlyGenericHeaders: OCI's signing spec lets an
+// Object Storage PUT (PutObject, UploadPart) leave the body headers out, and
+// the SDKs do.
+func TestObjectStoragePutSignsOnlyGenericHeaders(t *testing.T) {
+	key, _ := newSigner(t)
+	body := "object bytes"
+
+	put := signed(t, bodylessSigner(key), http.MethodPut, "/n/ns/b/bkt/o/a.txt", body)
+	require.NoError(t, verify(t, put, body, &key.PublicKey, time.Now()), "PutObject")
+
+	part := signed(t, bodylessSigner(key), http.MethodPut, "/n/ns/b/bkt/u/a.txt?uploadId=u1&uploadPartNum=1", body)
+	require.NoError(t, verify(t, part, body, &key.PublicKey, time.Now()), "UploadPart")
 }
