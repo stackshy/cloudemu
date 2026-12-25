@@ -18,12 +18,17 @@ import (
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/storage"
+	billingbudgets "google.golang.org/api/billingbudgets/v1"
+	cloudasset "google.golang.org/api/cloudasset/v1"
+	cloudbilling "google.golang.org/api/cloudbilling/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/container/v1"
+	file "google.golang.org/api/file/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
+	servicenetworking "google.golang.org/api/servicenetworking/v1"
 	spanner "google.golang.org/api/spanner/v1"
 	"google.golang.org/api/sqladmin/v1"
 	"google.golang.org/grpc"
@@ -35,6 +40,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
+
+// a2Lost marks a GCP row whose store the wire handler keeps outside every
+// provider snapshot, so it is gone after any round trip.
+func a2Lost() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"A2"}, Symptom: `read after [a-z-]+: servetest: not found`}
+}
 
 // gcpRows are the GCP and gRPC state round-trip rows (plan 6.1). They use
 // serve's --project-id (the default cloudemu-local, or the one a row passes)
@@ -65,6 +76,10 @@ func gcpRows() []servetest.Case {
 			Create: ipCreate, Read: ipRead, Check: ipCheck,
 		},
 		{Name: "gcp/compute/ip-not-reused-after-restore", Create: ipRestoreCreate, Read: ipRestoreRead, Check: ipRestoreCheck},
+		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead, Gap: a2Lost()},
+		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead, Gap: a2Lost()},
+		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead, Gap: a2Lost()},
+		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Gap: a2Lost()},
 	}
 }
 
@@ -877,4 +892,206 @@ func ipRestoreCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) erro
 	}
 
 	return nil
+}
+
+const (
+	snService   = "services/servicenetworking.googleapis.com"
+	billingSeed = "billingAccounts/012345-567890-ABCDEF"
+)
+
+func filestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	parent := "projects/" + gcpProject + "/locations/" + gcpRegion
+	inst := &file.Instance{
+		Tier: "BASIC_HDD", Description: "kept", Labels: map[string]string{"env": "rt"},
+		FileShares: []*file.FileShareConfig{{Name: "share1", CapacityGb: 1024}},
+		Networks:   []*file.NetworkConfig{{Network: "default", Modes: []string{"MODE_IPV4"}}},
+	}
+
+	if _, err := svc.Projects.Locations.Instances.Create(parent, inst).InstanceId("rt-nfs").Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"name": parent + "/instances/rt-nfs"}, nil
+}
+
+func filestoreRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	got, err := svc.Projects.Locations.Instances.Get(r["name"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "instance", got)
+}
+
+func billingCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	cb, err := cloudbilling.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	acct, err := cb.BillingAccounts.Create(&cloudbilling.BillingAccount{
+		DisplayName: "rt-sub", MasterBillingAccount: billingSeed, CurrencyCode: "USD",
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	bb, err := billingbudgets.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	budget, err := bb.BillingAccounts.Budgets.Create(acct.Name, &billingbudgets.GoogleCloudBillingBudgetsV1Budget{
+		DisplayName: "rt-budget",
+		Amount: &billingbudgets.GoogleCloudBillingBudgetsV1BudgetAmount{
+			SpecifiedAmount: &billingbudgets.GoogleTypeMoney{CurrencyCode: "USD", Units: 100},
+		},
+		ThresholdRules: []*billingbudgets.GoogleCloudBillingBudgetsV1ThresholdRule{{ThresholdPercent: 0.5}},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	project := "projects/" + gcpProject
+	if _, err := cb.Projects.UpdateBillingInfo(project, &cloudbilling.ProjectBillingInfo{
+		BillingAccountName: acct.Name,
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"account": acct.Name, "budget": budget.Name, "project": project}, nil
+}
+
+// billingRead reads the sub-account, its budget and the project link. The
+// account answers 404 once it is gone; a project without a link still reads
+// 200 with billing disabled, so its fields are compared, not its status.
+func billingRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	cb, err := cloudbilling.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	acct, err := cb.BillingAccounts.Get(r["account"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "account", acct); err != nil {
+		return nil, err
+	}
+
+	bb, err := billingbudgets.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	budget, err := bb.BillingAccounts.Budgets.Get(r["budget"]).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("budget: %w", err)
+	}
+
+	if err := observe(obs, "budget", budget); err != nil {
+		return nil, err
+	}
+
+	info, err := cb.Projects.GetBillingInfo(r["project"]).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("billing info: %w", err)
+	}
+
+	return obs, observe(obs, "billingInfo", info)
+}
+
+func snConnectionCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	svc, err := servicenetworking.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	network := "projects/" + gcpProject + "/global/networks/rt-sn-net"
+	if _, err := svc.Services.Connections.Create(snService, &servicenetworking.Connection{
+		Network: network, ReservedPeeringRanges: []string{"rt-sn-range"},
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"network": network}, nil
+}
+
+func snConnectionRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := servicenetworking.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	list, err := svc.Services.Connections.List(snService).Network(r["network"]).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list.Connections) == 0 {
+		return nil, fmt.Errorf("%w: no connection on %s", servetest.ErrNotFound, r["network"])
+	}
+
+	obs := servetest.Observed{"count": fmt.Sprint(len(list.Connections))}
+
+	return obs, observe(obs, "connection", list.Connections[0])
+}
+
+func assetFeedCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	svc, err := cloudasset.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	parent := "projects/" + gcpProject
+
+	f, err := svc.Feeds.Create(parent, &cloudasset.CreateFeedRequest{FeedId: "rt-feed", Feed: &cloudasset.Feed{
+		AssetTypes: []string{"storage.googleapis.com/Bucket"}, ContentType: "RESOURCE",
+		FeedOutputConfig: &cloudasset.FeedOutputConfig{
+			PubsubDestination: &cloudasset.PubsubDestination{Topic: parent + "/topics/rt-feed-topic"},
+		},
+	}}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"name": f.Name}, nil
+}
+
+func assetFeedRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := cloudasset.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := svc.Feeds.Get(r["name"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "feed", f)
 }
