@@ -89,6 +89,10 @@ type Options struct {
 	// changes state outside a request enters it, so a snapshot sees one
 	// instant. Nil (the default, and the library) makes entering a no-op.
 	StateGate *snapshot.Gate
+
+	// Interceptors wrap every driver call (see WithInterceptors). Nil runs
+	// each call straight on the provider.
+	Interceptors []Interceptor
 }
 
 // SettleDuration returns d when asynchronous state settling is enabled and 0

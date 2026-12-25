@@ -1289,8 +1289,9 @@ jobs:
       # contrib module, whose packages race without the tofu lifecycle rows
       # (Contrib (terraform) runs those), plus a fast race
       # signal over the concurrency-heavy Bedrock packages (guardrail versions,
-      # evaluation-job stop, etc.), the real-user harness (internal/servetest)
-      # and the static guards. TestGuardRaceOnChangedPackages runs this script
+      # evaluation-job stop, etc.), the real-user harness (internal/servetest),
+      # the static guards and the interceptor chain (features/intercept).
+      # TestGuardRaceOnChangedPackages runs this script
       # on a sample diff. Nightly (schedule) and on
       # manual dispatch: the whole-tree race detector. The per-entity-mutex
       # idiom (see SQS queueData.mu / EC2 instanceData.mu; use memstore.Update,
@@ -1342,8 +1343,9 @@ jobs:
               go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
             done
           fi
-          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute, background workers)"
+          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute, background workers, interceptor chain)"
           go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
+          go test -race -count=1 ./features/intercept
           go test -race -count=1 ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
           go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestProviderClosedOnResetAndRestore' ./server/serverkit
       # PRs only restore; development pushes and the nightly run save a fresh
