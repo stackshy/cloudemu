@@ -175,7 +175,8 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 	}
 
 	keys := presentKeys(body)
-	patch := &driver.TablePatch{Etag: wt.Etag, Labels: wt.Labels, LabelsSet: keys["labels"]}
+	labels, removed := labelsFromBody(body)
+	patch := &driver.TablePatch{Etag: wt.Etag, Labels: labels, LabelsSet: keys["labels"], LabelsRemoved: removed}
 
 	if keys["friendlyName"] {
 		v := wt.FriendlyName

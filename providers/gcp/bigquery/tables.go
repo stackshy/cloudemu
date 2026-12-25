@@ -155,7 +155,7 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 		tbl.Schema = nil
 	}
 
-	tbl.Labels = mergeLabels(tbl.Labels, patch.Labels, patch.LabelsSet, replace)
+	tbl.Labels = mergeLabels(tbl.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 
 	applyTableSubResources(tbl, patch, replace)
 }

@@ -199,7 +199,7 @@ func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replac
 		info.Location = *patch.Location
 	}
 
-	info.Labels = mergeLabels(info.Labels, patch.Labels, patch.LabelsSet, replace)
+	info.Labels = mergeLabels(info.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 
 	if patch.AccessSet || replace {
 		info.Access = cloneAccess(patch.Access)
@@ -227,15 +227,27 @@ func applyInt64(dst, src *int64, replace bool) {
 	}
 }
 
+// labelsPatch is the labels part of a dataset or table patch.
+type labelsPatch struct {
+	values  map[string]string
+	removed []string
+	set     bool
+}
+
 // mergeLabels applies a labels patch: replace swaps the whole map; merge
-// overlays supplied keys (a nil value deletes that key) onto the existing map.
-func mergeLabels(existing, patch map[string]string, set, replace bool) map[string]string {
+// overlays the supplied values on the existing map and deletes the removed
+// keys, or every key when the request sent null for the labels object.
+func mergeLabels(existing map[string]string, patch labelsPatch, replace bool) map[string]string {
 	if replace {
-		return cloneStringMap(patch)
+		return cloneStringMap(patch.values)
 	}
 
-	if !set {
+	if !patch.set {
 		return existing
+	}
+
+	if patch.values == nil && patch.removed == nil {
+		return nil
 	}
 
 	out := cloneStringMap(existing)
@@ -243,8 +255,12 @@ func mergeLabels(existing, patch map[string]string, set, replace bool) map[strin
 		out = map[string]string{}
 	}
 
-	for k, v := range patch {
+	for k, v := range patch.values {
 		out[k] = v
+	}
+
+	for _, k := range patch.removed {
+		delete(out, k)
 	}
 
 	if len(out) == 0 {

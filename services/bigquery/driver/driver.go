@@ -84,7 +84,8 @@ type DatasetPatch struct {
 	DefaultTableExpirationMs *int64
 	Location                 *string
 	Labels                   map[string]string
-	LabelsSet                bool // true when the request supplied a labels object
+	LabelsSet                bool     // true when the request supplied labels; with nil Labels and LabelsRemoved it removes them all
+	LabelsRemoved            []string // label keys a patch deletes (sent with a null value)
 	Access                   []AccessEntry
 	AccessSet                bool // true when the request supplied an access array
 	// Etag, when non-empty, is an optimistic-concurrency precondition: the
@@ -159,7 +160,8 @@ type TablePatch struct {
 	Schema           []Field
 	SchemaSet        bool // true when the request supplied a schema (even empty)
 	Labels           map[string]string
-	LabelsSet        bool
+	LabelsSet        bool     // as DatasetPatch.LabelsSet
+	LabelsRemoved    []string // as DatasetPatch.LabelsRemoved
 	TimePartitioning *TimePartitioning
 	Clustering       []string
 	ClusteringSet    bool
