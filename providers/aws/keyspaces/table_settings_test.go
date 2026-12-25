@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -86,7 +88,7 @@ func TestSnapshotTracksTTLAndClientSideTimestamps(t *testing.T) {
 		}
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

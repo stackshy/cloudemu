@@ -26,9 +26,9 @@ type caSnapshot struct {
 	Executions     json.RawMessage `json:"executions,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Container Apps hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -62,16 +62,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("containerapps: snapshot executions: %w", err)
 	}
 
-	return json.Marshal(caSnapshot{
+	return snapshot.Encoded(caSnapshot{
 		Environments: envs, Apps: apps, DaprComponents: dapr, Storages: storages, Jobs: jobs, Executions: executions,
 	})
 }
 
 // Restore replaces the state with the snapshot. A store the snapshot leaves out
 // ends up empty. A snapshot that does not decode leaves the state as it was.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap caSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("containerapps: parse snapshot: %w", err)
 	}
 

@@ -17,6 +17,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -461,7 +463,7 @@ func TestTrustStoreSnapshotRoundTrip(t *testing.T) {
 	_, err = m.ModifyCapacityReservation(ctx, lb.ARN, &min, false)
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2 := newTestMock()

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
@@ -214,7 +216,7 @@ func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,12 +233,12 @@ func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
 
 	// An old snapshot has no branchRules key.
 	var snap map[string]json.RawMessage
-	_ = json.Unmarshal(blob, &snap)
+	_ = json.Unmarshal(blob.State, &snap)
 	delete(snap, "branchRules")
 	old, _ := json.Marshal(snap)
 
 	legacy := newMock(t)
-	if err := legacy.Restore(ctx, old); err != nil {
+	if err := legacy.Restore(ctx, snapshot.Segment{State: old}); err != nil {
 		t.Fatalf("legacy restore: %v", err)
 	}
 

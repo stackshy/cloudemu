@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
@@ -127,7 +129,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("Kubeconfig: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -166,7 +168,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 		t.Error("DeleteCluster after restore left the data-plane cluster behind (k8sUIDs not restored)")
 	}
 
-	if err := dst.Restore(ctx, []byte("{")); err == nil {
+	if err := dst.Restore(ctx, snapshot.Segment{State: []byte("{")}); err == nil {
 		t.Error("Restore of a broken snapshot: want error, got nil")
 	}
 }

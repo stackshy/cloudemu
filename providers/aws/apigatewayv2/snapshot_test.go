@@ -3,6 +3,8 @@ package apigatewayv2_test
 import (
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
@@ -28,7 +30,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("CreateStage: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -72,7 +74,7 @@ func TestSnapshotRestoreKeepsAuthorizers(t *testing.T) {
 		t.Fatalf("CreateAuthorizer: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -105,7 +107,7 @@ func TestSnapshotRestoreKeepsDeploymentsAndTags(t *testing.T) {
 
 	st, _ := src.GetStage(ctx(), api.APIID, "$default")
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -158,7 +160,7 @@ func TestSnapshotRestoreAccountAndWebSocketState(t *testing.T) {
 	rr, _ := src.CreateRouteResponse(ctx(), api.APIID, rt.RouteID, &driver.CreateRouteResponseInput{RouteResponseKey: "$default"})
 	ir, _ := src.CreateIntegrationResponse(ctx(), api.APIID, ig.IntegrationID, &driver.CreateIntegrationResponseInput{IntegrationResponseKey: "$default"})
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

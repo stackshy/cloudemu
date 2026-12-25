@@ -73,9 +73,9 @@ func (m *Mock) adminExport() (json.RawMessage, error) {
 	return admin.ExportState()
 }
 
-// Snapshot captures every collection's full state as JSON. includeAssets is
+// Snapshot captures every collection's full state as JSON. IncludeBodies is
 // unused: Firestore documents are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	admin, err := m.adminExport()
 	if err != nil {
 		return nil, fmt.Errorf("firestore: admin state: %w", err)
@@ -111,14 +111,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every collection under its original name and document keys,
 // with every value in its original type.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap firestoreSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("firestore: parse snapshot: %w", err)
 	}
 

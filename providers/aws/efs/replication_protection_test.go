@@ -10,6 +10,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/efs"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
@@ -189,7 +191,7 @@ func TestReplicatingProtectionSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}

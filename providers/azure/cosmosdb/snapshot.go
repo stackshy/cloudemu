@@ -37,9 +37,9 @@ type tableSnapshot struct {
 	Tags          map[string]string         `json:"tags,omitempty"`
 }
 
-// Snapshot captures every container's full state as JSON. includeAssets is
+// Snapshot captures every container's full state as JSON. IncludeBodies is
 // unused: Cosmos items are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -62,15 +62,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		maps.Copy(snap.AccountAttrs, m.accountAttrs)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every container under its original name and item keys,
 // retyping item numbers back into expr.Number so exact decimals survive the
 // round-trip.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cosmosSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cosmosdb: parse snapshot: %w", err)
 	}
 

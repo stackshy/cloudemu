@@ -30,9 +30,9 @@ type redshiftSnapshot struct {
 	TagsByARN map[string]map[string]string `json:"tagsByArn,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Redshift is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Redshift is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap redshiftSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.TagsByARN = m.tagsByARN
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
@@ -72,9 +72,9 @@ func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every cluster
 // id, snapshot id, and group name (and the id/name cross-references records hold)
 // is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap redshiftSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("redshift: parse snapshot: %w", err)
 	}
 

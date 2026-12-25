@@ -2,7 +2,6 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -270,11 +269,11 @@ func reflectSnapshotKeys(p any) (keys map[string]struct{}, collisions []string) 
 // test to build fake provider structs with known field layouts.
 type fakeSnapshottable struct{}
 
-func (fakeSnapshottable) Snapshot(context.Context, bool) (json.RawMessage, error) {
-	return json.RawMessage(`{}`), nil
+func (fakeSnapshottable) Snapshot(context.Context, snapshot.Options) (snapshot.Frozen, error) {
+	return snapshot.Encoded(struct{}{})
 }
 
-func (fakeSnapshottable) Restore(context.Context, json.RawMessage) error { return nil }
+func (fakeSnapshottable) Restore(context.Context, snapshot.Segment) error { return nil }
 
 func keysOf(m persist.Services) []string {
 	out := make([]string, 0, len(m))

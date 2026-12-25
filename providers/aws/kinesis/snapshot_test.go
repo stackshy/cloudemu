@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kinesis"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
@@ -33,7 +35,7 @@ func TestSnapshotRoundTripKinesis(t *testing.T) {
 		t.Fatalf("put record: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -59,12 +61,12 @@ func TestSnapshotRoundTripKinesis(t *testing.T) {
 
 	assertRecordSurvived(ctx, t, dst)
 
-	raw2, err := dst.Snapshot(ctx, true)
+	raw2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-snapshot: %v", err)
 	}
 
-	if !bytes.Equal(raw, raw2) {
+	if !bytes.Equal(raw.State, raw2.State) {
 		t.Fatalf("re-snapshot not byte-identical to original")
 	}
 }

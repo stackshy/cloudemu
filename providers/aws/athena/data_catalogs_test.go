@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
@@ -320,7 +322,7 @@ func TestDataCatalogSnapshotRoundTrip(t *testing.T) {
 	})
 	requireNoError(t, err, "create")
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "snapshot")
 
 	fresh := newMock(t)

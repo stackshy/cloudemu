@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -113,7 +115,7 @@ func TestEncryptionScopes(t *testing.T) {
 	require.Len(t, list, 1)
 	assert.Equal(t, "Disabled", list[0].State)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored, _ := newMock()

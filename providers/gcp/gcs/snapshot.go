@@ -62,7 +62,7 @@ type bucketSnapshot struct {
 }
 
 // objectSnapshot mirrors gcsObject (all exported already), but Data is dropped
-// in a metadata-only (includeAssets=false) snapshot while Size is kept so the
+// in a metadata-only (IncludeBodies=false) snapshot while Size is kept so the
 // metadata stays correct.
 type objectSnapshot struct {
 	Key                string            `json:"key"`
@@ -94,9 +94,9 @@ type objectSnapshot struct {
 	HardDeleteTime     string            `json:"hardDeleteTime,omitempty"`
 }
 
-// Snapshot captures every bucket's state as JSON. When includeAssets is false
+// Snapshot captures every bucket's state as JSON. When IncludeBodies is false
 // the object bytes are omitted (metadata-only).
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := gcsSnapshot{
 		Buckets:  make(map[string]*bucketSnapshot, m.buckets.Len()),
 		Gen:      m.gen.Load(),
@@ -104,7 +104,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 	}
 
 	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, includeAssets)
+		snap.Buckets[name] = snapshotBucket(bkt, o.IncludeBodies)
 	}
 
 	if keys := m.hmacKeys.All(); len(keys) > 0 {
@@ -116,7 +116,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
@@ -220,9 +220,9 @@ func assetBytes(data []byte, includeAssets bool) []byte {
 
 // Restore rebuilds every bucket under its original name with its objects and
 // configuration intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap gcsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gcs: parse snapshot: %w", err)
 	}
 

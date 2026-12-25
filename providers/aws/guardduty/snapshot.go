@@ -135,9 +135,9 @@ type malwareScanSnapshot struct {
 	CompletedAt  time.Time `json:"completedAt,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. GuardDuty holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. GuardDuty holds
 // resource metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := guarddutySnapshot{}
 
 	if m.detectors.Len() > 0 {
@@ -158,7 +158,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.MalwarePlans = snapshotMalwarePlans(m.malwarePlans.All())
 	snap.MalwareScans = snapshotMalwareScans(m.malwareScans.All())
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotDetector(dd *detectorData) *detectorSnapshot {
@@ -281,9 +281,9 @@ func snapshotMalwareScans(all map[string]malwareScanData) map[string]malwareScan
 // Restore rebuilds the mock's state under the original identities: every
 // detector id, member/invitation/finding/publishing-destination key, and
 // malware plan/scan id is preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap guarddutySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("guardduty: parse snapshot: %w", err)
 	}
 

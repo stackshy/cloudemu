@@ -39,10 +39,10 @@ type secretSnapshot struct {
 	LastRotatedDate      time.Time                  `json:"lastRotatedDate,omitempty"`
 }
 
-// Snapshot captures every secret's full state as JSON. includeAssets is unused.
+// Snapshot captures every secret's full state as JSON. IncludeBodies is unused.
 // A secret without its value cannot be restored usefully, so values are always
 // captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := secretsSnapshot{Secrets: make(map[string]*secretSnapshot)}
 
 	for name, sd := range m.secrets.All() {
@@ -61,14 +61,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every secret under its original name with its metadata and
 // version history intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap secretsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("secretsmanager: parse snapshot: %w", err)
 	}
 

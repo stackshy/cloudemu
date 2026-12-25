@@ -54,10 +54,10 @@ type replicatorSnapshot struct {
 	Version    string            `json:"version,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. MSK holds resource
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. MSK holds resource
 // metadata, not bulk object bodies. Each record is deep-copied under its own
 // lock, so the encoding never reads a map or slice a concurrent writer changes.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := kafkaSnapshot{Clusters: m.clustersForSnapshot()}
 
 	names, err := m.clusterNames.Snapshot()
@@ -70,7 +70,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.VPCConns, snap.VPCConnReadyAt = m.vpcConnsForSnapshot()
 	snap.Replicators = m.replicatorsForSnapshot()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // clustersForSnapshot deep-copies every cluster record, or returns nil when
@@ -174,9 +174,9 @@ func (m *Mock) replicatorsForSnapshot() map[string]*replicatorSnapshot {
 // Restore rebuilds the mock's state under the original identities: every cluster,
 // configuration, VPC-connection, and replicator ARN is preserved, and the
 // operations index is reconstructed to share each restored cluster's pointer.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap kafkaSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("kafka: parse snapshot: %w", err)
 	}
 

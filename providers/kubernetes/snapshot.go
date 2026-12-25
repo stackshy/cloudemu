@@ -107,12 +107,12 @@ type registryStoreSnapshot struct {
 	Items map[string]*unstructured.Unstructured `json:"items,omitempty"`
 }
 
-// Snapshot serializes every registered cluster's ClusterState. includeAssets is
+// Snapshot serializes every registered cluster's ClusterState. IncludeBodies is
 // ignored (as the EKS/AKS/GKE control-plane snapshots already ignore it):
 // Kubernetes objects are all metadata: a Secret/ConfigMap with its data dropped
 // would be a broken restore, not a smaller one, and the store is small anyway
 // (the Event store is hard-capped at maxStoredEvents).
-func (s *APIServer) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (s *APIServer) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	s.mu.RLock()
 
 	out := apiServerSnapshot{Clusters: make(map[string]clusterSnapshot, len(s.clusters))}
@@ -126,7 +126,7 @@ func (s *APIServer) Snapshot(_ context.Context, _ bool) (json.RawMessage, error)
 		out.Clusters = nil
 	}
 
-	return json.Marshal(out)
+	return snapshot.Encoded(out)
 }
 
 // snapshot deep-copies this cluster's serializable state under its read lock, so
@@ -202,9 +202,9 @@ func copyObjMap[T interface{ DeepCopy() T }](in map[string]T) map[string]T {
 // lifecycle) re-injected, exactly the path RegisterCluster uses, then its
 // persisted data is loaded on top. Restore fails loudly on a malformed snapshot
 // so a partial/degenerate cluster never silently replaces a valid one.
-func (s *APIServer) Restore(_ context.Context, data json.RawMessage) error {
+func (s *APIServer) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apiServerSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("kubernetes: parse snapshot: %w", err)
 	}
 

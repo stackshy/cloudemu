@@ -38,9 +38,9 @@ type topicSnapshot struct {
 	Messages      []publishedMessage `json:"messages,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Notification Hubs holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -63,7 +63,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotAzureStores(snap *nhSnapshot) error {
@@ -110,9 +110,9 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 
 // Restore replaces the mock's state with the snapshot. State the snapshot does
 // not have is cleared.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap nhSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("notificationhubs: parse snapshot: %w", err)
 	}
 

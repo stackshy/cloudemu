@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func newTestRIs(clock config.Clock) *ReservedInstances {
@@ -17,7 +19,6 @@ func newTestRIs(clock config.Clock) *ReservedInstances {
 // retired source) and the client-token index survive a snapshot into a fresh
 // state.
 func TestReservedInstancesSnapshot(t *testing.T) {
-	ctx := context.Background()
 	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	src := newTestRIs(clock)
 
@@ -33,14 +34,14 @@ func TestReservedInstancesSnapshot(t *testing.T) {
 		t.Fatalf("Modify: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := src.encodeState()
 	if err != nil {
-		t.Fatalf("Snapshot: %v", err)
+		t.Fatalf("encodeState: %v", err)
 	}
 
 	dst := newTestRIs(clock)
-	if err := dst.Restore(ctx, raw); err != nil {
-		t.Fatalf("Restore: %v", err)
+	if err := dst.loadState(raw); err != nil {
+		t.Fatalf("loadState: %v", err)
 	}
 
 	list, now := dst.List()
@@ -67,7 +68,6 @@ func TestReservedInstancesSnapshot(t *testing.T) {
 // TestReservedInstancesCopies proves callers cannot change stored state and
 // that concurrent purchases, reads and snapshots are safe.
 func TestReservedInstancesCopies(t *testing.T) {
-	ctx := context.Background()
 	s := newTestRIs(config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)))
 
 	offs := s.Offerings()
@@ -99,8 +99,8 @@ func TestReservedInstancesCopies(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := s.Snapshot(ctx, false); err != nil {
-				t.Errorf("Snapshot: %v", err)
+			if _, err := s.encodeState(); err != nil {
+				t.Errorf("encodeState: %v", err)
 			}
 		}()
 	}
@@ -124,7 +124,7 @@ func TestReservedInstancesInEC2Snapshot(t *testing.T) {
 		t.Fatalf("Purchase: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

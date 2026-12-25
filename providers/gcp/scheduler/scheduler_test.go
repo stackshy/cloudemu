@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/scheduler"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -569,7 +570,7 @@ func TestPatchUnrelatedFieldOnLegacyInvalidSchedule(t *testing.T) {
 		`"HTTPTarget":{"URI":"https://x.example","HTTPMethod":"POST"}}}}`)
 
 	m := newMock()
-	if err := m.Restore(ctx, snap); err != nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: snap}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 

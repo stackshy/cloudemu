@@ -28,9 +28,9 @@ type groupSnapshot struct {
 	EngineBacked bool                  `json:"engineBacked,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // ACI holds container-group metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ciSnapshot{}
 
 	if m.groups.Len() > 0 {
@@ -42,15 +42,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // container group's composite ARM key is preserved so a client's identifiers
 // still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ciSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("containerinstances: parse snapshot: %w", err)
 	}
 

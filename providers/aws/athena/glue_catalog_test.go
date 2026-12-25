@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/glue"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -230,7 +232,7 @@ func TestUnwiredCatalogFallback(t *testing.T) {
 	requireException(t, err, driver.ExMetadata)
 
 	// The fallback store survives a snapshot round trip.
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "Snapshot")
 
 	restored := newMock(t)
@@ -294,7 +296,7 @@ func TestCatalogSeamReentrantConcurrent(t *testing.T) {
 				ResultConfiguration: &driver.ResultConfiguration{OutputLocation: "s3://out/"},
 			})
 			_, _, _ = m.ListDatabases(ctx, "", driver.Pagination{})
-			_, _ = m.Snapshot(ctx, false)
+			_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 		}()
 	}
 

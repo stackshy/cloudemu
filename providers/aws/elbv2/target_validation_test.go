@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -251,7 +253,7 @@ func TestOldFormatListenerARNsStillResolve(t *testing.T) {
 	})
 	src.rules.Set(oldRule, driver.RuleInfo{ARN: oldRule, ListenerARN: oldListener, Priority: 5})
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newTestMock()

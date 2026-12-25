@@ -84,9 +84,9 @@ type registryDataSnapshot struct {
 	Password2 string               `json:"password2,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // ACR stores image metadata/layers, not bulk blobs.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := acrSnapshot{
 		Repos:      make(map[string]*repoDataSnapshot, m.repos.Len()),
 		Registries: make(map[string]*registryDataSnapshot, m.registries.Len()),
@@ -109,7 +109,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotRepo(rd *repoData) (*repoDataSnapshot, error) {
@@ -162,9 +162,9 @@ func (m *Mock) snapshotStores(snap *acrSnapshot) error {
 
 // Restore rebuilds every repo and registry under its original key with its images,
 // scans, and settings intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap acrSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("acr: parse snapshot: %w", err)
 	}
 

@@ -20,6 +20,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -512,7 +514,7 @@ func TestSignedJwtSignsIn(t *testing.T) {
 		t.Fatalf("token exchange: %d %s", resp.StatusCode, b)
 	}
 
-	snap, err := env.cloud.IAM.Snapshot(context.Background(), false)
+	snap, err := snapshottest.Take(context.Background(), env.cloud.IAM, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

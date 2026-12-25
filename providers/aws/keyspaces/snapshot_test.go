@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -34,7 +36,7 @@ func TestSnapshotRoundTripKeyspaces(t *testing.T) {
 		t.Fatalf("TagResource: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -87,7 +89,7 @@ func TestSnapshotConcurrentWithTagResource(t *testing.T) {
 	}()
 
 	for i := 0; i < 200; i++ {
-		if _, err := m.Snapshot(ctx, false); err != nil {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
 			t.Fatalf("Snapshot: %v", err)
 		}
 	}

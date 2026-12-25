@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/timestreamwrite"
 	"github.com/stackshy/cloudemu/v2/services/timestreamwrite/driver"
 )
@@ -66,14 +68,14 @@ func rejections(t *testing.T, err error) []driver.RejectedRecord {
 func stored(t *testing.T, m *timestreamwrite.Mock) []timestreamwrite.StoredRecord {
 	t.Helper()
 
-	raw, err := m.Snapshot(context.Background(), false)
+	raw, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	requireNoError(t, err)
 
 	var snap struct {
 		Records map[string]map[string]timestreamwrite.StoredRecord `json:"records"`
 	}
 
-	requireNoError(t, json.Unmarshal(raw, &snap))
+	requireNoError(t, json.Unmarshal(raw.State, &snap))
 
 	var out []timestreamwrite.StoredRecord
 	for _, r := range snap.Records["tsdb/tbl"] {
@@ -415,7 +417,7 @@ func TestSnapshotRestoreKeepsRecords(t *testing.T) {
 	_, err := write(m, nil, scalar("cpu", "1", testBase))
 	requireNoError(t, err)
 
-	raw, err := m.Snapshot(context.Background(), false)
+	raw, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2, _ := newClockMock()

@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -25,7 +27,7 @@ func TestSnapshotRoundTripECS(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -77,7 +79,7 @@ func TestSnapshot_NewStoresRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, deps, 1)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()

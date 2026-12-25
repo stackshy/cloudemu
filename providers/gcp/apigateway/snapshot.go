@@ -25,9 +25,9 @@ type apigatewaySnapshot struct {
 }
 
 // Snapshot captures every api, api config, gateway, and operation as JSON.
-// includeAssets is unused: API Gateway admin is control-plane only and holds no
+// IncludeBodies is unused: API Gateway admin is control-plane only and holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -54,14 +54,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.OpSeq = m.opSeq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every api, api config, gateway, and operation under its
 // original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apigatewaySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("apigateway: parse snapshot: %w", err)
 	}
 

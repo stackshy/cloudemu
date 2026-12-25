@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
@@ -254,7 +256,7 @@ func TestRedriveUsesOriginalDefinition(t *testing.T) {
 		update(t, m, exec, `{"StartAt":"Renamed","States":{"Renamed":{"Type":"Pass","Result":"new","End":true}}}`)
 
 		if restored {
-			raw, err := m.Snapshot(ctx, true)
+			raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -284,19 +286,19 @@ func TestRedriveOldSnapshotWithoutFailedState(t *testing.T) {
 	exec := startInput(t, m, "redrive-old", oneTask, `{}`)
 	update(t, m, exec, `{"StartAt":"Renamed","States":{"Renamed":{"Type":"Pass","End":true}}}`)
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var snap map[string]map[string]map[string]any
-	if err = json.Unmarshal(raw, &snap); err != nil {
+	if err = json.Unmarshal(raw.State, &snap); err != nil {
 		t.Fatal(err)
 	}
 
 	delete(snap["executions"][exec.ARN], "Definition")
 
-	if raw, err = json.Marshal(snap); err != nil {
+	if raw.State, err = json.Marshal(snap); err != nil {
 		t.Fatal(err)
 	}
 

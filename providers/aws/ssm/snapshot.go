@@ -62,9 +62,9 @@ type versionSnapshot struct {
 	Policies       []policySnapshot `json:"policies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. SSM holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. SSM holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ssmSnapshot{
 		Params: m.snapshotParams(), Settings: m.snapshotSettings(), Documents: m.snapshotDocuments(),
 	}
@@ -79,7 +79,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.CommandHistory = cmds
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotParams() map[string]*paramSnapshot {
@@ -111,9 +111,9 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 
 // Restore rebuilds the mock's state under the original identities: every
 // parameter name and version number is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ssmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ssm: parse snapshot: %w", err)
 	}
 

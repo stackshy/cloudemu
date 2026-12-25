@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,17 +30,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err = src.Publish(ctx, driver.PublishInput{TopicID: "hub", Message: "ping"})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	topic, err := dst.GetTopic(ctx, "hub")
@@ -56,16 +58,16 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
 
-	assert.True(t, bytes.Equal(data, data2))
+	assert.True(t, bytes.Equal(data.State, data2.State))
 }
 
 // TestRestoreReplacesState confirms that state the snapshot does not have is
@@ -80,7 +82,7 @@ func TestRestoreReplacesState(t *testing.T) {
 	_, err := m.CreateRegistration(ctx, "ns1/hub1", driver.AzureRegistration{Platform: "gcm"})
 	require.NoError(t, err)
 
-	require.NoError(t, m.Restore(ctx, []byte(`{}`)))
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: []byte(`{}`)}))
 
 	assert.Zero(t, m.topics.Len())
 	assert.Zero(t, m.sasRules.Len())

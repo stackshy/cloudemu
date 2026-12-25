@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
@@ -29,7 +31,7 @@ func TestSnapshotRoundTripGlue(t *testing.T) {
 		t.Fatalf("create job: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -86,7 +88,7 @@ func TestSnapshotRoundTripGlueCrawlerCancelWindow(t *testing.T) {
 		t.Fatalf("start crawler: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -112,7 +114,7 @@ func TestRestoreGlueCrawlerLegacySnapshot(t *testing.T) {
 	dst := newMock()
 
 	legacy := []byte(`{"crawlers":{"crawl":{"Name":"crawl","Role":"arn:aws:iam::123456789012:role/r","State":"READY"}}}`)
-	if err := dst.Restore(ctx, legacy); err != nil {
+	if err := dst.Restore(ctx, snapshot.Segment{State: legacy}); err != nil {
 		t.Fatalf("restore legacy snapshot: %v", err)
 	}
 

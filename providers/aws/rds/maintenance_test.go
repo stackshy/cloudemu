@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -302,7 +304,7 @@ func TestPendingMaintenanceRenameDeleteAndSnapshotRestore(t *testing.T) {
 	}
 
 	// Snapshot before window, restore into fresh mock, advance clock and Tick.
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored, fc2 := maintenanceRig(time.Date(2025, 1, 5, 4, 40, 0, 0, time.UTC))
@@ -830,7 +832,7 @@ func TestScheduleMaintenanceActionErrorsAndSnapshot(t *testing.T) {
 		ctx, inst.ARN, maintActionCACertRotation, "Rotate CA cert", autoAfter, forced,
 	))
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2, _ := maintenanceRig(fc.Now())

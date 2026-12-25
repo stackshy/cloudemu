@@ -47,16 +47,16 @@ type vnetSnapshot struct {
 	AzureNetResources        json.RawMessage `json:"azureNetworkResources,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // VNet holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap vnetSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *vnetSnapshot) error {
@@ -106,9 +106,9 @@ func (m *Mock) snapshotStores(snap *vnetSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every
 // resource id (and the id-string cross-references a VM holds, NIC ids, subnet
 // ids) is preserved, so a restored VM's networking refs still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vnetSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vnet: parse snapshot: %w", err)
 	}
 

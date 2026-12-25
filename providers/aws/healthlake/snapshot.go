@@ -18,16 +18,16 @@ type healthlakeSnapshot struct {
 	Datastores map[string]driver.Datastore `json:"datastores,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. HealthLake is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. HealthLake is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := healthlakeSnapshot{}
 
 	if m.datastores.Len() > 0 {
 		snap.Datastores = m.datastores.All()
 	}
 
-	b, err := json.Marshal(snap)
+	b, err := snapshot.Encoded(snap)
 	if err != nil {
 		return nil, fmt.Errorf("healthlake: snapshot: %w", err)
 	}
@@ -38,9 +38,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 // Restore rebuilds the mock's state under the original identities: every
 // data-store id (and the arn and endpoint derived from it) is preserved, so a
 // restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap healthlakeSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("healthlake: parse snapshot: %w", err)
 	}
 

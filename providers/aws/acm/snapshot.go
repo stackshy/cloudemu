@@ -29,9 +29,9 @@ type certSnapshot struct {
 	Cert driver.Certificate `json:"cert"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. ACM holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. ACM holds
 // certificate material, not bulk object bodies, and it is always kept.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := acmSnapshot{}
 
 	if m.certs.Len() > 0 {
@@ -46,14 +46,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.AccountFg = m.accountFg
 	m.cfgMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // certificate ARN is preserved, so an ARN a client holds still resolves.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap acmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("acm: parse snapshot: %w", err)
 	}
 

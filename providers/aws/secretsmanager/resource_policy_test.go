@@ -6,6 +6,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestResourcePolicyRoundTrip verifies Put stores the policy, Get returns it,
@@ -59,7 +62,7 @@ func TestResourcePolicySurvivesSnapshot(t *testing.T) {
 	_, err := m.PutResourcePolicy(ctx, "s", policy)
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored := newTestMock()

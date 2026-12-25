@@ -10,23 +10,23 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// Snapshot captures every registration state. includeAssets is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures every registration state. IncludeBodies is unused.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	data, err := m.store.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("rpregistration: snapshot store: %w", err)
 	}
 
-	return data, nil
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore rebuilds every registration state.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
-	if len(data) == 0 {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
-	if err := m.store.LoadSnapshot(data); err != nil {
+	if err := m.store.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("rpregistration: restore store: %w", err)
 	}
 

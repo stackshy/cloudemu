@@ -13,6 +13,8 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func getServerVersion(t *testing.T, api *APIServer, uid string) version.Info {
@@ -179,7 +181,7 @@ func TestServerVersion_SnapshotRoundTrip(t *testing.T) {
 	src.SetClusterVersion(uid, DistributionEKS, "1.32")
 	want := getServerVersion(t, src, uid)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -213,7 +215,7 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 		t.Fatalf("before switch minor = %q, want 31+", got)
 	}
 
-	data, err := api.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, api, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

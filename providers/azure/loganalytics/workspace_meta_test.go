@@ -6,6 +6,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestValidateWorkspaceRetention(t *testing.T) {
@@ -45,7 +47,7 @@ func TestARMStateSurvivesSnapshot(t *testing.T) {
 		"westus2", "", WorkspaceSettings{DailyQuotaGb: &quota})
 	src.ARM().SetChild(&ChildResource{Workspace: "s/rg/ws", Kind: "savedSearches", Name: "q1", Properties: map[string]any{"query": "x"}})
 
-	snap, err := src.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

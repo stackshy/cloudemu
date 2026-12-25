@@ -42,14 +42,14 @@ type cacheDataSnapshot struct {
 	Items json.RawMessage       `json:"items,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Cache entry values
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Cache entry values
 // are the payload and are always captured.
 //
 // It holds mu for the whole capture (including the marshal, since the tag map
 // is captured by reference), so it never sees a half-applied create or delete.
 // A cluster or replication group whose real engine is still being provisioned
 // or torn down is not part of the captured state.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -68,7 +68,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.TagsByARN = m.tagsByARN
 	snap.Events = m.events
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotCaches() (map[string]*cacheDataSnapshot, error) {
@@ -119,9 +119,9 @@ func (m *Mock) snapshotStores(snap *persistSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every cluster,
 // replication group, snapshot and cache entry key is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap persistSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("elasticache: parse snapshot: %w", err)
 	}
 

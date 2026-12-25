@@ -26,8 +26,8 @@ type acmSnapshot struct {
 }
 
 // Snapshot captures every policy, access level, service perimeter, and operation
-// as JSON. includeAssets is unused: the control plane holds no bulk bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// as JSON. IncludeBodies is unused: the control plane holds no bulk bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -55,14 +55,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.OpSeq = m.opSeq.Load()
 	snap.EtagSeq = m.etagSeq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every policy, access level, service perimeter, and operation
 // under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap acmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("accesscontextmanager: parse snapshot: %w", err)
 	}
 

@@ -18,16 +18,16 @@ type apsSnapshot struct {
 	Workspaces map[string]driver.Workspace `json:"workspaces,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. APS is control-plane
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. APS is control-plane
 // only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := apsSnapshot{}
 
 	if m.workspaces.Len() > 0 {
 		snap.Workspaces = m.workspaces.All()
 	}
 
-	b, err := json.Marshal(snap)
+	b, err := snapshot.Encoded(snap)
 	if err != nil {
 		return nil, fmt.Errorf("aps: snapshot: %w", err)
 	}
@@ -38,9 +38,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 // Restore rebuilds the mock's state under the original identities: every
 // workspace id (and the arn, prometheusEndpoint and computed fields derived from
 // it) is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("aps: parse snapshot: %w", err)
 	}
 

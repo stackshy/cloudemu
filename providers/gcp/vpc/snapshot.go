@@ -34,16 +34,16 @@ type vpcSnapshot struct {
 	NetResources   json.RawMessage `json:"netResources,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // VPC holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap vpcSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
@@ -85,9 +85,9 @@ func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
 // resource id (and the id-string cross-references a GCE instance holds, subnet
 // self-links, network refs) is preserved, so a restored instance's networking
 // refs still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vpcSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gcp vpc: parse snapshot: %w", err)
 	}
 

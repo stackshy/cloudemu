@@ -20,9 +20,9 @@ type binaryAuthorizationSnapshot struct {
 	Attestors json.RawMessage `json:"attestors,omitempty"`
 }
 
-// Snapshot captures every policy and attestor as JSON. includeAssets is unused:
+// Snapshot captures every policy and attestor as JSON. IncludeBodies is unused:
 // Binary Authorization holds no object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -36,13 +36,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("binaryauthorization: snapshot attestors: %w", err)
 	}
 
-	return json.Marshal(binaryAuthorizationSnapshot{Policies: policies, Attestors: attestors})
+	return snapshot.Encoded(binaryAuthorizationSnapshot{Policies: policies, Attestors: attestors})
 }
 
 // Restore rebuilds every policy and attestor under its original key.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap binaryAuthorizationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("binaryauthorization: parse snapshot: %w", err)
 	}
 

@@ -2,7 +2,6 @@ package snapshot_test
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -14,11 +13,11 @@ import (
 // fakeService is a minimal Snapshottable.
 type fakeService struct{ name string }
 
-func (f *fakeService) Snapshot(context.Context, bool) (json.RawMessage, error) {
-	return json.RawMessage(`"` + f.name + `"`), nil
+func (f *fakeService) Snapshot(context.Context, snapshot.Options) (snapshot.Frozen, error) {
+	return snapshot.Encoded(f.name)
 }
 
-func (f *fakeService) Restore(context.Context, json.RawMessage) error { return nil }
+func (f *fakeService) Restore(context.Context, snapshot.Segment) error { return nil }
 
 // notService holds state but cannot snapshot itself.
 type notService struct{}

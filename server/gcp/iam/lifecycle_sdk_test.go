@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	iamv1 "google.golang.org/api/iam/v1"
@@ -198,7 +200,7 @@ func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := first.IAM.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, first.IAM, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

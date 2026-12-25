@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
@@ -111,7 +113,7 @@ func TestRestoreCancelsParkedRuns(t *testing.T) {
 	def := `{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
 	arn := startStandard(t, p, "restore", def, `{}`)
 
-	snap, err := p.SFN.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, p.SFN, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -293,7 +295,7 @@ func TestRestoreAcceptsLegacyClosedTokenLedger(t *testing.T) {
 	token := "AQCEAAAAKgAAAAMAAAAAAAAAAelegacy"
 
 	legacy := `{"tasks":{"` + token + `":"arn:aws:states:us-east-1:000000000000:execution:sm:e"}}`
-	if err := p.SFN.Restore(ctx, []byte(legacy)); err != nil {
+	if err := p.SFN.Restore(ctx, snapshot.Segment{State: []byte(legacy)}); err != nil {
 		t.Fatalf("Restore of legacy snapshot: %v", err)
 	}
 

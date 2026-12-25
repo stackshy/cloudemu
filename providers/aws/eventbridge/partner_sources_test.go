@@ -7,6 +7,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -306,15 +308,15 @@ func TestSnapshotPartnerSources(t *testing.T) {
 	_, err = src.CreatePartnerEventSource(ctx, "aws.partner/acme.com/b", otherAccount)
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.JSONEq(t, string(data), string(data2))
+	assert.JSONEq(t, string(data.State), string(data2.State))
 
 	got, err := dst.DescribeEventSource(ctx, testSource)
 	require.NoError(t, err)

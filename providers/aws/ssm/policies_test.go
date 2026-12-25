@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
 	"github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
@@ -452,7 +454,7 @@ func TestSnapshotKeepsPoliciesAndSettings(t *testing.T) {
 		t.Fatalf("UpdateServiceSetting: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

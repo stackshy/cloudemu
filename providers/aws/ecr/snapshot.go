@@ -64,11 +64,11 @@ type imageSnapshot struct {
 }
 
 // Snapshot captures every repository's state as JSON. Layer bytes pushed
-// through the registry v2 API are included only when includeAssets is set;
+// through the registry v2 API are included only when IncludeBodies is set;
 // without them a restored image keeps its manifest but its layers must be
 // pushed again before it can be pulled. In-flight upload sessions are never
 // captured.
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	// Snapshots run periodically under --persist; dropping expired upload
 	// sessions here keeps abandoned upload buffers from living forever.
 	m.purgeExpiredUploads()
@@ -106,7 +106,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		snap.Repos = make(map[string]*repoSnapshot, m.repos.Len())
 
 		for name, rd := range m.repos.All() {
-			rs, err := snapshotRepo(rd, includeAssets)
+			rs, err := snapshotRepo(rd, o.IncludeBodies)
 			if err != nil {
 				return nil, err
 			}
@@ -115,7 +115,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotRepo(rd *repoData, includeAssets bool) (*repoSnapshot, error) {
@@ -148,9 +148,9 @@ func snapshotRepo(rd *repoData, includeAssets bool) (*repoSnapshot, error) {
 
 // Restore rebuilds every repository under its original name with its images,
 // scans, lifecycle/repository policies, and settings intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ecrSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ecr: parse snapshot: %w", err)
 	}
 

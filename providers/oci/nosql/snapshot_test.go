@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -45,7 +47,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		map[string]any{"id": float64(2), "email": "b@example.com", "name": "Bea"}, nosql.WriteOptions{})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -117,7 +119,7 @@ func TestSnapshotRestoreKeepsRowExpiry(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, written.TimeOfExpiration)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, dstClock := newMock(t)
@@ -141,7 +143,7 @@ func TestSnapshotRestoreEmptyAndMalformed(t *testing.T) {
 	ctx := t.Context()
 	src, _ := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -154,7 +156,7 @@ func TestSnapshotRestoreEmptyAndMalformed(t *testing.T) {
 	// A table with no rows restores with a store that can be written to.
 	createUsers(t, src)
 
-	data, err = src.Snapshot(ctx, false)
+	data, err = snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ = newMock(t)
@@ -166,7 +168,7 @@ func TestSnapshotRestoreEmptyAndMalformed(t *testing.T) {
 
 	// Malformed input is reported, not panicked on.
 	for _, bad := range []string{"", "not json", `{"tables":5}`, `{"names":[1,2]}`} {
-		require.Error(t, dst.Restore(ctx, json.RawMessage(bad)))
+		require.Error(t, dst.Restore(ctx, snapshot.Segment{State: json.RawMessage(bad)}))
 	}
 }
 
@@ -191,7 +193,7 @@ func TestSnapshotRestoreKeepsLongValues(t *testing.T) {
 	require.NoError(t, src.CreateTable(ctx, driver.TableConfig{Name: "portable", PartitionKey: "pk"}))
 	require.NoError(t, src.PutItem(ctx, "portable", map[string]any{"pk": "a", "count": float64(3)}))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -218,7 +220,7 @@ func TestSnapshotRestoreKeepsEmptyDefault(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/batch"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
@@ -236,7 +238,7 @@ func TestMultiNodeNodesSurviveSnapshot(t *testing.T) {
 		NodeOverrides: json.RawMessage(`{"nodePropertyOverrides":[{"targetNodes":"2:","containerOverrides":{"command":["go"]}}]}`),
 	})
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

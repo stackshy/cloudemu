@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/grafana"
 )
 
@@ -14,7 +16,7 @@ func TestSnapshotRestore(t *testing.T) {
 
 	w := createWS(t, src)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := grafana.New(config.NewOptions())
@@ -39,7 +41,7 @@ func TestSnapshotRestore(t *testing.T) {
 func TestSnapshotEmpty(t *testing.T) {
 	ctx := context.Background()
 
-	data, err := newMock().Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, newMock(), snapshot.Options{})
 	requireNoError(t, err)
 
 	if err := grafana.New(config.NewOptions()).Restore(ctx, data); err != nil {

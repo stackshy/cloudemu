@@ -14,7 +14,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
@@ -567,18 +566,16 @@ func toStringSet(items []string) map[string]struct{} {
 	return out
 }
 
-var _ snapshot.Snapshottable = (*ReservedInstances)(nil)
-
 type riSnapshot struct {
 	Instances     json.RawMessage   `json:"instances,omitempty"`
 	Modifications json.RawMessage   `json:"modifications,omitempty"`
 	ByModToken    map[string]string `json:"byModToken,omitempty"`
 }
 
-// Snapshot captures the purchased reservations, the modification log and the
-// client-token index. The offering catalog is static and rebuilt at
-// construction. includeAssets is unused.
-func (s *ReservedInstances) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// encodeState captures the purchased reservations, the modification log and
+// the client-token index. The offering catalog is static and rebuilt at
+// construction.
+func (s *ReservedInstances) encodeState() (json.RawMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -595,9 +592,9 @@ func (s *ReservedInstances) Snapshot(_ context.Context, _ bool) (json.RawMessage
 	return json.Marshal(riSnapshot{Instances: instances, Modifications: mods, ByModToken: s.byModToken})
 }
 
-// Restore replaces the reservations, modifications and client-token index
-// with a snapshot.
-func (s *ReservedInstances) Restore(_ context.Context, raw json.RawMessage) error {
+// loadState replaces the reservations, modifications and client-token index
+// with what encodeState captured.
+func (s *ReservedInstances) loadState(raw json.RawMessage) error {
 	var snap riSnapshot
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &snap); err != nil {

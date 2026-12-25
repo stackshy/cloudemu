@@ -106,9 +106,9 @@ type layerVersionPolicySnapshot struct {
 }
 
 // Snapshot captures the mock's entire state as JSON. Published function versions retain only their
-// code identity (CodeSHA256) and config, not raw deployment-package bytes. includeAssets gates the
+// code identity (CodeSHA256) and config, not raw deployment-package bytes. IncludeBodies gates the
 // only bulk bodies the mock keeps: layer version zips.
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	// Held through the final Marshal: the snapshot shares funcData's policy and
 	// config maps, which writers edit under mu.
 	m.mu.Lock()
@@ -140,7 +140,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 
 			snap.Layers[name] = &layerSnapshot{
 				Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld),
-				Content: snapshotLayerContent(ld, includeAssets),
+				Content: snapshotLayerContent(ld, o.IncludeBodies),
 			}
 		}
 	}
@@ -161,7 +161,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		snap.CodeSigningConfigs = cscs
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotLayerPermissions captures ld's per-version resource policies, keyed
@@ -231,9 +231,9 @@ func snapshotFunc(fd *funcData, draining []string) *funcSnapshot {
 // Restore rebuilds the mock's state under the original identities: every
 // function name (and the ARNs/versions/aliases it carries), layer name, and
 // event-source-mapping UUID is preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap lambdaSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("lambda: parse snapshot: %w", err)
 	}
 

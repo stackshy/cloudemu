@@ -2,11 +2,12 @@ package loadbalancer
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -144,11 +145,11 @@ func TestSnapshotDuringInsertRestoresUsableRule(t *testing.T) {
 	m, _, ips, subnet := newHookedLB(t)
 
 	var (
-		data    json.RawMessage
+		data    snapshot.Segment
 		snapErr error
 	)
 
-	ips.reserved = func() { data, snapErr = m.Snapshot(ctx, false) }
+	ips.reserved = func() { data, snapErr = snapshottest.Take(ctx, m, snapshot.Options{}) }
 
 	rule, err := m.CreateLoadBalancer(ctx, internalRule("fr", subnet, "10.1.0.9"))
 	if err != nil || snapErr != nil {

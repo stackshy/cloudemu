@@ -57,12 +57,12 @@ func (m *Mock) Register(name string, p Persister) error {
 }
 
 // Snapshot exports every registered handler and returns all blobs.
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for name, p := range m.persisters {
-		blob, err := p.ExportState(includeAssets)
+		blob, err := p.ExportState(o.IncludeBodies)
 		if err != nil {
 			return nil, fmt.Errorf("handlerstate: export %s: %w", name, err)
 		}
@@ -75,19 +75,19 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		return nil, fmt.Errorf("handlerstate: snapshot store: %w", err)
 	}
 
-	return data, nil
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore loads the blobs and applies each to its registered handler.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
-	if len(data) == 0 {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.blobs.LoadSnapshot(data); err != nil {
+	if err := m.blobs.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("handlerstate: restore store: %w", err)
 	}
 

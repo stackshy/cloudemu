@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 )
 
@@ -247,7 +249,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("create app: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -551,7 +553,7 @@ func TestRevisionsSurviveSnapshot(t *testing.T) {
 		Template: containerapps.Template{RevisionSuffix: "v2"},
 	})
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

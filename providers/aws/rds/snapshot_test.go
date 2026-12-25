@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -43,7 +45,7 @@ func TestSnapshotRoundTripRDS(t *testing.T) {
 		t.Fatalf("create snapshot: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -101,7 +103,7 @@ func TestRestoreKeepsDeferredZeroBackupRetention(t *testing.T) {
 	})
 	requireNoError(t, err)
 
-	rawNew, err := mNew.Snapshot(ctx, false)
+	rawNew, err := snapshottest.Take(ctx, mNew, snapshot.Options{})
 	requireNoError(t, err)
 
 	mRestored, fcRestored := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))

@@ -12,9 +12,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // Snapshot captures every workflow keyed by its (lowercased) resource
 // id. The estate tenant id is deterministic (minted from a fixed seed in New),
-// so it needs no persistence. includeAssets is unused: workflows hold no bulk
+// so it needs no persistence. IncludeBodies is unused: workflows hold no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -23,19 +23,19 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("logic: snapshot store: %w", err)
 	}
 
-	return data, nil
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore rebuilds every workflow under its original id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
-	if err := m.store.LoadSnapshot(data); err != nil {
+	if err := m.store.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("logic: restore store: %w", err)
 	}
 

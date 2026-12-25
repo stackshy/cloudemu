@@ -32,9 +32,9 @@ type networkfirewallSnapshot struct {
 	ResourcePolicies map[string]string                         `json:"resourcePolicies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Network Firewall is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Network Firewall is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -57,7 +57,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *networkfirewallSnapshot) error {
@@ -89,9 +89,9 @@ func (m *Mock) snapshotStores(snap *networkfirewallSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every
 // resource name and ARN (and the ARN cross-references records hold) is
 // preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap networkfirewallSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("networkfirewall: parse snapshot: %w", err)
 	}
 

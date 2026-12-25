@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
 
@@ -292,7 +294,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("CreateCertificateAuthority: %v", err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

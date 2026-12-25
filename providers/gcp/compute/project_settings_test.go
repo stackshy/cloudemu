@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -76,12 +78,12 @@ func TestProjectSettingsSurviveSnapshotRestore(t *testing.T) {
 	_ = m.SetDefaultNetworkTierGCP("p1", "STANDARD")
 	want := m.GetProjectSettingsGCP("p1").Fingerprint()
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !json.Valid(data) {
+	if !json.Valid(data.State) {
 		t.Fatal("snapshot is not JSON")
 	}
 

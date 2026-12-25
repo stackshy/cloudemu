@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
@@ -1717,7 +1719,7 @@ func TestSnapshotRestoreDiskImageFields(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	blob, err := src.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()

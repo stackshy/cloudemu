@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -441,7 +443,7 @@ func TestSnapshotKeepsGaugeSchedule(t *testing.T) {
 	src.Tick(context.Background(), fc.Now())
 	requireGauge(t, rec, metricVisible, "sched", 0, unitCount)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst, dstRec, _ := newGaugeMock()

@@ -37,9 +37,9 @@ type metricEntrySnapshot struct {
 	Data []driver.MetricDatum `json:"data,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Cloud Monitoring holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap monitoringSnapshot
 
 	m.mu.RLock()
@@ -59,7 +59,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotMetrics promotes the struct-keyed metric buffer to a slice sorted by
@@ -114,9 +114,9 @@ func (m *Mock) snapshotStores(snap *monitoringSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: alarms and
 // channels come back under their keys, and the metric buffer is reindexed under
 // its original (namespace, metricName) keys.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap monitoringSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gcp monitoring: parse snapshot: %w", err)
 	}
 

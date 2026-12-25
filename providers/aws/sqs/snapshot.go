@@ -91,10 +91,10 @@ type moveTaskSnapshot struct {
 	StartedAt     time.Time `json:"startedAt"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused —
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // SQS message bodies are always captured (they are the queue state, not bulk
 // object assets).
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := sqsSnapshot{
 		Queues:    make(map[string]*queueSnapshot, m.queues.Len()),
 		MoveTasks: make(map[string]*moveTaskSnapshot, m.moveTasks.Len()),
@@ -121,7 +121,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.MoveTasks = nil
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotQueue(qd *queueData) *queueSnapshot {
@@ -164,9 +164,9 @@ func snapshotMessage(msg *sqsMessage) *messageSnapshot {
 // Restore rebuilds every queue under its original URL (and every move task under
 // its handle), with messages, attributes, dedup state, and sequence counter
 // intact, so receive-handles and cross-queue DLQ references still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap sqsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sqs: parse snapshot: %w", err)
 	}
 

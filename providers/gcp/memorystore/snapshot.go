@@ -30,8 +30,8 @@ type cacheSnapshot struct {
 }
 
 // Snapshot captures every cache and its items as JSON. Cache values are the
-// service's whole state, so they are always captured regardless of includeAssets.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// service's whole state, so they are always captured regardless of IncludeBodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -46,13 +46,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Caches[name] = &cacheSnapshot{Info: cd.info, Items: items}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every cache under its original name with its items intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap memorystoreSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("memorystore: parse snapshot: %w", err)
 	}
 

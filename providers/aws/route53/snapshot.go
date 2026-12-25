@@ -23,9 +23,9 @@ type route53Snapshot struct {
 	TagsByID     map[string]map[string]string `json:"tagsById,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Route 53 holds no
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Route 53 holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.recMu.RLock()
 	defer m.recMu.RUnlock()
 
@@ -51,7 +51,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.TagsByID = m.snapshotTags()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotTags copies the ChangeResourceTags map under its lock so a restore
@@ -81,9 +81,9 @@ func (m *Mock) snapshotTags() map[string]map[string]string {
 // Restore rebuilds the mock's state under the original identities: hosted zone
 // ids, record keys, health check ids, and their nested cross-references (VPC
 // associations, health-check ids on records) survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap route53Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("route53: parse snapshot: %w", err)
 	}
 

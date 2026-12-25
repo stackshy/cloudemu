@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -31,7 +33,7 @@ func TestSnapshotRoundTripBedrockAgent(t *testing.T) {
 	prompt, err := src.CreatePrompt(ctx, driver.PromptConfig{Name: "p1"})
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newMock()
@@ -114,7 +116,7 @@ func TestSnapshotRoundTripVersionsAndChildren(t *testing.T) {
 	_, err = src.PutResourcePolicy(ctx, kb.ARN, `{"a":1}`, "")
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newMock()
@@ -163,7 +165,7 @@ func TestRestoreLegacyAgentReportsDefaults(t *testing.T) {
 	// An agent as an older build stored it, without the two members.
 	src.agents.Set("LEGACY0001", &driver.Agent{ID: "LEGACY0001", Name: "old", Status: driver.AgentNotPrepared, Version: driver.DraftVersion})
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	m := newMock()

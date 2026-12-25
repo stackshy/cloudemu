@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	driver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -79,7 +81,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	// create-time default.
 	src.compute.SetScope(vol.ID, scope.Scope{Compartment: otherCompartment})
 
-	data, err := src.compute.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src.compute, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newFixture(t)
@@ -188,7 +190,7 @@ func TestSnapshotCarriesEngineBackedInstances(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	data, err := src.compute.Snapshot(src.ctx, false)
+	data, err := snapshottest.Take(src.ctx, src.compute, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newEngineFixture(t, eng)

@@ -10,6 +10,8 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -61,7 +63,7 @@ func TestSDKAddressLabelsSurviveSnapshotRestore(t *testing.T) {
 		t.Fatalf("Get after SetLabels: %v", err)
 	}
 
-	data, err := src.VPC.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src.VPC, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

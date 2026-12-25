@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 )
 
@@ -134,7 +136,7 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("create restore plan: %v", err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

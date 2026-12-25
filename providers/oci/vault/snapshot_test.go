@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -56,7 +58,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -154,7 +156,7 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 	_, err = src.ScheduleVaultDeletion(otherVault.ID, "", "")
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -193,7 +195,7 @@ func TestSnapshotPreservesThePortableDefaultVault(t *testing.T) {
 	created, err := src.CreateSecret(ctx, driver.SecretConfig{Name: "api-key"}, []byte("secret"))
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -226,7 +228,7 @@ func TestSnapshotRestoreDeepCopies(t *testing.T) {
 
 	s := newSecret(t, src, testCompartment, "shared", "original")
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -257,7 +259,7 @@ func TestSnapshotRestoreDeepCopies(t *testing.T) {
 func TestSnapshotRestoreEdgeCases(t *testing.T) {
 	ctx := t.Context()
 
-	empty, err := newTestMock().Snapshot(ctx, false)
+	empty, err := snapshottest.Take(ctx, newTestMock(), snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -267,5 +269,5 @@ func TestSnapshotRestoreEdgeCases(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, vaults)
 
-	require.Error(t, dst.Restore(ctx, []byte("not-json")))
+	require.Error(t, dst.Restore(ctx, snapshot.Segment{State: []byte("not-json")}))
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 const (
@@ -278,17 +279,17 @@ func (m *Mock) Operation(name string) (Op, bool) {
 }
 
 // Snapshot serializes every project and operation.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return json.Marshal(m.st)
+	return snapshot.Encoded(m.st)
 }
 
 // Restore loads state captured by Snapshot.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	st := newState()
-	if err := json.Unmarshal(data, &st); err != nil {
+	if err := json.Unmarshal(seg.State, &st); err != nil {
 		return fmt.Errorf("resourcemanager: parse snapshot: %w", err)
 	}
 

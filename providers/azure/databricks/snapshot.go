@@ -31,9 +31,9 @@ type databricksSnapshot struct {
 	RunSeq           int64           `json:"runSeq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Databricks holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap databricksSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.JobSeq = m.jobSeq.Load()
 	snap.RunSeq = m.runSeq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *databricksSnapshot) error {
@@ -77,9 +77,9 @@ func (m *Mock) snapshotStores(snap *databricksSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every
 // workspace/cluster/job id is preserved so cross-references still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap databricksSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("databricks: parse snapshot: %w", err)
 	}
 

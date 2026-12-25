@@ -10,9 +10,9 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// Snapshot captures every overlay entry keyed by resource id. includeAssets is
+// Snapshot captures every overlay entry keyed by resource id. IncludeBodies is
 // unused: the overlay holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -21,19 +21,19 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("armoverlay: snapshot store: %w", err)
 	}
 
-	return data, nil
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore rebuilds every overlay entry under its original resource id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
-	if err := m.store.LoadSnapshot(data); err != nil {
+	if err := m.store.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("armoverlay: restore store: %w", err)
 	}
 

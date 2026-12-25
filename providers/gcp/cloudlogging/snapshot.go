@@ -44,10 +44,10 @@ type logStreamSnapshot struct {
 	Events []driver.LogEvent    `json:"events,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Cloud Logging holds no bulk object bodies beyond its log events, which are
 // always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := cloudloggingSnapshot{Groups: make(map[string]*logGroupSnapshot, m.groups.Len())}
 
 	for name, g := range m.groups.All() {
@@ -75,7 +75,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
@@ -114,9 +114,9 @@ func dumpInto(dst *json.RawMessage, fn func() ([]byte, error)) error {
 
 // Restore rebuilds every log group (and its streams/filters) and the sinks and
 // metrics under their original identities.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cloudloggingSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudlogging: parse snapshot: %w", err)
 	}
 

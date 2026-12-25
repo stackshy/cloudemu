@@ -19,22 +19,22 @@ type bastionSnapshot struct {
 	Hosts json.RawMessage `json:"hosts,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the bastion mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	hosts, err := m.hosts.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("azure bastion: snapshot hosts: %w", err)
 	}
 
-	return json.Marshal(bastionSnapshot{Hosts: hosts})
+	return snapshot.Encoded(bastionSnapshot{Hosts: hosts})
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // resource-group/name key round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap bastionSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azure bastion: parse snapshot: %w", err)
 	}
 

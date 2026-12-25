@@ -64,9 +64,9 @@ type connectorSnapshot struct {
 	ConnectorAgentArn string `json:"connectorAgentArn,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Config holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Config holds
 // resource metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := configSnapshot{}
 
 	m.snapshotPromoted(&snap)
@@ -77,7 +77,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotPromoted(snap *configSnapshot) {
@@ -183,9 +183,9 @@ func (m *Mock) snapshotScalarState(snap *configSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every
 // recorder/channel/rule/pack/aggregator/connector key and every generic-store
 // resource id is preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap configSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("configservice: parse snapshot: %w", err)
 	}
 

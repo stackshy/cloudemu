@@ -11,6 +11,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -478,11 +480,11 @@ func TestDoNothingKeepsReplacedResources(t *testing.T) {
 		m := newParamMock(p)
 		failDoNothing(t, m, p)
 
-		data, err := m.Snapshot(ctx, false)
+		data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 		requireNoError(t, err)
 
 		restored := newParamMock(p)
-		requireNoError(t, restored.Restore(ctx, json.RawMessage(data)))
+		requireNoError(t, restored.Restore(ctx, snapshot.Segment{State: json.RawMessage(data.State)}))
 		requireNoError(t, restored.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 
 		for _, name := range []string{"/a", "/a2", "/b"} {
@@ -785,11 +787,11 @@ func TestChangeSetSnapshotRoundTrip(t *testing.T) {
 	})
 	createCS(t, m, &cfn.CreateChangeSetInput{StackName: "r", ChangeSetName: "c", ChangeSetType: cfn.ChangeSetTypeCreate, TemplateBody: csV1})
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newParamMock(p)
-	requireNoError(t, restored.Restore(ctx, json.RawMessage(data)))
+	requireNoError(t, restored.Restore(ctx, snapshot.Segment{State: json.RawMessage(data.State)}))
 
 	got := describeCS(t, restored, "s", "upd")
 	assertEqual(t, got.ID, cs.ID, "id kept")
@@ -920,7 +922,7 @@ func TestConcurrentReadsOfAChangingStack(t *testing.T) {
 		return err
 	})
 	run(func(int) error {
-		_, err := m.Snapshot(ctx, false)
+		_, err := snapshottest.Take(ctx, m, snapshot.Options{})
 		return err
 	})
 

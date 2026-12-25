@@ -3,6 +3,9 @@ package gke
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestSnapshotRoundTripGKE proves the mock serializes its clusters, node pools,
@@ -25,7 +28,7 @@ func TestSnapshotRoundTripGKE(t *testing.T) {
 		t.Fatalf("CreateNodePool: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -35,13 +38,13 @@ func TestSnapshotRoundTripGKE(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if string(data) != string(data2) {
-		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data, data2)
+	if string(data.State) != string(data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data.State, data2.State)
 	}
 
 	c, err := dst.GetCluster(ctx, "us-central1", "c1")
@@ -68,7 +71,7 @@ func TestSnapshotEmptyGKE(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/codeartifact"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
@@ -81,7 +83,7 @@ func TestSnapshotRoundTripAllState(t *testing.T) {
 	ctx := context.Background()
 	before := observe(t, src)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newMock()
@@ -116,7 +118,7 @@ func TestSnapshotWithoutAssetsKeepsMetadata(t *testing.T) {
 	src := richState(t)
 	ctx := context.Background()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()
@@ -147,7 +149,7 @@ func TestSnapshotWithoutPackagesLoads(t *testing.T) {
 		`"repositories":{"dom/repo":{"Name":"repo","DomainName":"dom","DomainOwner":"123456789012","AdministratorAccount":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:repository/dom/repo"}}}`)
 
 	m := newMock()
-	requireNoError(t, m.Restore(context.Background(), raw))
+	requireNoError(t, m.Restore(context.Background(), snapshot.Segment{State: raw}))
 
 	d, err := m.DescribeDomain(context.Background(), "dom", "")
 	requireNoError(t, err)
@@ -172,7 +174,7 @@ func TestRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) {
 	src := richState(t)
 	ctx := context.Background()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()
@@ -196,7 +198,7 @@ func TestUnfinishedRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) 
 	src := richState(t)
 	ctx := context.Background()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()

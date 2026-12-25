@@ -23,15 +23,15 @@ type mysqlFlexSnapshot struct {
 	Configurations json.RawMessage `json:"configurations,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // MySQL Flex holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap mysqlFlexSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *mysqlFlexSnapshot) error {
@@ -60,9 +60,9 @@ func (m *Mock) snapshotStores(snap *mysqlFlexSnapshot) error {
 
 // Restore rebuilds every store under its original keys, so a restored database's
 // identity and its server cross-reference still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap mysqlFlexSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("mysqlflex: parse snapshot: %w", err)
 	}
 

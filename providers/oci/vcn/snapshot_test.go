@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -38,7 +40,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	// exercised, not just the create-time default.
 	src.SetScope(subnet.ID, scope.Scope{Compartment: otherCompartment})
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -79,7 +81,7 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -52,7 +54,7 @@ func TestConcurrentUserAttributesAndPoolTags(t *testing.T) {
 				_, _ = m.AdminGetUser(ctx, pool.ID, "alice")
 				_, _ = m.ListTagsForResource(ctx, pool.ARN)
 
-				if _, err := m.Snapshot(ctx, true); err != nil {
+				if _, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true}); err != nil {
 					t.Errorf("snapshot: %v", err)
 					return
 				}

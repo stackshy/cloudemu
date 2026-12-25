@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 )
 
@@ -141,7 +143,7 @@ func TestRevisionMarksSurviveSnapshotRestore(t *testing.T) {
 	_, err := m.DeleteAutoScalingConfiguration(bg, c.AutoScalingConfigurationArn, false)
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2 := newMock()

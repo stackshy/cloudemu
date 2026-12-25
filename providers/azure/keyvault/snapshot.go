@@ -153,10 +153,10 @@ type keyVersionSnapshot struct {
 	Managed   bool              `json:"managed,omitempty"`
 }
 
-// Snapshot captures every vault's secrets and keys as JSON. includeAssets is
+// Snapshot captures every vault's secrets and keys as JSON. IncludeBodies is
 // unused: a secret or key without its material cannot be restored usefully, so
 // it is always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := keyvaultSnapshot{Vaults: make(map[string]*vaultSnapshot, m.vaults.Len())}
 
 	for name, vd := range m.vaults.All() {
@@ -182,7 +182,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotVaultData captures one vault's secrets and keys.
@@ -318,9 +318,9 @@ func snapshotKey(kd *keyData) (*keyDataSnapshot, error) {
 // version ids. The default vault is repopulated through m.vault(defaultVault),
 // which returns the aliased shared stores so the portable Secrets driver sees
 // the restored secrets.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap keyvaultSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("keyvault: parse snapshot: %w", err)
 	}
 

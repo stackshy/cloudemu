@@ -20,6 +20,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	k8sapi "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
@@ -210,7 +212,7 @@ func TestOwnerGC_AfterRestore(t *testing.T) {
 	owner := f.configMap(t, "owner", nil)
 	f.configMap(t, "owned", nil, ownerOf("v1", "ConfigMap", owner))
 
-	data, err := f.api.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, f.api, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := k8sapi.NewAPIServer()

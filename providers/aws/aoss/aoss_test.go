@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/aoss"
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
@@ -222,7 +224,7 @@ func TestSnapshotRestore(t *testing.T) {
 	col, err := m.CreateCollection(ctx, &driver.CreateCollectionInput{Name: "logs-app", Type: driver.CollectionTypeSearch})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

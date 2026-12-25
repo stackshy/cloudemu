@@ -45,9 +45,9 @@ type guardrailSnapshot struct {
 	NextVer  int                 `json:"nextVer,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Bedrock holds no
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Bedrock holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := bedrockSnapshot{Guardrails: m.snapshotGuardrails()}
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -58,7 +58,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Logging = m.logging
 	m.logMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotGuardrails promotes each stored guardrailRecord to its exported form.
@@ -110,9 +110,9 @@ func (m *Mock) snapshotStores(snap *bedrockSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every job,
 // model, guardrail, and registry resource is reinstated under its stored id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap bedrockSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("bedrock: parse snapshot: %w", err)
 	}
 

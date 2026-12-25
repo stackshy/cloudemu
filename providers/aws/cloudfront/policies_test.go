@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudfront"
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -175,7 +177,7 @@ func TestPolicySnapshotRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

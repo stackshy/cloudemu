@@ -45,7 +45,7 @@ type bucketSnapshot struct {
 }
 
 // objectSnapshot is a current object. Data is omitted in a metadata-only
-// (includeAssets=false) snapshot; Size is kept independently so metadata stays
+// (IncludeBodies=false) snapshot; Size is kept independently so metadata stays
 // correct.
 type objectSnapshot struct {
 	Key          string            `json:"key"`
@@ -185,20 +185,20 @@ type versionSnapshot struct {
 	Restore     *restoreSnapshot          `json:"restore,omitempty"`
 }
 
-// Snapshot captures every bucket's state as JSON. When includeAssets is false
+// Snapshot captures every bucket's state as JSON. When IncludeBodies is false
 // the object and version bytes are omitted (metadata-only), mirroring the
 // persist default that keeps snapshot files small.
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := s3Snapshot{
 		Buckets:  make(map[string]*bucketSnapshot, m.buckets.Len()),
 		EventSeq: m.eventSeq.Load(),
 	}
 
 	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, includeAssets)
+		snap.Buckets[name] = snapshotBucket(bkt, o.IncludeBodies)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotBucket(bkt *bucketMeta, includeAssets bool) *bucketSnapshot {
@@ -279,9 +279,9 @@ func assetBytes(data []byte, includeAssets bool) []byte {
 
 // Restore rebuilds every bucket under its original name with its objects,
 // version history, and configuration intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap s3Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("s3: parse snapshot: %w", err)
 	}
 

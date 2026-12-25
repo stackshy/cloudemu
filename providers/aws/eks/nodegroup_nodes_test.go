@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
@@ -336,9 +338,9 @@ func TestNodegroupNodesSurviveSnapshotRestore(t *testing.T) {
 	})
 	requireNoError(t, err)
 
-	eksSnap, err := m.Snapshot(ctx, false)
+	eksSnap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
-	k8sSnap, err := api.Snapshot(ctx, false)
+	k8sSnap, err := snapshottest.Take(ctx, api, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2 := newTestMock()

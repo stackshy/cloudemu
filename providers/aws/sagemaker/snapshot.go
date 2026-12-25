@@ -79,9 +79,9 @@ func (m *Mock) stores() []namedStore {
 	}
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused.
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused.
 // SageMaker holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := make(map[string]json.RawMessage)
 
 	for _, s := range m.stores() {
@@ -93,7 +93,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap[s.key] = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 const (
@@ -180,9 +180,9 @@ func (m *Mock) tagsWithout(endpoints map[string]struct{}) *memstore.Store[[]driv
 // Restore rebuilds the mock's state under the original identities: every job,
 // model, endpoint, and registry resource is reinstated under its stored id.
 // A key absent from the data, as in an empty section, leaves its store empty.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap map[string]json.RawMessage
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sagemaker: parse snapshot: %w", err)
 	}
 

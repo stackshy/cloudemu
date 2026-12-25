@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	ocimonitoring "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
 	driver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -992,6 +993,6 @@ func TestSpotRequestEdges(t *testing.T) {
 func TestRestoreRejectsMalformedSnapshot(t *testing.T) {
 	f := newFixture(t)
 
-	require.Error(t, f.compute.Restore(f.ctx, []byte("{")))
-	require.Error(t, f.compute.Restore(f.ctx, []byte(`{"instances":"not a map"}`)))
+	require.Error(t, f.compute.Restore(f.ctx, snapshot.Segment{State: []byte("{")}))
+	require.Error(t, f.compute.Restore(f.ctx, snapshot.Segment{State: []byte(`{"instances":"not a map"}`)}))
 }

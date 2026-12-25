@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatchlogs/insights"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
@@ -246,7 +248,7 @@ func TestDataProtectionSnapshotRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	putOne(t, src, "a@b.io 10.0.0.1")
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -285,14 +287,14 @@ func TestDataProtectionRestoreKeepsLegacyIdentifiers(t *testing.T) {
 	_, err := src.PutDataProtectionPolicy(ctx, "test-group", dpPolicy("EmailAddress"))
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	legacy := strings.ReplaceAll(string(raw), "EmailAddress", "EmailAdress")
-	require.NotEqual(t, string(raw), legacy)
+	legacy := strings.ReplaceAll(string(raw.State), "EmailAddress", "EmailAdress")
+	require.NotEqual(t, string(raw.State), legacy)
 
 	dst := newTestMock()
-	require.NoError(t, dst.Restore(ctx, []byte(legacy)))
+	require.NoError(t, dst.Restore(ctx, snapshot.Segment{State: []byte(legacy)}))
 
 	got, err := dst.GetDataProtectionPolicy(ctx, "test-group")
 	require.NoError(t, err)

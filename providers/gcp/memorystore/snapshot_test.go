@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -23,7 +25,7 @@ func TestSnapshotRoundTripMemorystore(t *testing.T) {
 		t.Fatalf("Set: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -33,13 +35,13 @@ func TestSnapshotRoundTripMemorystore(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if string(data) != string(data2) {
-		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data, data2)
+	if string(data.State) != string(data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data.State, data2.State)
 	}
 
 	item, err := dst.Get(ctx, "c1", "greeting")
@@ -57,7 +59,7 @@ func TestSnapshotEmptyMemorystore(t *testing.T) {
 	ctx := context.Background()
 	src, _ := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -59,9 +59,9 @@ type alarmSnapshot struct {
 	History        []driver.AlarmHistoryEntry `json:"history,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Monitoring holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -70,7 +70,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("monitoring: snapshot channels: %w", err)
 	}
 
-	return json.Marshal(monitoringSnapshot{
+	return snapshot.Encoded(monitoringSnapshot{
 		Series:   m.snapshotSeries(),
 		Alarms:   m.snapshotAlarms(),
 		Channels: channels,
@@ -135,9 +135,9 @@ func (m *Mock) snapshotAlarms() map[string]*alarmSnapshot {
 // Restore rebuilds the mock's state under the original identities: each series
 // key, alarm OCID and channel OCID is preserved, so a restored alarm's history
 // and a restored series' samples come back intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap monitoringSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("monitoring: parse snapshot: %w", err)
 	}
 

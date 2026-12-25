@@ -21,9 +21,9 @@ type pdnsSnapshot struct {
 	Records json.RawMessage `json:"records,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the Private DNS mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	zones, err := m.zones.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("private dns: snapshot zones: %w", err)
@@ -39,14 +39,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("private dns: snapshot records: %w", err)
 	}
 
-	return json.Marshal(pdnsSnapshot{Zones: zones, Links: links, Records: records})
+	return snapshot.Encoded(pdnsSnapshot{Zones: zones, Links: links, Records: records})
 }
 
 // Restore rebuilds the mock's state under the original identities: every zone,
 // link and record key round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap pdnsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("private dns: parse snapshot: %w", err)
 	}
 

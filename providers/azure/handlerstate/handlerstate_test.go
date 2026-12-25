@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 type fakePersister struct {
@@ -38,7 +41,7 @@ func TestRestoreBeforeAndAfterRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := src.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +74,9 @@ func TestRestoreBeforeAndAfterRegister(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		again, err := dst.Snapshot(ctx, false)
-		if err != nil || string(again) != string(snap) {
-			t.Errorf("snapshot = %s, %v, want %s", again, err, snap)
+		again, err := snapshottest.Take(ctx, dst, snapshot.Options{})
+		if err != nil || string(again.State) != string(snap.State) {
+			t.Errorf("snapshot = %s, %v, want %s", again.State, err, snap.State)
 		}
 	})
 }
@@ -90,7 +93,7 @@ func TestSnapshotPassesIncludeAssets(t *testing.T) {
 	}
 
 	for _, include := range []bool{false, true} {
-		if _, err := m.Snapshot(ctx, include); err != nil {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: include}); err != nil {
 			t.Fatal(err)
 		}
 	}

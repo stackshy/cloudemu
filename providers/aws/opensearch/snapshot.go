@@ -47,9 +47,9 @@ type domainSnapshot struct {
 	DataSrcs map[string]driver.DataSource `json:"dataSrcs,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. OpenSearch is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. OpenSearch is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := opensearchSnapshot{Domains: m.snapshotDomains()}
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.DefaultAppSet = m.defaultAppSet
 	m.defaultAppMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotDomains() map[string]*domainSnapshot {
@@ -110,9 +110,9 @@ func (m *Mock) snapshotStores(snap *opensearchSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every domain
 // name, package/application id, and connection id (and the id cross-references
 // records hold) is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap opensearchSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("opensearch: parse snapshot: %w", err)
 	}
 

@@ -91,20 +91,20 @@ type blobObjectSnapshot struct {
 	LegalHold             bool               `json:"legalHold,omitempty"`
 }
 
-// Snapshot captures every container's state as JSON. When includeAssets is false
+// Snapshot captures every container's state as JSON. When IncludeBodies is false
 // the blob bytes are omitted (metadata-only).
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := blobSnapshot{Containers: make(map[string]*containerSnapshot, m.containers.Len())}
 
 	for name, c := range m.containers.All() {
-		snap.Containers[name] = snapshotContainer(c, includeAssets)
+		snap.Containers[name] = snapshotContainer(c, o.IncludeBodies)
 	}
 
 	if err := m.snapshotAccountStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotAccountStores(snap *blobSnapshot) error {
@@ -203,9 +203,9 @@ func snapshotBlob(obj *blobObject, includeAssets bool) *blobObjectSnapshot {
 
 // Restore rebuilds every container under its original name with its blobs,
 // snapshots, and configuration intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap blobSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("blobstorage: parse snapshot: %w", err)
 	}
 

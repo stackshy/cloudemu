@@ -41,7 +41,7 @@ type stackSnapshot struct {
 // preserves stack ids, resource mappings, outputs, and events. Each stack
 // is read under its operation lock, so a phase still running is captured
 // before or after it, never halfway.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := mockSnapshot{Stacks: map[string]*stackSnapshot{}}
 
 	for name, seen := range m.stacks.All() {
@@ -55,7 +55,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (sd *stackData) toSnapshot() *stackSnapshot {
@@ -84,9 +84,9 @@ func (sd *stackData) toSnapshot() *stackSnapshot {
 }
 
 // Restore rebuilds the mock's stacks under their original names and identities.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap mockSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudformation: parse snapshot: %w", err)
 	}
 

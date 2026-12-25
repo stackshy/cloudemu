@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,7 +81,7 @@ func TestDeadLetterStoreAfterRestore(t *testing.T) {
 
 	receiveOne(t, src, url, 1)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	m, dstClk := newTestMock()
@@ -172,7 +174,7 @@ func TestSnapshotDuringTraffic(t *testing.T) {
 		return m.DeleteMessage(ctx, url, msgs[0].ReceiptHandle)
 	})
 	run(func(int) error {
-		_, err := m.Snapshot(ctx, false)
+		_, err := snapshottest.Take(ctx, m, snapshot.Options{})
 		return err
 	})
 	run(func(i int) error {

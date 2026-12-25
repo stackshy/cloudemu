@@ -11,6 +11,8 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	apigwv2driver "github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
@@ -174,7 +176,7 @@ func TestMuxSharedAPIIDPrefersDefaultRegion(t *testing.T) {
 		t.Fatalf("CreateAPI: %v", err)
 	}
 
-	snap, err := mux.GetOrCreate("eu-west-1").APIGatewayV2.Snapshot(t.Context(), false)
+	snap, err := snapshottest.Take(t.Context(), mux.GetOrCreate("eu-west-1").APIGatewayV2, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

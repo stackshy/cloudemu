@@ -77,9 +77,9 @@ type tenantSnapshot struct {
 	Resources json.RawMessage `json:"resources,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. SES v2 retains
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. SES v2 retains
 // message metadata, not object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := sesv2Snapshot{
 		Identities: m.snapshotIdentities(),
 		ConfigSets: m.snapshotConfigSets(),
@@ -96,7 +96,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotIdentities() map[string]*identitySnapshot {
@@ -228,9 +228,9 @@ func (m *Mock) snapshotScalarState(snap *sesv2Snapshot) {
 // name, config-set name, template name, contact-list/tenant name (and the nested
 // contacts/resources under them) is preserved, so a restore is transparent to
 // clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap sesv2Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sesv2: parse snapshot: %w", err)
 	}
 

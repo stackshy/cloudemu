@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -337,7 +339,7 @@ func TestContinueUpdateRollbackSurvivesSnapshot(t *testing.T) {
 	m := newParamMock(p)
 	failIntoRollbackFailed(t, m, p)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newParamMock(p)

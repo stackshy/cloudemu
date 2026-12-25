@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -50,7 +52,7 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 	key, err := src.CreateAccessKey(ctx, driver.AccessKeyConfig{UserName: "alice"})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -102,7 +104,7 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)

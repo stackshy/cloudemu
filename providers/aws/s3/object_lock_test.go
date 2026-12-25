@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -379,7 +381,7 @@ func TestObjectLockRetentionSnapshotRoundTrip(t *testing.T) {
 	requireNoError(t, m.PutObjectRetention(ctx, "b", "k", vid,
 		driver.ObjectRetention{Mode: driver.ObjectLockCompliance, RetainUntilDate: until}, false))
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	restored, _ := newLockMock()

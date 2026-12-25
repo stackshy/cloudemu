@@ -21,9 +21,9 @@ type fdSnapshot struct {
 	OriginGroups json.RawMessage `json:"originGroups,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the Front Door mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	profiles, err := m.profiles.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("azure front door: snapshot profiles: %w", err)
@@ -39,14 +39,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("azure front door: snapshot origin groups: %w", err)
 	}
 
-	return json.Marshal(fdSnapshot{Profiles: profiles, Endpoints: endpoints, OriginGroups: originGroups})
+	return snapshot.Encoded(fdSnapshot{Profiles: profiles, Endpoints: endpoints, OriginGroups: originGroups})
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // resource-group/profile/name key round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap fdSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azure front door: parse snapshot: %w", err)
 	}
 

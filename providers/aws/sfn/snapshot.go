@@ -93,9 +93,9 @@ func buildAct(v *driver.Activity) *actData  { return &actData{act: *v} }
 func buildAlias(v *driver.Alias) *aliasData { return &aliasData{alias: *v} }
 func buildRun(v *driver.MapRun) *mapRunData { return &mapRunData{run: *v} }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Step Functions holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Step Functions holds
 // no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := sfnSnapshot{
 		Machines:   snapshotWrapped(m.machines, getSM),
 		Executions: snapshotWrapped(m.executions, getExec),
@@ -113,15 +113,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 	m.tasksMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every state
 // machine, execution, activity, alias, and Map Run is reinstated under its
 // stored id, along with the activity-task token bookkeeping.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap sfnSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sfn: parse snapshot: %w", err)
 	}
 

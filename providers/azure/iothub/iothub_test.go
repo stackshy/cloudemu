@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 )
 
@@ -362,7 +364,7 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("create cg: %v", err)
 	}
 
-	data, err := m.Snapshot(context.Background(), false)
+	data, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -143,7 +145,7 @@ func TestIngressAndDomainStateSurviveSnapshotRestore(t *testing.T) {
 	_, err = m.UpdateDefaultAutoScalingConfiguration(bg, cfg.AutoScalingConfigurationArn)
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	r := newMock()

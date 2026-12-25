@@ -9,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -201,7 +203,7 @@ func TestReplicationSurvivesSnapshot(t *testing.T) {
 	_, err = m.GetSecretValue(ctx, "s", "")
 	require.NoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := newTestMock()
@@ -225,7 +227,7 @@ func TestRestoreBackfillsPrimaryRegionFromARN(t *testing.T) {
 		}},
 	}})
 	require.NoError(t, err)
-	require.NoError(t, m.Restore(ctx, legacy))
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: legacy}))
 
 	info, err := m.SecretMetadata(ctx, "old")
 	require.NoError(t, err)

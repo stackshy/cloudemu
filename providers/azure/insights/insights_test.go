@@ -7,6 +7,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -329,7 +331,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := src.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,8 +353,8 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Error("test notification lost")
 	}
 
-	again, err := dst.Snapshot(ctx, false)
-	if err != nil || string(again) != string(snap) {
+	again, err := snapshottest.Take(ctx, dst, snapshot.Options{})
+	if err != nil || string(again.State) != string(snap.State) {
 		t.Errorf("snapshot after restore differs: %v", err)
 	}
 }

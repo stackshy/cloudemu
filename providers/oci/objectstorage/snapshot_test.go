@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -54,7 +56,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	require.NoError(t, src.PutBucketTagging(ctx, testBucket, map[string]string{"env": "dev"}))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -111,9 +113,9 @@ func TestSnapshotWithoutAssets(t *testing.T) {
 
 	require.NoError(t, src.PutObject(ctx, testBucket, "k", []byte("hello"), "text/plain", nil))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
-	assert.NotContains(t, string(data), "aGVsbG8=", "the body is not captured")
+	assert.NotContains(t, string(data.State), "aGVsbG8=", "the body is not captured")
 
 	dst := newMock(t)
 	require.NoError(t, dst.Restore(ctx, data))
@@ -131,7 +133,7 @@ func TestSnapshotWithoutAssets(t *testing.T) {
 func TestRestoreRejectsMalformedSnapshot(t *testing.T) {
 	m := newMock(t)
 
-	err := m.Restore(t.Context(), []byte("{"))
+	err := m.Restore(t.Context(), snapshot.Segment{State: []byte("{")})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parse snapshot")
 }
@@ -156,7 +158,7 @@ func TestPARsDoNotCollideAfterRestore(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	// Restart: the counter starts over, exactly as a fresh process would.
@@ -215,7 +217,7 @@ func TestVersionsAndRetentionRulesDoNotCollideAfterRestore(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	idgen.Reset()

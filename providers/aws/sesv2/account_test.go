@@ -9,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sesv2"
 	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
@@ -148,7 +150,7 @@ func TestAccountVdmAndWarmup(t *testing.T) {
 		t.Fatalf("vdm %+v, warm-up %v", a.Vdm, a.DedicatedIPAutoWarmup)
 	}
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

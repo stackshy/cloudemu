@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -140,7 +142,7 @@ func TestContainerLeaseSnapshotRoundTrip(t *testing.T) {
 	res, err := m.AcquireContainerLease(ctx, "ctr", -1, "")
 	require.NoError(t, err)
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored, _ := newMock()

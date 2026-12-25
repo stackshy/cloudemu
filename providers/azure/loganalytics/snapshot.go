@@ -41,9 +41,9 @@ type logStreamSnapshot struct {
 	Events []driver.LogEvent    `json:"events,omitempty"`
 }
 
-// Snapshot captures every workspace's full state as JSON. includeAssets is unused:
+// Snapshot captures every workspace's full state as JSON. IncludeBodies is unused:
 // the log events are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := logAnalyticsSnapshot{Groups: make(map[string]*logGroupSnapshot, m.groups.Len())}
 
 	for name, g := range m.groups.All() {
@@ -65,7 +65,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("loganalytics: snapshot workspace children: %w", err)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
@@ -98,9 +98,9 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 
 // Restore rebuilds every workspace under its scoped key with its streams,
 // events, and filters intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap logAnalyticsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("loganalytics: parse snapshot: %w", err)
 	}
 

@@ -39,9 +39,9 @@ type ruleSnapshot struct {
 	Targets json.RawMessage `json:"targets,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Eventarc holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := eventarcSnapshot{Buses: make(map[string]*busSnapshot, m.buses.Len())}
 
 	for name, bd := range m.buses.All() {
@@ -66,7 +66,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Resources = res
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotBus(bd *busData) (*busSnapshot, error) {
@@ -98,9 +98,9 @@ func snapshotBus(bd *busData) (*busSnapshot, error) {
 
 // Restore rebuilds every channel under its original name (rules under their
 // names, targets under their ids).
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap eventarcSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("eventarc: parse snapshot: %w", err)
 	}
 

@@ -38,9 +38,9 @@ type queueSnapshot struct {
 	DLQConfig          *driver.DeadLetterConfig `json:"dlqConfig,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Pub/Sub message bodies are the queue state, not bulk object assets.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := pubsubSnapshot{Queues: make(map[string]*queueSnapshot, m.queues.Len())}
 
 	for url, qd := range m.queues.All() {
@@ -64,7 +64,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Wire = wire
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotQueue(qd *queueData) *queueSnapshot {
@@ -88,9 +88,9 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 
 // Restore rebuilds every queue under its original URL with its messages,
 // attributes, and dedup state intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap pubsubSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return err
 	}
 

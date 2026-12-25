@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestInstanceTemplatesAndRegionalMIGSurviveSnapshot proves instance templates
@@ -27,7 +29,7 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 		t.Fatalf("CreateInstanceGroupManagerGCP: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

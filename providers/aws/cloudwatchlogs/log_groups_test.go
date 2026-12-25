@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
@@ -182,7 +184,7 @@ func TestSnapshotKeepsKmsKeyAndClass(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.AssociateKmsKey(ctx, "", "arn:aws:logs:us-east-1:123456789012:query-result:*", testKeyARN))
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored := newTestMock()

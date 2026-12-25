@@ -8,6 +8,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -369,7 +371,7 @@ func TestPersistRoundTripNodeGroups(t *testing.T) {
 	_, err := m.TestFailover(ctx, "cm", "0001")
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	m2, _ := newTestMock()
@@ -430,7 +432,7 @@ func TestRestoreReplacesRuntimeState(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 
-	old, err := m.Snapshot(ctx, false)
+	old, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	mkUser(t, m, "runtime", "runtime")

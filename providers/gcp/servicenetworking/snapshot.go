@@ -15,8 +15,8 @@ type serviceNetworkingSnapshot struct {
 	Connections map[string]json.RawMessage `json:"connections,omitempty"`
 }
 
-// Snapshot captures every connection. includeAssets is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures every connection. IncludeBodies is unused.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -25,13 +25,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Connections[n] = slices.Clone(c)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore replaces the connections with the snapshot's.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap serviceNetworkingSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("servicenetworking: parse snapshot: %w", err)
 	}
 

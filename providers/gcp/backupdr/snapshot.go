@@ -22,9 +22,9 @@ type backupdrSnapshot struct {
 	OpSeq      uint64          `json:"opSeq,omitempty"`
 }
 
-// Snapshot captures every backup vault and operation as JSON. includeAssets is
+// Snapshot captures every backup vault and operation as JSON. IncludeBodies is
 // unused: Backup and DR admin is control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -49,13 +49,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.OpSeq = m.opSeq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every backup vault and operation under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap backupdrSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("backupdr: parse snapshot: %w", err)
 	}
 

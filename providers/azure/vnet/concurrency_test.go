@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/require"
 )
@@ -378,9 +380,9 @@ func TestConcurrentNICMutationVsSnapshot(t *testing.T) {
 			defer wg.Done()
 
 			for range iters {
-				data, err := m.Snapshot(ctx, false)
+				data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 				require.NoError(t, err)
-				require.NotEmpty(t, data)
+				require.NotEmpty(t, data.State)
 			}
 		}()
 	}
@@ -388,7 +390,7 @@ func TestConcurrentNICMutationVsSnapshot(t *testing.T) {
 	wg.Wait()
 
 	// Final snapshot must round-trip cleanly.
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 	require.NoError(t, m.Restore(ctx, data))
 }

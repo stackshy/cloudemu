@@ -13,6 +13,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // clusterStatePersistedFields lists the ClusterState fields whose state a
@@ -139,7 +141,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	uid, cs := src.RegisterCluster()
 	populateClusterForSnapshot(t, cs)
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -156,13 +158,13 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("restored cluster not found under original UID %s", uid)
 	}
 
-	raw2, err := dst.Snapshot(context.Background(), true)
+	raw2, err := snapshottest.Take(context.Background(), dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if !bytes.Equal(raw, raw2) {
-		t.Fatalf("snapshot round-trip is lossy:\n before=%s\n after =%s", raw, raw2)
+	if !bytes.Equal(raw.State, raw2.State) {
+		t.Fatalf("snapshot round-trip is lossy:\n before=%s\n after =%s", raw.State, raw2.State)
 	}
 }
 
@@ -175,7 +177,7 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 
 	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -217,7 +219,7 @@ func TestSnapshotRestorePreservesAllocatorsAndRV(t *testing.T) {
 	cs.nextPodIP = 909
 	cs.mu.Unlock()
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -282,7 +284,7 @@ func TestSnapshotRestoreRejectsIncompleteSnapshot(t *testing.T) {
 	raw := []byte(`{"clusters":{"deadbeef":{"rv":1,"nextClusterIP":1,"nextPodIP":1}}}`)
 
 	dst := NewAPIServer()
-	if err := dst.Restore(context.Background(), raw); err == nil {
+	if err := dst.Restore(context.Background(), snapshot.Segment{State: raw}); err == nil {
 		t.Fatal("Restore accepted a snapshot missing the system namespaces; want failure")
 	}
 }
@@ -416,7 +418,7 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 	uid, cs := src.RegisterClusterWithFlavor(FlavorOpenShift)
 	token := cs.mintOAuthToken("alice")
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

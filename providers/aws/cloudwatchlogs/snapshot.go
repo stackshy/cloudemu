@@ -58,9 +58,9 @@ type logStreamSnapshot struct {
 	Uploads uint64               `json:"uploads,omitempty"`
 }
 
-// Snapshot captures every log group's state as JSON. includeAssets is unused —
+// Snapshot captures every log group's state as JSON. IncludeBodies is unused —
 // log events are the payload and are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	snap := logsSnapshot{QueryResultKmsKey: m.queryResultKmsKey, FilterPeriods: maps.Clone(m.periods)}
 
@@ -84,7 +84,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.ExportTasks = exports
 
 	if m.groups.Len() == 0 {
-		return json.Marshal(snap)
+		return snapshot.Encoded(snap)
 	}
 
 	snap.Groups = make(map[string]*logGroupSnapshot, m.groups.Len())
@@ -98,7 +98,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Groups[name] = gs
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
@@ -136,9 +136,9 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 
 // Restore rebuilds every log group under its original name with its streams,
 // events, and metric/subscription filters intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap logsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudwatchlogs: parse snapshot: %w", err)
 	}
 

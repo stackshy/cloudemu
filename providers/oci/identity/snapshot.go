@@ -46,9 +46,9 @@ type policySnapshot struct {
 	VersionCounter int               `json:"versionCounter,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Identity holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -79,7 +79,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	// G117 false positive: the authTokens key names a store of auth-token
 	// metadata that is intentionally persisted, not a leaked credential.
 	//nolint:gosec // authTokens is a resource store, not a hardcoded secret.
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotPolicies promotes each stored policy to its exported snapshot form.
@@ -112,9 +112,9 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 // Restore rebuilds the mock's state under the original identities, so restored
 // users, groups, memberships, policies and compartments keep their OCIDs and
 // every id-string cross-reference between them still resolves.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap identitySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("identity: parse snapshot: %w", err)
 	}
 

@@ -16,6 +16,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
@@ -446,7 +448,7 @@ func TestNodePool_SnapshotKeepsManagedState(t *testing.T) {
 	state.SyncNodePool(testPool(2))
 	state.SyncNodePool(testPool(0))
 
-	raw, err := api.Snapshot(context.Background(), false)
+	raw, err := snapshottest.Take(context.Background(), api, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

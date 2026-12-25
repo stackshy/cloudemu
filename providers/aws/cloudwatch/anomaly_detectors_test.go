@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -287,7 +289,7 @@ func TestAnomalyDetectorSnapshot(t *testing.T) {
 		ExcludedTimeRanges: []driver.TimeRange{{StartTime: time.Unix(0, 0).UTC(), EndTime: time.Unix(60, 0).UTC()}},
 	}))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newTestMock()
@@ -298,8 +300,8 @@ func TestAnomalyDetectorSnapshot(t *testing.T) {
 		t.Fatalf("restored detectors = %+v", got)
 	}
 
-	if !strings.Contains(string(data), "anomalyDetectors") {
-		t.Fatalf("snapshot has no detectors: %s", data)
+	if !strings.Contains(string(data.State), "anomalyDetectors") {
+		t.Fatalf("snapshot has no detectors: %s", data.State)
 	}
 }
 

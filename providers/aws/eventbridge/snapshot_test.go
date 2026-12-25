@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,17 +33,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		{ID: "t1", ARN: "arn:aws:sqs:us-east-1:123456789012:q"},
 	}))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	rules, err := dst.ListRules(ctx, "app-bus")
@@ -58,16 +60,16 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src, _ := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
 
-	assert.True(t, bytes.Equal(data, data2))
+	assert.True(t, bytes.Equal(data.State, data2.State))
 }
 
 // TestSnapshotConnectionsAndAPIDestinations proves connections (with their
@@ -84,15 +86,15 @@ func TestSnapshotConnectionsAndAPIDestinations(t *testing.T) {
 	_, err = src.CreateAPIDestination(ctx, destinationConfig("d1", c.ARN))
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.JSONEq(t, string(data), string(data2))
+	assert.JSONEq(t, string(data.State), string(data2.State))
 
 	got, err := dst.DescribeConnection(ctx, "c1")
 	require.NoError(t, err)
@@ -123,15 +125,15 @@ func TestSnapshotArchivesAndReplays(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.JSONEq(t, string(data), string(data2))
+	assert.JSONEq(t, string(data.State), string(data2.State))
 
 	arch, err := dst.DescribeArchive(ctx, "arch")
 	require.NoError(t, err)

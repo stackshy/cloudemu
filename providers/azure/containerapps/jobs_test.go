@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 )
 
@@ -435,7 +437,7 @@ func TestSnapshotKeepsJobs(t *testing.T) {
 
 	before := executions(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,13 +465,13 @@ func TestRestoreClearsWhatSnapshotLacks(t *testing.T) {
 	ctx := context.Background()
 	env := mustEnv(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var old map[string]json.RawMessage
-	if err = json.Unmarshal(data, &old); err != nil {
+	if err = json.Unmarshal(data.State, &old); err != nil {
 		t.Fatal(err)
 	}
 
@@ -477,7 +479,7 @@ func TestRestoreClearsWhatSnapshotLacks(t *testing.T) {
 		delete(old, k)
 	}
 
-	data, _ = json.Marshal(old)
+	data.State, _ = json.Marshal(old)
 
 	mustApp(t, m, &containerapps.AppInput{EnvironmentID: env.ARMID()})
 	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
@@ -514,17 +516,17 @@ func TestFailedRestoreKeepsState(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		before, err := m.Snapshot(ctx, false)
+		before, err := snapshottest.Take(ctx, m, snapshot.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if err = m.Restore(ctx, json.RawMessage(`{"`+kind+`":[]}`)); err == nil {
+		if err = m.Restore(ctx, snapshot.Segment{State: json.RawMessage(`{"` + kind + `":[]}`)}); err == nil {
 			t.Fatalf("restore with a bad %s store succeeded", kind)
 		}
 
-		if after, err := m.Snapshot(ctx, false); err != nil || string(after) != string(before) {
-			t.Errorf("bad %s store changed the state to %s, %v", kind, after, err)
+		if after, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil || string(after.State) != string(before.State) {
+			t.Errorf("bad %s store changed the state to %s, %v", kind, after.State, err)
 		}
 	}
 }
@@ -547,7 +549,7 @@ func TestConcurrentJobs(t *testing.T) {
 				_, _ = m.ListJobExecutions(ctx, sub, rg, name)
 				_, _ = m.StopJob(ctx, sub, rg, name)
 				_, _ = m.DeleteEnvironment(ctx, sub, rg, envNm)
-				_, _ = m.Snapshot(ctx, false)
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 
 				if w == 0 {
 					_, _ = m.DeleteJob(ctx, sub, rg, name)

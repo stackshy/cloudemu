@@ -5,6 +5,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestSavingsPlansSnapshot proves a plan, its tags, its queued-deleted state
@@ -29,7 +32,7 @@ func TestSavingsPlansSnapshot(t *testing.T) {
 		t.Fatalf("DeleteQueued: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -95,7 +98,7 @@ func TestSavingsPlansCopies(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := s.Snapshot(ctx, false); err != nil {
+			if _, err := snapshottest.Take(ctx, s, snapshot.Options{}); err != nil {
 				t.Errorf("Snapshot: %v", err)
 			}
 		}()

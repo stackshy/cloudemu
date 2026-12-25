@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -31,7 +33,7 @@ func TestSnapshotRoundTripMemoryDB(t *testing.T) {
 		t.Fatalf("tag cluster: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

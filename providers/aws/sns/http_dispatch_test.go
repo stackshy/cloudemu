@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	sndriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -141,12 +143,12 @@ func TestRestoreCancelsPendingRetries(t *testing.T) {
 
 	next(t, ch) // first attempt failed; a retry is scheduled
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	if err := m.Restore(ctx, json.RawMessage(snap)); err != nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: json.RawMessage(snap.State)}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 

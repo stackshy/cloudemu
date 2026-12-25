@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 var (
@@ -511,7 +513,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	signed, err := src.Sign(in)
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(t.Context(), false)
+	data, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -569,7 +571,7 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 		for range rounds {
 			_, err := m.CreateKeyVersion(k.ID)
 			assert.True(t, allowed(err), "%v", err)
-			_, err = m.Snapshot(t.Context(), false)
+			_, err = snapshottest.Take(t.Context(), m, snapshot.Options{})
 			assert.NoError(t, err)
 		}
 	})

@@ -17,8 +17,8 @@ type filestoreSnapshot struct {
 	NextIP    uint32               `json:"nextIP,omitempty"`
 }
 
-// Snapshot captures every instance. includeAssets is unused.
-func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures every instance. IncludeBodies is unused.
+func (s *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -27,13 +27,13 @@ func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Instances[name] = m.clone()
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore replaces the state with the snapshot.
-func (s *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (s *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap filestoreSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("filestore: parse snapshot: %w", err)
 	}
 

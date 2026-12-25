@@ -46,9 +46,9 @@ type apiSnapshot struct {
 	GatewayResps    map[string]*driver.GatewayResponse     `json:"gatewayResponses,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. API Gateway holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. API Gateway holds
 // only control-plane definitions, no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := apigatewaySnapshot{}
 
 	if m.apis.Len() > 0 {
@@ -76,7 +76,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	m.snapshotRegionExt(&snap)
 	m.regionMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotRegionExt(snap *apigatewaySnapshot) {
@@ -244,9 +244,9 @@ func snapshotAPIExt(as *apiSnapshot, ad *apiData) {
 
 // Restore rebuilds the mock's state under the original identities: every REST
 // API id, resource id, deployment id and stage name is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apigatewaySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("apigateway: parse snapshot: %w", err)
 	}
 

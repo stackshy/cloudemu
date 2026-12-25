@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 )
 
@@ -16,7 +18,7 @@ func TestPreparedStatementSnapshotAndWorkGroupDelete(t *testing.T) {
 		StatementName: "stmt", WorkGroup: "wg", QueryStatement: "SELECT ?",
 	}), "CreatePreparedStatement")
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "Snapshot")
 
 	restored := newMock(t)

@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
@@ -62,7 +64,7 @@ func TestClusterTokenSurvivesSnapshot(t *testing.T) {
 
 	token := api.ClusterToken(uid)
 
-	snap, err := api.Snapshot(t.Context(), false)
+	snap, err := snapshottest.Take(t.Context(), api, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := kubernetes.NewAPIServer()
@@ -188,7 +190,7 @@ func TestClusterCredentialsConcurrent(t *testing.T) {
 		wg.Go(func() { _, _ = api.Credentials(uid) })
 		wg.Go(func() { assert.True(t, api.VerifyToken(uid, token)) })
 		wg.Go(func() {
-			_, err := api.Snapshot(t.Context(), false)
+			_, err := snapshottest.Take(t.Context(), api, snapshot.Options{})
 			assert.NoError(t, err)
 		})
 	}

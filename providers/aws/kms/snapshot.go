@@ -54,9 +54,9 @@ type aliasSnapshot struct {
 	Updated     time.Time `json:"updated,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Key material is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Key material is
 // always captured (a metadata-only key could not decrypt).
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	keys, err := m.snapshotKeys()
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.CustomKeyStores = stores
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotKeys() (map[string]*keySnapshot, error) {
@@ -130,9 +130,9 @@ func (m *Mock) snapshotAliases() map[string]*aliasSnapshot {
 // Restore rebuilds the mock's state under the original identities: every key id,
 // alias name, and grant id is preserved, and asymmetric keys are re-parsed so
 // they still sign/decrypt.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap kmsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("kms: parse snapshot: %w", err)
 	}
 

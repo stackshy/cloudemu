@@ -19,22 +19,22 @@ type dfSnapshot struct {
 	Factories json.RawMessage `json:"factories,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the factory mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	f, err := m.factories.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("azure data factory: snapshot factories: %w", err)
 	}
 
-	return json.Marshal(dfSnapshot{Factories: f})
+	return snapshot.Encoded(dfSnapshot{Factories: f})
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // resource-group/name key round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dfSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azure data factory: parse snapshot: %w", err)
 	}
 

@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ocilogging "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 )
 
@@ -35,7 +37,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		},
 	}})))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -97,7 +99,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 func TestRestoreRejectsMalformedSnapshot(t *testing.T) {
 	m := newMock(t)
 
-	err := m.Restore(t.Context(), []byte("{not json"))
+	err := m.Restore(t.Context(), snapshot.Segment{State: []byte("{not json")})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parse snapshot")
 }
@@ -108,7 +110,7 @@ func TestSnapshotOfAnEmptyMockRestores(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)

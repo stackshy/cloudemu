@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudtasks"
 	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
 )
@@ -26,7 +28,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("SetIamPolicy: %v", err)
 	}
 
-	data, err := src.Snapshot(context.Background(), false)
+	data, err := snapshottest.Take(context.Background(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -25,9 +25,9 @@ type cloudsqlSnapshot struct {
 	RootPasswords map[string]string `json:"rootPasswords,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Cloud SQL holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap cloudsqlSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -39,7 +39,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.RootPasswords = m.rootPasswords
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *cloudsqlSnapshot) error {
@@ -69,9 +69,9 @@ func (m *Mock) snapshotStores(snap *cloudsqlSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every
 // instance/database/user/snapshot id is preserved so cross-references still
 // resolve after a restore.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cloudsqlSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudsql: parse snapshot: %w", err)
 	}
 

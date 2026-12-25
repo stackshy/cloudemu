@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func newTestMock(clock config.Clock) *Mock {
@@ -34,7 +36,7 @@ func TestResourceExplorerSnapshot(t *testing.T) {
 		t.Fatalf("AssociateDefaultView: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -79,7 +81,7 @@ func TestResourceExplorerDeletedIndexStaysDeleted(t *testing.T) {
 		t.Fatalf("DeleteIndex: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -127,7 +129,7 @@ func TestResourceExplorerCopies(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.Snapshot(ctx, false); err != nil {
+			if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
 				t.Errorf("Snapshot: %v", err)
 			}
 		}()

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
 	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -171,7 +173,7 @@ func TestRunCommandSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("CancelCommand: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

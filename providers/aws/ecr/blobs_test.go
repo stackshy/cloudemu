@@ -10,6 +10,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
@@ -232,7 +234,7 @@ func TestSnapshotBlobsWithAssets(t *testing.T) {
 	id, err := src.StartLayerUpload(ctx, "app")
 	require.NoError(t, err)
 
-	withAssets, err := src.Snapshot(ctx, true)
+	withAssets, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
@@ -245,9 +247,9 @@ func TestSnapshotBlobsWithAssets(t *testing.T) {
 	_, err = dst.LayerUploadStatus(ctx, "app", id)
 	requireException(t, err, excUploadNotFound)
 
-	without, err := src.Snapshot(ctx, false)
+	without, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
-	assert.NotContains(t, string(without), `"blobs"`)
+	assert.NotContains(t, string(without.State), `"blobs"`)
 
 	bare, _ := newTestMock()
 	require.NoError(t, bare.Restore(ctx, without))
@@ -344,7 +346,7 @@ func TestUploadSessionsEndWithTheirRepository(t *testing.T) {
 	_, err = m.LayerUploadStatus(ctx, "keep", other)
 	require.NoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 	require.NoError(t, m.Restore(ctx, snap))
 
@@ -431,7 +433,7 @@ func TestSnapshotPurgesExpiredUploads(t *testing.T) {
 
 	fc.Advance(uploadSessionTTL)
 
-	_, err = m.Snapshot(ctx, false)
+	_, err = snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 	assert.Zero(t, m.uploads.Len())
 }
@@ -636,7 +638,7 @@ func TestPresignConcurrentWithRestore(t *testing.T) {
 	_, err := m.PutBlob(ctx, "app", digest, data)
 	require.NoError(t, err)
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	done := make(chan error, 1)
@@ -680,7 +682,7 @@ func TestPresignedBlobSnapshotPreservesKey(t *testing.T) {
 	_, query, err := m1.PresignBlobDownload(ctx, "", "app", digest)
 	require.NoError(t, err)
 
-	raw, err := m1.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m1, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	m2, _ := newTestMock()

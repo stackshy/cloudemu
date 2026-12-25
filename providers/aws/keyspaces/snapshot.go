@@ -24,9 +24,9 @@ type keyspacesSnapshot struct {
 	Tags      map[string]map[string]string `json:"tags,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Keyspaces holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Keyspaces holds
 // schema metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap keyspacesSnapshot
 
 	dumps := []struct {
@@ -55,15 +55,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // keyspace name, "keyspace/table" and "keyspace/typename" key, and tag ARN is
 // preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap keyspacesSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("keyspaces: parse snapshot: %w", err)
 	}
 

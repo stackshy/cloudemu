@@ -3,6 +3,9 @@ package mwaa_test
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestSnapshotRoundTripMWAA proves a snapshot/restore round-trip preserves
@@ -14,7 +17,7 @@ func TestSnapshotRoundTripMWAA(t *testing.T) {
 
 	created := create(t, src, "snap-env")
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newMock()

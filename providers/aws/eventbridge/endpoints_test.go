@@ -9,6 +9,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -301,15 +303,15 @@ func TestSnapshotEndpoints(t *testing.T) {
 	ep, err := src.CreateEndpoint(ctx, endpointConfig("ep"))
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.JSONEq(t, string(data), string(data2))
+	assert.JSONEq(t, string(data.State), string(data2.State))
 
 	got, err := dst.DescribeEndpoint(ctx, "ep", "")
 	require.NoError(t, err)

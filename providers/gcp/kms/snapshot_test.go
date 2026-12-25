@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestSnapshotKeepsKeyMaterial(t *testing.T) {
@@ -49,7 +52,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 		t.Fatalf("Encrypt: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -89,7 +92,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 // a missing or empty section restores to an empty mock without error.
 func TestRestoreEmptySnapshot(t *testing.T) {
 	m := New(nil)
-	if err := m.Restore(context.Background(), []byte(`{}`)); err != nil {
+	if err := m.Restore(context.Background(), snapshot.Segment{State: []byte(`{}`)}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 

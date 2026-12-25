@@ -12,6 +12,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -440,7 +442,7 @@ func TestSnapshotPreservesKeyStateAndEtags(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, StateDisabling, disabling.LifecycleState)
 
-	data, err := src.Snapshot(t.Context(), false)
+	data, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -459,7 +461,7 @@ func TestSnapshotPreservesKeyStateAndEtags(t *testing.T) {
 	_, err = dst.ScheduleKeyDeletion(keyID, "", got.Etag)
 	require.NoError(t, err)
 
-	data, err = dst.Snapshot(t.Context(), false)
+	data, err = snapshottest.Take(t.Context(), dst, snapshot.Options{})
 	require.NoError(t, err)
 
 	again := newTestMock()

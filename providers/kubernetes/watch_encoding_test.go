@@ -30,6 +30,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
@@ -691,7 +693,7 @@ func TestWatchEncoding_TooOldResourceVersionExpires(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), watchTestTimeout)
 			defer cancel()
 
-			snap, err := api.Snapshot(ctx, true)
+			snap, err := snapshottest.Take(ctx, api, snapshot.Options{IncludeBodies: true})
 			if err != nil {
 				t.Fatalf("snapshot: %v", err)
 			}

@@ -29,9 +29,9 @@ type crSnapshot struct {
 }
 
 // Snapshot captures every job, execution, service, and revision as JSON.
-// includeAssets is unused: Cloud Run holds container references, not object
+// IncludeBodies is unused: Cloud Run holds container references, not object
 // bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -57,14 +57,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every job, execution, service, and revision under its original
 // id, so parent references (execution->job, revision->service) survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap crSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudrun: parse snapshot: %w", err)
 	}
 

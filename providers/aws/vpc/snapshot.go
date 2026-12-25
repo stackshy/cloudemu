@@ -117,9 +117,9 @@ type ipamResourceOverrideSnapshot struct {
 	Unmanaged bool   `json:"unmanaged,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. VPC holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. VPC holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := vpcSnapshot{ENIs: m.snapshotENIs()}
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -128,7 +128,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotENIs promotes each stored eniData to its exported snapshot form.
@@ -246,9 +246,9 @@ func (m *Mock) snapshotScalarState(snap *vpcSnapshot) {
 // resource id (and the id-string cross-references EC2 instances hold: SubnetID,
 // VPCID, SecurityGroups) is preserved, so a restored instance's networking refs
 // still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vpcSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vpc: parse snapshot: %w", err)
 	}
 

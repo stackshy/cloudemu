@@ -37,9 +37,9 @@ type apiSnapshot struct {
 	IntegrationResponses map[string]map[string]*driver.IntegrationResponse `json:"integrationResponses,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. API Gateway v2 holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. API Gateway v2 holds
 // only control-plane definitions, no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := apigatewayV2Snapshot{}
 
 	if m.apis.Len() > 0 {
@@ -52,7 +52,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.VpcLinks, snap.Domains = m.snapshotAccount()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotAPI deep-copies one API's tree under its lock so the marshal that
@@ -106,9 +106,9 @@ func snapshotAPI(ad *apiData) *apiSnapshot {
 // Restore replaces the mock's state with the snapshot's, under the original
 // identities: every API id, route id, integration id and stage name is
 // preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apigatewayV2Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("apigatewayv2: parse snapshot: %w", err)
 	}
 

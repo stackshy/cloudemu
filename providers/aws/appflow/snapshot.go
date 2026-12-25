@@ -23,9 +23,9 @@ type appflowSnapshot struct {
 	Connectors map[string]connectorRecord `json:"connectors,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. AppFlow is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. AppFlow is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := appflowSnapshot{}
 
 	if m.flows.Len() > 0 {
@@ -44,7 +44,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Connectors = m.connectors.All()
 	}
 
-	b, err := json.Marshal(snap)
+	b, err := snapshot.Encoded(snap)
 	if err != nil {
 		return nil, fmt.Errorf("appflow: snapshot: %w", err)
 	}
@@ -55,9 +55,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 // Restore rebuilds the mock's state under the original identities: every flow
 // name and connector-profile name (and the ARNs derived from them) is preserved,
 // so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap appflowSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("appflow: parse snapshot: %w", err)
 	}
 

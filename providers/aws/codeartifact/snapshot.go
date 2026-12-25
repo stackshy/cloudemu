@@ -25,9 +25,9 @@ type codeartifactSnapshot struct {
 	Groups         map[string]*groupRecord          `json:"groups,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets selects
+// Snapshot captures the mock's entire state as JSON. IncludeBodies selects
 // whether asset bytes are part of it.
-func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -52,7 +52,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 	if m.packages.Len() > 0 {
 		snap.Packages = m.packages.All()
 
-		if !includeAssets {
+		if !o.IncludeBodies {
 			snap.Packages = stripAssetBytes(snap.Packages)
 		}
 	}
@@ -61,7 +61,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		snap.Groups = m.groups.All()
 	}
 
-	b, err := json.Marshal(snap)
+	b, err := snapshot.Encoded(snap)
 	if err != nil {
 		return nil, fmt.Errorf("codeartifact: snapshot: %w", err)
 	}
@@ -100,9 +100,9 @@ func stripAssetBytes(in map[string]*packageRecord) map[string]*packageRecord {
 // name, repository key, package, group and policy (and the ARN and computed
 // fields derived from them) is preserved, so a restore is transparent to
 // clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap codeartifactSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("codeartifact: parse snapshot: %w", err)
 	}
 

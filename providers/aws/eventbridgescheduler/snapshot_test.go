@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eventbridgescheduler"
 )
 
@@ -18,7 +20,7 @@ func TestSnapshotRestore(t *testing.T) {
 	sched, err := src.CreateSchedule(ctx, scheduleInput("s1", "g1"))
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := eventbridgescheduler.New(config.NewOptions())
@@ -42,7 +44,7 @@ func TestSnapshotRestore(t *testing.T) {
 func TestSnapshotEmpty(t *testing.T) {
 	ctx := context.Background()
 
-	data, err := newMock().Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, newMock(), snapshot.Options{})
 	requireNoError(t, err)
 
 	if err := eventbridgescheduler.New(config.NewOptions()).Restore(ctx, data); err != nil {

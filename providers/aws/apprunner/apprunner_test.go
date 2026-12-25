@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/apprunner"
 	"github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 )
@@ -611,7 +613,7 @@ func TestDefaultAutoScalingSurvivesSnapshotRestore(t *testing.T) {
 	ctx := context.Background()
 	mustService(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

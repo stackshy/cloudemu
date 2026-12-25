@@ -9,6 +9,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 )
 
@@ -365,7 +367,7 @@ func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,11 +386,11 @@ func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 	}
 
 	l, _ := newMock()
-	if err := l.Restore(ctx, nil); err != nil {
+	if err := l.Restore(ctx, snapshot.Segment{}); err != nil {
 		t.Errorf("empty restore: %v", err)
 	}
 
-	if err := l.Restore(ctx, json.RawMessage(`{`)); err == nil {
+	if err := l.Restore(ctx, snapshot.Segment{State: json.RawMessage(`{`)}); err == nil {
 		t.Error("malformed snapshot must fail")
 	}
 }

@@ -14,6 +14,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/grafana"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
@@ -542,10 +544,10 @@ func TestAsyncSettleLifecycle(t *testing.T) {
 	requireException(t, m.UpdatePermissions(bg, id, grant), driver.ExValidation)
 
 	// A snapshot taken now does not bring the workspace back.
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
-	if strings.Contains(string(data), id) {
+	if strings.Contains(string(data.State), id) {
 		t.Fatal("snapshot holds a workspace that is being deleted")
 	}
 
@@ -578,10 +580,10 @@ func TestSnapshotKeepsAccessButNoSecrets(t *testing.T) {
 		{Action: "ADD", Role: "ADMIN", Users: []driver.User{{ID: userA, Type: "SSO_USER"}}},
 	}))
 
-	data, err := src.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, src, snapshot.Options{})
 	requireNoError(t, err)
 
-	if strings.Contains(string(data), tokenKey) || strings.Contains(string(data), apiKey) {
+	if strings.Contains(string(data.State), tokenKey) || strings.Contains(string(data.State), apiKey) {
 		t.Fatal("snapshot contains a secret")
 	}
 
@@ -612,8 +614,8 @@ func TestSnapshotKeepsAccessButNoSecrets(t *testing.T) {
 // A snapshot written before access state existed still loads and is writable.
 func TestRestoreOldSnapshot(t *testing.T) {
 	m := newMock()
-	requireNoError(t, m.Restore(bg, json.RawMessage(
-		`{"workspaces":{"g-0123456789":{"ID":"g-0123456789","Status":"ACTIVE","GrafanaVersion":"9.4","Configuration":"{}"}}}`)))
+	requireNoError(t, m.Restore(bg, snapshot.Segment{State: json.RawMessage(
+		`{"workspaces":{"g-0123456789":{"ID":"g-0123456789","Status":"ACTIVE","GrafanaVersion":"9.4","Configuration":"{}"}}}`)}))
 
 	accounts, _, err := m.ListWorkspaceServiceAccounts(bg, "g-0123456789", driver.Page{})
 	requireNoError(t, err)
@@ -651,7 +653,7 @@ func TestConcurrentAccess(t *testing.T) {
 			_ = m.TagResource(bg, w.Arn, map[string]string{fmt.Sprint(i): "v"})
 			_, _ = m.DescribeWorkspace(bg, w.ID)
 			_, _, _ = m.ListWorkspaceServiceAccounts(bg, w.ID, driver.Page{})
-			_, _ = m.Snapshot(bg, false)
+			_, _ = snapshottest.Take(bg, m, snapshot.Options{})
 		}()
 	}
 

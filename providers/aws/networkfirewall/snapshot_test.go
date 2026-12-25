@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
 
@@ -43,7 +45,7 @@ func TestSnapshotRoundTripNetworkFirewall(t *testing.T) {
 	rep, err := src.StartAnalysisReport(bg, "fw-1", "", "TLS_SNI")
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(bg, true)
+	raw, err := snapshottest.Take(bg, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newMock()

@@ -42,9 +42,9 @@ type targetHealthSnapshot struct {
 	Health *driver.TargetHealth `json:"health,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. ELBv2 holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. ELBv2 holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap elbSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -54,7 +54,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Health = m.snapshotHealth()
 	m.snapshotAttrs(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *elbSnapshot) error {
@@ -173,9 +173,9 @@ func (m *Mock) snapshotAttrs(snap *elbSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every ARN and
 // target id round-trips unchanged, so listeners/rules and registered-target
 // health still resolve against their load balancers and target groups.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap elbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("elbv2: parse snapshot: %w", err)
 	}
 

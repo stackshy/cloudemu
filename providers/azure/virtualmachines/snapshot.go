@@ -82,9 +82,9 @@ type asgSnapshot struct {
 	Policies json.RawMessage         `json:"policies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the VM service holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := vmSnapshot{Instances: m.snapshotInstances()}
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -102,7 +102,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		Snap: m.snapCounter.Load(), Img: m.imgCounter.Load(),
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 //nolint:dupl // inverse field map of restoreInstances; mirrored lists are inherent.
@@ -185,9 +185,9 @@ func (m *Mock) snapshotASGs() (map[string]*asgSnapshot, error) {
 // (and their id-string cross-references, e.g. security groups) are preserved,
 // and each restored instance is re-registered with the state machine at its
 // stored state.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("virtualmachines: parse snapshot: %w", err)
 	}
 

@@ -25,8 +25,8 @@ type runtimeSnapshot struct {
 	DocTokens     json.RawMessage `json:"documentContentTokens,omitempty"`
 }
 
-// Snapshot captures the mock's state as JSON. includeAssets is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures the mock's state as JSON. IncludeBodies is unused.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap runtimeSnapshot
 
 	dumps := []struct {
@@ -52,13 +52,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state from a Snapshot.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap runtimeSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("bedrockagentruntime: parse snapshot: %w", err)
 	}
 

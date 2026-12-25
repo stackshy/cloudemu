@@ -31,9 +31,9 @@ type topicSnapshot struct {
 	Deleted       int                `json:"deleted,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. SNS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. SNS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := snsSnapshot{Topics: make(map[string]*topicSnapshot, m.topics.Len())}
 
 	for name, td := range m.topics.All() {
@@ -49,7 +49,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Topics = nil
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotTopic(td *topicData) (*topicSnapshot, error) {
@@ -70,12 +70,12 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 
 // Restore rebuilds every topic under its original name, with its subscriptions
 // (under their original ids), message log, and unsubscribe counter intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	// Deliveries queued or in flight belong to the state being replaced.
 	m.disp.reset(false)
 
 	var snap snsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sns: parse snapshot: %w", err)
 	}
 

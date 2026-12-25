@@ -97,13 +97,13 @@ func restoreWrapped[D, V any](s *memstore.Store[*D], in map[string]V, build func
 	}
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Glue holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Glue holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := m.snapshotStores()
 	m.snapshotSideMaps(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores() glueSnapshot {
@@ -147,9 +147,9 @@ func (m *Mock) snapshotSideMaps(snap *glueSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every catalog
 // resource, ETL job, workflow, and registry schema is reinstated under its
 // stored (composite) key.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap glueSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("glue: parse snapshot: %w", err)
 	}
 

@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/backup"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
@@ -238,7 +240,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	p, err := m.CreateBackupPlan(ctx, samplePlan("p1"))
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
 
@@ -267,7 +269,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

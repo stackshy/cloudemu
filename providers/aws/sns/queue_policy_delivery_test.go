@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	iamprovider "github.com/stackshy/cloudemu/v2/providers/aws/iam"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	sqsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sqs"
@@ -195,12 +197,12 @@ func TestSNSToSQSPolicySurvivesSnapshotRestore(t *testing.T) {
 	e := newPolicyEnv(t, true, true, false)
 	e.setPolicy(t, snsAllow(e.queueARN, e.topicARN))
 
-	qs, err := e.sqs.Snapshot(ctx, false)
+	qs, err := snapshottest.Take(ctx, e.sqs, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("sqs snapshot: %v", err)
 	}
 
-	ns, err := e.sns.Snapshot(ctx, false)
+	ns, err := snapshottest.Take(ctx, e.sns, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("sns snapshot: %v", err)
 	}

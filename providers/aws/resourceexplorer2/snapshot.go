@@ -16,22 +16,22 @@ type rxSnapshot struct {
 	DefaultView string            `json:"defaultView,omitempty"`
 }
 
-// Snapshot captures the views, indexes and default view. includeAssets is
+// Snapshot captures the views, indexes and default view. IncludeBodies is
 // unused: there are no bulk bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return json.Marshal(rxSnapshot{Views: m.views, Indexes: m.indexes, DefaultView: m.defaultView})
+	return snapshot.Encoded(rxSnapshot{Views: m.views, Indexes: m.indexes, DefaultView: m.defaultView})
 }
 
 // Restore replaces the state with a snapshot. A snapshot without indexes, from
 // before this state was saved, leaves the region with a fresh LOCAL index, as
 // New does.
-func (m *Mock) Restore(_ context.Context, raw json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap rxSnapshot
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &snap); err != nil {
+	if len(seg.State) > 0 {
+		if err := json.Unmarshal(seg.State, &snap); err != nil {
 			return fmt.Errorf("resourceexplorer2: restore: %w", err)
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,15 +32,15 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err = src.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: vpc.ID})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.Equal(t, string(data), string(data2), "snapshot must be stable across restore")
+	assert.Equal(t, string(data.State), string(data2.State), "snapshot must be stable across restore")
 
 	vpcs, err := dst.DescribeVPCs(ctx, []string{vpc.ID})
 	require.NoError(t, err)
@@ -61,13 +63,13 @@ func TestSnapshotEmpty(t *testing.T) {
 	ctx := context.Background()
 
 	src := newTestMock()
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
-	assert.Equal(t, string(data), string(data2))
+	assert.Equal(t, string(data.State), string(data2.State))
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -49,7 +51,7 @@ func TestSnapshotRoundTripLambda(t *testing.T) {
 		t.Fatalf("CreateFunctionURLConfig: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -127,7 +129,7 @@ func TestSnapshotRoundTripProvisionedConcurrency(t *testing.T) {
 		t.Fatalf("Put: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -181,7 +183,7 @@ func TestSnapshotRoundTripLayers(t *testing.T) {
 		t.Fatalf("AddLayerVersionPermission: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -239,7 +241,7 @@ func TestSnapshotRoundTripLayerContent(t *testing.T) {
 
 	content[0] = 'X' // the provider keeps its own copy
 
-	withAssets, err := src.Snapshot(ctx, true)
+	withAssets, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -260,7 +262,7 @@ func TestSnapshotRoundTripLayerContent(t *testing.T) {
 		t.Fatalf("content after caller write = %q", again)
 	}
 
-	metadataOnly, err := src.Snapshot(ctx, false)
+	metadataOnly, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot without assets: %v", err)
 	}

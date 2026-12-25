@@ -25,9 +25,9 @@ type gkehubSnapshot struct {
 }
 
 // Snapshot captures every membership, feature, fleet, and operation as JSON.
-// includeAssets is unused: GKE Hub admin is control-plane only and holds no
+// IncludeBodies is unused: GKE Hub admin is control-plane only and holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -54,14 +54,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.OpSeq = m.opSeq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every membership, feature, fleet, and operation under its
 // original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap gkehubSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gkehub: parse snapshot: %w", err)
 	}
 

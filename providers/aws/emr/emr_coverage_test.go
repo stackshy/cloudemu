@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
@@ -208,7 +210,7 @@ func TestConcurrentLifecycleAndTick(t *testing.T) {
 			_, _ = m.AddJobFlowSteps(c.ID, []driver.StepConfig{{Name: strp("step"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: strp("j.jar")}}})
 			_, _ = m.DescribeCluster(c.ID)
 			_ = m.Tick(context.Background(), fc.Now().Add(time.Duration(idx)*5*time.Minute))
-			_, _ = m.Snapshot(context.Background(), false)
+			_, _ = snapshottest.Take(context.Background(), m, snapshot.Options{})
 		}(i)
 	}
 

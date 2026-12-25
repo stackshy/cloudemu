@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -209,8 +211,8 @@ func TestExtrasSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
-	if err != nil || !json.Valid(snap) {
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil || !json.Valid(snap.State) {
 		t.Fatalf("snapshot: %v", err)
 	}
 

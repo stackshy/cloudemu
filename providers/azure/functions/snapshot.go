@@ -58,10 +58,10 @@ type layerSnapshot struct {
 	NextVer  int             `json:"nextVer,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // each published version's config (the code identity) is always captured so
 // republished functions survive a restore.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := functionsSnapshot{}
 
 	if m.funcs.Len() > 0 {
@@ -99,7 +99,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotGenericStores(snap *functionsSnapshot) error {
@@ -149,9 +149,9 @@ func snapshotFunc(fd *funcData) *funcSnapshot {
 // Restore rebuilds the mock's state under the original identities: every function
 // name, layer name, event-source-mapping UUID, App Service plan and site key is
 // preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap functionsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("functions: parse snapshot: %w", err)
 	}
 

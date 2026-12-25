@@ -10,6 +10,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcplb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -125,25 +127,25 @@ func TestAddressUsageFollowsLease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var snap map[string]any
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	if err := json.Unmarshal(data.State, &snap); err != nil {
 		t.Fatal(err)
 	}
 
 	stale := map[string]driver.GCPAddress{"p1/" + leaseRegion + "/ip": *unused}
 	snap["addresses"] = stale
 
-	if raw, err = json.Marshal(snap); err != nil {
+	if data.State, err = json.Marshal(snap); err != nil {
 		t.Fatal(err)
 	}
 
 	restored := vpc.New(leaseOpts())
-	if err := restored.Restore(ctx, raw); err != nil {
+	if err := restored.Restore(ctx, data); err != nil {
 		t.Fatal(err)
 	}
 

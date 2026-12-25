@@ -70,7 +70,7 @@ func TestGuardSnapshotCompleteness(t *testing.T) {
 		}
 	}
 
-	debt := readCompletenessRatchet(t)
+	debt := readDebtRatchet(t, completenessRatchet)
 
 	for _, key := range slices.Sorted(maps.Keys(missing)) {
 		if _, ok := debt[key]; !ok {
@@ -137,12 +137,12 @@ func unpersistedFields(t *testing.T, name string, p any) map[string]string {
 	return out
 }
 
-// readCompletenessRatchet parses testdata/completeness.txt and checks each
-// line names an open issue.
-func readCompletenessRatchet(t *testing.T) map[string]string {
+// readDebtRatchet parses a ratchet file of this package and checks each line
+// names an open issue.
+func readDebtRatchet(t *testing.T, file string) map[string]string {
 	t.Helper()
 
-	data, err := os.ReadFile(completenessRatchet)
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,13 +161,13 @@ func readCompletenessRatchet(t *testing.T) map[string]string {
 
 		f := strings.Split(line, "\t")
 		if len(f) != 4 || f[1] != "debt" || f[3] == "" {
-			t.Errorf("%s:%d: want <provider>/<Field><TAB>debt<TAB><issue><TAB><owner commit>", completenessRatchet, i+1)
+			t.Errorf("%s:%d: want <provider>/<Field><TAB>debt<TAB><issue><TAB><owner commit>", file, i+1)
 
 			continue
 		}
 
 		if issues[f[2]].Status != servetest.StatusOpen {
-			t.Errorf("%s:%d: issue %s is not open in docs/architecture.md", completenessRatchet, i+1, f[2])
+			t.Errorf("%s:%d: issue %s is not open in docs/architecture.md", file, i+1, f[2])
 		}
 
 		out[f[0]] = f[2]

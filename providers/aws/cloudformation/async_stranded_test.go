@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -57,7 +59,7 @@ func TestSnapshotWaitsForARunningPhase(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		_, _ = m.Snapshot(ctx, false)
+		_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 
 		close(done)
 	}()

@@ -11,8 +11,8 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // Snapshot captures every resource group keyed by lowercased subscription and
-// name. includeAssets is unused: groups hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// name. IncludeBodies is unused: groups hold no bulk object bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -21,19 +21,19 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("rgstore: snapshot store: %w", err)
 	}
 
-	return data, nil
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore rebuilds every resource group under its original key.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
-	if err := m.store.LoadSnapshot(data); err != nil {
+	if err := m.store.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("rgstore: restore store: %w", err)
 	}
 

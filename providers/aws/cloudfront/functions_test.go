@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -198,7 +200,7 @@ func TestFunctionsSnapshotRestore(t *testing.T) {
 	_, err = m.PublishFunction(ctx, "fn", f.ETag)
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -359,13 +361,13 @@ func (e *sdkEnv) seedUsage(t *testing.T, id string, backupCount, totalStoredByte
 
 	ctx := context.Background()
 
-	raw, err := e.cloud.BackupDR.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, e.cloud.BackupDR, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
 	var snap map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	if err := json.Unmarshal(raw.State, &snap); err != nil {
 		t.Fatalf("decode snapshot: %v", err)
 	}
 
@@ -388,7 +390,7 @@ func (e *sdkEnv) seedUsage(t *testing.T, id string, backupCount, totalStoredByte
 		t.Fatalf("encode vaults: %v", err)
 	}
 
-	if raw, err = json.Marshal(snap); err != nil {
+	if raw.State, err = json.Marshal(snap); err != nil {
 		t.Fatalf("encode snapshot: %v", err)
 	}
 

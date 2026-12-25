@@ -24,7 +24,7 @@ type datasetSnapshot struct {
 }
 
 // Snapshot captures every dataset and its tables as JSON.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := bqSnapshot{Datasets: make(map[string]*datasetSnapshot)}
 
 	for key, entry := range m.datasets.All() {
@@ -43,13 +43,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		entry.mu.RUnlock()
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every dataset under its original key with its tables intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap bqSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("bigquery: parse snapshot: %w", err)
 	}
 

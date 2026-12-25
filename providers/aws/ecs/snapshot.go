@@ -37,9 +37,9 @@ type ecsSnapshot struct {
 	PortCounter       uint32          `json:"portCounter,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. ECS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. ECS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap ecsSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.PortCounter = m.portCounter.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *ecsSnapshot) error {
@@ -84,9 +84,9 @@ func (m *Mock) snapshotStores(snap *ecsSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities (ARNs and the
 // composite keys), so a restored task/service/cluster resolves exactly as before.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ecsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ecs: parse snapshot: %w", err)
 	}
 

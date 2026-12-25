@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestNotificationIDNotReusedAfterRestore: a test notification sent after a
@@ -23,7 +25,7 @@ func TestNotificationIDNotReusedAfterRestore(t *testing.T) {
 		t.Fatalf("first notification: %v", err)
 	}
 
-	snap, err := before.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, before, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

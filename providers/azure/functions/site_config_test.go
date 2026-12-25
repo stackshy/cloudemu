@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestSiteConfigBlobsAndPolicies(t *testing.T) {
@@ -111,7 +113,7 @@ func TestSiteConfigSnapshotRoundTrip(t *testing.T) {
 
 	want, _ := m.GetSiteMeta(ctx, "sub1", "rgA", "app1")
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

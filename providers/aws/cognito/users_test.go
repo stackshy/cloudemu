@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -540,7 +542,7 @@ func TestSnapshotRoundTripUsers(t *testing.T) {
 	u := mustCreateUser(t, m, pool.ID, "mia", driver.Attribute{Name: "email", Value: "m@example.com"})
 	requireNoError(t, m.AdminSetUserPassword(ctx, pool.ID, "mia", "Str0ng!Password", true), "AdminSetUserPassword")
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "Snapshot")
 
 	restored := newMock(t)

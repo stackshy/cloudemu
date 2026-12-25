@@ -37,9 +37,9 @@ type bedrockAgentSnapshot struct {
 	VersionSeq     json.RawMessage `json:"versionSeq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Bedrock Agent holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Bedrock Agent holds
 // resource metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap bedrockAgentSnapshot
 
 	dumps := []struct {
@@ -75,7 +75,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every agent,
@@ -83,9 +83,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 // data source, document, ingestion job, flow (and alias), prompt and policy is
 // preserved, as is each resource's last version number, so cross-references (e.g. a data source's knowledge-base id, or a
 // tag entry's ARN) resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap bedrockAgentSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("bedrockagent: parse snapshot: %w", err)
 	}
 

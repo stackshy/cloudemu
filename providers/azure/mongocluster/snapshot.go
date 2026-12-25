@@ -18,9 +18,9 @@ type snapshotState struct {
 	FirewallRules map[string]FirewallRule `json:"firewallRules,omitempty"`
 }
 
-// Snapshot captures every mongo cluster. includeAssets is unused: these
+// Snapshot captures every mongo cluster. IncludeBodies is unused: these
 // resources hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -29,7 +29,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("mongocluster: snapshot clusters: %w", err)
 	}
 
-	data, err := json.Marshal(snapshotState{Clusters: clusters, FirewallRules: maps.Clone(m.firewall)})
+	data, err := snapshot.Encoded(snapshotState{Clusters: clusters, FirewallRules: maps.Clone(m.firewall)})
 	if err != nil {
 		return nil, fmt.Errorf("mongocluster: marshal snapshot: %w", err)
 	}
@@ -38,16 +38,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore rebuilds every mongo cluster under its original id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	var state snapshotState
-	if err := json.Unmarshal(data, &state); err != nil {
+	if err := json.Unmarshal(seg.State, &state); err != nil {
 		return fmt.Errorf("mongocluster: unmarshal snapshot: %w", err)
 	}
 

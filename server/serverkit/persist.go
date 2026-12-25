@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
@@ -58,7 +59,7 @@ func restoreKubernetes(ctx context.Context, snap *persist.Snapshot, k8s *kuberne
 		return nil
 	}
 
-	if err := k8s.Restore(ctx, snap.Kubernetes); err != nil {
+	if err := k8s.Restore(ctx, snapshot.Segment{State: snap.Kubernetes}); err != nil {
 		return fmt.Errorf("restore kubernetes data plane: %w", err)
 	}
 
@@ -85,12 +86,17 @@ func exportSnapshot(
 	}
 
 	if k8s != nil {
-		raw, err := k8s.Snapshot(ctx, includeAssets)
+		f, err := k8s.Snapshot(ctx, snapshot.Options{IncludeBodies: includeAssets})
 		if err != nil {
 			return persist.Snapshot{}, fmt.Errorf("snapshot kubernetes data plane: %w", err)
 		}
 
-		snap.Kubernetes = raw
+		seg, err := snapshot.Encode(ctx, f)
+		if err != nil {
+			return persist.Snapshot{}, fmt.Errorf("encode kubernetes data plane: %w", err)
+		}
+
+		snap.Kubernetes = seg.State
 	}
 
 	return snap, nil

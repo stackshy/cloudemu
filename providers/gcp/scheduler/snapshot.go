@@ -18,9 +18,9 @@ type schedulerSnapshot struct {
 	Jobs json.RawMessage `json:"jobs,omitempty"`
 }
 
-// Snapshot captures every job as JSON. includeAssets is unused: Cloud
+// Snapshot captures every job as JSON. IncludeBodies is unused: Cloud
 // Scheduler holds no object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -29,13 +29,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("scheduler: snapshot jobs: %w", err)
 	}
 
-	return json.Marshal(schedulerSnapshot{Jobs: jobs})
+	return snapshot.Encoded(schedulerSnapshot{Jobs: jobs})
 }
 
 // Restore rebuilds every job under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap schedulerSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("scheduler: parse snapshot: %w", err)
 	}
 

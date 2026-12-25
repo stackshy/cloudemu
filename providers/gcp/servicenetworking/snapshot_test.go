@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestServiceNetworkingSnapshot checks that connections survive a snapshot
@@ -17,7 +20,7 @@ func TestServiceNetworkingSnapshot(t *testing.T) {
 	stored := src.Connect("servicenetworking.googleapis.com", network,
 		json.RawMessage(`{"network":"`+network+`","reservedPeeringRanges":["r1"]}`))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

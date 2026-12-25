@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +39,7 @@ func TestSnapshotRoundTripSagemaker(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -53,9 +55,9 @@ func TestSnapshotRoundTripSagemaker(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "exp-1", exp.ExperimentName)
 
-	raw2, err := dst.Snapshot(ctx, true)
+	raw2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.True(t, bytes.Equal(raw, raw2), "re-snapshot must be byte-identical")
+	assert.True(t, bytes.Equal(raw.State, raw2.State), "re-snapshot must be byte-identical")
 }
 
 // TestSnapshot_ReflectionAllStores fails when a store field of Mock is missing
@@ -102,7 +104,7 @@ func TestSnapshot_OldSnapshotFixtureLoads(t *testing.T) { // T13, T14
 	}`
 
 	m := newTestMock()
-	require.NoError(t, m.Restore(context.Background(), json.RawMessage(old)))
+	require.NoError(t, m.Restore(context.Background(), snapshot.Segment{State: json.RawMessage(old)}))
 
 	job, err := m.DescribeTrainingJob(context.Background(), "train-old")
 	require.NoError(t, err)
@@ -126,7 +128,7 @@ func TestSnapshot_ClusterOldInstanceCountJSON(t *testing.T) { // T51
 	  "InstanceGroups":[{"GroupName":"workers","InstanceType":"ml.g5.xlarge","InstanceCount":7,"ExecutionRole":"r"}]}}}`
 
 	m := newTestMock()
-	require.NoError(t, m.Restore(context.Background(), json.RawMessage(old)))
+	require.NoError(t, m.Restore(context.Background(), snapshot.Segment{State: json.RawMessage(old)}))
 
 	c, err := m.DescribeCluster(context.Background(), "hp")
 	require.NoError(t, err)
@@ -185,11 +187,11 @@ func TestSnapshot_RoundTripAllNewFamilies(t *testing.T) { // T16
 	_, err = src.PutModelPackageGroupPolicy(ctx, "grp", `{"Version":"2012-10-17","Statement":[]}`)
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	var snap map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(raw, &snap))
+	require.NoError(t, json.Unmarshal(raw.State, &snap))
 
 	for _, key := range []string{
 		"projects", "workforces", "workteams", "images", "imageVersions", "appImageConfigs", "trials", "trialComponents",
@@ -202,9 +204,9 @@ func TestSnapshot_RoundTripAllNewFamilies(t *testing.T) { // T16
 	dfc.Advance(3 * time.Hour) // the restored mock reads at the same instant as the source
 	require.NoError(t, dst.Restore(ctx, raw))
 
-	raw2, err := dst.Snapshot(ctx, true)
+	raw2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.True(t, bytes.Equal(raw, raw2), "re-snapshot must be byte-identical")
+	assert.True(t, bytes.Equal(raw.State, raw2.State), "re-snapshot must be byte-identical")
 
 	wantProj, err := src.DescribeProject(ctx, "proj-1")
 	require.NoError(t, err)

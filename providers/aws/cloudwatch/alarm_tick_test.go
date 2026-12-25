@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // Tick reports a change only when an alarm moves state.
@@ -76,7 +78,7 @@ func TestLastEvaluatedAtPersists(t *testing.T) {
 	requireNoError(t, m.CreateAlarm(ctx, lazyAlarm("snap", 60, "")))
 	requireNoError(t, m.SetAlarmState(ctx, "snap", stateAlarm, "forced"))
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := New(config.NewOptions(config.WithClock(fc)))

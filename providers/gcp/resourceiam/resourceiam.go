@@ -20,6 +20,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // conditionalVersion is the lowest policy version that may carry conditions.
@@ -162,13 +163,18 @@ func (m *Mock) Delete(name string) {
 }
 
 // Snapshot serializes every stored policy.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	return m.policies.Snapshot()
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	data, err := m.policies.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("resourceiam: snapshot policies: %w", err)
+	}
+
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore loads policies captured by Snapshot.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
-	if err := m.policies.LoadSnapshot(data); err != nil {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	if err := m.policies.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("resourceiam: parse snapshot: %w", err)
 	}
 

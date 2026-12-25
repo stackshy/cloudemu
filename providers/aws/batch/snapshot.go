@@ -27,9 +27,9 @@ type batchSnapshot struct {
 	JobSeq        json.RawMessage `json:"jobSeq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Batch holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Batch holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap batchSnapshot
 
 	dumps := []struct {
@@ -54,13 +54,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap batchSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("batch: parse snapshot: %w", err)
 	}
 

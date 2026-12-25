@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -154,7 +156,7 @@ func TestSoftDeletePersistRoundTrip(t *testing.T) {
 	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("hello"), "text/plain", nil))
 	require.NoError(t, m.DeleteObject(ctx, "c1", "k1"))
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	m2, _ := newMock()

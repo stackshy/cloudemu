@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	snap "github.com/stackshy/cloudemu/v2/internal/snapshot"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -62,11 +63,11 @@ type snapshot struct {
 	Saved   int64
 }
 
-func (m *Mock) Snapshot(context.Context, bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(context.Context, snap.Options) (snap.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return json.Marshal(snapshot{Buckets: m.buckets.All(), Entries: m.entries, Saved: m.savedValue()})
+	return snap.Encoded(snapshot{Buckets: m.buckets.All(), Entries: m.entries, Saved: m.savedValue()})
 }
 
 func (m *Mock) savedValue() int64 {
@@ -77,7 +78,7 @@ func (m *Mock) savedValue() int64 {
 	return m.saved
 }
 
-func (m *Mock) Restore(context.Context, json.RawMessage) error { return nil }
+func (m *Mock) Restore(context.Context, snap.Segment) error { return nil }
 
 // notSnapshottable has no Snapshot method, so its fields are out of scope.
 type notSnapshottable struct {

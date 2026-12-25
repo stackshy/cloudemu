@@ -46,9 +46,9 @@ type ruleSnapshot struct {
 	Targets json.RawMessage `json:"targets,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Event Grid holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	buses, err := snapshotBuses(m.buses)
 	if err != nil {
 		return nil, err
@@ -62,7 +62,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	m.namespaces.mu.RLock()
 	defer m.namespaces.mu.RUnlock()
 
-	return json.Marshal(egSnapshot{Buses: buses, SystemBuses: systemBuses, Namespaces: m.namespaces.byID})
+	return snapshot.Encoded(egSnapshot{Buses: buses, SystemBuses: systemBuses, Namespaces: m.namespaces.byID})
 }
 
 func snapshotBuses(store *memstore.Store[*busData]) (map[string]*busSnapshot, error) {
@@ -114,9 +114,9 @@ func snapshotBus(bd *busData) (*busSnapshot, error) {
 // Restore rebuilds every custom and system bus under its original name (rules
 // under their names, targets under their ids); each rule's filter/destination is
 // re-derived from its raw ARM properties so PutEvents delivery behaves as before.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap egSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("eventgrid: parse snapshot: %w", err)
 	}
 

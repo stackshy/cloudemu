@@ -3,6 +3,9 @@ package rgstore
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestStoreIsCaseInsensitiveAndCopies(t *testing.T) {
@@ -46,7 +49,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	src := New(nil)
 	src.Put("sub", "rg1", map[string]any{"name": "rg1", "location": "westeurope"})
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

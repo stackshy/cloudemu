@@ -12,6 +12,8 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -351,7 +353,7 @@ func TestResourcesSurviveSnapshot(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	state, err := src.CloudMonitoring.Snapshot(t.Context(), false)
+	state, err := snapshottest.Take(t.Context(), src.CloudMonitoring, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

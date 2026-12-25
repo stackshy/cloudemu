@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -87,7 +89,7 @@ func TestDeleteAndSnapshotWaitForAnApplyingUpdate(t *testing.T) {
 		deleted, snapped := make(chan struct{}), make(chan struct{})
 
 		go func() { defer close(deleted); derr = m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}) }()
-		go func() { defer close(snapped); _, _ = m.Snapshot(ctx, false) }()
+		go func() { defer close(snapped); _, _ = snapshottest.Take(ctx, m, snapshot.Options{}) }()
 
 		if !waitBlocked(deleted) || !waitBlocked(snapped) {
 			t.Fatalf("async=%v: delete or snapshot ran inside the update", async)
@@ -141,7 +143,7 @@ func TestSnapshotRacesWithCancelAndDelete(t *testing.T) {
 			defer wg.Done()
 
 			for range 20 {
-				_, _ = m.Snapshot(ctx, false)
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 			}
 		}()
 

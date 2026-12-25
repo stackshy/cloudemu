@@ -9,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -85,7 +87,7 @@ func TestPublishedVersionKeepsItsCodeSizeAndConfig(t *testing.T) {
 	}
 
 	// The frozen fields survive a snapshot round-trip.
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +373,7 @@ func TestCodeSigningConfigLifecycle(t *testing.T) {
 		t.Fatalf("delete in-use err = %v, want conflict", err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +408,7 @@ func TestCodeSigningConfigLifecycle(t *testing.T) {
 		t.Fatalf("list after delete = %d", len(list))
 	}
 
-	_ = json.Valid(snap)
+	_ = json.Valid(snap.State)
 }
 
 // TestFunctionNotFoundMessageNamesARN matches real Lambda's

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/location"
 	"github.com/stackshy/cloudemu/v2/services/location/driver"
 )
@@ -23,11 +25,11 @@ func requireException(t *testing.T, err error, want string) {
 func requireEmpty(t *testing.T, m *location.Mock) {
 	t.Helper()
 
-	raw, err := m.Snapshot(context.Background(), false)
+	raw, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	requireNoError(t, err)
 
-	if string(raw) != "{}" {
-		t.Fatalf("refused request left state behind: %s", raw)
+	if string(raw.State) != "{}" {
+		t.Fatalf("refused request left state behind: %s", raw.State)
 	}
 }
 
@@ -291,12 +293,12 @@ func TestRestoredInvalidValuesStayUsable(t *testing.T) {
 	m := newMock(nil)
 	ctx := context.Background()
 
-	requireNoError(t, m.Restore(ctx, json.RawMessage(`{
+	requireNoError(t, m.Restore(ctx, snapshot.Segment{State: json.RawMessage(`{
 		"maps": {"old map": {"Name": "old map", "Arn": "arn:aws:geo:us-east-1:000000000000:map/old map",
 			"Configuration": {"Style": "NoSuchStyle"}, "DataSource": "Esri", "PricingPlan": "Bogus"}},
 		"trackers": {"old trk": {"Name": "old trk", "PositionFiltering": "Bogus",
 			"PricingPlan": "MobileAssetTracking", "PricingPlanDataSource": "Esri"}}
-	}`)))
+	}`)}))
 
 	got, err := m.DescribeMap(ctx, "old map")
 	requireNoError(t, err)

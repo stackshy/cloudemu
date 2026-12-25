@@ -23,9 +23,9 @@ type cloudtasksSnapshot struct {
 	TaskTombs  map[string]time.Time `json:"taskTombs,omitempty"`
 }
 
-// Snapshot captures every queue and task as JSON. includeAssets is unused:
+// Snapshot captures every queue and task as JSON. IncludeBodies is unused:
 // Cloud Tasks holds no object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -39,7 +39,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("cloudtasks: snapshot tasks: %w", err)
 	}
 
-	return json.Marshal(cloudtasksSnapshot{
+	return snapshot.Encoded(cloudtasksSnapshot{
 		Queues:     queues,
 		Tasks:      tasks,
 		QueueTombs: m.queueTombs,
@@ -48,9 +48,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore rebuilds every queue and task under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cloudtasksSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudtasks: parse snapshot: %w", err)
 	}
 

@@ -20,8 +20,8 @@ type snapshotState struct {
 }
 
 // Snapshot captures every healthcareapis workspace, FHIR service and DICOM
-// service. includeAssets is unused: these resources hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// service. IncludeBodies is unused: these resources hold no bulk object bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -40,7 +40,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("healthcareapis: snapshot dicom: %w", err)
 	}
 
-	data, err := json.Marshal(snapshotState{Workspaces: workspaces, Fhir: fhir, Dicom: dicom})
+	data, err := snapshot.Encoded(snapshotState{Workspaces: workspaces, Fhir: fhir, Dicom: dicom})
 	if err != nil {
 		return nil, fmt.Errorf("healthcareapis: marshal snapshot: %w", err)
 	}
@@ -50,16 +50,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 // Restore rebuilds every healthcareapis workspace, FHIR service and DICOM service
 // under its original id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	var state snapshotState
-	if err := json.Unmarshal(data, &state); err != nil {
+	if err := json.Unmarshal(seg.State, &state); err != nil {
 		return fmt.Errorf("healthcareapis: unmarshal snapshot: %w", err)
 	}
 

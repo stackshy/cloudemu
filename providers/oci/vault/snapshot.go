@@ -37,9 +37,9 @@ type vaultSnapshot struct {
 	DefaultKeyID   string `json:"defaultKeyId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused —
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // Vault holds no bulk object bodies; a secret's content is part of its version.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -57,16 +57,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every OCID,
 // the id-string cross-references between vaults, keys and secrets, each
 // secret's version stages, etags, and any scheduled deletion still pending. An
 // ENABLING or DISABLING window is not persisted: the key restores as settled.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vaultSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vault: parse snapshot: %w", err)
 	}
 

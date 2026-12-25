@@ -29,9 +29,9 @@ type cacheDataSnapshot struct {
 	FirewallRules map[string]driver.FirewallRule `json:"firewallRules,omitempty"`
 }
 
-// Snapshot captures every cache instance's state as JSON. includeAssets is unused:
+// Snapshot captures every cache instance's state as JSON. IncludeBodies is unused:
 // the cached items are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := cacheSnapshot{Caches: make(map[string]*cacheDataSnapshot, m.caches.Len())}
 
 	for name, cd := range m.caches.All() {
@@ -45,14 +45,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every cache instance under its original name with its items
 // intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cacheSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cache: parse snapshot: %w", err)
 	}
 

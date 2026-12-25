@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	s3prov "github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
@@ -791,7 +793,7 @@ func TestExternalS3SourceAndDocTokenSnapshot(t *testing.T) {
 	content, err := l.rt.GetDocumentContent(ctx, kbID, dsID, "doc", "RAW")
 	require.NoError(t, err)
 
-	snap, err := l.rt.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, l.rt, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := New(config.NewOptions(config.WithClock(l.clock)))

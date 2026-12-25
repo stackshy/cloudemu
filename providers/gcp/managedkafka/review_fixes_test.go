@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
@@ -387,15 +388,15 @@ func TestRestoreRejectsCorruptSnapshots(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	if err := m.Restore(ctx, []byte(`not json`)); err == nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(`not json`)}); err == nil {
 		t.Fatal("restore of non-JSON must fail")
 	}
 
-	if err := m.Restore(ctx, []byte(`{"clusters":"not-a-map"}`)); err == nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(`{"clusters":"not-a-map"}`)}); err == nil {
 		t.Fatal("restore of a corrupt store must fail")
 	}
 
-	if err := m.Restore(ctx, []byte(`{}`)); err != nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(`{}`)}); err != nil {
 		t.Fatalf("restore of an empty snapshot: %v", err)
 	}
 }

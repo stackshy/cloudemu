@@ -50,9 +50,9 @@ type ciSnapshot struct {
 	LastUpdateUnix float64 `json:"lastUpdateUnix,omitempty"`
 }
 
-// Snapshot captures every table's full state as JSON. includeAssets is unused.
+// Snapshot captures every table's full state as JSON. IncludeBodies is unused.
 // DynamoDB items are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -89,14 +89,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every table under its original name and item keys, retyping
 // item numbers back into expr.Number so exact decimals survive the round-trip.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dynamoSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("dynamodb: parse snapshot: %w", err)
 	}
 

@@ -416,6 +416,7 @@ func shrinkFiles(t *testing.T, root string) []shrinkFile {
 
 	return append(out,
 		shrinkFile{"persist/testdata/completeness.txt", ratchetDebts},
+		shrinkFile{"persist/testdata/encode_determinism.txt", ratchetDebts},
 		shrinkFile{"cmd/cloudemu/testdata/snapshot_keys_without_row.txt", fieldDebts(" ")},
 		shrinkFile{listenerAuthFile, fieldDebts("\t")},
 		shrinkFile{servetest.CatchAllFile, fieldDebts("\t")},

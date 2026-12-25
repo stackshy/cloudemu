@@ -34,9 +34,9 @@ type memorydbSnapshot struct {
 	Events         []mdbdriver.Event            `json:"events,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. MemoryDB is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. MemoryDB is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap memorydbSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -44,7 +44,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *memorydbSnapshot) error {
@@ -91,9 +91,9 @@ func (m *Mock) snapshotScalarState(snap *memorydbSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every cluster,
 // ACL, user, and group name (and the name-string cross-references records hold)
 // is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap memorydbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("memorydb: parse snapshot: %w", err)
 	}
 

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -304,7 +306,7 @@ func TestSnapshotListsDrainingDeployment(t *testing.T) {
 
 	updateCode(t, f.m, "v3")
 
-	data, err := f.m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, f.m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +339,7 @@ func TestRestoreDuringDrainKeepsServedDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := other.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, other, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,9 @@ package aks
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestSnapshotRoundTripAKS(t *testing.T) {
@@ -30,7 +33,7 @@ func TestSnapshotRoundTripAKS(t *testing.T) {
 		map[string]any{"timeInWeek": []any{}})
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newTestMock()

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +39,7 @@ func TestSnapshotRestoreNotificationsVersionsAndCounters(t *testing.T) {
 	require.NoError(t, err)
 	maxGen := live.Generation
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -93,7 +95,7 @@ func TestSnapshotRestoreEmptyBucketNilSafe(t *testing.T) {
 	require.NoError(t, src.CreateBucket(ctx, "plain"))
 	require.NoError(t, src.PutObject(ctx, "plain", "k", []byte("data"), "text/plain", nil))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()

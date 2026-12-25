@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 )
 
@@ -70,7 +71,7 @@ func putPlans(t *testing.T, sp *spprov.Mock, now time.Time, ids ...string) {
 		t.Fatalf("marshal: %v", err)
 	}
 
-	if err := sp.Restore(context.Background(), raw); err != nil {
+	if err := sp.Restore(context.Background(), snapshot.Segment{State: raw}); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 }

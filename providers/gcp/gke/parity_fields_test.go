@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func mustCreate(t *testing.T, m *Mock, in *CreateClusterInput) *Cluster {
@@ -332,7 +335,7 @@ func TestSnapshotKeepsNewFields(t *testing.T) {
 	_, err := src.SetLocations(ctx, "us-central1", "c1", []string{"us-central1-a"})
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newTestMock()

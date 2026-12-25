@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appflow"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
@@ -336,7 +338,7 @@ func TestSnapshotKeepsUnfinishedRunAndConnectors(t *testing.T) {
 	arn, err := src.RegisterConnector(ctx, &driver.RegisterConnectorInput{ConnectorLabel: "c1", LambdaArn: connectorLambda})
 	requireNoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := appflow.New(config.NewOptions(config.WithClock(clk)))

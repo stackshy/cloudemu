@@ -66,9 +66,9 @@ type layerSnapshot struct {
 	NextVer  int             `json:"nextVer,omitempty"`
 }
 
-// Snapshot captures every function, layer, and mapping as JSON. includeAssets is
+// Snapshot captures every function, layer, and mapping as JSON. IncludeBodies is
 // unused: see the funcsSnapshot note on deployment bytes.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -85,7 +85,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("cloudfunctions: snapshot documents: %w", err)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotFuncs promotes every funcData into its exported form. The caller holds
@@ -150,9 +150,9 @@ func (m *Mock) snapshotLayers() map[string]*layerSnapshot {
 
 // Restore rebuilds every function, layer, and mapping under its original name, so
 // aliases and versions survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap funcsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudfunctions: parse snapshot: %w", err)
 	}
 

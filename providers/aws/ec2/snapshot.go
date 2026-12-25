@@ -79,12 +79,12 @@ type asgSnapshot struct {
 	Policies json.RawMessage         `json:"policies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. EC2 holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. EC2 holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(ctx context.Context, includeAssets bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ec2Snapshot{Instances: m.snapshotInstances()}
 
-	ri, err := m.reservedInstances.Snapshot(ctx, includeAssets)
+	ri, err := m.reservedInstances.encodeState()
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (m *Mock) Snapshot(ctx context.Context, includeAssets bool) (json.RawMessag
 		AMI: m.amiCounter.Load(), Key: m.keyCounter.Load(), PG: m.pgCounter.Load(),
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotInstances promotes each stored instanceData to its exported snapshot
@@ -188,13 +188,13 @@ func (m *Mock) snapshotASGs() (map[string]*asgSnapshot, error) {
 // Restore rebuilds the mock's state under the original identities: instance ids
 // (and their id-string cross-references, e.g. security groups) are preserved,
 // and each restored instance is re-registered with the state machine.
-func (m *Mock) Restore(ctx context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ec2Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ec2: parse snapshot: %w", err)
 	}
 
-	if err := m.reservedInstances.Restore(ctx, snap.ReservedInstances); err != nil {
+	if err := m.reservedInstances.loadState(snap.ReservedInstances); err != nil {
 		return err
 	}
 

@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -125,15 +127,15 @@ func TestNetworkResourcesSurviveSnapshot(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	again, err := dst.Snapshot(ctx, false)
+	again, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
-	assert.JSONEq(t, string(data), string(again))
+	assert.JSONEq(t, string(data.State), string(again.State))
 
 	g, err := dst.GetAzureNetworkResource(ctx, driver.AzureTypeIPGroups, "rg", "g")
 	require.NoError(t, err)

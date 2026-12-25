@@ -21,9 +21,9 @@ type miSnapshot struct {
 	TenantID   string          `json:"tenantId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // managed identities hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -37,14 +37,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("managedidentity: snapshot credentials: %w", err)
 	}
 
-	return json.Marshal(miSnapshot{Identities: ids, FICs: fics, TenantID: m.tenantID})
+	return snapshot.Encoded(miSnapshot{Identities: ids, FICs: fics, TenantID: m.tenantID})
 }
 
 // Restore rebuilds every identity under its original id and restores the estate
 // tenant id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap miSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("managedidentity: parse snapshot: %w", err)
 	}
 

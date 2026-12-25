@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -63,7 +65,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err = src.PublishMessage(ctx, topic.ID, MessageSpec{Title: "deploy", Body: "shipped"})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newSnapshotMock(t)
@@ -124,7 +126,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, StatePending, pending.LifecycleState)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newSnapshotMock(t)
@@ -154,7 +156,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 }
 
 func TestRestoreRejectsMalformedInput(t *testing.T) {
-	require.Error(t, newSnapshotMock(t).Restore(t.Context(), json.RawMessage("not json")))
+	require.Error(t, newSnapshotMock(t).Restore(t.Context(), snapshot.Segment{State: json.RawMessage("not json")}))
 }
 
 // An empty snapshot restores cleanly and leaves the mock usable.
@@ -162,7 +164,7 @@ func TestRestoreEmptySnapshot(t *testing.T) {
 	ctx := t.Context()
 	m := newSnapshotMock(t)
 
-	require.NoError(t, m.Restore(ctx, json.RawMessage("{}")))
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: json.RawMessage("{}")}))
 
 	topics, err := m.ListTopics(ctx, scope.Scope{Compartment: snapCompartment})
 	require.NoError(t, err)
@@ -180,7 +182,7 @@ func TestRestoreEmptySnapshot(t *testing.T) {
 func TestSnapshotOfAnEmptyMock(t *testing.T) {
 	ctx := t.Context()
 
-	data, err := newSnapshotMock(t).Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, newSnapshotMock(t), snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newSnapshotMock(t)

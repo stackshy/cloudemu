@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 )
 
@@ -425,7 +427,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err := m.CreateNamedQuery(ctx, driver.NamedQuery{Name: "n", Database: "d", QueryString: "SELECT 1", WorkGroup: "wg"})
 	requireNoError(t, err, "CreateNamedQuery")
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "Snapshot")
 
 	restored := New(config.NewOptions())

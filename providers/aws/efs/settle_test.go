@@ -9,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/efs"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
@@ -72,7 +74,7 @@ func TestSnapshotConcurrentWithLifecycle(t *testing.T) {
 		defer wg.Done()
 
 		for range rounds {
-			if _, err := m.Snapshot(ctx, false); err != nil {
+			if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
 				t.Errorf("Snapshot: %v", err)
 
 				return
@@ -226,7 +228,7 @@ func TestRestoredEmptyFileSystemTakesMountTargets(t *testing.T) {
 		t.Fatalf("CreateFileSystem: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

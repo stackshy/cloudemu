@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,7 +27,7 @@ func TestACLSnapshotRestoreKeepsBucketDefaultAndObjectACLs(t *testing.T) {
 	require.NoError(t, src.CreateBucket(ctx, "empty"))
 	require.NoError(t, src.ReplaceACLGCS(ctx, "empty", aclScopeBucket, "", []byte(`[]`)))
 
-	snap, err := src.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()

@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 const (
@@ -91,7 +93,7 @@ func TestSnapshotRoundTripRoleAssignmentCondition(t *testing.T) {
 	_, _, err := src.PutRoleAssignment(ctx, &cfg)
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()

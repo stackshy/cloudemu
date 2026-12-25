@@ -3,6 +3,9 @@ package armoverlay
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestOverlayCaptureLookupEvict(t *testing.T) {
@@ -47,7 +50,7 @@ func TestOverlaySnapshotRoundTrip(t *testing.T) {
 	src := New(nil)
 	src.Capture("/subscriptions/s/resourceGroups/rg/x", map[string]any{"policy": "Disabled"})
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

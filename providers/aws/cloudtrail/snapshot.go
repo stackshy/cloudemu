@@ -65,9 +65,9 @@ type dashboardSnapshot struct {
 	Dashboard driver.Dashboard `json:"dashboard"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. CloudTrail holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. CloudTrail holds
 // resource metadata and a bounded event log, not object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := cloudtrailSnapshot{}
 
 	m.snapshotStores(&snap)
@@ -78,7 +78,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *cloudtrailSnapshot) {
@@ -198,9 +198,9 @@ func (m *Mock) snapshotScalarState(snap *cloudtrailSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every trail
 // name, EDS/channel ARN, dashboard name, import/query id, and the name/ARN
 // indexes are preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cloudtrailSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudtrail: parse snapshot: %w", err)
 	}
 

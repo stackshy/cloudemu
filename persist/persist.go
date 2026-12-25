@@ -184,12 +184,17 @@ func Export(ctx context.Context, services Services, opts Options) (ProviderState
 			continue
 		}
 
-		raw, err := s.Snapshot(ctx, opts.IncludeAssets)
+		f, err := s.Snapshot(ctx, snapshot.Options{IncludeBodies: opts.IncludeAssets})
 		if err != nil {
 			return ProviderState{}, fmt.Errorf("snapshot %s: %w", name, err)
 		}
 
-		ps.Services[name] = raw
+		seg, err := snapshot.Encode(ctx, f)
+		if err != nil {
+			return ProviderState{}, fmt.Errorf("encode %s: %w", name, err)
+		}
+
+		ps.Services[name] = seg.State
 	}
 
 	if len(ps.Services) == 0 {
@@ -242,7 +247,7 @@ func restoreServices(ctx context.Context, services Services, ps *ProviderState) 
 			continue
 		}
 
-		if err := s.Restore(ctx, ps.Services[name]); err != nil {
+		if err := s.Restore(ctx, snapshot.Segment{State: ps.Services[name]}); err != nil {
 			return fmt.Errorf("restore %s: %w", name, err)
 		}
 	}

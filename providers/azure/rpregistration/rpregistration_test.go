@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestFirstUseRegisters(t *testing.T) {
@@ -47,7 +49,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	m := New()
 	_ = m.Unregister("s", "Microsoft.Storage", false)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

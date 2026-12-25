@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	gcplb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
@@ -263,13 +265,13 @@ func TestSharedVIP(t *testing.T) {
 	_, err = m.ReserveSubnetIP(ctx, subnet, "10.1.0.51", rules+"fr443")
 	wantCode(t, "a second rule on an address that is not shared", err, cerrors.InvalidArgument)
 
-	raw, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	m = vpc.New(leaseOpts())
-	if err := m.Restore(ctx, raw); err != nil {
+	if err := m.Restore(ctx, data); err != nil {
 		t.Fatal(err)
 	}
 

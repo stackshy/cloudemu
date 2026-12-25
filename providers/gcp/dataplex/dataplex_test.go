@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
 )
 
@@ -249,7 +251,7 @@ func TestSnapshotRestore(t *testing.T) {
 	mustZone(t, m, "lake1", "zone1")
 	mustAsset(t, m, "lake1", "zone1", "asset1")
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

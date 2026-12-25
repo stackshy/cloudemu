@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -137,7 +139,7 @@ func TestListMetricsActive(t *testing.T) {
 	assertEqual(t, 1, len(active))
 	assertEqual(t, "New/App", active[0].Namespace)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := New(config.NewOptions(config.WithClock(fc)))
@@ -156,11 +158,11 @@ func TestRestoreWithoutReceiptTimes(t *testing.T) {
 
 	putValue(t, m, fc, "Old/App", 1)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	var raw map[string]json.RawMessage
-	requireNoError(t, json.Unmarshal(snap, &raw))
+	requireNoError(t, json.Unmarshal(snap.State, &raw))
 	delete(raw, "lastReceived")
 
 	legacy, err := json.Marshal(raw)
@@ -169,7 +171,7 @@ func TestRestoreWithoutReceiptTimes(t *testing.T) {
 	fc.Advance(30 * 24 * time.Hour)
 
 	restored := New(config.NewOptions(config.WithClock(fc)))
-	requireNoError(t, restored.Restore(ctx, legacy))
+	requireNoError(t, restored.Restore(ctx, snapshot.Segment{State: legacy}))
 
 	active, err := restored.ListMetricsActive(ctx, time.Hour)
 	requireNoError(t, err)

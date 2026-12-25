@@ -11,6 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	driver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -502,7 +504,7 @@ func TestSnapshotRestoreSerialisedWithCreate(t *testing.T) {
 
 			_ = src.AddTags(ctx, src.cacheARN("us-east-1", name), map[string]string{"i": name})
 
-			raw, err := src.Snapshot(ctx, true)
+			raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 			if err != nil {
 				t.Errorf("Snapshot: %v", err)
 				return
@@ -516,7 +518,7 @@ func TestSnapshotRestoreSerialisedWithCreate(t *testing.T) {
 
 	wg.Wait()
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
