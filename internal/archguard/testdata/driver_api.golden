@@ -2829,6 +2829,7 @@ services/networking/driver.AzureNetworkTagReplacer.ReplaceAddressTags(context.Co
 services/networking/driver.AzureNetworkTagReplacer.ReplaceNATGatewayTags(context.Context, string, map[string]string) error
 services/networking/driver.AzureNetworkTagReplacer.ReplaceNetworkInterfaceTags(context.Context, string, string, map[string]string) error
 services/networking/driver.AzureNetworkTagReplacer.ReplaceSecurityGroupTags(context.Context, string, map[string]string) error
+services/networking/driver.AzureNetworkTagReplacer.ReplaceTags(context.Context, string, string, map[string]string) error
 services/networking/driver.AzureNetworkTagReplacer.ReplaceVPCTags(context.Context, string, map[string]string) error
 services/networking/driver.AzurePrivateDNSZoneGroups.DeleteAzurePrivateDNSZoneGroup(context.Context, string, string, string) error
 services/networking/driver.AzurePrivateDNSZoneGroups.GetAzurePrivateDNSZoneGroup(context.Context, string, string, string) (AzurePrivateDNSZoneGroup, error)

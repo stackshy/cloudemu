@@ -15161,6 +15161,10 @@
             "doc": "ReplaceSecurityGroupTags sets the network security group's tags, keyed by"
           },
           {
+            "name": "ReplaceTags",
+            "doc": "ReplaceTags sets the tags of one resource of kind, the ARM UpdateTags"
+          },
+          {
             "name": "ReplaceVPCTags",
             "doc": "ReplaceVPCTags sets the virtual network's tags, keyed by its driver id."
           }

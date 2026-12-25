@@ -158,6 +158,7 @@ AzureNetworkTagReplacer replaces the entire stored tag collection on the core
 | `ReplaceNATGatewayTags` | ReplaceNATGatewayTags sets the NAT gateway's tags, keyed by its driver id. |
 | `ReplaceNetworkInterfaceTags` | ReplaceNetworkInterfaceTags sets the network interface's tags, keyed by the |
 | `ReplaceSecurityGroupTags` | ReplaceSecurityGroupTags sets the network security group's tags, keyed by |
+| `ReplaceTags` | ReplaceTags sets the tags of one resource of kind, the ARM UpdateTags |
 | `ReplaceVPCTags` | ReplaceVPCTags sets the virtual network's tags, keyed by its driver id. |
 
 ### AzurePrivateDNSZoneGroups

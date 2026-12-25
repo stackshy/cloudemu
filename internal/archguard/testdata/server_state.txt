@@ -155,7 +155,6 @@ server/azure/synapse.Handler.mu	debt	A1	WS2-18
 server/azure/synapse.Handler.workspaces	debt	A1	WS2-18
 server/azure/synapse/handler.go:New:memstore.New	debt	A1	WS2-18
 server/azure/tags.Handler.mu	lock	G1	WS2-61
-server/azure/vnet.Handler.patchMu	lock	G1	WS2-60
 server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
 server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27

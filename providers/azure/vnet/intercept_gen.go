@@ -1291,6 +1291,16 @@ func (a *API) ReplaceSecurityGroupTags(ctx context.Context, id string, tags map[
 		func(ctx context.Context) error { return a.Mock.ReplaceSecurityGroupTags(ctx, id, tags) })
 }
 
+func (a *API) ReplaceTags(ctx context.Context, kind string, id string, tags map[string]string) error {
+	if a.chain == nil {
+		return a.Mock.ReplaceTags(ctx, kind, id, tags)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ReplaceTags", CanFail: true},
+		func() map[string]any { return map[string]any{"kind": kind, "id": id, "tags": tags} },
+		func(ctx context.Context) error { return a.Mock.ReplaceTags(ctx, kind, id, tags) })
+}
+
 func (a *API) ReplaceVPCTags(ctx context.Context, id string, tags map[string]string) error {
 	if a.chain == nil {
 		return a.Mock.ReplaceVPCTags(ctx, id, tags)

@@ -22,11 +22,9 @@ package vnet
 
 import (
 	"context"
-	"maps"
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -48,7 +46,7 @@ const (
 	// resource-group anchors, association references) the (rg, name) lookups
 	// depend on; stripInternal hides them from responses and an UpdateTags PATCH
 	// preserves them across a wholesale user-tag replacement.
-	internalTagPrefix = "cloudemu:"
+	internalTagPrefix = netdriver.AzureInternalTagPrefix
 	armNameTag        = "cloudemu:azureNetName"
 	armSubnetTag      = "cloudemu:azureSubnet"
 	armNSGTag         = "cloudemu:azureNSGName"
@@ -122,11 +120,6 @@ const (
 
 // Handler serves Microsoft.Network ARM requests against a networking driver.
 type Handler struct {
-	// patchMu serializes the read-modify-write UpdateTags PATCH handlers so two
-	// concurrent PATCHes to the same resource cannot drop a write (the driver's
-	// Get and Put are individually locked, but the get-then-put across them is
-	// not atomic). It guards only that get-modify-put window.
-	patchMu sync.Mutex
 	net     netdriver.Networking
 	lbs     lbdriver.AzureLoadBalancers
 	vmPower VMPowerResolver
@@ -2390,21 +2383,6 @@ func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, sub, opID string
 // left intact.
 type armTagsObject struct {
 	Tags map[string]string `json:"tags,omitempty"`
-}
-
-// replacementTags normalizes an UpdateTags PATCH body's tags for wholesale
-// replacement. Real Azure's resource-level UpdateTags SETS the tag collection,
-// it does not merge (the merge/replace/delete modes live only on the generic
-// Microsoft.Resources/tags API). A populated map replaces the stored set (cloned
-// so the store never aliases the request); a present-but-empty map ({}) wipes it
-// (nil). The caller applies this only when the body carried a tags key, so an
-// absent tags key leaves the stored set untouched.
-func replacementTags(in map[string]string) map[string]string {
-	if len(in) == 0 {
-		return nil
-	}
-
-	return maps.Clone(in)
 }
 
 func mergeTags(in map[string]string, key, val string) map[string]string {
