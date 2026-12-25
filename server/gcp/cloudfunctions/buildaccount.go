@@ -1,6 +1,4 @@
-// Package cloudbuild serves the subset of the Cloud Build v1 REST API required
-// by gcloud functions deploy (projects.locations.getDefaultServiceAccount).
-package cloudbuild
+package cloudfunctions
 
 import (
 	"net/http"
@@ -10,21 +8,20 @@ import (
 )
 
 const (
-	pathPrefix            = "/v1/projects/"
-	locationsSeg          = "locations"
-	defaultServiceAcctSeg = "defaultServiceAccount"
-	routeParts            = 4 // {project}/locations/{location}/defaultServiceAccount
+	defaultServiceAcctSeg   = "defaultServiceAccount"
+	defaultServiceAcctParts = 4 // {project}/locations/{location}/defaultServiceAccount
 )
 
-// Handler serves Cloud Build v1 defaultServiceAccount requests.
-type Handler struct {
+// BuildAccountHandler serves the one Cloud Build v1 method that gcloud functions
+// deploy calls before it creates a function: getDefaultServiceAccount.
+type BuildAccountHandler struct {
 	projectNumber func(project string) string
 }
 
-// New returns a Cloud Build handler. projectNumber returns the project number of
-// a project ID, which names the project's default service account.
-func New(projectNumber func(project string) string) *Handler {
-	return &Handler{projectNumber: projectNumber}
+// NewBuildAccountHandler returns the handler. projectNumber returns the project
+// number of a project ID, which names the project's default service account.
+func NewBuildAccountHandler(projectNumber func(project string) string) *BuildAccountHandler {
+	return &BuildAccountHandler{projectNumber: projectNumber}
 }
 
 type defaultServiceAccountResponse struct {
@@ -39,7 +36,7 @@ func parseDefaultServiceAccountPath(path string) (project, location string, ok b
 	}
 
 	parts := strings.Split(rest, "/")
-	if len(parts) != routeParts || parts[0] == "" || parts[1] != locationsSeg ||
+	if len(parts) != defaultServiceAcctParts || parts[0] == "" || parts[1] != locationsSeg ||
 		parts[2] == "" || parts[3] != defaultServiceAcctSeg {
 		return "", "", false
 	}
@@ -48,14 +45,14 @@ func parseDefaultServiceAccountPath(path string) (project, location string, ok b
 }
 
 // Matches claims GET/etc. on /v1/projects/{project}/locations/{location}/defaultServiceAccount.
-func (*Handler) Matches(r *http.Request) bool {
+func (*BuildAccountHandler) Matches(r *http.Request) bool {
 	_, _, ok := parseDefaultServiceAccountPath(r.URL.Path)
 
 	return ok
 }
 
 // ServeHTTP returns the project's default Cloud Build service account.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *BuildAccountHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project, location, ok := parseDefaultServiceAccountPath(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported path")

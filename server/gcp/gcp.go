@@ -33,7 +33,6 @@ import (
 	certmanagersrv "github.com/stackshy/cloudemu/v2/server/gcp/certificatemanager"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudasset"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudbilling"
-	"github.com/stackshy/cloudemu/v2/server/gcp/cloudbuild"
 	clouddeploysrv "github.com/stackshy/cloudemu/v2/server/gcp/clouddeploy"
 	"github.com/stackshy/cloudemu/v2/server/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudfunctions"
@@ -1227,7 +1226,7 @@ func New(d Drivers) *server.Server {
 	// Cloud Build matches only /v1/projects/{p}/locations/{l}/defaultServiceAccount,
 	// required by gcloud functions deploy before creating a build. Registered
 	// before Firestore's permissive /v1/projects/ prefix.
-	srv.Register(cloudbuild.New(func(project string) string {
+	srv.Register(cloudfunctions.NewBuildAccountHandler(func(project string) string {
 		if d.ResourceManager == nil {
 			return resourcemanagerprov.ImplicitNumber
 		}
