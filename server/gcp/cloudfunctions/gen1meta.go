@@ -167,7 +167,7 @@ func shouldValidateGen1Trigger(patch *eventTrigger, mask updateMask) bool {
 		return patch != nil
 	}
 
-	return mask.covers(maskEventTrigger) || mask.covers(maskEventTriggerEventType) || mask.covers(maskEventTriggerResource)
+	return maskCoversEventTriggerField(mask)
 }
 
 func cloneEventTrigger(et *eventTrigger) *eventTrigger {
@@ -254,6 +254,9 @@ func maskCoversEventTriggerField(mask updateMask) bool {
 		mask.covers(maskEventTriggerFailurePolicy)
 }
 
+// applyEventTriggerFieldMask applies the masked eventTrigger fields to the stored
+// trigger. Clearing fields of a function that has no event trigger changes
+// nothing: an empty trigger would replace its httpsTrigger.
 func applyEventTriggerFieldMask(cur, patch *eventTrigger, mask updateMask) *eventTrigger {
 	out := cloneEventTrigger(cur)
 	if out == nil {
@@ -271,6 +274,10 @@ func applyEventTriggerFieldMask(cur, patch *eventTrigger, mask updateMask) *even
 
 	if mask.covers(maskEventTriggerFailurePolicy) {
 		out.FailurePolicy = cloneFailurePolicy(src.FailurePolicy)
+	}
+
+	if cur == nil && *out == (eventTrigger{}) {
+		return nil
 	}
 
 	return out

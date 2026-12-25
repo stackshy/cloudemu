@@ -261,6 +261,44 @@ func TestSDKEventTriggerValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("v1/patch/https-function-keeps-trigger", func(t *testing.T) {
+		name := runParent + "/functions/v1ok-https"
+		if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+			Name: name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Create HTTPS function: %v", err)
+		}
+
+		patch := func(mask string, et *cloudfunctions.EventTrigger) error {
+			_, err := v1.Projects.Locations.Functions.Patch(name, &cloudfunctions.CloudFunction{
+				Name: name, EventTrigger: et,
+			}).UpdateMask(mask).Context(ctx).Do()
+
+			return err
+		}
+
+		retry := &cloudfunctions.FailurePolicy{Retry: &cloudfunctions.Retry{}}
+		wantAPIError(t, patch("eventTrigger.failurePolicy", &cloudfunctions.EventTrigger{FailurePolicy: retry}),
+			http.StatusBadRequest)
+		wantAPIError(t, patch("eventTrigger.service", &cloudfunctions.EventTrigger{Service: "storage.googleapis.com"}),
+			http.StatusBadRequest)
+
+		for _, mask := range []string{"eventTrigger.failurePolicy", "eventTrigger.service"} {
+			if err := patch(mask, nil); err != nil {
+				t.Fatalf("clearing %s of an HTTPS function: %v", mask, err)
+			}
+		}
+
+		got, err := v1.Projects.Locations.Functions.Get(name).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+
+		if got.HttpsTrigger == nil || got.EventTrigger != nil {
+			t.Fatalf("httpsTrigger = %+v, eventTrigger = %+v; want only httpsTrigger", got.HttpsTrigger, got.EventTrigger)
+		}
+	})
+
 	t.Run("v1/patch/full-remoteconfig", func(t *testing.T) {
 		if _, err := v1.Projects.Locations.Functions.Patch(rcName, &cloudfunctions.CloudFunction{
 			Name:         rcName,
