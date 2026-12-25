@@ -740,7 +740,6 @@ jobs:
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
-      CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -775,8 +774,11 @@ jobs:
         with:
           name: cloudemu-image
           path: ${{ runner.temp }}/img
+      # runner.temp is not available in job-level env, so the path is set here.
       - name: load the binary and the image
-        run: chmod +x "$CLOUDEMU_BIN" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
+        run: |
+          echo "CLOUDEMU_BIN=$RUNNER_TEMP/bin/cloudemu" >> "$GITHUB_ENV"
+          chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
