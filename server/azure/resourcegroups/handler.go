@@ -26,7 +26,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	azrg "github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
+	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
@@ -109,7 +109,7 @@ func purgePhase(p ResourceGroupPurger) int {
 // Store holds resource-group bodies. Lookups are case-insensitive on the
 // subscription and name, because ARM resolves a resource group that way
 // (create "myRG", get "MYRG"); the body keeps the original-cased name.
-// providers/azure/rgstore.Mock implements it.
+// providers/azure/resourcegroups.Mock implements it.
 type Store interface {
 	Put(sub, name string, body map[string]any) (existed bool)
 	Get(sub, name string) (map[string]any, bool)

@@ -66,8 +66,8 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [QueueStorage](./queuestorage.md) | `messagequeue` | 14 |
 | [RecoveryServices](./recoveryservices.md) | (provider-native) | 18 |
 | [RedisEnterprise](./redisenterprise.md) | (provider-native) | 12 |
+| [ResourceGroups](./resourcegroups.md) | (provider-native) | 7 |
 | [Resourcegraph](./resourcegraph.md) | (provider-native) | 3 |
-| [Resourcegroups](./resourcegroups.md) | (provider-native) | 7 |
 | [SQL](./sql.md) | (provider-native) | 21 |
 | [SQLVirtualMachine](./sqlvirtualmachine.md) | (provider-native) | 9 |
 | [Search](./search.md) | `azuresearch` | 53 |

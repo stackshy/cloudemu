@@ -1,4 +1,4 @@
-package rgstore
+package resourcegroups
 
 import (
 	"context"

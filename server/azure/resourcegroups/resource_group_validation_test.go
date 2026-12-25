@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
+	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 )
 
@@ -34,7 +34,7 @@ func errCode(m map[string]any) string {
 }
 
 func newRGHandler() http.Handler {
-	return resourcegroups.NewWithStore(rgstore.New(nil), nil)
+	return resourcegroups.NewWithStore(azrg.New(nil), nil)
 }
 
 func TestResourceGroupPutValidation(t *testing.T) {

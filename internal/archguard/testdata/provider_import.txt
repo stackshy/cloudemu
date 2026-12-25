@@ -135,7 +135,7 @@ server/azure/redisenterprise/handler.go:import providers/azure/redisenterprise	d
 server/azure/redisenterprise/types.go:import providers/azure/redisenterprise	debt	H1	WS4-02c
 server/azure/resourcegraph/resources.go:import providers/azure/predefinedtags	debt	H1	WS4-02c
 server/azure/resourcegraph/tagnames_write.go:import providers/azure/predefinedtags	debt	H1	WS4-02c
-server/azure/resourcegroups/handler.go:import providers/azure/rgstore	debt	H1	WS4-02c
+server/azure/resourcegroups/handler.go:import providers/azure/resourcegroups	debt	H1	WS4-02c
 server/azure/signalr/handler.go:import providers/azure/signalr	debt	H1	WS4-02c
 server/azure/signalr/types.go:import providers/azure/signalr	debt	H1	WS4-02c
 server/azure/sqlvirtualmachine/handler.go:import providers/azure/sqlvirtualmachine	debt	H1	WS4-02c

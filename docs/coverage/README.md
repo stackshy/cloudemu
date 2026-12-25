@@ -151,7 +151,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `relationaldb` | [Redshift](./aws/redshift.md) | [MySQLFlex](./azure/mysqlflex.md) | [AlloyDB](./gcp/alloydb.md) | - | 21 |
 | `resourceexplorer2` | [ResourceExplorer](./aws/resourceexplorer.md) | - | - | - | 17 |
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
-| `resourcegroups` | - | [Resourcegroups](./azure/resourcegroups.md) | - | - | 7 |
+| `resourcegroups` | - | [ResourceGroups](./azure/resourcegroups.md) | - | - | 7 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
 | `resourcemanager` | - | - | [ResourceManager](./gcp/resourcemanager.md) | - | 13 |
 | `route53resolver` | [Route53Resolver](./aws/route53resolver.md) | - | - | - | 72 |

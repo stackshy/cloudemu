@@ -1,4 +1,4 @@
-// Package rgstore provides the in-memory store behind the Azure
+// Package resourcegroups provides the in-memory store behind the Azure
 // Resource Manager resource-group API (Microsoft.Resources/resourceGroups).
 //
 // Every ARM resource lives in a resource group, so the store sits on the
@@ -8,17 +8,22 @@
 //
 // A group is keyed by its lowercased subscription and name, because ARM
 // resolves both case-insensitively. The stored body keeps the original casing.
-package rgstore
+package resourcegroups
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
+
+var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // Mock stores resource-group bodies, the ARM JSON the handler serves.
 //
@@ -100,6 +105,36 @@ func (m *Mock) List(sub string) []map[string]any {
 	}
 
 	return out
+}
+
+// Snapshot captures every resource group keyed by lowercased subscription and
+// name. IncludeBodies is unused: groups hold no bulk object bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	data, err := m.store.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("resourcegroups: snapshot store: %w", err)
+	}
+
+	return snapshot.Encoded(json.RawMessage(data))
+}
+
+// Restore rebuilds every resource group under its original key.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if len(seg.State) == 0 {
+		return nil
+	}
+
+	if err := m.store.LoadSnapshot(seg.State); err != nil {
+		return fmt.Errorf("resourcegroups: restore store: %w", err)
+	}
+
+	return nil
 }
 
 // clone deep-copies a JSON-shaped body so callers never share the stored map.

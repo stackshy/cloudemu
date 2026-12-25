@@ -567,7 +567,6 @@ providers/azure/privatedns/snapshot.go	drift	-	predates the rule; docs/STRUCTURE
 providers/azure/purview/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/recoveryservices/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/redisenterprise/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/rgstore/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/rpregistration/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/search/control_keys.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/search/dataplane_more.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

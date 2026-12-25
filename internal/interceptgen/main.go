@@ -254,8 +254,8 @@ func (l *labeler) add(dir, prov, name, label string) error {
 
 // labelFor returns the service docs/coverage credits a factory field with.
 // A provider-native service is listed under its handler package's display
-// name, so a field whose package is named differently (ResourceGroups backed
-// by rgstore, listed as Resourcegroups) matches it ignoring case.
+// name, so a field whose package is named differently (AppInsights backed by
+// insightscomponents, listed as Appinsights) matches it ignoring case.
 func labelFor(labels map[string]string, field string) string {
 	if label, ok := labels[field]; ok {
 		return label

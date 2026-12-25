@@ -75,7 +75,7 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 		"sts":            {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
 		"rds":            {"aws", "RDS", true},
 		"redshift":       {"", "", false}, // Redshift is the relationaldb native, not a synth service
-		"resourcegroups": {"azure", "Resourcegroups", true},
+		"resourcegroups": {"azure", "ResourceGroups", true},
 		"workrequest":    {"oci", "Workrequest", true},
 	}
 

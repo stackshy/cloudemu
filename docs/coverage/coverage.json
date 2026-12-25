@@ -18045,7 +18045,7 @@
       }
     ],
     "providers": {
-      "azure": "Resourcegroups"
+      "azure": "ResourceGroups"
     }
   },
   {

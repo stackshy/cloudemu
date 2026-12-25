@@ -64,7 +64,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
 	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
 	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
-	"github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
+	"github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/search"
 	"github.com/stackshy/cloudemu/v2/providers/azure/servicebus"
@@ -231,7 +231,7 @@ type Provider struct {
 	Logic              *logic.Mock              `snapshot:"logic"`
 	HealthcareApis     *healthcareapis.Mock     `snapshot:"healthcareapis"`
 	APIManagement      *apimanagement.Mock      `snapshot:"apimanagement"`
-	ResourceGroups     *rgstore.Mock            `snapshot:"resourcegroups"`
+	ResourceGroups     *resourcegroups.Mock     `snapshot:"resourcegroups"`
 	PropertyOverlay    *armoverlay.Mock         `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
@@ -325,7 +325,7 @@ func New(opts ...config.Option) *Provider {
 		Logic:              logic.New(o),
 		HealthcareApis:     healthcareapis.New(o),
 		APIManagement:      apimanagement.New(o),
-		ResourceGroups:     rgstore.New(o),
+		ResourceGroups:     resourcegroups.New(o),
 		PropertyOverlay:    armoverlay.New(o),
 		SubscriptionID:     o.AccountID,
 		Region:             o.Region,
