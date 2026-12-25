@@ -548,3 +548,42 @@ func TestSDKFirestoreAdminListOperations(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases/dbone/operations", `{}`,
 		http.StatusMethodNotAllowed, "method not allowed")
 }
+
+// TestSDKFirestoreAdminUpdateMaskValidation checks that databases.patch and
+// collectionGroups.fields.patch normalize snake_case FieldMask paths and reject
+// unknown or immutable paths with 400 INVALID_ARGUMENT without mutating state.
+func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const dbPath = "/v1/projects/maskproj/databases/dbone"
+
+	expectREST(t, ts, http.MethodPost, "/v1/projects/maskproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+
+	// Unknown and immutable mask paths on databases.patch fail with 400.
+	for _, mask := range []string{"bogusField", "locationId", "location_id", "name", "delete_protection_state,bogus"} {
+		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
+			`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+			http.StatusBadRequest, "INVALID_ARGUMENT")
+	}
+
+	// Database must remain unchanged after rejected patches.
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// Valid snake_case mask path is honored on databases.patch.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=delete_protection_state",
+		`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
+
+	// Valid snake_case mask path on collectionGroups.fields.patch is honored,
+	// while unknown/immutable paths fail with 400.
+	const fieldPath = dbPath + "/collectionGroups/chatrooms/fields/ttlField"
+
+	for _, mask := range []string{"bogusField", "name", "ttl_config,bogus"} {
+		expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask="+mask,
+			`{"ttlConfig":{}}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	}
+
+	expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask=ttl_config",
+		`{"ttlConfig":{}}`, http.StatusOK, `"ttlConfig":{"state":"ACTIVE"}`)
+}

@@ -430,7 +430,11 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	mask := splitMask(r.URL.Query().Get("updateMask"))
+	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], databaseMaskFields, databaseMaskSupported)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
 	key := dbKey(p.project, p.database)
 
@@ -645,23 +649,63 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 	return body, true
 }
 
-// splitMask parses a comma-separated updateMask into a set. An empty mask
-// returns nil, which patch treats as "apply every field present in the body".
-func splitMask(raw string) map[string]bool {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
+const (
+	databaseMaskSupported = "type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, deleteProtectionState"
+	fieldMaskSupported    = "indexConfig, ttlConfig"
+)
+
+//nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
+var (
+	databaseMaskFields = map[string]string{
+		"type":                              "type",
+		"concurrencyMode":                   "concurrencyMode",
+		"concurrency_mode":                  "concurrencyMode",
+		"appEngineIntegrationMode":          "appEngineIntegrationMode",
+		"app_engine_integration_mode":       "appEngineIntegrationMode",
+		"pointInTimeRecoveryEnablement":     "pointInTimeRecoveryEnablement",
+		"point_in_time_recovery_enablement": "pointInTimeRecoveryEnablement",
+		"deleteProtectionState":             "deleteProtectionState",
+		"delete_protection_state":           "deleteProtectionState",
 	}
 
-	out := map[string]bool{}
+	fieldMaskFields = map[string]string{
+		"indexConfig":  "indexConfig",
+		"index_config": "indexConfig",
+		"ttlConfig":    "ttlConfig",
+		"ttl_config":   "ttlConfig",
+	}
+)
 
-	for _, f := range strings.Split(raw, ",") {
-		if f = strings.TrimSpace(f); f != "" {
-			out[f] = true
+// parseUpdateMask parses updateMask query values (comma-separated or repeated)
+// against allowed field names (camelCase and snake_case), normalizing each to
+// its canonical camelCase name. An empty mask returns nil, which patch treats
+// as "apply every supported field present in the body". Unknown or immutable
+// paths fail with InvalidArgument per google.protobuf.FieldMask rules.
+func parseUpdateMask(values []string, allowed map[string]string, supported string) (map[string]bool, error) {
+	var out map[string]bool
+
+	for _, raw := range values {
+		for _, f := range strings.Split(raw, ",") {
+			f = strings.TrimSpace(f)
+			if f == "" {
+				continue
+			}
+
+			canonical, ok := allowed[f]
+			if !ok {
+				return nil, cerrors.Newf(cerrors.InvalidArgument,
+					"invalid updateMask path %q; supported paths: %s", f, supported)
+			}
+
+			if out == nil {
+				out = map[string]bool{}
+			}
+
+			out[canonical] = true
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 // randHex returns 8 random hex characters for operation/uid suffixes.

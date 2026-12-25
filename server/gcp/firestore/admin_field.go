@@ -154,7 +154,11 @@ func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adm
 		return
 	}
 
-	mask := splitMask(r.URL.Query().Get("updateMask"))
+	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], fieldMaskFields, fieldMaskSupported)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
 	key := fieldKey(p.project, p.database, p.collGroup, p.field)
 
