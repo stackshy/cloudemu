@@ -429,3 +429,61 @@ func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
 	_, err = svc.Projects.Topics.Create(topic+"-two", &pubsubv1.Topic{SchemaSettings: settings(first, "")}).Do()
 	requireStatus(t, err, http.StatusNotFound, "new topic naming a deleted revision")
 }
+
+// TestSDKPubSubDeleteRevisionByName guards the documented schema@revisionId
+// name form, and that the deprecated revisionId parameter still works.
+func TestSDKPubSubDeleteRevisionByName(t *testing.T) {
+	const name = "projects/demo/schemas/by-name"
+
+	svc := newSDKService(t)
+
+	created, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `"string"`}).SchemaId("by-name").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	revs := []string{created.RevisionId}
+
+	for _, def := range []string{`"int"`, `"long"`} {
+		rev, cerr := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
+			Schema: &pubsubv1.Schema{Name: name, Type: "AVRO", Definition: def},
+		}).Do()
+		if cerr != nil {
+			t.Fatalf("commit %s: %v", def, cerr)
+		}
+
+		revs = append(revs, rev.RevisionId)
+	}
+
+	_, err = svc.Projects.Schemas.DeleteRevision(name).Do()
+	requireStatus(t, err, http.StatusBadRequest, "delete without a revision id")
+
+	_, err = svc.Projects.Schemas.DeleteRevision(name + "@nope").Do()
+	requireStatus(t, err, http.StatusNotFound, "delete an unknown revision")
+
+	got, err := svc.Projects.Schemas.DeleteRevision(name + "@" + revs[0]).Do()
+	if err != nil {
+		t.Fatalf("delete %s@%s: %v", name, revs[0], err)
+	}
+
+	if got.Name != name {
+		t.Errorf("response name = %q, want %q", got.Name, name)
+	}
+
+	_, err = svc.Projects.Schemas.Get(name + "@" + revs[0]).Do()
+	requireStatus(t, err, http.StatusNotFound, "get the deleted revision")
+
+	// The revision in the name wins over the deprecated parameter.
+	if _, err = svc.Projects.Schemas.DeleteRevision(name + "@" + revs[1]).RevisionId(revs[2]).Do(); err != nil {
+		t.Fatalf("delete with both forms: %v", err)
+	}
+
+	left, err := svc.Projects.Schemas.ListRevisions(name).Do()
+	if err != nil || len(left.Schemas) != 1 || left.Schemas[0].RevisionId != revs[2] {
+		t.Fatalf("remaining revisions = %+v, %v; want only %s", left, err, revs[2])
+	}
+
+	_, err = svc.Projects.Schemas.DeleteRevision(name + "@" + revs[2]).Do()
+	requireStatus(t, err, http.StatusBadRequest, "delete the only revision")
+}

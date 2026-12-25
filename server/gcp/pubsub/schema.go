@@ -408,17 +408,28 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project
 	writeJSON(w, http.StatusOK, schemaJSON(project, name, &rev, true))
 }
 
-// deleteSchemaRevision removes one revision; the only remaining revision cannot
-// be deleted (delete the schema instead).
+// deleteSchemaRevision removes the revision named by schema@revisionId, or by
+// the deprecated revisionId parameter when the name carries none. The only
+// remaining revision cannot be deleted (delete the schema instead).
 func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, project, name string) {
-	revID := r.URL.Query().Get("revisionId")
+	id, revID, _ := strings.Cut(name, "@")
+	if revID == "" {
+		revID = r.URL.Query().Get("revisionId")
+	}
+
+	if revID == "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+			"Invalid schema revision name "+name+": it must include a revision ID, such as "+id+"@c7cfa2a8")
+
+		return
+	}
 
 	h.mu.Lock()
 
-	_, st, idx, ok := h.lookupRevision(project, name+"@"+revID)
-	if !ok || revID == "" {
+	_, st, idx, ok := h.lookupRevision(project, id+"@"+revID)
+	if !ok {
 		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "schema revision "+name+"@"+revID+" not found")
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema revision "+id+"@"+revID+" not found")
 
 		return
 	}
@@ -440,7 +451,7 @@ func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, p
 	cur := st.revisions[len(st.revisions)-1]
 	h.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, schemaJSON(project, name, &cur, true))
+	writeJSON(w, http.StatusOK, schemaJSON(project, id, &cur, true))
 }
 
 type wireSchema struct {
