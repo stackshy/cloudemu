@@ -46,7 +46,7 @@ const (
 
 // durationSeconds is the number in a non-negative protobuf JSON duration:
 // seconds with up to nine fractional digits.
-var durationSeconds = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,9})?$`)
+var durationSeconds = regexp.MustCompile(`^\d+(\.\d{1,9})?$`)
 
 func invalidArg(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)

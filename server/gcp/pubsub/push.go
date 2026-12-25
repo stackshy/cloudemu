@@ -40,6 +40,11 @@ type pushSub struct {
 	filter filterExpr
 }
 
+// filtersOut reports whether the subscription's filter rejects msg.
+func (ps *pushSub) filtersOut(msg *pubsubMessage) bool {
+	return ps.filter != nil && !ps.filter.eval(msg.Attributes)
+}
+
 // publishedMessage pairs a just-stored message's topic-log index (so a
 // successful push can auto-ack it for that subscription) with the wire message
 // pushed / delivered to a function.
@@ -244,9 +249,8 @@ func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []pu
 	for i := range pushSubs {
 		for j := range msgs {
 			ps, msg := &pushSubs[i], &msgs[j].msg
-			filteredOut := ps.filter != nil && !ps.filter.eval(msg.Attributes)
 
-			if filteredOut || h.deliverOne(ctx, ps, msg) {
+			if ps.filtersOut(msg) || h.deliverOne(ctx, ps, msg) {
 				acks = append(acks, ack{sub: ps.name, idx: msgs[j].idx})
 			}
 		}
