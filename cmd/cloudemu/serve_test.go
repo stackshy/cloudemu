@@ -188,3 +188,65 @@ func TestServeOutOfProcess(t *testing.T) {
 		}
 	})
 }
+
+// serveRow is one row of a request-path suite: the subtest
+// TestServe<Feature>/<Name>. Each row starts its own instance, so rows share
+// no state and a -run pattern starts only the rows it selects. A fixer adds
+// its issue rows here with a Gap; the fix removes the Gap.
+type serveRow struct {
+	Name string             // <cloud>/<service>/<case>, or serve/..., admin/... with Leg set
+	Leg  servetest.Leg      // CI leg of a row whose name does not start with a cloud
+	Opts []servetest.Option // how the row's instance starts
+	Gap  *servetest.Gap     // set while the row fails because of an open issue
+	Run  func(t *testing.T, inst *servetest.Instance) error
+}
+
+// runServeRows runs every row against its own instance through
+// servetest.Expect, so a failure is an error a Gap can match.
+func runServeRows(t *testing.T, rows []serveRow) {
+	t.Helper()
+
+	seen := map[string]bool{}
+
+	for _, r := range rows {
+		if seen[r.Name] {
+			t.Fatalf("row %s is listed twice", r.Name)
+		}
+
+		seen[r.Name] = true
+	}
+
+	for _, r := range rows {
+		t.Run(r.Name, func(t *testing.T) {
+			opts := append([]servetest.Option{servetest.WithLeg(rowLeg(t, r.Name, r.Leg))}, r.Opts...)
+			inst := servetest.Start(t, opts...)
+
+			servetest.Expect(t, r.Gap, r.Name, func() error { return r.Run(t, inst) })
+		})
+	}
+}
+
+// rowLeg is the CI leg of a row: the first segment of its name, where oci, k8s
+// and openshift run in the other leg, or the leg the row declares.
+func rowLeg(t *testing.T, name string, declared servetest.Leg) servetest.Leg {
+	t.Helper()
+
+	if declared != "" {
+		return declared
+	}
+
+	switch first, _, _ := strings.Cut(name, "/"); first {
+	case "aws":
+		return servetest.LegAWS
+	case "azure":
+		return servetest.LegAzure
+	case "gcp":
+		return servetest.LegGCP
+	case "oci", "k8s", "openshift":
+		return servetest.LegOther
+	}
+
+	t.Fatalf("row %s: its name names no cloud, so it declares its CI leg", name)
+
+	return ""
+}

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,11 +13,15 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/storage"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
@@ -270,3 +275,220 @@ func flatten(out servetest.Observed, path string, v any, skip []string) {
 		out[path] = string(b)
 	}
 }
+
+// awsKey is an AWS access key pair a client signs with.
+type awsKey struct{ id, secret string }
+
+// fakeAWSKey is accepted while auth is off. seededAWSKey is the key the
+// enforce-auth rows seed through /_cloudemu/seed: under --enforce-auth there is
+// no unsigned way to create the first access key.
+var (
+	fakeAWSKey   = awsKey{id: "test", secret: "test"}
+	seededAWSKey = awsKey{id: "AKIASERVETESTSEED001", secret: "servetest-seeded-secret"}
+)
+
+// awsConfig is an aws-sdk-go-v2 config for the AWS listener in region.
+func awsConfig(inst *servetest.Instance, region string, k awsKey) aws.Config {
+	return sdkconfig.AWS(inst.URL[servetest.AWS], region, k.id, k.secret, "")
+}
+
+// awsS3With is an S3 client in path style for region and key.
+func awsS3With(inst *servetest.Instance, region string, k awsKey) *s3.Client {
+	return s3.NewFromConfig(awsConfig(inst, region, k), func(o *s3.Options) { o.UsePathStyle = true })
+}
+
+// seedAWSKey registers seededAWSKey for an IAM user through the admin seed.
+func seedAWSKey(ctx context.Context, inst *servetest.Instance) error {
+	return inst.Admin().Seed(ctx, map[string]any{"iamUsers": []map[string]any{{
+		"name":       "servetest-admin",
+		"accessKeys": []map[string]string{{"accessKeyId": seededAWSKey.id, "secretAccessKey": seededAWSKey.secret}},
+	}}})
+}
+
+// httpStatusOf returns the HTTP status of an SDK error, or 0.
+func httpStatusOf(err error) int {
+	var re *awshttp.ResponseError
+	if errors.As(err, &re) {
+		return re.HTTPStatusCode()
+	}
+
+	var ge *googleapi.Error
+	if errors.As(err, &ge) {
+		return ge.Code
+	}
+
+	var ae *azcore.ResponseError
+	if errors.As(err, &ae) {
+		return ae.StatusCode
+	}
+
+	return 0
+}
+
+// apiCodeOf returns the error code an SDK parsed from an error answer, or "".
+func apiCodeOf(err error) string {
+	var ae smithy.APIError
+	if errors.As(err, &ae) {
+		return ae.ErrorCode()
+	}
+
+	var re *azcore.ResponseError
+	if errors.As(err, &re) {
+		return re.ErrorCode
+	}
+
+	return ""
+}
+
+// wantAPIError checks that err is an SDK error with HTTP status and code.
+func wantAPIError(op string, err error, status int, code string) error {
+	if err == nil {
+		return fmt.Errorf("%w: %s succeeded, want %d %s", errUnexpected, op, status, code)
+	}
+
+	if got := httpStatusOf(err); got != status {
+		return fmt.Errorf("%w: %s: status %d, want %d: %v", errUnexpected, op, got, status, err)
+	}
+
+	if got := apiCodeOf(err); code != "" && got != code {
+		return fmt.Errorf("%w: %s: code %q, want %q: %v", errUnexpected, op, got, code, err)
+	}
+
+	return nil
+}
+
+// errUnexpected marks an answer that does not match a row's expectation.
+var errUnexpected = errors.New("unexpected answer")
+
+// rawResponse is a plain HTTP answer, read whole.
+type rawResponse struct {
+	Status int
+	Header http.Header
+	Body   []byte
+}
+
+// rawCall sends one request the way curl does, over the instance's client
+// (no proxy; it trusts the Azure listener's certificate).
+func rawCall(ctx context.Context, inst *servetest.Instance, method, url, body string, header map[string]string) (*rawResponse, error) {
+	var rdr io.Reader
+	if body != "" {
+		rdr = strings.NewReader(body)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, url, rdr)
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := inst.HTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	return &rawResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, nil
+}
+
+// want checks the status of a raw answer.
+func (r *rawResponse) want(op string, status ...int) error {
+	if slices.Contains(status, r.Status) {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s: status %d, want %v: %s", errUnexpected, op, r.Status, status, r.Body)
+}
+
+// jsonField decodes the raw answer as JSON and returns the value at the dotted
+// path ("error.code"), or nil.
+func (r *rawResponse) jsonField(path string) any {
+	var v any
+	if json.Unmarshal(r.Body, &v) != nil {
+		return nil
+	}
+
+	for _, key := range strings.Split(path, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+
+		v = m[key]
+	}
+
+	return v
+}
+
+// Azure identities the rows use.
+const (
+	azureSub    = "00000000-0000-0000-0000-000000000000"
+	azureTenant = "11111111-1111-1111-1111-111111111111"
+	azureOID    = "22222222-2222-2222-2222-222222222222"
+	armAudience = "https://management.azure.com/"
+)
+
+// azureJWT is an Azure AD style access token for aud that expires at exp. The
+// emulator checks the claims, not the signature, as its --enforce-auth help
+// says.
+func azureJWT(aud string, exp time.Time) string {
+	enc := base64.RawURLEncoding
+	claims, _ := json.Marshal(map[string]any{
+		"aud": aud, "exp": exp.Unix(), "nbf": exp.Add(-2 * time.Hour).Unix(),
+		"iss": "https://sts.windows.net/" + azureTenant + "/", "tid": azureTenant, "oid": azureOID, "sub": azureOID,
+	})
+
+	return enc.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + enc.EncodeToString(claims) + "." +
+		enc.EncodeToString([]byte("servetest"))
+}
+
+// armHeaders are the headers of an ARM request with a valid bearer token.
+func armHeaders() map[string]string {
+	return map[string]string{
+		"Content-Type":  "application/json",
+		"Authorization": "Bearer " + azureJWT(armAudience, time.Now().Add(time.Hour)),
+	}
+}
+
+// armURL is the ARM URL of path with api-version v.
+func armURL(inst *servetest.Instance, path, v string) string {
+	return inst.URL[servetest.Azure] + path + "?api-version=" + v
+}
+
+// ensureAzureSubscription makes sure subscription id exists, seeding it
+// through the admin endpoint when subscriptions must exist.
+func ensureAzureSubscription(ctx context.Context, inst *servetest.Instance, id string) error {
+	return sdkconfig.EnsureAzureSubscription(ctx, inst.URL[servetest.Azure], armClient(inst),
+		sdkconfig.AdminTarget{Endpoint: inst.URL[servetest.Azure], Token: inst.AdminToken}, id)
+}
+
+// armClient is the instance's client with a valid ARM bearer token on every
+// request that carries no Authorization header, as an Azure credential adds
+// it. Requests that carry one (the admin seed) keep theirs.
+func armClient(inst *servetest.Instance) *http.Client {
+	c := *inst.HTTPClient()
+	c.Transport = armBearer{base: c.Transport}
+
+	return &c
+}
+
+type armBearer struct{ base http.RoundTripper }
+
+func (a armBearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get("Authorization") == "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+azureJWT(armAudience, time.Now().Add(time.Hour)))
+	}
+
+	return a.base.RoundTrip(r)
+}
+
+// ociProvider is the oci-go-sdk configuration for the default tenancy.
+func ociProvider() (common.ConfigurationProvider, error) { return sdkconfig.OCI() }
