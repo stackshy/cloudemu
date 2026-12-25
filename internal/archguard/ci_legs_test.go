@@ -80,6 +80,7 @@ const (
 	raceJobName       = "Race"
 	nightlyRaceRun    = "go test -race -timeout 40m ./..."
 	changesJobName    = "Detect changes"
+	ratchetJobName    = "Ratchets"
 	enginesDockerfile = "contrib/server/Dockerfile"
 	enginesImageEnv   = "CLOUDEMU_ENGINES_IMAGE"
 )
@@ -194,6 +195,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	out = append(out, checkEnginesImageCI(wf, imageID)...)
 	out = append(out, checkFailedTestsShown(wf)...)
 	out = append(out, checkLintPinned(wf)...)
+	out = append(out, checkRatchetCI(wf)...)
 
 	return append(out, checkFailsThePR(wf, imageID)...)
 }
@@ -547,6 +549,40 @@ func showsFailedTests(st ciStep) bool {
 	return strings.Contains(st.If, "failure()") && strings.Contains(st.Run, "jq ") && strings.Contains(st.Run, `.Action == "fail"`)
 }
 
+// checkRatchetCI wants the Ratchets job to run TestGuardRatchetsOnlyShrink
+// on every event, with CLOUDEMU_RATCHET_BASE set and a full-history checkout
+// that has the base branch's ratchet files.
+func checkRatchetCI(wf ciWorkflow) []string {
+	id := jobByName(wf, ratchetJobName)
+	if id == "" {
+		return []string{fmt.Sprintf("no job named %q", ratchetJobName)}
+	}
+
+	j := wf.Jobs[id]
+
+	var out []string
+
+	if j.If != "" {
+		out = append(out, fmt.Sprintf("%q must run on every event, got if: %s", ratchetJobName, j.If))
+	}
+
+	if !slices.ContainsFunc(j.Steps, func(st ciStep) bool {
+		return strings.HasPrefix(st.Uses, "actions/checkout") && fmt.Sprint(st.With["fetch-depth"]) == "0"
+	}) {
+		out = append(out, fmt.Sprintf("%q must check out with fetch-depth: 0", ratchetJobName))
+	}
+
+	if !slices.ContainsFunc(j.Steps, func(st ciStep) bool {
+		return strings.Contains(st.Run, "go test -count=1") && strings.Contains(st.Run, "TestGuardRatchetsOnlyShrink") &&
+			(st.Env[envRatchetBase] != "" || j.Env[envRatchetBase] != "")
+	}) {
+		out = append(out, fmt.Sprintf("%q must run go test -count=1 -run TestGuardRatchetsOnlyShrink with %s set",
+			ratchetJobName, envRatchetBase))
+	}
+
+	return out
+}
+
 // lintInstall matches the golangci-lint install script of a release and the
 // release it installs.
 var lintInstall = regexp.MustCompile(`(?m)golangci/golangci-lint/(v\d+\.\d+\.\d+)/install\.sh \| sh -s -- .* (v\d+\.\d+\.\d+)\s*$`)
@@ -665,7 +701,7 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	var out []string
 
 	for id, j := range wf.Jobs {
-		strict := j.Name == "Format" || j.Name == "Lint" || j.Name == imageJobName ||
+		strict := j.Name == "Format" || j.Name == "Lint" || j.Name == imageJobName || j.Name == ratchetJobName ||
 			strings.HasPrefix(j.Name, "Real-user") || j.Name == "Contrib (testcontainers)" ||
 			j.Name == terraformGateName || j.Name == terraformLegName
 
@@ -1043,6 +1079,24 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "v2.16.0", "v2.15.0") })
 			})
 		}, "use versions [v2.15.0 v2.16.0]"},
+		"ratchets-missing": {func(wf *ciWorkflow) { editJob(wf, ratchetJobName, func(j *ciJob) { j.Name = "Ratchet" }) },
+			"no job named \"Ratchets\""},
+		"ratchets-shallow": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) {
+				for i := range j.Steps {
+					j.Steps[i].With = nil
+				}
+			})
+		}, "fetch-depth: 0"},
+		"ratchets-no-base": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.Env = nil }) })
+		}, "with CLOUDEMU_RATCHET_BASE set"},
+		"ratchets-docs-only": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) { j.If = "needs.changes.outputs.root != 'false'" })
+		}, "must run on every event"},
+		"ratchets-continue": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.ContinueOnError = true }) })
+		}, "report-only"},
 		"failed-tests-hidden": {func(wf *ciWorkflow) {
 			editJob(wf, realUserLegName, func(j *ciJob) { j.Steps = slices.DeleteFunc(j.Steps, showsFailedTests) })
 		}, "prints the failed tests"},

@@ -1239,6 +1239,26 @@ jobs:
           fi
           test -z "$unformatted"
 
+  # The ratchet files only shrink (owner decision 17): compared with the base
+  # branch, no debt or lock line is added except a moved or renamed site of
+  # the same issue, so a new violation cannot pass by adding its own line.
+  # Push and schedule runs compare the branch with itself.
+  ratchets:
+    name: Ratchets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base branch's ratchet files
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+      - name: ratchets only shrink
+        env:
+          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || github.ref_name }}
+        run: go test -count=1 -run '^TestGuardRatchetsOnlyShrink$' ./internal/archguard
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
