@@ -25,14 +25,18 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/keyvault/armkeyvault"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/msi/armmsi"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
+	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 
@@ -69,6 +73,9 @@ func azureRows() []servetest.Case {
 			Want: azEventGridWant(),
 		},
 		{Name: "azure/kusto/cluster+database", Gap: g, Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
+		{Name: "azure/vnet/network+subnet", Gap: g, Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
+		{Name: "azure/sql/server+database", Gap: g, Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
+		{Name: "azure/keyvault/vault+secret", Gap: g, Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
 		{Name: "azure/monitor/diagnostic-setting", Gap: g, Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Gap: g, Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
 		{Name: "azure/monitor/notification-ids", Gap: g, Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
@@ -1688,4 +1695,277 @@ func azSynapseRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	}
 
 	return observeAll(reads)
+}
+
+const (
+	vnetGroup  = "rt-rg-vnet"
+	vnetName   = "rt-vnet"
+	vnetSubnet = "rt-subnet"
+)
+
+func azVNetCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, vnetGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armnetwork.NewVirtualNetworksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateOrUpdate(ctx, vnetGroup, vnetName, armnetwork.VirtualNetwork{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.30.0.0/16")}},
+			Subnets: []*armnetwork.Subnet{{
+				Name: to.Ptr(vnetSubnet), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr("10.30.1.0/24")},
+			}},
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": vnetGroup, "vnet": vnetName, "subnet": vnetSubnet}, nil
+}
+
+// azVNetWant is what azVNetCreate wrote, as azVNetRead reports it.
+func azVNetWant() servetest.Observed {
+	return servetest.Observed{
+		"subnet.name":                     `"rt-subnet"`,
+		"subnet.properties.addressPrefix": `"10.30.1.0/24"`,
+		"vnet.location":                   `"eastus"`,
+		"vnet.name":                       `"rt-vnet"`,
+		"vnet.properties.addressSpace.addressPrefixes.0": `"10.30.0.0/16"`,
+		"vnet.tags.env": `"prod"`,
+	}
+}
+
+func azVNetRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	vc, err := armnetwork.NewVirtualNetworksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	v, err := vc.Get(ctx, r["group"], r["vnet"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	sc, err := armnetwork.NewSubnetsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := sc.Get(ctx, r["group"], r["vnet"], r["subnet"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "vnet", v.VirtualNetwork, "properties.subnets"); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "subnet", s.Subnet)
+}
+
+const (
+	sqlGroup    = "rt-rg-sql"
+	sqlServer   = "rt-sql-server"
+	sqlDatabase = "rtdb"
+)
+
+func azSQLCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, sqlGroup, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armsql.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	sp, err := f.NewServersClient().BeginCreateOrUpdate(ctx, sqlGroup, sqlServer, armsql.Server{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin: to.Ptr("rtadmin"), AdministratorLoginPassword: to.Ptr("not-a-secret-Rt1"), Version: to.Ptr("12.0"),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := sp.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	dp, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, sqlGroup, sqlServer, sqlDatabase, armsql.Database{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"team": to.Ptr("data")},
+		SKU: &armsql.SKU{Name: to.Ptr("S0"), Tier: to.Ptr("Standard")},
+		Properties: &armsql.DatabaseProperties{
+			Collation: to.Ptr("SQL_Latin1_General_CP1_CI_AS"), MaxSizeBytes: to.Ptr[int64](268435456000),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := dp.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": sqlGroup, "server": sqlServer, "database": sqlDatabase}, nil
+}
+
+// azSQLWant is what azSQLCreate wrote, as azSQLRead reports it.
+func azSQLWant() servetest.Observed {
+	return servetest.Observed{
+		"database.location":                    `"eastus"`,
+		"database.name":                        `"rtdb"`,
+		"database.properties.collation":        `"SQL_Latin1_General_CP1_CI_AS"`,
+		"database.properties.maxSizeBytes":     "268435456000",
+		"database.sku.name":                    `"S0"`,
+		"database.sku.tier":                    `"Standard"`,
+		"database.tags.team":                   `"data"`,
+		"server.location":                      `"eastus"`,
+		"server.name":                          `"rt-sql-server"`,
+		"server.properties.administratorLogin": `"rtadmin"`,
+		"server.properties.version":            `"12.0"`,
+		"server.tags.env":                      `"prod"`,
+	}
+}
+
+func azSQLRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armsql.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := f.NewServersClient().Get(ctx, r["group"], r["server"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	d, err := f.NewDatabasesClient().Get(ctx, r["group"], r["server"], r["database"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "server", s.Server); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "database", d.Database)
+}
+
+const (
+	kvGroup  = "rt-rg-keyvault"
+	kvVault  = "rt-kv-vault"
+	kvSecret = "db-password"
+	kvValue  = "kept across the round trip"
+)
+
+func azSecretsClient(inst *servetest.Instance, vault string) (*azsecrets.Client, error) {
+	return azsecrets.NewClient(inst.URL[servetest.Azure]+"/"+vault, sdkCred(), &azsecrets.ClientOptions{
+		ClientOptions:                        azureOpts(inst).ClientOptions,
+		DisableChallengeResourceVerification: true,
+	})
+}
+
+func azKeyVaultCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, kvGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armkeyvault.NewVaultsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateOrUpdate(ctx, kvGroup, kvVault, armkeyvault.VaultCreateOrUpdateParameters{
+		Location: to.Ptr(azLocation), Tags: map[string]*string{"env": to.Ptr("prod")},
+		Properties: &armkeyvault.VaultProperties{
+			TenantID:       to.Ptr(azureTenant),
+			SKU:            &armkeyvault.SKU{Family: to.Ptr(armkeyvault.SKUFamilyA), Name: to.Ptr(armkeyvault.SKUNameStandard)},
+			AccessPolicies: []*armkeyvault.AccessPolicyEntry{}, EnableRbacAuthorization: to.Ptr(true),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	sc, err := azSecretsClient(e.Inst, kvVault)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := sc.SetSecret(ctx, kvSecret, azsecrets.SetSecretParameters{
+		Value: to.Ptr(kvValue), ContentType: to.Ptr("text/plain"), Tags: map[string]*string{"team": to.Ptr("data")},
+	}, nil); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": kvGroup, "vault": kvVault, "secret": kvSecret}, nil
+}
+
+// azKeyVaultWant is what azKeyVaultCreate wrote, as azKeyVaultRead reports it.
+func azKeyVaultWant() servetest.Observed {
+	return servetest.Observed{
+		"secret.contentType": "text/plain",
+		"secret.tags.team":   "data",
+		"secret.value":       kvValue,
+		"vault.location":     `"eastus"`,
+		"vault.name":         `"rt-kv-vault"`,
+		"vault.properties.enableRbacAuthorization": "true",
+		"vault.properties.sku.family":              `"A"`,
+		"vault.properties.sku.name":                `"standard"`,
+		"vault.properties.tenantId":                strconv.Quote(azureTenant),
+		"vault.tags.env":                           `"prod"`,
+	}
+}
+
+func azKeyVaultRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := armkeyvault.NewVaultsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	v, err := c.Get(ctx, r["group"], r["vault"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "vault", v.Vault); err != nil {
+		return nil, err
+	}
+
+	sc, err := azSecretsClient(e.Inst, r["vault"])
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := sc.GetSecret(ctx, r["secret"], "", nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs["secret.value"], obs["secret.contentType"] = deref(s.Value), deref(s.ContentType)
+	obs["secret.version"], obs["secret.tags.team"] = s.ID.Version(), deref(s.Tags["team"])
+
+	if s.Attributes != nil && s.Attributes.Created != nil {
+		obs["secret.created"] = s.Attributes.Created.UTC().Format(time.RFC3339Nano)
+	}
+
+	return obs, nil
 }

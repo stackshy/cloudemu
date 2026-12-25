@@ -86,7 +86,6 @@ azure/functions T1
 azure/healthcareapis T1
 azure/iam T1
 azure/iothub T1
-azure/keyvault T1
 azure/lb T1
 azure/loadtesting T1
 azure/logic T1
@@ -100,7 +99,6 @@ azure/notificationhubs T1
 azure/postgresflex T1
 azure/predefinedtags T1
 azure/privatedns T1
-azure/propertyoverlay T1
 azure/purview T1
 azure/queuestorage T1
 azure/recoveryservices T1
@@ -108,10 +106,8 @@ azure/redisenterprise T1
 azure/scopetags T1
 azure/search T1
 azure/signalr T1
-azure/sql T1
 azure/sqlvirtualmachine T1
 azure/streamanalytics T1
-azure/vnet T1
 azure/webpubsub T1
 gcp/accesscontextmanager T1
 gcp/alloydb T1
@@ -156,8 +152,6 @@ gcp/vpcaccess T1
 gcp/workflows T1
 oci/compute T1
 oci/logging T1
-oci/monitoring T1
 oci/nosql T1
 oci/notifications T1
-oci/objectstorage T1
 oci/vault T1
