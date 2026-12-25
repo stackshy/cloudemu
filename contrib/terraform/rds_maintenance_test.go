@@ -133,6 +133,8 @@ resource "aws_rds_cluster" "cl" {
 `
 
 func TestTerraformRDSPendingMaintenanceWindowConverges(t *testing.T) {
+	onTFLeg(t, legAWS)
+
 	bin := tfBinary(t)
 	fc := config.NewFakeClock(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
 	awsProv := cloudemu.NewAWS(config.WithClock(fc))

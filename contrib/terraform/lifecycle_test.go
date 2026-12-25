@@ -1,0 +1,973 @@
+package terraform_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/terraform-exec/tfexec"
+	"github.com/stretchr/testify/require"
+
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+)
+
+// step is one stage of a fixture's lifecycle. Steps run in the order of
+// allSteps, each as a subtest, and stop at the first failure.
+type step string
+
+const (
+	stepInit            step = "init"              // tofu init
+	stepApply           step = "apply"             // apply with tag_value v1
+	stepPlan            step = "plan"              // no changes
+	stepUpdate          step = "update"            // apply tag_value v2: an in-place update
+	stepPlanAfterUpdate step = "plan-after-update" // no changes
+	stepImport          step = "import"            // state rm + import of every resource, then no changes
+	stepSnapshotRestore step = "snapshot-restore"  // serve only: admin snapshot, reset, restore, then no changes
+	stepPersistRestart  step = "persist-restart"   // serve only: --persist graceful restart, then no changes
+	stepDestroy         step = "destroy"           // destroy
+	stepImportMissing   step = "import-missing"    // importing each destroyed object into an empty workdir fails
+)
+
+func allSteps() []step {
+	return []step{stepInit, stepApply, stepPlan, stepUpdate, stepPlanAfterUpdate, stepImport,
+		stepSnapshotRestore, stepPersistRestart, stepDestroy, stepImportMissing}
+}
+
+// serveOnly reports the steps that need a serve process.
+func serveOnly(s step) bool { return s == stepSnapshotRestore || s == stepPersistRestart }
+
+// backend is where a row's Terraform points.
+type backend string
+
+const (
+	backendInProcess backend = "inprocess" // httptest server around the AWS wire handler
+	backendServe     backend = "serve"     // cloudemu serve through servetest (binary, or CLOUDEMU_IMAGE)
+)
+
+// Terraform legs: one CI job per cloud (Contrib (terraform)), oci nightly.
+const (
+	legAWS = "aws"
+)
+
+// lifecycleRow is one row of TestTerraformLifecycle. Name is the fixture
+// directory, or <fixture>-<flag> for a serve-flag row over an existing
+// fixture (then Fixture names the directory). A row runs every step its
+// backend can run unless Steps limits it; Gaps marks steps that fail today.
+type lifecycleRow struct {
+	Name     string
+	Fixture  string
+	Flags    []string
+	Leg      string
+	Backends []backend
+	Steps    []step
+	Gaps     map[step]*servetest.Gap
+}
+
+func (r lifecycleRow) fixture() string {
+	if r.Fixture != "" {
+		return r.Fixture
+	}
+
+	return r.Name
+}
+
+// steps returns the steps the row runs on b, in order.
+func (r lifecycleRow) steps(b backend) []step {
+	var out []step
+
+	for _, s := range allSteps() {
+		if (r.Steps == nil || slices.Contains(r.Steps, s)) && (b == backendServe || !serveOnly(s)) {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+func lifecycleRows() []lifecycleRow {
+	both := []backend{backendInProcess, backendServe}
+
+	return []lifecycleRow{
+		{Name: "basic", Leg: legAWS, Backends: both},
+		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
+		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
+		{Name: "codeartifact", Leg: legAWS, Backends: both},
+		{Name: "core-services", Leg: legAWS, Backends: both},
+		{Name: "ecr", Leg: legAWS, Backends: both},
+		{Name: "networking", Leg: legAWS, Backends: both},
+	}
+}
+
+// specialFixtures are fixture directories another test runs, by test name.
+func specialFixtures() map[string]string {
+	return map[string]string{"wrapper": "TestCloudemuTfWrapperIsIdempotent"}
+}
+
+// TestTerraformLifecycle drives every fixture through its lifecycle on each
+// backend: TestTerraformLifecycle/<row>/<backend>/<step>.
+func TestTerraformLifecycle(t *testing.T) {
+	for _, row := range lifecycleRows() {
+		t.Run(row.Name, func(t *testing.T) {
+			onTFLeg(t, row.Leg)
+
+			bin := tfBinary(t)
+
+			for _, b := range row.Backends {
+				t.Run(string(b), func(t *testing.T) { runLifecycle(t, bin, row, b) })
+			}
+		})
+	}
+}
+
+func runLifecycle(t *testing.T, bin string, row lifecycleRow, b backend) {
+	t.Helper()
+
+	tg := startTarget(t, row, b)
+	w := newWorkdir(t, bin, row, tg)
+
+	for _, s := range row.steps(b) {
+		ok := t.Run(string(s), func(t *testing.T) {
+			servetest.Expect(t, row.Gaps[s], string(s), func() error { return w.run(t, s) })
+		})
+		if !ok {
+			t.Logf("step %s failed: the later steps of %s/%s do not run", s, row.Name, b)
+
+			return
+		}
+	}
+}
+
+// target is the CloudEmu a row's Terraform points at.
+type target struct {
+	url  map[servetest.Cloud]string
+	inst *servetest.Instance // nil for the in-process backend
+}
+
+func startTarget(t *testing.T, row lifecycleRow, b backend) *target {
+	t.Helper()
+
+	if b == backendInProcess {
+		srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+		t.Cleanup(srv.Close)
+
+		return &target{url: map[servetest.Cloud]string{servetest.AWS: srv.URL}}
+	}
+
+	opts := append([]servetest.Option{
+		servetest.WithLeg(serveLeg(row.Leg)),
+		servetest.WithProviders(legClouds(row.Leg)...),
+		servetest.WithPersist("on-shutdown"),
+	}, servetest.WithFlags(row.Flags...))
+
+	inst := servetest.Start(t, opts...)
+
+	return &target{url: inst.URL, inst: inst}
+}
+
+// serveLeg maps a Terraform leg to the Real-user leg of its serve instance.
+func serveLeg(leg string) servetest.Leg {
+	switch leg {
+	case legAWS:
+		return servetest.LegAWS
+	default:
+		return servetest.LegOther
+	}
+}
+
+// legClouds lists the listeners a leg's fixtures call.
+func legClouds(string) []servetest.Cloud {
+	return []servetest.Cloud{servetest.AWS}
+}
+
+// legVars returns the variables a leg's provider blocks read.
+func legVars(_ *testing.T, _ string, tg *target) map[string]string {
+	return map[string]string{"endpoint": tg.url[servetest.AWS]}
+}
+
+// Values of the tag_value variable every fixture reads: apply uses v1, the
+// update step and everything after it v2.
+const (
+	tagBefore = "v1"
+	tagAfter  = "v2"
+)
+
+// workdir is one row's Terraform working directory on one backend.
+type workdir struct {
+	bin  string
+	row  lifecycleRow
+	tg   *target
+	tf   *tfexec.Terraform
+	vars map[string]string
+	tag  string
+	// resources are the managed resources, recorded before destroy for
+	// import-missing.
+	resources []tfResource
+}
+
+func newWorkdir(t *testing.T, bin string, row lifecycleRow, tg *target) *workdir {
+	t.Helper()
+
+	w := &workdir{bin: bin, row: row, tg: tg, vars: legVars(t, row.Leg, tg), tag: tagBefore}
+	w.tf = w.newTerraform(t, copyFixture(t, row.fixture()))
+
+	return w
+}
+
+func (w *workdir) newTerraform(t *testing.T, dir string) *tfexec.Terraform {
+	t.Helper()
+
+	tf, err := tfexec.NewTerraform(dir, w.bin)
+	require.NoError(t, err)
+
+	return tf
+}
+
+func (w *workdir) run(t *testing.T, s step) error {
+	ctx := t.Context()
+
+	switch s {
+	case stepInit:
+		return w.init(ctx, t, w.tf)
+	case stepApply:
+		return w.tf.Apply(ctx, w.opts()...)
+	case stepPlan, stepPlanAfterUpdate:
+		return w.planNoChanges(ctx)
+	case stepUpdate:
+		return w.update(ctx)
+	case stepImport:
+		return w.reimport(ctx)
+	case stepSnapshotRestore:
+		return w.snapshotRestore(ctx)
+	case stepPersistRestart:
+		w.tg.inst.Restart(servetest.StopGraceful)
+
+		return w.planNoChanges(ctx)
+	case stepDestroy:
+		return w.destroy(ctx)
+	case stepImportMissing:
+		return w.importMissing(ctx, t)
+	}
+
+	return fmt.Errorf("unknown step %q", s)
+}
+
+// init runs tofu init with internet access, to download the providers the
+// lock file pins, then confines every later command to 127.0.0.1.
+func (w *workdir) init(ctx context.Context, t *testing.T, tf *tfexec.Terraform) error {
+	if err := tf.SetEnv(tofuEnv(t, false)); err != nil {
+		return err
+	}
+
+	if err := tf.Init(ctx); err != nil {
+		return err
+	}
+
+	return tf.SetEnv(tofuEnv(t, true))
+}
+
+// opts are the -var options of every apply, plan, import and destroy.
+func (w *workdir) opts() []tfexec.ApplyOption {
+	var out []tfexec.ApplyOption
+	for _, v := range w.varList() {
+		out = append(out, v)
+	}
+
+	return out
+}
+
+func (w *workdir) varList() []*tfexec.VarOption {
+	keys := make([]string, 0, len(w.vars))
+	for k := range w.vars {
+		keys = append(keys, k)
+	}
+
+	slices.Sort(keys)
+
+	out := make([]*tfexec.VarOption, 0, len(keys)+1)
+	for _, k := range keys {
+		out = append(out, tfexec.Var(k+"="+w.vars[k]))
+	}
+
+	return append(out, tfexec.Var("tag_value="+w.tag))
+}
+
+func (w *workdir) planOpts() []tfexec.PlanOption {
+	var out []tfexec.PlanOption
+	for _, v := range w.varList() {
+		out = append(out, v)
+	}
+
+	return out
+}
+
+// planNoChanges fails with the plan output when the plan is not empty.
+func (w *workdir) planNoChanges(ctx context.Context) error {
+	changed, out, err := w.plan(ctx)
+	if err != nil {
+		return err
+	}
+
+	if changed {
+		return fmt.Errorf("plan is not empty (perpetual diff):\n%s", out)
+	}
+
+	return nil
+}
+
+func (w *workdir) plan(ctx context.Context, extra ...tfexec.PlanOption) (changed bool, out string, err error) {
+	var buf bytes.Buffer
+
+	w.tf.SetStdout(&buf)
+	defer w.tf.SetStdout(io.Discard)
+
+	changed, err = w.tf.Plan(ctx, append(w.planOpts(), extra...)...)
+
+	return changed, planSummary(buf.String()), err
+}
+
+// update applies tag_value v2. The plan before it must show the change, so a
+// fixture that does not use the variable cannot pass the step.
+func (w *workdir) update(ctx context.Context) error {
+	w.tag = tagAfter
+
+	changed, _, err := w.plan(ctx)
+	if err != nil {
+		return err
+	}
+
+	if !changed {
+		return errors.New("tag_value v2 changes nothing: the fixture must use var.tag_value on a resource")
+	}
+
+	return w.tf.Apply(ctx, w.opts()...)
+}
+
+// tfResource is one managed resource of the state.
+type tfResource struct {
+	Address string
+	Type    string
+	ID      string
+}
+
+// managed lists the managed resources of the state with their import IDs.
+func (w *workdir) managed(ctx context.Context) ([]tfResource, error) {
+	raw, err := w.tf.StatePull(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var st tfState
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return nil, fmt.Errorf("state: %w", err)
+	}
+
+	var out []tfResource
+
+	for _, r := range st.Resources {
+		if r.Mode != "managed" {
+			continue
+		}
+
+		for _, in := range r.Instances {
+			addr := r.address(in.IndexKey)
+
+			id, ierr := importID(r.Type, in.Attributes)
+			if ierr != nil {
+				return nil, fmt.Errorf("%s: %w", addr, ierr)
+			}
+
+			out = append(out, tfResource{Address: addr, Type: r.Type, ID: id})
+		}
+	}
+
+	return out, nil
+}
+
+// tfState is the part of a version 4 state file the steps read.
+type tfState struct {
+	Resources []stateResource `json:"resources"`
+}
+
+type stateResource struct {
+	Module    string `json:"module"`
+	Mode      string `json:"mode"`
+	Type      string `json:"type"`
+	Name      string `json:"name"`
+	Instances []struct {
+		IndexKey   any            `json:"index_key"`
+		Attributes map[string]any `json:"attributes"`
+	} `json:"instances"`
+}
+
+// address is the resource address of one instance: module.x.type.name[key].
+func (r stateResource) address(key any) string {
+	addr := r.Type + "." + r.Name
+	if r.Module != "" {
+		addr = r.Module + "." + addr
+	}
+
+	switch k := key.(type) {
+	case nil:
+		return addr
+	case string:
+		return fmt.Sprintf("%s[%q]", addr, k)
+	default:
+		return fmt.Sprintf("%s[%v]", addr, k)
+	}
+}
+
+// importIDFormats lists the resource types whose import ID is not their id
+// attribute, as a template of attribute names, from each provider's import
+// documentation.
+func importIDFormats() map[string]string {
+	return map[string]string{
+		"aws_cloudwatch_log_stream":   "{log_group_name}:{name}",
+		"aws_route_table_association": "{subnet_id}/{route_table_id}",
+	}
+}
+
+var importAttr = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+
+func importID(typ string, values map[string]any) (string, error) {
+	format, ok := importIDFormats()[typ]
+	if !ok {
+		format = "{id}"
+	}
+
+	var missing []string
+
+	id := importAttr.ReplaceAllStringFunc(format, func(m string) string {
+		name := m[1 : len(m)-1]
+
+		v, ok := values[name].(string)
+		if !ok || v == "" {
+			missing = append(missing, name)
+		}
+
+		return v
+	})
+
+	if len(missing) > 0 {
+		return "", fmt.Errorf("import ID %s: no value for %v", format, missing)
+	}
+
+	return id, nil
+}
+
+// reimport forgets every managed resource and imports it again; the plan
+// after it must be empty.
+func (w *workdir) reimport(ctx context.Context) error {
+	rs, err := w.managed(ctx)
+	if err != nil {
+		return err
+	}
+
+	if len(rs) == 0 {
+		return errors.New("no managed resource in the state")
+	}
+
+	for _, r := range rs {
+		if err := w.tf.StateRm(ctx, r.Address); err != nil {
+			return fmt.Errorf("state rm %s: %w", r.Address, err)
+		}
+
+		if err := w.tf.Import(ctx, r.Address, r.ID, w.importOpts()...); err != nil {
+			return fmt.Errorf("import %s %s: %w", r.Address, r.ID, err)
+		}
+	}
+
+	return w.planAfterImport(ctx)
+}
+
+// importIgnore lists, per resource type, the arguments the provider cannot
+// read back from the API, so a plan right after an import sets them from the
+// config on the real cloud too. The lists are the provider's own
+// ImportStateVerifyIgnore lists.
+func importIgnore() map[string][]string {
+	return map[string][]string{
+		"aws_ecr_repository":        {"force_delete"},
+		"aws_kms_key":               {"bypass_policy_lockout_safety_check", "deletion_window_in_days"},
+		"aws_secretsmanager_secret": {"force_overwrite_replica_secret", "recovery_window_in_days"},
+	}
+}
+
+// planAfterImport wants an empty plan, except in-place updates of arguments
+// importIgnore lists for the resource's type. Those are applied, as a user
+// does after an import, and the plan after that must be empty.
+func (w *workdir) planAfterImport(ctx context.Context) error {
+	planFile := filepath.Join(w.tf.WorkingDir(), "import.tfplan")
+
+	changed, out, err := w.plan(ctx, tfexec.Out(planFile))
+	if err != nil || !changed {
+		return err
+	}
+
+	if err := w.onlyWriteOnlyChanges(ctx, planFile, out); err != nil {
+		return err
+	}
+
+	if err := w.tf.Apply(ctx, w.opts()...); err != nil {
+		return fmt.Errorf("apply after import: %w", err)
+	}
+
+	return w.planNoChanges(ctx)
+}
+
+// onlyWriteOnlyChanges fails unless every change of the plan is an in-place
+// update of arguments importIgnore lists.
+func (w *workdir) onlyWriteOnlyChanges(ctx context.Context, planFile, out string) error {
+	p, err := w.tf.ShowPlanFile(ctx, planFile)
+	if err != nil {
+		return err
+	}
+
+	var drift []string
+
+	for _, rc := range p.ResourceChanges {
+		if rc.Change == nil {
+			continue
+		}
+
+		var acts []string
+		for _, a := range rc.Change.Actions {
+			acts = append(acts, string(a))
+		}
+
+		switch strings.Join(acts, ",") {
+		case "no-op", "read":
+			continue
+		case "update":
+		default:
+			drift = append(drift, fmt.Sprintf("%s (%s)", rc.Address, strings.Join(acts, ",")))
+
+			continue
+		}
+
+		for _, attr := range changedAttrs(rc.Change.Before, rc.Change.After, rc.Change.AfterUnknown) {
+			if !slices.Contains(importIgnore()[rc.Type], attr) {
+				drift = append(drift, rc.Address+"."+attr)
+			}
+		}
+	}
+
+	if len(drift) > 0 {
+		return fmt.Errorf("plan after import changes %s (perpetual diff):\n%s", strings.Join(drift, ", "), out)
+	}
+
+	return nil
+}
+
+// changedAttrs lists the top-level attributes whose planned value differs.
+// An attribute the update only recomputes (unknown after) is not a change of
+// its own.
+func changedAttrs(before, after, afterUnknown any) []string {
+	b, _ := before.(map[string]any)
+	a, _ := after.(map[string]any)
+	u, _ := afterUnknown.(map[string]any)
+
+	var out []string
+
+	for k, v := range a {
+		if !reflect.DeepEqual(b[k], v) {
+			out = append(out, k)
+		}
+	}
+
+	for k := range b {
+		if _, ok := a[k]; !ok && u[k] != true {
+			out = append(out, k)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+func (w *workdir) importOpts() []tfexec.ImportOption {
+	var out []tfexec.ImportOption
+	for _, v := range w.varList() {
+		out = append(out, v)
+	}
+
+	return out
+}
+
+// snapshotRestore takes the admin snapshot, resets serve and restores the
+// snapshot; Terraform must then see exactly what it wrote.
+func (w *workdir) snapshotRestore(ctx context.Context) error {
+	admin := w.tg.inst.Admin()
+
+	snap, err := admin.Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	if err := admin.Reset(ctx); err != nil {
+		return err
+	}
+
+	if code, body, err := admin.Restore(ctx, snap); err != nil {
+		return fmt.Errorf("restore: status %d: %w: %s", code, err, body)
+	}
+
+	return w.planNoChanges(ctx)
+}
+
+// destroy records the managed resources for import-missing, then destroys.
+func (w *workdir) destroy(ctx context.Context) error {
+	rs, err := w.managed(ctx)
+	if err != nil {
+		return err
+	}
+
+	w.resources = rs
+
+	var opts []tfexec.DestroyOption
+	for _, v := range w.varList() {
+		opts = append(opts, v)
+	}
+
+	return w.tf.Destroy(ctx, opts...)
+}
+
+// errNonExistent is the message tofu and terraform print when the provider
+// reads nothing for the imported id.
+const errNonExistent = "Cannot import non-existent remote object"
+
+// importMissingErrors lists the resource types whose importer looks the
+// object up itself and fails before the read, with the provider's own
+// message for an object that does not exist.
+func importMissingErrors() map[string]string {
+	return map[string]string{
+		// The importer finds the route table first; its not-found error is
+		// the SDK's retry.NotFoundError text.
+		"aws_route_table_association": "couldn't find resource",
+	}
+}
+
+// importMissing imports every destroyed resource into an empty workdir; each
+// import must fail because the read finds nothing.
+func (w *workdir) importMissing(ctx context.Context, t *testing.T) error {
+	if len(w.resources) == 0 {
+		return errors.New("no resource recorded at destroy")
+	}
+
+	tf := w.newTerraform(t, copyFixture(t, w.row.fixture()))
+	if err := w.init(ctx, t, tf); err != nil {
+		return err
+	}
+
+	var problems []string
+
+	for _, r := range w.resources {
+		want, ok := importMissingErrors()[r.Type]
+		if !ok {
+			want = errNonExistent
+		}
+
+		err := tf.Import(ctx, r.Address, r.ID, w.importOpts()...)
+
+		switch {
+		case err == nil:
+			problems = append(problems, fmt.Sprintf("import %s %s succeeded after destroy", r.Address, r.ID))
+		case !strings.Contains(err.Error(), want):
+			problems = append(problems, fmt.Sprintf("import %s %s: want %q, got: %v", r.Address, r.ID, want, err))
+		}
+	}
+
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "\n"))
+	}
+
+	return nil
+}
+
+// tofuEnv is the whole environment of a tofu command: the parent's, minus
+// every cloud credential and setting and the variables tfexec manages, plus
+// the plugin cache. Offline commands get a dead proxy, so a provider that
+// tries to leave 127.0.0.1 fails instead of reaching a real cloud.
+func tofuEnv(t *testing.T, offline bool) map[string]string {
+	t.Helper()
+
+	env := map[string]string{}
+
+	for _, kv := range os.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		if !cloudSetting(k) {
+			env[k] = v
+		}
+	}
+
+	for _, k := range tfexec.ProhibitedEnv(env) {
+		delete(env, k)
+	}
+
+	env[envPluginCache] = pluginCacheDir(t)
+	env["CHECKPOINT_DISABLE"] = "1"
+
+	if offline {
+		for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+			env[k] = "http://127.0.0.1:9"
+		}
+
+		env["NO_PROXY"], env["no_proxy"] = "127.0.0.1,localhost", "127.0.0.1,localhost"
+	}
+
+	return env
+}
+
+// cloudSetting reports an environment variable that could point a provider
+// at a real cloud account.
+func cloudSetting(k string) bool {
+	for _, p := range []string{"AWS_", "AZURE_", "ARM_", "GOOGLE_", "CLOUDSDK_", "OCI_", "DATABRICKS_", "KUBE"} {
+		if strings.HasPrefix(k, p) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// planSummary keeps the resource lines of a plan, so an error shows what
+// drifted without the whole document.
+func planSummary(out string) string {
+	var b strings.Builder
+
+	sc := bufio.NewScanner(strings.NewReader(out))
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.TrimSpace(line) != "" {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+
+	return b.String()
+}
+
+// TestGuardEveryFixtureRuns keeps every fixture in a CI leg: each directory
+// under fixtures/ is a row of TestTerraformLifecycle with a known leg (or a
+// special fixture another test runs), every row's backends and steps are
+// valid, and every leg of the Terraform (<cloud>) matrix in ci.yml has a row.
+func TestGuardEveryFixtureRuns(t *testing.T) {
+	matrix := terraformMatrixLegs(t)
+
+	for _, p := range checkFixtureRows(t, lifecycleRows(), fixtureDirs(t), matrix) {
+		t.Error(p)
+	}
+}
+
+// nightlyTFLegs are Terraform legs that run in the nightly job instead of
+// the PR matrix.
+func nightlyTFLegs() []string { return []string{"oci"} }
+
+func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) []string {
+	t.Helper()
+
+	var out []string
+
+	names := map[string]bool{}
+	legRows := map[string]int{}
+	used := map[string]bool{}
+
+	for _, r := range rows {
+		if names[r.Name] {
+			out = append(out, fmt.Sprintf("row %s is listed twice", r.Name))
+		}
+
+		names[r.Name] = true
+		used[r.fixture()] = true
+		legRows[r.Leg]++
+
+		out = append(out, checkRow(r, dirs, matrix)...)
+	}
+
+	special := specialFixtures()
+	tests := testFuncs(t)
+
+	for _, d := range dirs {
+		test, isSpecial := special[d]
+
+		switch {
+		case isSpecial && !tests[test]:
+			out = append(out, fmt.Sprintf("special fixture %s names %s, which does not exist", d, test))
+		case !isSpecial && !used[d]:
+			out = append(out, fmt.Sprintf("fixtures/%s is not a row of TestTerraformLifecycle", d))
+		}
+	}
+
+	for _, leg := range matrix {
+		if legRows[leg] == 0 {
+			out = append(out, fmt.Sprintf("the Terraform matrix leg %s has no fixture", leg))
+		}
+	}
+
+	return out
+}
+
+func checkRow(r lifecycleRow, dirs, matrix []string) []string {
+	var out []string
+
+	if !slices.Contains(dirs, r.fixture()) {
+		out = append(out, fmt.Sprintf("row %s: no directory fixtures/%s", r.Name, r.fixture()))
+	}
+
+	if !slices.Contains(matrix, r.Leg) && !slices.Contains(nightlyTFLegs(), r.Leg) {
+		out = append(out, fmt.Sprintf("row %s: leg %q is not in the Terraform matrix %v or the nightly legs", r.Name, r.Leg, matrix))
+	}
+
+	if len(r.Backends) == 0 {
+		out = append(out, fmt.Sprintf("row %s: no backend", r.Name))
+	}
+
+	for _, b := range r.Backends {
+		if b != backendServe && (b != backendInProcess || r.Leg != legAWS || len(r.Flags) > 0) {
+			out = append(out, fmt.Sprintf("row %s: backend %q (in-process runs only AWS rows without serve flags)", r.Name, b))
+		}
+	}
+
+	for _, s := range r.Steps {
+		if !slices.Contains(allSteps(), s) {
+			out = append(out, fmt.Sprintf("row %s: unknown step %q", r.Name, s))
+		}
+	}
+
+	for s := range r.Gaps {
+		if !slices.Contains(r.steps(backendServe), s) {
+			out = append(out, fmt.Sprintf("row %s: a gap on step %q, which the row does not run", r.Name, s))
+		}
+	}
+
+	return out
+}
+
+func fixtureDirs(t *testing.T) []string {
+	t.Helper()
+
+	entries, err := os.ReadDir("fixtures")
+	require.NoError(t, err)
+
+	var out []string
+
+	for _, e := range entries {
+		if e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+
+	return out
+}
+
+// testFuncs is the set of Test functions of this package.
+func testFuncs(t *testing.T) map[string]bool {
+	t.Helper()
+
+	files, err := filepath.Glob("*_test.go")
+	require.NoError(t, err)
+
+	out := map[string]bool{}
+	decl := regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\)`)
+
+	for _, f := range files {
+		b, rerr := os.ReadFile(f)
+		require.NoError(t, rerr)
+
+		for _, m := range decl.FindAllSubmatch(b, -1) {
+			out[string(m[1])] = true
+		}
+	}
+
+	return out
+}
+
+// terraformMatrixJob is the name of the per-cloud job behind the
+// "Contrib (terraform)" gate.
+const terraformMatrixJob = "name: Terraform (${{ matrix.cloud }})"
+
+var matrixCloud = regexp.MustCompile(`^\s+cloud:\s*\[([^\]]*)\]\s*$`)
+
+// terraformMatrixLegs reads the cloud list of the Terraform matrix job in
+// ci.yml. The module has no YAML dependency, so it reads the one flow list.
+func terraformMatrixLegs(t *testing.T) []string {
+	t.Helper()
+
+	root, err := servetest.RepoRoot()
+	require.NoError(t, err)
+
+	b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	require.NoError(t, err)
+
+	lines := strings.Split(string(b), "\n")
+	start := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == terraformMatrixJob })
+	require.GreaterOrEqual(t, start, 0, "ci.yml has no job %q", terraformMatrixJob)
+
+	topLevelJob := regexp.MustCompile(`^  [A-Za-z0-9_-]+:\s*$`)
+
+	for _, l := range lines[start+1:] {
+		if topLevelJob.MatchString(l) {
+			break
+		}
+
+		if m := matrixCloud.FindStringSubmatch(l); m != nil {
+			var legs []string
+			for _, v := range strings.Split(m[1], ",") {
+				legs = append(legs, strings.TrimSpace(v))
+			}
+
+			return legs
+		}
+	}
+
+	t.Fatalf("the %q job has no `cloud: [...]` matrix line", terraformMatrixJob)
+
+	return nil
+}
+
+// TestEveryFixtureRunsCatches proves the fixture guard reports an
+// unlisted directory, an unknown leg, a matrix leg without a fixture, an
+// in-process row outside AWS and a gap on a step the row skips.
+func TestEveryFixtureRunsCatches(t *testing.T) {
+	dirs := []string{"a", "wrapper"}
+	matrix := []string{legAWS, "gcp"}
+	ok := lifecycleRow{Name: "a", Leg: legAWS, Backends: []backend{backendServe}}
+
+	if p := checkFixtureRows(t, []lifecycleRow{ok}, dirs, []string{legAWS}); len(p) > 0 {
+		t.Fatalf("a valid table fails: %v", p)
+	}
+
+	for name, tc := range map[string]struct {
+		rows []lifecycleRow
+		dirs []string
+		want string
+	}{
+		"unlisted-dir":  {[]lifecycleRow{ok}, append(dirs, "b"), "fixtures/b is not a row"},
+		"unknown-leg":   {[]lifecycleRow{{Name: "a", Leg: "mars", Backends: []backend{backendServe}}}, dirs, `leg "mars"`},
+		"leg-uncovered": {[]lifecycleRow{ok}, dirs, "leg gcp has no fixture"},
+		"inprocess-gcp": {[]lifecycleRow{ok, {Name: "g", Fixture: "a", Leg: "gcp", Backends: []backend{backendInProcess}}}, dirs, "in-process"},
+		"gap-off-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},
+			Steps: []step{stepInit}, Gaps: map[step]*servetest.Gap{stepDestroy: {}}}}, dirs, "does not run"},
+		"missing-dir": {[]lifecycleRow{ok, {Name: "c", Leg: "gcp", Backends: []backend{backendServe}}}, dirs, "no directory fixtures/c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := checkFixtureRows(t, tc.rows, tc.dirs, matrix)
+			require.Contains(t, strings.Join(p, "\n"), tc.want)
+		})
+	}
+}

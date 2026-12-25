@@ -1,97 +1,33 @@
-// Package terraform_test drives a real Terraform/OpenTofu binary through
-// init → apply → plan → destroy against an in-process CloudEmu AWS wire server,
-// proving CloudEmu is IaC-compatible. The load-bearing assertion is the
-// post-apply plan: it must report NO changes (exit 0). A change means a
-// resource read did not round-trip what apply wrote (a "perpetual diff"), the
-// class of wire-fidelity bug this suite exists to catch.
+// Package terraform_test drives a real OpenTofu (or Terraform) binary against
+// CloudEmu, the way a user runs it: against an in-process wire server and
+// against `cloudemu serve` (the binary, or the Docker image with
+// CLOUDEMU_IMAGE). TestTerraformLifecycle runs every fixture through its whole
+// lifecycle; the load-bearing assertion is that every plan after an apply,
+// an update, an import, a restore or a restart reports no changes. A change
+// means a read did not round-trip what was written (a perpetual diff).
 package terraform_test
 
 import (
-	"bytes"
-	"context"
-	"io"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/hashicorp/terraform-exec/tfexec"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	cloudemu "github.com/stackshy/cloudemu/v2"
-	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// TestTerraformApplyIsIdempotent runs each fixture through the full
-// init → apply → plan → destroy loop against a fresh in-process AWS server and
-// asserts the post-apply plan is empty. Each fixture is one scenario (a family
-// of resources); add a directory under fixtures/ and a name here to cover more.
-func TestTerraformApplyIsIdempotent(t *testing.T) {
-	bin := tfBinary(t)
+const (
+	envTFLeg       = "CLOUDEMU_TF_LEG"
+	envPluginCache = "TF_PLUGIN_CACHE_DIR"
+	lockFile       = ".terraform.lock.hcl"
+)
 
-	fixtures := []string{"basic", "networking", "core-services", "cloudwatch-alarms", "cloudwatch-logs", "codeartifact", "ecr"}
-	for _, fixture := range fixtures {
-		t.Run(fixture, func(t *testing.T) {
-			applyFixture(t, fixture, bin)
-		})
-	}
-}
-
-func applyFixture(t *testing.T, fixture, bin string) {
-	t.Helper()
-
-	// In-process AWS wire server, no subprocess, no Docker.
-	srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
-	defer srv.Close()
-
-	tf := newTerraform(t, fixture, bin)
-	ctx := context.Background()
-	endpoint := tfexec.Var("endpoint=" + srv.URL)
-
-	require.NoError(t, tf.Init(ctx), "terraform init")
-
-	require.NoError(t, tf.Apply(ctx, endpoint), "terraform apply")
-	t.Cleanup(func() { _ = tf.Destroy(context.Background(), endpoint) })
-
-	// The idempotency bar: a re-plan after apply must show no changes.
-	var planOut bytes.Buffer
-	tf.SetStdout(&planOut)
-	changed, err := tf.Plan(ctx, endpoint)
-	tf.SetStdout(io.Discard)
-	require.NoError(t, err, "terraform plan")
-
-	if changed {
-		t.Logf("non-empty plan after apply (perpetual diff):\n%s", planOut.String())
-	}
-
-	assert.False(t, changed, "plan after apply reports changes → a resource read did not round-trip")
-
-	// Destroy must succeed (the config still declares the resources, so a plan
-	// after destroy naturally wants to re-create them; success is the signal).
-	require.NoError(t, tf.Destroy(ctx, endpoint), "terraform destroy")
-}
-
-// newTerraform copies fixtures/<name> into a temp workdir and returns a tfexec
-// handle. A plugin cache (set on the inherited environment) keeps init from
-// re-downloading the provider every run.
-func newTerraform(t *testing.T, fixture, bin string) *tfexec.Terraform {
-	t.Helper()
-
-	t.Setenv("TF_PLUGIN_CACHE_DIR", pluginCacheDir(t))
-
-	work := copyFixture(t, fixture)
-
-	tf, err := tfexec.NewTerraform(work, bin)
-	require.NoError(t, err)
-
-	return tf
-}
-
-// tfBinary prefers OpenTofu (the licensing-safe default), falling back to
-// Terraform; it skips the test when neither is installed.
+// tfBinary prefers OpenTofu (the licensing-safe default) and falls back to
+// Terraform. With neither installed the test skips, or fails when
+// CLOUDEMU_REQUIRE_TOOLS lists tofu (the CI Terraform legs).
 func tfBinary(t *testing.T) string {
 	t.Helper()
 
@@ -101,11 +37,21 @@ func tfBinary(t *testing.T) string {
 		}
 	}
 
-	t.Skip("no tofu/terraform binary on PATH")
-
-	return ""
+	return servetest.RequireTool(t, "tofu")
 }
 
+// onTFLeg skips a test of another Terraform leg when CLOUDEMU_TF_LEG names
+// one. Unset runs every leg.
+func onTFLeg(t *testing.T, leg string) {
+	t.Helper()
+
+	if want := os.Getenv(envTFLeg); want != "" && want != leg {
+		t.Skipf("Terraform leg %s, this run is %s=%s", leg, envTFLeg, want)
+	}
+}
+
+// copyFixture copies the .tf files and the committed dependency lock file of
+// fixtures/<name> into a fresh temp workdir.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 
@@ -116,7 +62,7 @@ func copyFixture(t *testing.T, name string) string {
 	require.NoError(t, err)
 
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".tf") {
+		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".tf") && e.Name() != lockFile) {
 			continue
 		}
 
@@ -128,12 +74,17 @@ func copyFixture(t *testing.T, name string) string {
 	return dst
 }
 
-// pluginCacheDir is a stable per-user dir so repeated runs reuse the downloaded
-// provider instead of fetching it each time.
+// pluginCacheDir is TF_PLUGIN_CACHE_DIR when set (CI caches it keyed on the
+// lock files), else a stable per-user dir, so repeated runs reuse the
+// downloaded providers.
 func pluginCacheDir(t *testing.T) string {
 	t.Helper()
 
-	dir := filepath.Join(os.TempDir(), "cloudemu-tf-plugin-cache")
+	dir := os.Getenv(envPluginCache)
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "cloudemu-tf-plugin-cache")
+	}
+
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 
 	return dir

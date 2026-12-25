@@ -16,27 +16,46 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 // TestCloudemuTfWrapperIsIdempotent drives the cloudemu-tf wrapper (not raw
-// terraform) through init → apply → plan → destroy against an in-process
-// CloudEmu. The fixture carries only an empty `provider "aws" {}` block; the
-// wrapper injects the endpoints, credentials and flags. A post-apply
+// terraform) through init, apply, plan and destroy against an in-process
+// CloudEmu and against cloudemu serve: TestCloudemuTfWrapperIsIdempotent/<backend>.
+// The fixture carries only an empty `provider "aws" {}` block; the wrapper
+// injects the endpoints, credentials and flags. A post-apply
 // `plan -detailed-exitcode` of 0 proves the generated provider config both
 // reaches CloudEmu and round-trips.
 func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
-	bin := tfBinary(t) // skips when neither tofu nor terraform is present
+	onTFLeg(t, legAWS)
+
+	bin := tfBinary(t)
 	wrapper := wrapperPath(t)
 
-	srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
-	defer srv.Close()
+	t.Run(string(backendInProcess), func(t *testing.T) {
+		srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+		defer srv.Close()
+
+		runWrapperLifecycle(t, bin, wrapper, srv.URL)
+	})
+
+	t.Run(string(backendServe), func(t *testing.T) {
+		inst := servetest.Start(t, servetest.WithLeg(servetest.LegAWS), servetest.WithProviders(servetest.AWS))
+
+		runWrapperLifecycle(t, bin, wrapper, inst.URL[servetest.AWS])
+	})
+}
+
+func runWrapperLifecycle(t *testing.T, bin, wrapper, endpoint string) {
+	t.Helper()
 
 	work := copyFixture(t, "wrapper")
 
 	env := append(os.Environ(),
-		"CLOUDEMU_ENDPOINT="+srv.URL,
+		"CLOUDEMU_ENDPOINT="+endpoint,
 		"CLOUDEMU_TF_BIN="+bin,
+		envPluginCache+"="+pluginCacheDir(t),
 	)
 
 	run := func(args ...string) (int, string) {
@@ -44,6 +63,7 @@ func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 		cmd := exec.Command("sh", full...) //nolint:gosec // test-controlled args
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
+
 		return cmd.ProcessState.ExitCode(), string(out) + errString(err)
 	}
 
@@ -52,7 +72,6 @@ func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 
 	code, out = run("apply", "-auto-approve")
 	require.Equal(t, 0, code, "apply failed:\n%s", out)
-	t.Cleanup(func() { _, _ = run("destroy", "-auto-approve") })
 
 	// -detailed-exitcode: 0 = no changes, 2 = a diff (perpetual diff), 1 = error.
 	code, out = run("plan", "-detailed-exitcode")

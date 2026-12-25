@@ -65,9 +65,12 @@ func (l *ciList) UnmarshalYAML(n *yaml.Node) error {
 }
 
 const (
-	realUserGateName = "Real-user (Docker)"
-	realUserLegName  = "Real-user (${{ matrix.leg }})"
-	imageJobName     = "Docker image"
+	realUserGateName  = "Real-user (Docker)"
+	realUserLegName   = "Real-user (${{ matrix.leg }})"
+	imageJobName      = "Docker image"
+	terraformGateName = "Contrib (terraform)"
+	terraformLegName  = "Terraform (${{ matrix.cloud }})"
+	buildJobName      = "Build"
 )
 
 // allowedCISkips are the skips a Real-user mode step accepts: a test of
@@ -86,7 +89,9 @@ func fixedSkipMarkers() []string {
 // matrix; the Test job starts serve only for guards (CLOUDEMU_SERVE=guards);
 // every skip servetest prints carries one of the fixed markers; Format,
 // Lint, the contrib lint steps, the image job and Contrib (testcontainers)
-// fail the PR instead of reporting.
+// fail the PR instead of reporting. The "Contrib (terraform)" gate needs the
+// Terraform (<cloud>) matrix, whose legs require tofu and pick their rows
+// with CLOUDEMU_TF_LEG.
 func TestGuardRealUserLegs(t *testing.T) {
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
@@ -161,7 +166,49 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 		out = append(out, "the Test job's go test step must set CLOUDEMU_SERVE=guards")
 	}
 
+	out = append(out, checkTerraformCI(wf)...)
+
 	return append(out, checkFailsThePR(wf, imageID)...)
+}
+
+// checkTerraformCI wants the "Contrib (terraform)" gate over the
+// Terraform (<cloud>) matrix: each leg needs the Build job (for its binary),
+// fails when tofu is missing, selects its rows with CLOUDEMU_TF_LEG and runs
+// go test with -count=1, because the test cache cannot see the binary.
+func checkTerraformCI(wf ciWorkflow) []string {
+	var out []string
+
+	legID := jobByName(wf, terraformLegName)
+	if legID == "" {
+		return []string{fmt.Sprintf("no job named %q", terraformLegName)}
+	}
+
+	leg := wf.Jobs[legID]
+
+	if len(matrixValues(leg.Strategy.Matrix["cloud"])) == 0 {
+		out = append(out, fmt.Sprintf("%q has no cloud matrix", terraformLegName))
+	}
+
+	if !slices.Contains(strings.Split(leg.Env["CLOUDEMU_REQUIRE_TOOLS"], ","), "tofu") ||
+		leg.Env["CLOUDEMU_TF_LEG"] != "${{ matrix.cloud }}" {
+		out = append(out, fmt.Sprintf("%q must set CLOUDEMU_REQUIRE_TOOLS=tofu and CLOUDEMU_TF_LEG=${{ matrix.cloud }}", terraformLegName))
+	}
+
+	if build := jobByName(wf, buildJobName); build == "" || !slices.Contains(leg.Needs, build) {
+		out = append(out, fmt.Sprintf("%q must need the %q job", terraformLegName, buildJobName))
+	}
+
+	if !strings.Contains(runs(leg), "go test -count=1") {
+		out = append(out, fmt.Sprintf("%q must run go test -count=1", terraformLegName))
+	}
+
+	if gateID := jobByName(wf, terraformGateName); gateID == "" {
+		out = append(out, fmt.Sprintf("no gate job named %q", terraformGateName))
+	} else if gate := wf.Jobs[gateID]; !slices.Contains(gate.Needs, legID) || !strings.Contains(runs(gate), "needs."+legID+".result") {
+		out = append(out, fmt.Sprintf("%q must need %s and fail unless it succeeded", terraformGateName, legID))
+	}
+
+	return out
 }
 
 func checkLegs(j ciJob, legs []string, imageID string) []string {
@@ -263,7 +310,8 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 
 	for id, j := range wf.Jobs {
 		strict := j.Name == "Format" || j.Name == "Lint" || j.Name == imageJobName ||
-			strings.HasPrefix(j.Name, "Real-user") || j.Name == "Contrib (testcontainers)"
+			strings.HasPrefix(j.Name, "Real-user") || j.Name == "Contrib (testcontainers)" ||
+			j.Name == terraformGateName || j.Name == terraformLegName
 
 		for _, st := range j.Steps {
 			lint := lintRun.MatchString(st.Run)
@@ -477,7 +525,7 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, "Lint", func(j *ciJob) { editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run += " || echo warn" }) })
 		}, "fail on findings"},
 		"contrib-lint-old-code": {func(wf *ciWorkflow) {
-			editJob(wf, "Contrib (terraform)", func(j *ciJob) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, "--new-from-rev", "--fast", 1) })
 			})
 		}, "golangci-lint --new-from-rev"},
@@ -489,6 +537,20 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "gofmt", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "test -z", "echo") })
 			})
 		}, "gofmt -l lists"},
+		"terraform-gate-needs": {func(wf *ciWorkflow) {
+			editJob(wf, terraformGateName, func(j *ciJob) { j.Needs = ciList{"changes"} })
+		}, "Contrib (terraform)\" must need"},
+		"terraform-no-tofu": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) { j.Env = map[string]string{"CLOUDEMU_TF_LEG": "${{ matrix.cloud }}"} })
+		}, "CLOUDEMU_REQUIRE_TOOLS=tofu"},
+		"terraform-cached": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "-count=1 ", "") })
+			})
+		}, "go test -count=1"},
+		"terraform-continue": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) { j.ContinueOnError = true })
+		}, "continue-on-error"},
 		"testcontainers-no-image": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "testcontainers"},

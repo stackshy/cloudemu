@@ -480,18 +480,29 @@ jobs:
             ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
-  contrib-terraform:
-    name: Contrib (terraform)
+  # Real Terraform (OpenTofu) per cloud: TestTerraformLifecycle runs every
+  # fixture of the leg through apply, plan, update, import, snapshot restore,
+  # --persist restart, destroy and import of the destroyed objects, on the
+  # in-process server and on cloudemu serve. The leg's rows come from
+  # CLOUDEMU_TF_LEG; TestGuardEveryFixtureRuns keeps every fixture in a leg.
+  terraform:
+    name: Terraform (${{ matrix.cloud }})
     runs-on: ubuntu-latest
-    needs: changes
+    needs: [changes, build-vet]
     # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
+    # (contrib_terraform=='false'). If the classifier failed, the value is
+    # empty and the job RUNS. A failed Build only means the harness builds the
+    # binary itself.
     if: ${{ !cancelled() && needs.changes.outputs.contrib_terraform != 'false' }}
-    # Separate Go module: the IaC-compatibility suite. Unlike the other contrib
-    # e2es (which need Docker), this one needs only an OpenTofu binary and a
-    # provider download, so — as the evidenced-IaC-compat proof — it actually
-    # runs the real `tofu init/apply/plan/destroy` loop in CI, not just build+vet.
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws]
+    env:
+      CLOUDEMU_REQUIRE_TOOLS: tofu
+      CLOUDEMU_TF_LEG: ${{ matrix.cloud }}
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.tf-plugin-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -520,14 +531,35 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-contrib-terraform-${{ hashFiles('contrib/terraform/go.sum') }}-
             go-${{ runner.os }}-contrib-terraform-
+      # Providers are pinned by the committed lock files, so the cache key is
+      # their hash.
+      - name: provider plugin cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.tf-plugin-cache
+          key: tf-plugins-${{ runner.os }}-${{ hashFiles('contrib/terraform/fixtures/*/.terraform.lock.hcl') }}
+          restore-keys: |
+            tf-plugins-${{ runner.os }}-
+      - name: prepare the plugin cache
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.build-vet.result == 'success' }}
+        with:
+          name: cloudemu-linux
+          path: ${{ runner.temp }}/bin
+      - name: use the binary from the Build job
+        if: ${{ needs.build-vet.result == 'success' }}
+        run: |
+          chmod +x "$RUNNER_TEMP/bin/cloudemu"
+          echo "CLOUDEMU_BIN=$RUNNER_TEMP/bin/cloudemu" >> "$GITHUB_ENV"
       - name: build & vet
         working-directory: contrib/terraform
         run: |
           go build ./...
           go vet ./...
-      - name: terraform compatibility e2e
+      - name: terraform lifecycle
         working-directory: contrib/terraform
-        run: go test -timeout 15m ./...
+        run: go test -count=1 -timeout 40m ./...
       - name: install golangci-lint v2
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
       - name: golangci-lint run (new code)
@@ -544,6 +576,23 @@ jobs:
           path: |
             ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
+
+  # Aggregating gate over the Terraform legs, fail-closed like the Test gate:
+  # a skip passes only on a genuine docs-only classifier result. After this PR
+  # merges, the owner marks "Contrib (terraform)" as a required check.
+  contrib-terraform:
+    name: Contrib (terraform)
+    runs-on: ubuntu-latest
+    needs: [changes, terraform]
+    if: ${{ !cancelled() }}
+    steps:
+      - name: legs result
+        run: |
+          echo "changes.result=${{ needs.changes.result }} contrib_terraform=${{ needs.changes.outputs.contrib_terraform }} terraform.result=${{ needs.terraform.result }}"
+          [ "${{ needs.terraform.result }}" = success ] && exit 0
+          [ "${{ needs.terraform.result }}" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "${{ needs.changes.outputs.contrib_terraform }}" = false ] && exit 0
+          echo "Contrib (terraform) gate FAILED: a leg failed, the classifier failed, or the legs were skipped unexpectedly"
+          exit 1
 
   test:
     name: Test (${{ matrix.shard }}/6)
