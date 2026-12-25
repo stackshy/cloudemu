@@ -5,16 +5,22 @@ package servetest
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 )
 
@@ -322,6 +328,403 @@ func removeName(names []string, name string) []string {
 	for _, n := range names {
 		if n != name {
 			out = append(out, n)
+		}
+	}
+
+	return out
+}
+
+// envEnginesImage names the contrib/server (:engines) image for rows that run
+// a command on both images.
+const envEnginesImage = "CLOUDEMU_ENGINES_IMAGE"
+
+// answerTimeout bounds one request of Answers.
+const answerTimeout = 5 * time.Second
+
+// Serve flags dockerListeners reads.
+const (
+	flagProviders   = "providers"
+	flagK8sPort     = "k8s-port"
+	flagGCPGRPCPort = "gcp-grpc-port"
+)
+
+// ErrNoAnswer means a listener of a documented command did not answer.
+var ErrNoAnswer = errors.New("servetest: listener did not answer")
+
+// ErrBadServeArgs means a documented command's serve flags cannot be read.
+var ErrBadServeArgs = errors.New("servetest: bad serve flags")
+
+// Container is a documented docker run command running on an image.
+type Container struct {
+	// URL is the host address of every listener the command selects, keyed
+	// like the endpoints file: http(s)://127.0.0.1:<port>, host:port for gRPC.
+	URL map[Cloud]string
+
+	tb      testing.TB
+	name    string
+	volumes []string
+}
+
+// StartDockerCommand runs c on an image the way a user runs it: docker run
+// with c's options and command, every listener port published on 127.0.0.1
+// and each named volume replaced by one of this test. kind is ImagePlain
+// (CLOUDEMU_IMAGE) or ImageEngines (CLOUDEMU_ENGINES_IMAGE). In binary mode
+// the test skips with servetest-skip(other-mode); an engines run without
+// CLOUDEMU_ENGINES_IMAGE skips with servetest-skip(tool-missing), which fails
+// a Real-user leg. The test's cleanup scans the log and removes the container
+// and its volumes.
+func StartDockerCommand(tb testing.TB, leg Leg, kind string, c DockerCommand) *Container {
+	tb.Helper()
+
+	admit(tb, leg, false)
+
+	image := dockerImage(tb, kind)
+
+	listeners, err := dockerListeners(c.Args)
+	if err != nil {
+		tb.Fatalf("servetest: %v", err)
+	}
+
+	ctr := &Container{tb: tb, name: "servetest-" + dockerRunID() + "-" + strconv.FormatInt(dockerRun.seq.Add(1), 10)}
+	tb.Cleanup(ctr.cleanup)
+
+	options := ctr.volumeOptions(c.Options)
+
+	for attempt := 1; ; attempt++ {
+		ports, published := publishAll(tb, listeners)
+
+		args := append([]string{dockerRunVerb, dockerDetach, "--pull", "never", dockerName, ctr.name,
+			"--label", dockerLabel + "=" + dockerRunID()}, published...)
+		args = append(append(append(args, options...), image), c.Args...)
+
+		out, err := dockerBounded(args...)
+		if err == nil {
+			ctr.URL = listenerURLs(listeners, ports)
+
+			return ctr
+		}
+
+		if attempt == startAttempts || !portTaken(string(out)) {
+			tb.Fatalf("servetest: %v", err)
+		}
+
+		if _, err := dockerBounded("rm", "-f", "-v", ctr.name); err != nil && !strings.Contains(err.Error(), "No such container") {
+			tb.Fatalf("servetest: %v", err)
+		}
+	}
+}
+
+// Answers waits until every listener answers an HTTP request from the host:
+// plain HTTP for AWS, GCP and OCI, HTTPS verified against the chain the
+// listener presents for Azure and Kubernetes, a TCP connection for gRPC. It
+// returns the error of each listener that did not answer within the start
+// timeout or before the container exited.
+func (ctr *Container) Answers(ctx context.Context) map[Cloud]error {
+	pending := map[Cloud]error{}
+	for c := range ctr.URL {
+		pending[c] = ErrNoAnswer
+	}
+
+	deadline := time.Now().Add(readyTimeout)
+
+	for {
+		for c := range pending {
+			if err := answer(ctx, c, ctr.URL[c]); err != nil {
+				pending[c] = err
+
+				continue
+			}
+
+			delete(pending, c)
+		}
+
+		switch {
+		case len(pending) == 0:
+			return nil
+		case !ctr.running():
+			return wrapAll(pending, "before the container exited")
+		case time.Now().After(deadline):
+			return wrapAll(pending, "within "+readyTimeout.String())
+		}
+
+		time.Sleep(settleInterval)
+	}
+}
+
+func wrapAll(errs map[Cloud]error, when string) map[Cloud]error {
+	for c, err := range errs {
+		errs[c] = fmt.Errorf("%w %s: %w", ErrNoAnswer, when, err)
+	}
+
+	return errs
+}
+
+// answer makes one request to the listener at raw.
+func answer(ctx context.Context, c Cloud, raw string) error {
+	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
+	defer cancel()
+
+	if c == GCPGRPC {
+		return dialAll(ctx, map[Cloud]string{c: raw})
+	}
+
+	tr := &http.Transport{Proxy: nil}
+	defer tr.CloseIdleConnections()
+
+	if strings.HasPrefix(raw, "https://") {
+		ca, err := presentedCA(ctx, raw)
+		if err != nil {
+			return err
+		}
+
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(ca)
+		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw+"/", http.NoBody)
+	if err != nil {
+		return err
+	}
+
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return err
+	}
+
+	return resp.Body.Close()
+}
+
+// running reports whether the container is still running.
+func (ctr *Container) running() bool {
+	out, err := dockerBounded("inspect", "-f", "{{.State.Running}}", ctr.name)
+
+	return err == nil && strings.TrimSpace(string(out)) == "true"
+}
+
+// volumeOptions replaces the named volume of each -v or --volume option with
+// a new labeled volume of this test, so a documented volume name never
+// touches one the developer has.
+func (ctr *Container) volumeOptions(opts []string) []string {
+	out := slices.Clone(opts)
+
+	for i := 0; i < len(out); i++ {
+		at, spec := volumeSpec(out, i)
+		if at < 0 {
+			continue
+		}
+
+		i = at
+
+		src, rest, ok := strings.Cut(spec, ":")
+		if !ok || src == "" || strings.ContainsAny(src, "/~$") || strings.HasPrefix(src, ".") {
+			continue // a bind mount
+		}
+
+		vol := ctr.name + "-" + src
+		if _, err := dockerBounded("volume", "create", "--label", dockerLabel+"="+dockerRunID(), vol); err != nil {
+			ctr.tb.Fatalf("servetest: %v", err)
+		}
+
+		ctr.volumes = append(ctr.volumes, vol)
+		out[at] = strings.Replace(out[at], spec, vol+":"+rest, 1)
+	}
+
+	return out
+}
+
+// volumeSpec returns the index of the word that holds the value of a -v or
+// --volume option at opts[i] (i itself for --volume=x, i+1 for -v x) and the
+// value, or -1 when opts[i] is not one.
+func volumeSpec(opts []string, i int) (at int, spec string) {
+	name, value, inline := strings.Cut(opts[i], "=")
+	if name != dockerVolumeShort && name != dockerVolume {
+		return -1, ""
+	}
+
+	switch {
+	case inline:
+		return i, value
+	case i+1 < len(opts):
+		return i + 1, opts[i+1]
+	default:
+		return -1, ""
+	}
+}
+
+// cleanup scans the container's log, prints its tail when the test failed,
+// and removes the container and its volumes.
+func (ctr *Container) cleanup() {
+	if log, err := dockerBounded("logs", ctr.name); err == nil {
+		checkLog(ctr.tb, string(log), nil)
+
+		if ctr.tb.Failed() {
+			ctr.tb.Logf("docker logs %s:\n%s", ctr.name, log)
+		}
+	}
+
+	if _, err := dockerBounded("rm", "-f", "-v", ctr.name); err != nil && !strings.Contains(err.Error(), "No such container") {
+		ctr.tb.Errorf("servetest: %v", err)
+	}
+
+	for _, v := range ctr.volumes {
+		if _, err := dockerBounded("volume", "rm", "-f", v); err != nil {
+			ctr.tb.Errorf("servetest: %v", err)
+		}
+	}
+}
+
+// dockerBounded runs one docker client command within dockerTimeout.
+func dockerBounded(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
+	defer cancel()
+
+	return dockerCmd(ctx, args...)
+}
+
+// dockerImage returns the image of kind, skipping in binary mode and when the
+// engines image is not set.
+func dockerImage(tb testing.TB, kind string) string {
+	tb.Helper()
+
+	plain := os.Getenv(envImage)
+	if plain == "" {
+		skipf(tb, markerOtherMode, "runs only in Docker mode (%s)", envImage)
+	}
+
+	switch kind {
+	case ImagePlain:
+		return plain
+	case ImageEngines:
+		engines := os.Getenv(envEnginesImage)
+		if engines == "" {
+			skipf(tb, markerToolMissing, "%s is not set (docker build -f contrib/server/Dockerfile .)", envEnginesImage)
+		}
+
+		return engines
+	default:
+		tb.Fatalf("servetest: image kind %q, want %s or %s", kind, ImagePlain, ImageEngines)
+
+		return ""
+	}
+}
+
+// dockerListeners returns the container port of every listener a container
+// command starts, from serve's defaults and the command's flags: the
+// --providers set (default aws,azure,gcp), Kubernetes unless --k8s-port is
+// empty, and gRPC when --gcp-grpc-port is set. A leading "serve" is the plain
+// image's verb; the engines image accepts it too.
+func dockerListeners(args []string) (map[Cloud]string, error) {
+	flags, err := serveFlags(args)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[Cloud]string{}
+
+	for _, p := range strings.Split(flags[flagProviders], ",") {
+		if c := Cloud(strings.TrimSpace(p)); slices.Contains([]Cloud{AWS, Azure, GCP, OCI}, c) {
+			out[c] = flags[string(c)+"-port"]
+		}
+	}
+
+	if flags[flagK8sPort] != "" {
+		out[K8s] = flags[flagK8sPort]
+	}
+
+	if _, ok := out[GCP]; ok && flags[flagGCPGRPCPort] != "" {
+		out[GCPGRPC] = flags[flagGCPGRPCPort]
+	}
+
+	return out, nil
+}
+
+// serveFlags returns the listener flags of a serve command line with serve's
+// defaults for the ones it does not set. Other flags are skipped.
+func serveFlags(args []string) (map[string]string, error) {
+	flags := map[string]string{
+		flagProviders: "aws,azure,gcp", "aws-port": "4566", "azure-port": "4568", "gcp-port": "4569",
+		"oci-port": "4571", flagK8sPort: "4570", flagGCPGRPCPort: "",
+	}
+
+	if len(args) > 0 && args[0] == serveVerb {
+		args = args[1:]
+	}
+
+	for i := 0; i < len(args); i++ {
+		name, value, inline := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
+		if _, ok := flags[name]; !ok || !strings.HasPrefix(args[i], "-") {
+			continue
+		}
+
+		if !inline {
+			if i+1 == len(args) {
+				return nil, fmt.Errorf("%w: %s has no value", ErrBadServeArgs, args[i])
+			}
+
+			i++
+			value = args[i]
+		}
+
+		flags[name] = value
+	}
+
+	return flags, nil
+}
+
+// wordsPerPublish is -p and its value.
+const wordsPerPublish = 2
+
+// imagePorts are the listener ports both images expose by default.
+func imagePorts() []string { return []string{"4566", "4568", "4569", "4570", "4571"} }
+
+// publishAll picks a host port on 127.0.0.1 for every port the image exposes
+// and every port the command's listeners use. It returns the host port of
+// each container port, and the -p options.
+func publishAll(tb testing.TB, listeners map[Cloud]string) (host map[string]string, args []string) {
+	tb.Helper()
+
+	container := imagePorts()
+	for _, p := range listeners {
+		if !slices.Contains(container, p) {
+			container = append(container, p)
+		}
+	}
+
+	slices.Sort(container)
+
+	host = map[string]string{}
+	used := map[string]bool{}
+	args = make([]string, 0, wordsPerPublish*len(container))
+
+	for _, p := range container {
+		h := Port(tb)
+		for used[h] {
+			h = Port(tb)
+		}
+
+		used[h] = true
+		host[p] = h
+		args = append(args, "-p", serveHost+":"+h+":"+p)
+	}
+
+	return host, args
+}
+
+// listenerURLs is the host address of each listener.
+func listenerURLs(listeners map[Cloud]string, host map[string]string) map[Cloud]string {
+	out := map[Cloud]string{}
+
+	for c, p := range listeners {
+		addr := net.JoinHostPort(serveHost, host[p])
+
+		switch c {
+		case Azure, K8s:
+			out[c] = "https://" + addr
+		case GCPGRPC:
+			out[c] = addr
+		case AWS, GCP, OCI:
+			out[c] = "http://" + addr
 		}
 	}
 
