@@ -31,13 +31,8 @@ func (m *Mock) ComposeWithAttrsGCS(
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if len(srcs) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "You must provide at least one source component.")
-	}
-
-	if len(srcs) > maxComposeSources {
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"The number of source components provided (%d) exceeds the maximum (%d)", len(srcs), maxComposeSources)
+	if err := validateComposeSourceCount(len(srcs)); err != nil {
+		return nil, err
 	}
 
 	if err := validateNewObject(dstKey, attrs); err != nil {
@@ -78,6 +73,20 @@ func (m *Mock) ComposeWithAttrsGCS(
 	}
 
 	return m.storeObject(ctx, bucket, dstKey, composed, contentType, metadata, attrs, pre, components)
+}
+
+// validateComposeSourceCount checks the number of source objects of a compose.
+func validateComposeSourceCount(count int) error {
+	if count == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "You must provide at least one source component.")
+	}
+
+	if count > maxComposeSources {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"The number of source components provided (%d) exceeds the maximum (%d)", count, maxComposeSources)
+	}
+
+	return nil
 }
 
 func composeSource(bkt *bucketMeta, s driver.GCSComposeSource) (*gcsObject, error) {

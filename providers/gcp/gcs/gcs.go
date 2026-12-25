@@ -705,10 +705,11 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 	bkt.writeMu.Lock()
 	defer bkt.writeMu.Unlock()
 
-	current, exists := bkt.objects.Get(key)
 	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
 		return err
 	}
+
+	current, exists := bkt.objects.Get(key)
 
 	if generation != nil {
 		return m.deleteGeneration(ctx, bkt, bucket, key, *generation, current, exists)
