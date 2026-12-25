@@ -1,10 +1,12 @@
 package eventgrid_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,19 +17,30 @@ import (
 
 // TestSDKResourceEventsStopWhenProviderCloses: a Resource Manager event is
 // delivered in the background by the provider, so closing the provider, as a
-// reset or shutdown does, cancels a delivery in flight, and a write after the
-// close delivers nothing.
+// reset or shutdown does, cancels a delivery in flight, and no delivery
+// starts after Close returns. A delivery the provider sent before Close may
+// still reach the hook after it, so the test counts only the event of a
+// write made after Close.
 func TestSDKResourceEventsStopWhenProviderCloses(t *testing.T) {
 	ctx := context.Background()
 	s := newBlobEGServer(t)
 
-	var calls atomic.Int32
+	var afterClose atomic.Int32
 
+	inFlight := make(chan struct{})
 	done := make(chan struct{})
-	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
 
-		calls.Add(1)
+	var once sync.Once
+
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+
+		switch {
+		case bytes.Contains(body, []byte("egclose2")):
+			afterClose.Add(1)
+		case bytes.Contains(body, []byte("egclose1")):
+			once.Do(func() { close(inFlight) })
+		}
 
 		select {
 		case <-r.Context().Done():
@@ -56,12 +69,14 @@ func TestSDKResourceEventsStopWhenProviderCloses(t *testing.T) {
 		t.Fatalf("resource group subscription poll: %v", err)
 	}
 
+	// The egclose1 delivery holds the hook until its request is canceled, so
+	// Close runs with that delivery in flight.
 	ensureStorageAccount(t, s.ts, "egclose1")
 
-	for deadline := time.Now().Add(5 * time.Second); calls.Load() == 0; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the resource event was not delivered")
-		}
+	select {
+	case <-inFlight:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the resource event of egclose1 was not delivered")
 	}
 
 	closed := make(chan error, 1)
@@ -77,12 +92,10 @@ func TestSDKResourceEventsStopWhenProviderCloses(t *testing.T) {
 		t.Fatal("Close did not return: a delivery outlived it")
 	}
 
-	got := calls.Load()
-
 	ensureStorageAccount(t, s.ts, "egclose2")
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
 
-	if n := calls.Load(); n != got {
-		t.Fatalf("%d resource events delivered after Close", n-got)
+	if n := afterClose.Load(); n != 0 {
+		t.Fatalf("%d resource events of a write after Close were delivered", n)
 	}
 }
