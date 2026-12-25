@@ -109,6 +109,15 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 | `RemoveGCPPolicyRule` |  |
 | `SetGCPNetResourceLabels` |  |
 
+### SubnetIPs
+
+SubnetIPs is implemented by networking providers that own in-subnet address leases.
+
+| Operation | Description |
+| --- | --- |
+| `ReleaseSubnetIP` | ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users. |
+| `ReserveSubnetIP` | ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

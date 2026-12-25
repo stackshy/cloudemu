@@ -38,6 +38,9 @@ type subnetData struct {
 	AvailabilityZone string
 	State            string
 	Tags             map[string]string
+	// Leases are the subnetwork's IPs held by instances, addresses and
+	// forwarding rules, keyed by IP.
+	Leases map[string]subnetLease `json:",omitempty"`
 }
 
 type sgData struct {
@@ -218,10 +221,24 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 	return &info, nil
 }
 
-// DeleteSubnet deletes the subnetwork with the given ID.
+// DeleteSubnet deletes the subnetwork with the given ID. A subnetwork that
+// still leases an IP to a resource is refused, as GCP does.
 func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
-	if !m.subnets.Delete(id) {
+	var inUse error
+
+	if !m.subnets.UpdateOrDelete(id, func(s *subnetData) (*subnetData, bool) {
+		if len(s.Leases) > 0 {
+			inUse = m.subnetInUse(s)
+			return s, true
+		}
+
+		return s, false
+	}) {
 		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
+	}
+
+	if inUse != nil {
+		return inUse
 	}
 
 	// A route-table association belongs to the subnet and must not outlive it.

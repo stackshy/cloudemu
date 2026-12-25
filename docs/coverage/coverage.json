@@ -15838,6 +15838,20 @@
         ]
       },
       {
+        "name": "SubnetIPs",
+        "doc": "SubnetIPs is implemented by networking providers that own in-subnet address leases.",
+        "operations": [
+          {
+            "name": "ReleaseSubnetIP",
+            "doc": "ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users."
+          },
+          {
+            "name": "ReserveSubnetIP",
+            "doc": "ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder."
+          }
+        ]
+      },
+      {
         "name": "TrafficMirroring",
         "doc": "TrafficMirroring is an OPTIONAL AWS capability (type-asserted).",
         "operations": [

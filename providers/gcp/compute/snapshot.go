@@ -54,6 +54,8 @@ type instanceSnapshot struct {
 	Tags           map[string]string `json:"tags,omitempty"`
 	LaunchTime     string            `json:"launchTime,omitempty"`
 	EngineBacked   bool              `json:"engineBacked,omitempty"`
+	LeasedIP       string            `json:"leasedIp,omitempty"`
+	LeaseHolder    string            `json:"leaseHolder,omitempty"`
 }
 
 type asgSnapshot struct {
@@ -92,7 +94,7 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 			PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
 			SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
-			EngineBacked: d.engineBacked,
+			EngineBacked: d.engineBacked, LeasedIP: d.LeasedIP, LeaseHolder: d.LeaseHolder,
 		}
 	}
 
@@ -183,7 +185,7 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 			ID: s.ID, ImageID: s.ImageID, InstanceType: s.InstanceType, State: s.State,
 			PrivateIP: s.PrivateIP, PublicIP: s.PublicIP, SubnetID: s.SubnetID, VPCID: s.VPCID,
 			SecurityGroups: s.SecurityGroups, Tags: s.Tags, LaunchTime: s.LaunchTime,
-			engineBacked: s.EngineBacked,
+			engineBacked: s.EngineBacked, LeasedIP: s.LeasedIP, LeaseHolder: s.LeaseHolder,
 		})
 		// Re-register with the state machine so lifecycle transitions
 		// (Start/Stop/Terminate) validate against the restored state.

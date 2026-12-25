@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -30,9 +28,9 @@ const (
 // the way compute.addresses.insert does. An EXTERNAL address (the default)
 // gets a public IP and reads back addressType EXTERNAL with networkTier
 // PREMIUM unless the caller chose a tier. An INTERNAL address in a subnetwork
-// takes its IP from the subnet (see assignInternal). Other INTERNAL addresses
-// (a private services access range, for one) keep the provider's synthetic
-// allocator.
+// names the subnetwork by self link; the provider leases its IP there. Other
+// INTERNAL addresses (a private services access range, for one) keep the
+// provider's synthetic allocator.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, host, name string,
@@ -62,89 +60,41 @@ func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, ho
 		return nil
 	}
 
-	subnetRef, _ := body["subnetwork"].(string)
-	if addrType != addressTypeInternal || subnetRef == "" || rp.Scope != gcprest.ScopeRegions {
-		return nil
+	if subnetRef := internalSubnet(rp, body); subnetRef != "" {
+		region, name := subnetRefParts(subnetRef, rp.ScopeName)
+		body["subnetwork"] = gcprest.SelfLink(host, refProject(subnetRef, rp.Project), gcprest.ScopeRegions, region,
+			resourceSubnetworks, name)
 	}
 
-	return h.assignInternal(ctx, rp, host, subnetRef, ip, body)
+	return nil
 }
 
-// lockAddressSubnet takes the allocation lock of the subnetwork an INTERNAL
-// regional address is reserved in, returning its unlock function (a no-op for
-// any other address).
+// internalSubnet is the subnetwork reference of an INTERNAL regional address,
+// or "" for any other address.
 //
 //nolint:gocritic // rp is a request-scoped value
-func lockAddressSubnet(rp gcprest.ResourcePath, body map[string]any) func() {
+func internalSubnet(rp gcprest.ResourcePath, body map[string]any) string {
 	addrType, _ := body["addressType"].(string)
 	subnetRef, _ := body["subnetwork"].(string)
 
-	if addrType != addressTypeInternal || subnetRef == "" || rp.Scope != gcprest.ScopeRegions {
-		return func() {}
+	if addrType != addressTypeInternal || rp.Scope != gcprest.ScopeRegions {
+		return ""
 	}
 
-	region, name := subnetRefParts(subnetRef, rp.ScopeName)
-
-	return ipalloc.LockSubnet(refProject(subnetRef, rp.Project), region, name)
+	return subnetRef
 }
 
-// lockAddressAlloc serializes the allocation of an address: the subnetwork's
-// lock for an INTERNAL regional address, and the project-wide range lock for a
-// VPC_PEERING one, so concurrent reservations never share an IP or a range.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) lockAddressAlloc(rp gcprest.ResourcePath, body map[string]any) func() {
-	unlockSubnet := lockAddressSubnet(rp, body)
-
+// lockAddressAlloc takes the project-wide range lock for a VPC_PEERING
+// address, so concurrent reservations never share a range. Its unlock is a
+// no-op for any other address.
+func (h *Handler) lockAddressAlloc(body map[string]any) func() {
 	if body["purpose"] != purposeVPCPeering {
-		return unlockSubnet
+		return func() {}
 	}
 
 	h.addrMu.Lock()
 
-	return func() {
-		h.addrMu.Unlock()
-		unlockSubnet()
-	}
-}
-
-// assignInternal gives an INTERNAL address a free IP of its subnetwork's
-// range, or keeps the caller's IP when it is inside the range and free. A
-// missing subnetwork is NotFound, and an IP outside the range or already taken
-// is InvalidArgument.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) assignInternal(ctx context.Context, rp gcprest.ResourcePath, host, subnetRef, ip string,
-	body map[string]any,
-) error {
-	region, subnetName := subnetRefParts(subnetRef, rp.ScopeName)
-	project := refProject(subnetRef, rp.Project)
-
-	subnet, err := findSubnetByName(projectctx.WithProject(ctx, project), h.net, subnetName, region)
-	if err != nil {
-		return cerrors.Newf(cerrors.NotFound,
-			"The resource 'projects/%s/regions/%s/subnetworks/%s' was not found", project, region, subnetName)
-	}
-
-	used := h.usedIPsInSubnet(ctx, project, subnetName, region)
-
-	switch {
-	case ip == "":
-		ip = ipalloc.FirstFree(subnet.CIDRBlock, used)
-		if ip == "" {
-			return cerrors.Newf(cerrors.ResourceExhausted, "subnetwork %s has no free IP addresses", subnetName)
-		}
-	case !ipalloc.Usable(subnet.CIDRBlock, ip):
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Requested internal IP address '%s' is outside the subnetwork '%s' range %s", ip, subnetName, subnet.CIDRBlock)
-	case used[ip]:
-		return cerrors.Newf(cerrors.InvalidArgument, "IP '%s' is already being used by another resource", ip)
-	}
-
-	body["address"] = ip
-	body["subnetwork"] = gcprest.SelfLink(host, project, gcprest.ScopeRegions, region, resourceSubnetworks, subnetName)
-
-	return nil
+	return h.addrMu.Unlock
 }
 
 // subnetRefParts returns the region and name of a subnetwork reference,
@@ -170,26 +120,6 @@ func refProject(ref, fallback string) string {
 	}
 
 	return fallback
-}
-
-// usedIPsInSubnet collects the IPs taken in a subnetwork: those of instances
-// launched into it and those of addresses reserved in it.
-func (h *Handler) usedIPsInSubnet(ctx context.Context, project, name, region string) map[string]bool {
-	used := h.instanceIPsInSubnet(ctx, project, name, region)
-
-	if h.reserver != nil {
-		for _, ip := range h.reserver.ReservedSubnetIPs(ctx, project, region, name) {
-			used[ip] = true
-		}
-	}
-
-	for _, a := range h.subnetAddresses(ctx, project, name, region) {
-		if a.Address != "" {
-			used[a.Address] = true
-		}
-	}
-
-	return used
 }
 
 // subnetAddress is a reserved address held in a subnetwork, with the project
@@ -221,32 +151,6 @@ func (h *Handler) subnetAddresses(ctx context.Context, project, name, region str
 	}
 
 	return out
-}
-
-// instanceIPsInSubnet collects the private IPs of instances in a subnetwork.
-// Every project is scanned, because Shared VPC instances of other projects
-// draw from the same subnet.
-func (h *Handler) instanceIPsInSubnet(ctx context.Context, project, name, region string) map[string]bool {
-	used := map[string]bool{}
-
-	if h.compute == nil {
-		return used
-	}
-
-	instances, err := h.compute.DescribeInstances(projectctx.AllProjects(ctx), nil, nil)
-	if err != nil {
-		return used
-	}
-
-	for i := range instances {
-		inst := &instances[i]
-		if inst.PrivateIP != "" && subnetRefMatches(inst.SubnetID, name, region) &&
-			refProject(inst.SubnetID, tagOr(inst.Tags, instProjectTag, project)) == project {
-			used[inst.PrivateIP] = true
-		}
-	}
-
-	return used
 }
 
 // publicIP derives a stable public-looking IPv4 for an external address from

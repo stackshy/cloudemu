@@ -2,12 +2,10 @@ package compute
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpvpc "github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -1805,6 +1803,7 @@ func TestRunInstancesInSubnetGetsFirstFreeIP(t *testing.T) {
 	opts := config.NewOptions(config.WithRegion("us-central1"), config.WithProjectID("test-project"))
 	network := gcpvpc.New(opts)
 	m := New(opts)
+	m.SetSubnetIPs(network)
 
 	vpc, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	if err != nil {
@@ -1816,20 +1815,14 @@ func TestRunInstancesInSubnetGetsFirstFreeIP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"A11"}, Symptom: `ip .* want 10\..*\.2`}
+	insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", SubnetID: subnet.ID}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	servetest.Expect(t, gap, "first-free-ip", func() error {
-		insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", SubnetID: subnet.ID}, 2)
-		if err != nil {
-			return err
+	for i, want := range []string{"10.0.1.2", "10.0.1.3"} {
+		if insts[i].PrivateIP != want {
+			t.Errorf("instance %d: ip %s, want %s", i, insts[i].PrivateIP, want)
 		}
-
-		for i, want := range []string{"10.0.1.2", "10.0.1.3"} {
-			if insts[i].PrivateIP != want {
-				return fmt.Errorf("instance %d: ip %s, want %s", i, insts[i].PrivateIP, want)
-			}
-		}
-
-		return nil
-	})
+	}
 }

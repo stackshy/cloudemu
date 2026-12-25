@@ -3045,6 +3045,8 @@ services/networking/driver.ServicePrefixLists.DescribeAWSManagedPrefixLists(cont
 services/networking/driver.ServicePrefixLists.DescribePrefixLists(context.Context, string, []string) ([]ServicePrefixList, error)
 services/networking/driver.SubnetAttributes.ModifySubnetAttribute(context.Context, string, SubnetAttributeUpdate) error
 services/networking/driver.SubnetCIDRUpdater.UpdateSubnetCIDR(context.Context, string, string) error
+services/networking/driver.SubnetIPs.ReleaseSubnetIP(context.Context, string, string, string)
+services/networking/driver.SubnetIPs.ReserveSubnetIP(context.Context, string, string, string) (string, error)
 services/networking/driver.TrafficMirroring.CreateTrafficMirrorFilter(context.Context, string, map[string]string) (*TrafficMirrorFilter, error)
 services/networking/driver.TrafficMirroring.CreateTrafficMirrorFilterRule(context.Context, TrafficMirrorFilterRuleConfig) (*TrafficMirrorFilterRule, error)
 services/networking/driver.TrafficMirroring.CreateTrafficMirrorSession(context.Context, TrafficMirrorSessionConfig) (*TrafficMirrorSession, error)

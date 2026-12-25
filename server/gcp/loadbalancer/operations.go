@@ -383,10 +383,7 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	unlock, err := h.assignForwardingRuleIP(r.Context(), rp, &req)
-	defer unlock()
-
-	if err != nil {
+	if err := h.assignForwardingRuleIP(r.Context(), rp, &req); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -1165,17 +1162,20 @@ func fingerprintOf(name string) string {
 const (
 	frPortRangeTag   = "cloudemu:gcpFrPortRange"
 	frProtocolTag    = "cloudemu:gcpFrIPProtocol"
-	frSchemeTag      = "cloudemu:gcpFrScheme"
-	frIPAddressTag   = "cloudemu:gcpFrIPAddress"
+	frSchemeTag      = providerlb.RuleSchemeTag
+	frIPAddressTag   = providerlb.RuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
 	frCreationTag    = "cloudemu:gcpFrCreationTimestamp"
 	frTargetTag      = "cloudemu:gcpFrTarget"
 	frNetworkTag     = "cloudemu:gcpFrNetwork"
-	frSubnetworkTag  = "cloudemu:gcpFrSubnetwork"
+	frSubnetworkTag  = providerlb.RuleSubnetworkTag
 	// frNameTag/frScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	frNameTag  = "cloudemu:gcpFrName"
-	frScopeTag = "cloudemu:gcpFrScope"
+	frNameTag  = providerlb.RuleNameTag
+	frScopeTag = providerlb.RuleScopeTag
+	// frProjectTag carries the project that owns the rule, read by the
+	// provider when it leases the rule's subnet IP.
+	frProjectTag = providerlb.RuleProjectTag
 )
 
 // forwardingRuleTags folds the GCP-specific forwarding-rule fields into a tag

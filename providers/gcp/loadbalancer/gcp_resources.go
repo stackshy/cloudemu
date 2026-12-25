@@ -6,7 +6,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Compile-time checks that Mock implements the GCP-specific optional interfaces.
@@ -201,4 +203,61 @@ func (m *Mock) PatchGCPBackendService(ctx context.Context, name string, mutate f
 	}
 
 	return nil
+}
+
+// Forwarding rule tags the Compute Engine API stamps on a rule. The provider
+// reads them to lease an internal rule's IP in its subnetwork.
+const (
+	RuleSchemeTag     = "cloudemu:gcpFrScheme"
+	RuleIPAddressTag  = "cloudemu:gcpFrIPAddress"
+	RuleSubnetworkTag = "cloudemu:gcpFrSubnetwork"
+	RuleNameTag       = "cloudemu:gcpFrName"
+	RuleScopeTag      = "cloudemu:gcpFrScope"
+	RuleProjectTag    = "cloudemu:gcpFrProject"
+)
+
+// SetSubnetIPs wires the networking provider that leases in-subnet IPs, so a
+// regional internal forwarding rule gets a free IP of its subnetwork and frees
+// it on delete.
+func (m *Mock) SetSubnetIPs(s netdriver.SubnetIPs) {
+	m.subnetIPs = s
+}
+
+// ruleLease returns the subnetwork and holder of a regional INTERNAL or
+// INTERNAL_MANAGED rule, or "" when the rule takes no subnet IP.
+func ruleLease(tags map[string]string) (subnet, holder string) {
+	scheme, scope := tags[RuleSchemeTag], tags[RuleScopeTag]
+	if scheme != "INTERNAL" && scheme != "INTERNAL_MANAGED" || scope == "" || scope == "global" {
+		return "", ""
+	}
+
+	return tags[RuleSubnetworkTag], "projects/" + tags[RuleProjectTag] + "/regions/" + scope + "/forwardingRules/" + tags[RuleNameTag]
+}
+
+// leaseRuleIP leases the IP of an internal rule in its subnetwork and writes it
+// into tags.
+func (m *Mock) leaseRuleIP(ctx context.Context, tags map[string]string) error {
+	subnet, holder := ruleLease(tags)
+	if subnet == "" || m.subnetIPs == nil {
+		return nil
+	}
+
+	ip, err := m.subnetIPs.ReserveSubnetIP(projectctx.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
+	if err != nil {
+		return err
+	}
+
+	tags[RuleIPAddressTag] = ip
+
+	return nil
+}
+
+// releaseRuleIP frees the subnet IP an internal rule leased.
+func (m *Mock) releaseRuleIP(ctx context.Context, tags map[string]string) {
+	subnet, holder := ruleLease(tags)
+	if subnet == "" || m.subnetIPs == nil {
+		return
+	}
+
+	m.subnetIPs.ReleaseSubnetIP(projectctx.WithProject(ctx, tags[RuleProjectTag]), subnet, tags[RuleIPAddressTag], holder)
 }

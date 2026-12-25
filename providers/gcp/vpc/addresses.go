@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -41,9 +42,20 @@ func cloneAddress(a *driver.GCPAddress) driver.GCPAddress {
 }
 
 // InsertGCPAddress stores a new reserved address and stamps its
-// labelFingerprint from the labels it was created with.
-func (m *Mock) InsertGCPAddress(_ context.Context, addr driver.GCPAddress) error {
+// labelFingerprint from the labels it was created with. An INTERNAL regional
+// address leases its IP in its subnetwork: the one it names, or the first free.
+func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) error {
 	obj, err := addressObject(addr.Body)
+	if err != nil {
+		return err
+	}
+
+	key := addressKey(addr.Project, addr.Scope, addr.Name)
+	if m.addresses.Has(key) {
+		return addressExists(addr.Name)
+	}
+
+	undo, err := m.leaseAddressIP(ctx, &addr, key, obj)
 	if err != nil {
 		return err
 	}
@@ -52,17 +64,41 @@ func (m *Mock) InsertGCPAddress(_ context.Context, addr driver.GCPAddress) error
 
 	body, err := json.Marshal(obj)
 	if err != nil {
+		undo()
 		return cerrors.Newf(cerrors.Internal, "encode address %q: %v", addr.Name, err)
 	}
 
 	stored := addr
 	stored.Body = body
 
-	if !m.addresses.SetIfAbsent(addressKey(addr.Project, addr.Scope, addr.Name), &stored) {
-		return cerrors.Newf(cerrors.AlreadyExists, "The resource 'addresses/%s' already exists", addr.Name)
+	if !m.addresses.SetIfAbsent(key, &stored) {
+		undo()
+		return addressExists(addr.Name)
 	}
 
 	return nil
+}
+
+// leaseAddressIP leases the IP of an INTERNAL regional address in its
+// subnetwork and writes it into obj. It returns the undo for a failed insert.
+func (m *Mock) leaseAddressIP(ctx context.Context, addr *driver.GCPAddress, key string, obj map[string]any) (func(), error) {
+	subnet := internalAddressSubnet(addr, obj)
+	if subnet == "" {
+		return func() {}, nil
+	}
+
+	ctx = projectctx.WithProject(ctx, addr.Project)
+	holder := addressHolder(addr)
+
+	ip, err := m.reserve(ctx, subnet, str(obj, fieldAddress), holder, key)
+	if err != nil {
+		return nil, err
+	}
+
+	obj[fieldAddress] = ip
+	setDefault(obj, fieldStatus, statusReserved)
+
+	return func() { _ = m.release(ctx, subnet, ip, holder) }, nil
 }
 
 // GetGCPAddress returns the named address, or NotFound.
@@ -101,9 +137,26 @@ func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]dri
 	return out, nil
 }
 
-// DeleteGCPAddress removes the named address, or returns NotFound.
-func (m *Mock) DeleteGCPAddress(_ context.Context, project, scope, name string) error {
-	if !m.addresses.Delete(addressKey(project, scope, name)) {
+// DeleteGCPAddress removes the named address, or returns NotFound. An
+// internal address another resource uses is refused with FailedPrecondition.
+func (m *Mock) DeleteGCPAddress(ctx context.Context, project, scope, name string) error {
+	key := addressKey(project, scope, name)
+
+	a, ok := m.addresses.Get(key)
+	if !ok {
+		return addressNotFound(name)
+	}
+
+	if obj, err := addressObject(a.Body); err == nil {
+		if subnet := internalAddressSubnet(a, obj); subnet != "" {
+			err := m.release(projectctx.WithProject(ctx, project), subnet, str(obj, fieldAddress), addressHolder(a))
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	if !m.addresses.Delete(key) {
 		return addressNotFound(name)
 	}
 
@@ -223,6 +276,10 @@ func addressLabelFingerprint(labels map[string]string) string {
 }
 
 // addressNotFound renders compute's not-found message for an address.
+func addressExists(name string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "The resource 'addresses/%s' already exists", name)
+}
+
 func addressNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "The resource 'addresses/%s' was not found", name)
 }

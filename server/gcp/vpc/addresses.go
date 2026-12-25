@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -97,8 +98,12 @@ func (s *addressStore) allByScope(ctx context.Context, project string) map[strin
 	return out
 }
 
-func (s *addressStore) delete(ctx context.Context, project, scope, name string) bool {
-	return s.store != nil && s.store.DeleteGCPAddress(ctx, project, scope, name) == nil
+func (s *addressStore) delete(ctx context.Context, project, scope, name string) error {
+	if s.store == nil {
+		return errAddressesUnsupported
+	}
+
+	return s.store.DeleteGCPAddress(ctx, project, scope, name)
 }
 
 // allocIP hands out the next IP from the provider's synthetic reserved range.
@@ -209,9 +214,7 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	// Hold the subnet's allocation lock from picking the IP until the address
-	// is stored, so concurrent reservations never share an IP.
-	unlock := h.lockAddressAlloc(rp, body)
+	unlock := h.lockAddressAlloc(body)
 	defer unlock()
 
 	if err := h.assignAddress(r.Context(), rp, hostOf(r), named.Name, body); err != nil {
@@ -245,8 +248,9 @@ func (h *Handler) enrichAddress(ctx context.Context, body map[string]any, rp gcp
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, name)
 	body["creationTimestamp"] = nowRFC3339()
 
-	// labelFingerprint is stamped by the provider on insert.
-	if addr, ok := body["address"].(string); !ok || addr == "" {
+	// labelFingerprint is stamped by the provider on insert, as is the IP of
+	// an internal address leased in its subnetwork.
+	if addr, ok := body["address"].(string); (!ok || addr == "") && internalSubnet(rp, body) == "" {
 		body["address"] = h.addresses.allocIP(ctx)
 	}
 
@@ -269,7 +273,7 @@ func (h *Handler) getAddress(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	body = reflectAddressUsage(body, h.addressUsersByIP(r.Context(), hostOf(r), rp.Project))
+	body = reflectAddressUsage(body, h.addressUsersByIP(r.Context(), hostOf(r), rp.Project), hostOf(r))
 
 	gcprest.WriteJSON(w, http.StatusOK, body)
 }
@@ -281,7 +285,7 @@ func (h *Handler) listAddresses(w http.ResponseWriter, r *http.Request, rp gcpre
 
 	items := make([]json.RawMessage, 0, len(all))
 	for _, body := range all {
-		items = append(items, reflectAddressUsage(body, usersByIP))
+		items = append(items, reflectAddressUsage(body, usersByIP, hostOf(r)))
 	}
 
 	page, next, ok := gcplist.FilterPage(w, r, items, rawName)
@@ -307,7 +311,7 @@ func (h *Handler) aggregatedListAddresses(w http.ResponseWriter, r *http.Request
 		}
 
 		for _, b := range bodies {
-			all = append(all, gcplist.Scoped[json.RawMessage]{Scope: key, Item: reflectAddressUsage(b, usersByIP)})
+			all = append(all, gcplist.Scoped[json.RawMessage]{Scope: key, Item: reflectAddressUsage(b, usersByIP, host)})
 		}
 	}
 
@@ -375,10 +379,9 @@ func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		}
 	}
 
-	if !h.addresses.delete(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"address "+rp.ResourceName+" not found")
-
+	// The provider refuses an internal address another resource still uses.
+	if err := h.addresses.delete(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName); err != nil {
+		writeNetError(w, err, true)
 		return
 	}
 
@@ -452,26 +455,26 @@ func natIPsOf(tags map[string]string) []string {
 // address body when an instance holds its IP. Real GCP flips a reserved address
 // RESERVED->IN_USE while an instance's accessConfig references it, then back to
 // RESERVED once the instance is gone; deriving it from the instance scan keeps
-// the two consistent without cross-handler mutation.
-func reflectAddressUsage(body json.RawMessage, usersByIP map[string][]string) json.RawMessage {
-	if len(usersByIP) == 0 {
-		return body
-	}
-
+// the two consistent without cross-handler mutation. The users the provider
+// records for an internal address are rendered as self links.
+func reflectAddressUsage(body json.RawMessage, usersByIP map[string][]string, host string) json.RawMessage {
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil || m == nil {
 		return body
 	}
 
-	ip, _ := m["address"].(string)
+	changed := qualifyUsers(m, host)
 
-	users := usersByIP[ip]
-	if len(users) == 0 {
-		return body
+	ip, _ := m["address"].(string)
+	if users := usersByIP[ip]; len(users) > 0 {
+		m["status"] = "IN_USE"
+		m["users"] = users
+		changed = true
 	}
 
-	m["status"] = "IN_USE"
-	m["users"] = users
+	if !changed {
+		return body
+	}
 
 	out, err := json.Marshal(m)
 	if err != nil {
@@ -479,6 +482,22 @@ func reflectAddressUsage(body json.RawMessage, usersByIP map[string][]string) js
 	}
 
 	return out
+}
+
+// qualifyUsers turns the relative paths the provider records in an address's
+// users into the self links GCP returns. It reports whether it changed any.
+func qualifyUsers(m map[string]any, host string) bool {
+	users, _ := m["users"].([]any)
+	changed := false
+
+	for i, u := range users {
+		if s, ok := u.(string); ok && strings.HasPrefix(s, "projects/") {
+			users[i] = strings.TrimSuffix(host, "/") + "/compute/v1/" + s
+			changed = true
+		}
+	}
+
+	return changed
 }
 
 // addressIP extracts the allocated IP from a stored address body.

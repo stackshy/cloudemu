@@ -13,7 +13,6 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -138,11 +137,9 @@ func TestReservedAddressBecomesInUseWithInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"A11"}, Symptom: "status RESERVED, want IN_USE"}
-
-	servetest.Expect(t, gap, "address-users", func() error {
-		return addressUsage(ctx, e, "IN_USE", "/zones/"+zoneInRegion+"/instances/db-vm")
-	})
+	if err := addressUsage(ctx, e, "IN_USE", "/zones/"+zoneInRegion+"/instances/db-vm"); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := e.deleteInstance(ctx, "db-vm"); err != nil {
 		t.Fatal(err)

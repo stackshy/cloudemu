@@ -162,11 +162,10 @@ func TestSDKGCEInstanceRoundTrip(t *testing.T) {
 // echo the network interface it was created with (subnetwork + assigned
 // networkIP), not an empty list.
 func TestSDKGCEInstanceNICRoundTrip(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	ts := newGCPServerWithNet(t)
 
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	// The instance leases its IP in the subnetwork, which must exist.
+	createSubnet(t, ts, "nic-net", "my-subnet", "10.9.0.0/24")
 
 	client := newSDKInstancesClient(t, ts)
 	ctx := context.Background()

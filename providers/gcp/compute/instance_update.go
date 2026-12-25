@@ -20,6 +20,11 @@ type InstanceUpdateGCP struct {
 	// Precondition, when set, is checked against the stored instance under the
 	// write lock; false refuses the change as a stale read.
 	Precondition func(*driver.Instance) bool
+
+	// setLease records the subnet lease a NIC move took (see MoveInstanceNICGCP).
+	setLease    bool
+	leasedIP    string
+	leaseHolder string
 }
 
 // ErrStaleInstance reports that an instance changed since the caller read it.
@@ -74,6 +79,10 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 
 		if u.PrivateIP != "" {
 			inst.PrivateIP = u.PrivateIP
+		}
+
+		if u.setLease {
+			inst.LeasedIP, inst.LeaseHolder = u.leasedIP, u.leaseHolder
 		}
 
 		return nil

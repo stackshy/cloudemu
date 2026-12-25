@@ -350,7 +350,11 @@ func TestSDKGCEInstanceDuplicateInsertConflict(t *testing.T) {
 // TestSDKGCEInstanceNetworkSelfLinks covers finding #8: networkInterfaces echo
 // fully-qualified network + subnetwork self-links.
 func TestSDKGCEInstanceNetworkSelfLinks(t *testing.T) {
-	client, _, _ := newInstancesEnv(t)
+	ts := newGCPServerWithNet(t)
+	client := newSDKInstancesClient(t, ts)
+
+	// The instance leases its IP in the subnetwork, which must exist.
+	createSubnet(t, ts, "default", "my-subnet", "10.9.0.0/24")
 
 	mustInsert(t, client, testZone, &computepb.Instance{
 		Name:        ptrStr("net-vm"),

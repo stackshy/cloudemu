@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Compile-time check that Mock implements driver.Compute and, when a real
@@ -125,6 +126,10 @@ type instanceData struct {
 	// instance, so delete deprovisions it and console output is read from the
 	// engine rather than synthesized.
 	engineBacked bool
+	// LeasedIP is the subnet IP the instance holds under LeaseHolder, freed when
+	// the instance goes.
+	LeasedIP    string
+	LeaseHolder string
 }
 
 type asgData struct {
@@ -154,6 +159,7 @@ type Mock struct {
 	snapCounter     atomic.Int64
 	imgCounter      atomic.Int64
 	monitoring      mondriver.Monitoring
+	subnetIPs       netdriver.SubnetIPs
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -352,13 +358,30 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)
 
-		// Honor an explicit private IP (the wire layer resolves the client's
-		// networkIP or an address from the referenced subnet's CIDR) for the
-		// first instance; the rest of a multi-count batch fall back to the
-		// synthetic allocator so they never collide on the same address.
-		privateIP := m.nextIP()
-		if cfg.PrivateIP != "" && i == 0 {
-			privateIP = cfg.PrivateIP
+		// An instance in a subnetwork leases an IP of its range: the explicit
+		// one for the first instance, the first free for the rest. Without a
+		// subnetwork it takes a synthetic address.
+		want := ""
+		if i == 0 {
+			want = cfg.PrivateIP
+		}
+
+		holder := leaseHolder(id, tags)
+
+		leased, err := m.leaseIP(ctx, cfg.SubnetID, want, holder)
+		if err != nil {
+			m.rollbackInstances(ctx, created)
+
+			return nil, err
+		}
+
+		privateIP := leased
+		if privateIP == "" {
+			privateIP = want
+		}
+
+		if privateIP == "" {
+			privateIP = m.nextIP()
 		}
 
 		inst := &instanceData{
@@ -366,6 +389,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			State: compute.StatePending, PrivateIP: privateIP, SubnetID: cfg.SubnetID,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
+			LeasedIP:   leased, LeaseHolder: holder,
 		}
 
 		// Back the instance with a real compute engine when one is configured.
@@ -375,6 +399,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		if engine := m.opts.ComputeEngine; engine != nil {
 			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
 			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
+				m.releaseIP(ctx, inst)
 				m.rollbackInstances(ctx, created)
 
 				return nil, err
@@ -416,6 +441,7 @@ func (m *Mock) rollbackInstances(ctx context.Context, created []*instanceData) {
 
 		m.instances.Delete(inst.ID)
 		m.sm.Remove(inst.ID)
+		m.releaseIP(ctx, inst)
 	}
 }
 
@@ -530,6 +556,13 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 		return err
 	}
 
+	// A terminated instance frees its subnet IP.
+	for _, id := range instanceIDs {
+		if inst, ok := m.instances.Get(id); ok {
+			m.releaseIP(ctx, inst)
+		}
+	}
+
 	// Tear down the real backing for any engine-backed instances. Every id is now
 	// Terminated (transitionInstances verified they exist); this is best-effort so
 	// one instance's Deprovision failure doesn't strand the rest with a live
@@ -603,6 +636,10 @@ func (m *Mock) RemoveInstance(ctx context.Context, instanceID string) error {
 	// deleted with the instance, one with autoDelete=false is detached and
 	// survives (matching real instances.delete).
 	m.settleInstanceDisks(instanceID)
+
+	if inst, ok := m.instances.Get(instanceID); ok {
+		m.releaseIP(ctx, inst)
+	}
 
 	m.instances.Delete(instanceID)
 	m.sm.Remove(instanceID)

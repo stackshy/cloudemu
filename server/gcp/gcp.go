@@ -591,15 +591,7 @@ func New(d Drivers) *server.Server {
 		lbH := lbsrv.New(d.LB)
 		lbH.SetOperationRegistry(computeOps)
 		lbH.SetIAMStore(iamStore)
-		lbH.SetNetworking(d.Networking, d.Compute)
-
-		if computeH != nil {
-			computeH.SetIPReserver(lbH)
-		}
-
-		if netH != nil {
-			netH.SetIPReserver(lbH)
-		}
+		lbH.SetNetworking(d.Networking)
 
 		if d.Storage != nil {
 			// backendBuckets reject a bucketName naming no existing GCS bucket.

@@ -157,7 +157,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | A8 | open | - | WS2-20 | Savings Plans per region |
 | A9 | open | - | WS3-35 | Handler-held data missing from resource lists |
 | A10 | open | - | WS4-26 | Store hands out shared pointers |
-| A11 | open | - | WS1-P05 | Counters and locks survive reset |
+| A11 | fixed | - | WS1-P05 | Counters and locks survive reset |
 | A12 | open | - | WS1-P15a | Kubernetes serving CA changes on every start |
 | B1 | open | - | WS1-P18 | Bad state file silently replaced |
 | B2 | open | - | WS1-P03a | Bad snapshots handled three ways |
@@ -253,6 +253,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardNoCatchAllAzure` | the same for the Azure dispatcher: an ARM path of a resource provider namespace that does not exist (resource group, subscription and tenant level), an unknown root path and an unknown host | `server/azure/catch_all_test.go` | W0-06 |
 | `TestGuardNoCatchAllGCP` | the same for the GCP server: a location, project and global collection no API serves and an API path that does not exist | `server/gcp/catch_all_test.go` | W0-06 |
 | `TestGuardNoCatchAllOCI` | the same for the OCI server: an unknown collection under a known and an unknown API version and an unknown root path | `server/oci/catch_all_test.go` | W0-06 |
+| `TestGuardNoIPAllocInHandlers` | no non-test file under `server/` imports `internal/ipalloc`: subnet IPs are leased by the provider through `driver.SubnetIPs` | `internal/archguard/ipalloc_test.go` | WS1-P05 |
 | `TestGuardNoServiceCallUnderLock` | in `providers/**`, between a top-level `Lock` or `RLock` (of the receiver or of a value the method holds) and its `Unlock`, no call on a receiver field typed as a `services/*/driver` interface, and no call of a method of the same receiver that makes one. Ratchet `testdata/lock_call.txt`, keyed `path:Type.Method` | `internal/archguard/lock_call_test.go` | W0-07 |
 | `TestGuardNoWriteThroughGet` | in `providers/**` and `services/**`, a variable bound from `Get` on a `memstore.Store` of pointers is never the root of an assignment, `++`, `--`, `delete` or `clear`. Ratchet `testdata/memstore_get.txt`, keyed `path:Func` | `internal/archguard/memstore_get_test.go` | W0-07 |
 | `TestGuardOneErrorMapperPerCodec` | outside `server/wire/**`, no map literal keyed by a `cerrors` code, no switch with a `cerrors` code case and no chain of two or more `cerrors.Is`/`cerrors.Is<Code>` checks in `server/**`. Ratchet `testdata/error_mapper.txt` | `internal/archguard/error_mapper_test.go` | W0-06 |
@@ -297,7 +298,7 @@ Guards that later commits add. This list is not parsed. Each guard moves to the 
 
 - W0-Z1: `TestGuardOneFakeCredential`. W0-Z2: `TestGuardIssueTableClosed`, `TestGuardRowsRunInEveryMode`.
 - Operation guards, all in `internal/archguard/operation_test.go`: `TestGuardOperationSlotSites`, `TestGuardOperationMarkersNotPathP` and `TestGuardOperationMarkersHaveRecorder` (ratchet `testdata/operation_recorder.txt`) from WS4-37; the async header and poll path guards of WS2-15.
-- WS1: `TestGuardSnapshotImports`, `TestGuardNoDetachedScope`, `TestGuardRestoreHasNoSideEffects`, `TestGuardNoEngineTypeAssertion`, `TestGuardNoIPAllocInHandlers`, `TestGuardFormatBump`, `TestGuardNoReadersOfOlderLayouts`, `TestGuardGlobalTagsMatchGlobalServices`, `TestGuardRestoreAllOrNothing`, `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.
+- WS1: `TestGuardSnapshotImports`, `TestGuardNoDetachedScope`, `TestGuardRestoreHasNoSideEffects`, `TestGuardNoEngineTypeAssertion`, `TestGuardFormatBump`, `TestGuardNoReadersOfOlderLayouts`, `TestGuardGlobalTagsMatchGlobalServices`, `TestGuardRestoreAllOrNothing`, `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.
 - WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
 - WS3: `TestGuardNoImportOfServer`, `TestGuardCodecCoversEveryCode`, `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardDriversFromSetsClock`, `TestGuardRoutesDeclared`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.
 - The PR 1 ratchets these replace or extend: `TestGuardStagesPerCloud` replaces `TestGuardEveryListenerRunsEveryStage` and `TestGuardHandlersRunNoGateStage`, `TestGuardRoutesDeclared` extends the `TestGuardNoCatchAll<Cloud>` probes, `TestGuardFeaturesOnlyThroughChain` replaces `TestGuardInterceptorsOncePerDriver`, and `TestGuardServerWiringPassesAPI` takes `TestGuardServerImportsNoProvider` to zero lines.
@@ -309,7 +310,7 @@ Planned baseline: WS3-00e, the per-package error goldens (`TestErrorsGolden` in 
 
 One line per rule, with the guards that enforce it.
 
-- State lives only in providers. Handlers, gates, the server layer (`cmd/cloudemu` included) and features hold no durable state: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`.
+- State lives only in providers. Handlers, gates, the server layer (`cmd/cloudemu` included) and features hold no durable state: `TestGuardServerState`, `TestGuardWireStateRegistries`, `TestGuardOperationStores`, `TestGuardSnapshotCoverage`, `TestGuardSnapshotCompleteness`, `TestGuardNoIPAllocInHandlers`.
 - The Kubernetes data plane is `providers/kubernetes`, a provider like the others, with no exception for its state and no alias package at the old path: `TestGuardStructure`, `TestGuardServerState`.
 - A shared concern is built once and every cloud plugs into it. A per-cloud copy is a violation: `TestGuardOneErrorMapperPerCodec`, `TestGuardOneServeLauncher`, `TestGuardWiringParityAWS` and its Azure, GCP and OCI siblings.
 - Every listener runs every gate stage (authenticate, scope, authorize, parent, lock, audit), and no handler runs its own copy of one: `TestGuardEveryListenerRunsEveryStage`, `TestGuardHandlersRunNoGateStage`, `TestGuardEveryListenerEnforcesAuth`.

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -18,6 +17,10 @@ import (
 // restart a running VM.
 const actionRestart = "RESTART"
 
+// gcpNameTag is the tag key we use to round-trip the GCP instance name
+// through the driver, since the driver indexes by its own ID.
+const gcpNameTag = gcecompute.NameTag
+
 // nicName is the one network interface the emulator models.
 const nicName = "nic0"
 
@@ -26,6 +29,7 @@ const nicName = "nic0"
 type instanceUpdater interface {
 	UpdateInstanceGCP(instanceID string, u *gcecompute.InstanceUpdateGCP) error
 	UpdateStoppedInstanceGCP(instanceID, what string, u *gcecompute.InstanceUpdateGCP) error
+	MoveInstanceNICGCP(ctx context.Context, instanceID string, u *gcecompute.InstanceUpdateGCP) error
 	SimulateMaintenanceEventGCP(instanceID string) error
 }
 
@@ -361,18 +365,13 @@ func (h *Handler) moveNIC(
 		set[keyNetwork] = network
 	}
 
-	u := &gcecompute.InstanceUpdateGCP{Set: set, SubnetID: subnet, ClearSubnet: true}
-
-	if subnet != "" {
-		region, name := parseSubnetRef(subnet, rp.ScopeName)
-		unlock := ipalloc.LockSubnet(subnetProject(subnet, rp.Project), region, name)
-
-		defer unlock()
-
-		u.PrivateIP = h.privateIPFor(r.Context(), &instanceRequest{NetworkInterfaces: []networkInterface{*body}}, subnet, rp.ScopeName)
+	// The provider leases the interface's IP in the new subnetwork and frees
+	// the old one.
+	u := &gcecompute.InstanceUpdateGCP{
+		Set: set, SubnetID: regionalSubnetRef(subnet, rp.ScopeName), ClearSubnet: true, PrivateIP: body.NetworkIP,
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.UpdateStoppedInstanceGCP(inst.ID, "network", u))
+	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.MoveInstanceNICGCP(r.Context(), inst.ID, u))
 }
 
 // resolveNICTarget validates the network and subnetwork an interface moves to

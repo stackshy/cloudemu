@@ -337,7 +337,7 @@ func (m *Mock) allocatePrivateIP(subnetID, cidr, selfKey string) (string, error)
 		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid subnet CIDR %q: %v", cidr, err)
 	}
 
-	ip := ipalloc.FirstFree(cidr, m.usedPrivateIPs(subnetID, selfKey))
+	ip := ipalloc.Azure.FirstFree(cidr, m.usedPrivateIPs(subnetID, selfKey))
 	if ip == "" {
 		return "", cerrors.Newf(cerrors.ResourceExhausted, "subnet %q has no free private IP", subnetID)
 	}

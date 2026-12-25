@@ -8,15 +8,10 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// gcpNameTag is the tag key we use to round-trip the GCP instance name
-// through the driver, since the driver indexes by its own ID.
-const gcpNameTag = "cloudemu:gcpName"
 
 // statusTerminated is GCP Compute's status for stopped/terminated instances.
 const statusTerminated = "TERMINATED"
@@ -53,34 +48,22 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	subnet := firstSubnet(req.NetworkInterfaces)
+	subnet := regionalSubnetRef(firstSubnet(req.NetworkInterfaces), rp.ScopeName)
 	if subnet == "" {
 		subnet = h.autoSubnetFor(r.Context(), firstNetwork(req.NetworkInterfaces), rp.ScopeName)
 	}
 
-	// Hold the subnet's allocation lock from picking the IP until the instance
-	// is stored, so concurrent launches and address reservations in the subnet
-	// never share an IP.
-	unlock := func() {}
-
-	if subnet != "" {
-		region, name := parseSubnetRef(subnet, rp.ScopeName)
-		unlock = ipalloc.LockSubnet(subnetProject(subnet, rp.Project), region, name)
-	}
-
+	// The provider leases the networkIP in the subnetwork.
 	cfg := computedriver.InstanceConfig{
 		ImageID:      bootImage(req.Disks),
 		InstanceType: machineTypeShort(req.MachineType),
 		SubnetID:     subnet,
 		Tags:         insertTags(&req, rp.ScopeName),
 		UserData:     startupScript(req.Metadata),
-		PrivateIP:    h.privateIPFor(r.Context(), &req, subnet, rp.ScopeName),
+		PrivateIP:    firstNetworkIP(req.NetworkInterfaces),
 	}
 
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
-
-	unlock()
-
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

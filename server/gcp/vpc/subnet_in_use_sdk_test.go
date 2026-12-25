@@ -9,8 +9,6 @@ import (
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/googleapi"
-
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestDeleteSubnetWithLeasedIPFails deletes a subnetwork that still leases an
@@ -22,7 +20,6 @@ func TestDeleteSubnetWithLeasedIPFails(t *testing.T) {
 		name   string
 		create func(ctx context.Context, e *leaseEnv) error
 		holder string
-		gap    *servetest.Gap
 	}{
 		{
 			name:   "instance",
@@ -38,7 +35,6 @@ func TestDeleteSubnetWithLeasedIPFails(t *testing.T) {
 			name:   "forwarding-rule",
 			create: func(ctx context.Context, e *leaseEnv) error { return e.internalRule(ctx, "fr") },
 			holder: "/regions/" + testRegion + "/forwardingRules/fr",
-			gap:    &servetest.Gap{Issues: []string{"A11"}, Symptom: "delete succeeded"},
 		},
 	}
 
@@ -51,9 +47,9 @@ func TestDeleteSubnetWithLeasedIPFails(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			servetest.Expect(t, tt.gap, tt.name, func() error {
-				return subnetDeleteRefused(ctx, e, tt.holder)
-			})
+			if err := subnetDeleteRefused(ctx, e, tt.holder); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

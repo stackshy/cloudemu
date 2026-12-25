@@ -38,7 +38,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -113,7 +112,6 @@ type instanceLister interface {
 // Handler serves the GCP networking REST surface.
 type Handler struct {
 	net       netdriver.Networking
-	reserver  ipalloc.Reserver
 	compute   instanceLister
 	routers   bodyStore
 	addresses *addressStore
@@ -156,10 +154,6 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 // SetIAMStore makes the handler keep subnetwork policies in s, the store
 // shared with the other GCP handlers.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
-
-// SetIPReserver lets internal address allocation avoid IPs held by other
-// services (internal forwarding rules).
-func (h *Handler) SetIPReserver(r ipalloc.Reserver) { h.reserver = r }
 
 // SetOperationRegistry wires the shared compute-operation registry so the
 // operations this handler mints are resolvable (and unknown names 404) through
@@ -794,24 +788,10 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	// Real GCP refuses to delete a subnetwork that still has instances or
-	// reserved internal addresses in it, returning 400
-	// resourceInUseByAnotherResource (mirrors the network delete guard against
-	// live subnets above); delete succeeds once empty.
-	host := hostOf(r)
-	if inst, scanErr := h.subnetUser(r.Context(), host, rp.Project, rp.ResourceName, rp.ScopeName); scanErr != nil {
-		gcprest.WriteCErr(w, scanErr)
-		return
-	} else if inst != "" {
-		subnetLink := gcprest.SelfLink(host, rp.Project, gcprest.ScopeRegions, rp.ScopeName, "subnetworks", rp.ResourceName)
-		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-			"The subnetwork resource '"+subnetLink+"' is already being used by '"+inst+"'")
-
-		return
-	}
-
+	// The provider refuses a subnetwork that still leases an IP to an
+	// instance, an address or a forwarding rule.
 	if err := h.net.DeleteSubnet(r.Context(), s.ID); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeNetError(w, err, true)
 		return
 	}
 

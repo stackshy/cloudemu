@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Compile-time check that Mock implements driver.LoadBalancer.
@@ -37,6 +38,8 @@ type Mock struct {
 
 	attrsMu sync.RWMutex
 	attrs   map[string]driver.LBAttributes // lbARN -> attributes
+
+	subnetIPs netdriver.SubnetIPs
 }
 
 // New creates a new Cloud Load Balancing mock with the given configuration options.
@@ -73,6 +76,10 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 		tags[k] = v
 	}
 
+	if err := m.leaseRuleIP(ctx, tags); err != nil {
+		return nil, err
+	}
+
 	lb := driver.LBInfo{
 		ID:      id,
 		ARN:     arn,
@@ -93,10 +100,13 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 }
 
 // DeleteLoadBalancer deletes a forwarding rule (load balancer) by resource name (ARN).
-func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
-	if !m.lbs.Delete(arn) {
+func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
+	lb, ok := m.lbs.Get(arn)
+	if !ok || !m.lbs.Delete(arn) {
 		return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", arn)
 	}
+
+	m.releaseRuleIP(ctx, lb.Tags)
 
 	// Delete all listeners (URL maps) associated with this load balancer.
 	all := m.listeners.All()

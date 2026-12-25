@@ -1,43 +1,46 @@
 // Package ipalloc hands out host addresses from an IPv4 subnet range the way
 // GCP and Azure do, so every holder of a subnet address draws from the same
-// rules and never collides.
+// rules and never collides. Its functions are pure: the caller owns the set of
+// used addresses and the lock that guards it.
 package ipalloc
 
 import (
-	"context"
 	"encoding/binary"
 	"net"
-	"sync"
 )
 
-// subnetLocks holds one mutex per subnet key. It is process-wide because the
-// handlers that allocate from a subnet (reserved addresses, instance launches)
-// are separate and must all serialize on the same lock.
-var subnetLocks sync.Map //nolint:gochecknoglobals // shared by every allocator of a subnet
+// Layout is a cloud's rule for the addresses it keeps back in every subnet.
+type Layout int
 
-// LockSubnet serializes IP allocation in one subnet. Callers hold it from
-// reading the subnet's used IPs until the new holder is stored, so two
-// concurrent allocations never pick the same free IP. It returns the unlock
-// function.
-func LockSubnet(project, region, subnet string) func() {
-	v, _ := subnetLocks.LoadOrStore(project+"/"+region+"/"+subnet, &sync.Mutex{})
-	mu, _ := v.(*sync.Mutex)
-	mu.Lock()
+const (
+	// Azure reserves the network address, the next three and the broadcast
+	// address, so the first host is .4.
+	Azure Layout = iota
+	// GCP reserves the network address, the gateway (.1), the second-to-last
+	// address and the broadcast address, so the first host is .2.
+	GCP
+)
 
-	return mu.Unlock
+// reserved returns how many addresses the layout keeps at the low and high
+// ends of a range.
+func (l Layout) reserved() (low, high uint32) {
+	const (
+		azureLow, azureHigh = 4, 1
+		gcpLow, gcpHigh     = 2, 2
+	)
+
+	if l == GCP {
+		return gcpLow, gcpHigh
+	}
+
+	return azureLow, azureHigh
 }
 
-// reservedLowAddrs is the count of low addresses GCP reserves in every subnet
-// (network, gateway, and two more). The broadcast (highest) address is
-// reserved separately.
-const reservedLowAddrs = 4
-
 // FirstFree returns the lowest free IPv4 host address in cidr, skipping the
-// reserved low addresses, the broadcast address and any address in used. It
-// returns "" for a non-IPv4 CIDR, a range too small to host one address, or an
-// exhausted range.
-func FirstFree(cidr string, used map[string]bool) string {
-	first, last, ok := hostRange(cidr)
+// layout's reserved addresses and any address in used. It returns "" for a
+// non-IPv4 CIDR, a range too small to host one address, or an exhausted range.
+func (l Layout) FirstFree(cidr string, used map[string]bool) string {
+	first, last, ok := l.hostRange(cidr)
 	if !ok {
 		return ""
 	}
@@ -57,9 +60,9 @@ func FirstFree(cidr string, used map[string]bool) string {
 }
 
 // Usable reports whether ip is an assignable host address of cidr: inside the
-// range and not one of the reserved low or broadcast addresses.
-func Usable(cidr, ip string) bool {
-	first, last, ok := hostRange(cidr)
+// range and not one of the layout's reserved addresses.
+func (l Layout) Usable(cidr, ip string) bool {
+	first, last, ok := l.hostRange(cidr)
 	if !ok {
 		return false
 	}
@@ -75,7 +78,7 @@ func Usable(cidr, ip string) bool {
 }
 
 // hostRange returns the first and last assignable addresses of an IPv4 cidr.
-func hostRange(cidr string) (first, last uint32, ok bool) {
+func (l Layout) hostRange(cidr string) (first, last uint32, ok bool) {
 	_, ipnet, err := net.ParseCIDR(cidr)
 	if err != nil {
 		return 0, 0, false
@@ -86,21 +89,14 @@ func hostRange(cidr string) (first, last uint32, ok bool) {
 		return 0, 0, false
 	}
 
+	low, high := l.reserved()
 	netInt := binary.BigEndian.Uint32(base)
 	broadcast := netInt | ^binary.BigEndian.Uint32(ipnet.Mask)
 
-	// The range must hold the reserved low addresses plus at least one host
-	// below the broadcast address.
-	if broadcast-netInt <= reservedLowAddrs {
+	// The range must hold the reserved addresses plus at least one host.
+	if broadcast-netInt+1 <= low+high {
 		return 0, 0, false
 	}
 
-	return netInt + reservedLowAddrs, broadcast - 1, true
-}
-
-// Reserver reports subnet IPs held by resources outside the handler doing an
-// allocation (an internal forwarding rule, for one), so an allocator never
-// hands out an IP another service already holds.
-type Reserver interface {
-	ReservedSubnetIPs(ctx context.Context, project, region, subnet string) []string
+	return netInt + low, broadcast - high, true
 }

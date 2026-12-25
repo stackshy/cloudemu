@@ -143,7 +143,7 @@ func (h *Handler) releaseAutoSubnets(w http.ResponseWriter, r *http.Request, rp 
 
 	for i := range auto {
 		if err := h.net.DeleteSubnet(ctx, auto[i].ID); err != nil {
-			gcprest.WriteCErr(w, err)
+			writeNetError(w, err, true)
 			return false
 		}
 	}

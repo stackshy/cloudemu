@@ -24,7 +24,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -66,13 +65,9 @@ const (
 // operations.
 type Handler struct {
 	compute computedriver.Compute
-	// net resolves the subnetwork an instance references to its CIDR so a
-	// launched instance gets a networkIP inside that range. May be nil (no
-	// networking driver wired), in which case IP allocation falls back to the
-	// compute provider's synthetic allocator.
+	// net resolves the networks and subnetworks an instance references. May be
+	// nil (no networking driver wired).
 	net netdriver.Networking
-	// reserver, when set, reports subnet IPs held outside compute.
-	reserver ipalloc.Reserver
 	// ops stores the compute#operations this handler mints so get, wait, list
 	// and delete read them back. Shared with the networks and load-balancing
 	// handlers, which mint compute operations this handler's /operations route
@@ -86,16 +81,11 @@ type Handler struct {
 	tmplMu sync.Mutex
 }
 
-// New returns a Compute handler backed by c. net (may be nil) lets insert
-// allocate an instance's private networkIP from the referenced subnetwork's
-// CIDR.
+// New returns a Compute handler backed by c. net (may be nil) resolves the
+// networks and subnetworks an instance references.
 func New(c computedriver.Compute, net netdriver.Networking) *Handler {
 	return &Handler{compute: c, net: net, ops: gcprest.NewOperationRegistry(), iam: resourceiam.New()}
 }
-
-// SetIPReserver lets instance IP allocation avoid IPs held by other services
-// (internal forwarding rules).
-func (h *Handler) SetIPReserver(r ipalloc.Reserver) { h.reserver = r }
 
 // SetOperationRegistry wires the shared compute-operation registry so this
 // handler records the operations it mints and 404s a poll for an operation name

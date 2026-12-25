@@ -250,6 +250,10 @@ func New(opts ...config.Option) *Provider {
 	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring)
+	// Instances and internal forwarding rules lease their IPs in the VPC's
+	// subnetworks, the same store internal addresses lease from.
+	p.GCE.SetSubnetIPs(p.VPC)
+	p.LB.SetSubnetIPs(p.VPC)
 	p.GCS.SetMonitoring(p.CloudMonitoring)
 	p.Firestore.SetMonitoring(p.CloudMonitoring)
 	p.CloudFunctions.SetMonitoring(p.CloudMonitoring)
