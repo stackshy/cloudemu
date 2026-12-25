@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/route53"
+	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
@@ -38,6 +41,11 @@ func TestServeScope(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "aws/scope/region", Run: awsRegionScope},
 		{Name: "aws/scope/iam-global", Run: awsIAMGlobal},
+		{
+			Name: "aws/route53/cross-region-batch",
+			Gap:  &servetest.Gap{Issues: []string{"G1"}, Symptom: "lost record|partial batch"},
+			Run:  awsRoute53CrossRegionBatch,
+		},
 		{
 			Name: "azure/scope/subscription",
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
@@ -105,6 +113,196 @@ func awsIAMGlobal(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// The cross-region Route 53 row: rounds of racing batches, the batches each
+// client sends per round, and the filler records each batch creates before it
+// swaps the token, which widen the window between validating and applying.
+const (
+	r53RaceRounds   = 60
+	r53RaceBatches  = 20
+	r53RaceFillers  = 24
+	r53RaceZone     = "xr.example.com."
+	r53RaceOldValue = "198.51.100.1"
+)
+
+// awsRoute53CrossRegionBatch is the G1 Route 53 row: Route 53 is global, so
+// change batches sent through us-east-1 and eu-west-1 reach one zone and must
+// apply in one serial order. Every batch of a round deletes the same token
+// record, with the value it holds before the round, and writes its own value,
+// so exactly one batch wins, the token holds its value, and no losing batch
+// leaves a record behind.
+func awsRoute53CrossRegionBatch(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	clients := []*route53.Client{
+		route53.NewFromConfig(awsConfig(inst, "us-east-1", fakeAWSKey)),
+		route53.NewFromConfig(awsConfig(inst, "eu-west-1", fakeAWSKey)),
+	}
+
+	zone, err := clients[0].CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
+		Name: aws.String(r53RaceZone), CallerReference: aws.String("g1-cross-region-batch"),
+	})
+	if err != nil {
+		return fmt.Errorf("CreateHostedZone: %w", err)
+	}
+
+	zoneID := aws.ToString(zone.HostedZone.Id)
+
+	for round := range r53RaceRounds {
+		if err := r53RaceRound(ctx, clients, zoneID, round); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// r53RaceRound creates the round's token, sends every client's batches at
+// once and checks the zone holds one serial outcome.
+func r53RaceRound(ctx context.Context, clients []*route53.Client, zoneID string, round int) error {
+	token := fmt.Sprintf("token-%d.%s", round, r53RaceZone)
+
+	if _, err := clients[0].ChangeResourceRecordSets(ctx, &route53.ChangeResourceRecordSetsInput{
+		HostedZoneId: aws.String(zoneID),
+		ChangeBatch:  &r53types.ChangeBatch{Changes: []r53types.Change{r53Change(r53types.ChangeActionCreate, token, r53RaceOldValue)}},
+	}); err != nil {
+		return fmt.Errorf("create %s: %w", token, err)
+	}
+
+	errs := make([][]error, len(clients))
+	start := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	for c, client := range clients {
+		errs[c] = make([]error, r53RaceBatches)
+
+		for b := range r53RaceBatches {
+			wg.Go(func() {
+				<-start
+
+				_, errs[c][b] = client.ChangeResourceRecordSets(ctx, &route53.ChangeResourceRecordSetsInput{
+					HostedZoneId: aws.String(zoneID),
+					ChangeBatch:  &r53types.ChangeBatch{Changes: r53RaceBatch(token, round, c, b)},
+				})
+			})
+		}
+	}
+
+	close(start)
+	wg.Wait()
+
+	return r53CheckRound(ctx, clients[0], zoneID, token, round, errs)
+}
+
+// r53RaceBatch creates the batch's filler records, then deletes the token
+// with its old value and creates it with the batch's own value.
+func r53RaceBatch(token string, round, client, batch int) []r53types.Change {
+	changes := make([]r53types.Change, 0, r53RaceFillers+2)
+
+	for f := range r53RaceFillers {
+		changes = append(changes, r53Change(r53types.ChangeActionCreate, r53RaceFiller(round, client, batch, f), "192.0.2.10"))
+	}
+
+	return append(changes,
+		r53Change(r53types.ChangeActionDelete, token, r53RaceOldValue),
+		r53Change(r53types.ChangeActionCreate, token, r53RaceValue(client, batch)))
+}
+
+func r53RaceFiller(round, client, batch, f int) string {
+	return fmt.Sprintf("r%d-c%d-b%d-f%d.%s", round, client, batch, f, r53RaceZone)
+}
+
+func r53RaceValue(client, batch int) string {
+	return fmt.Sprintf("203.0.%d.%d", 113+client, batch+1)
+}
+
+func r53Change(action r53types.ChangeAction, name, value string) r53types.Change {
+	return r53types.Change{Action: action, ResourceRecordSet: &r53types.ResourceRecordSet{
+		Name: aws.String(name), Type: r53types.RRTypeA, TTL: aws.Int64(60),
+		ResourceRecords: []r53types.ResourceRecord{{Value: aws.String(value)}},
+	}}
+}
+
+// r53CheckRound checks one batch won, the token holds the winner's value,
+// the winner's fillers exist, no loser left a filler behind, and every loser
+// was refused with InvalidChangeBatch.
+func r53CheckRound(ctx context.Context, client *route53.Client, zoneID, token string, round int, errs [][]error) error {
+	values, err := r53Values(ctx, client, zoneID)
+	if err != nil {
+		return err
+	}
+
+	var winners [][2]int
+
+	for c := range errs {
+		for b, berr := range errs[c] {
+			if berr == nil {
+				winners = append(winners, [2]int{c, b})
+			}
+		}
+	}
+
+	switch {
+	case len(winners) == 0:
+		return fmt.Errorf("%w: round %d: no batch applied", errUnexpected, round)
+	case len(winners) > 1:
+		return fmt.Errorf("%w: round %d: %d batches applied against one token value, so a lost record", errUnexpected, round, len(winners))
+	}
+
+	won := winners[0]
+	if got, want := values[token], r53RaceValue(won[0], won[1]); got != want {
+		return fmt.Errorf("%w: round %d: token holds %q, want the winner's %q: lost record", errUnexpected, round, got, want)
+	}
+
+	return r53CheckBatches(values, round, won, errs)
+}
+
+// r53CheckBatches checks the fillers of every batch and the losers' errors.
+func r53CheckBatches(values map[string]string, round int, won [2]int, errs [][]error) error {
+	for c := range errs {
+		for b, berr := range errs[c] {
+			winner := c == won[0] && b == won[1]
+
+			for f := range r53RaceFillers {
+				_, present := values[r53RaceFiller(round, c, b, f)]
+
+				switch {
+				case winner && !present:
+					return fmt.Errorf("%w: round %d: the winning batch lost its filler %d: lost record", errUnexpected, round, f)
+				case !winner && present:
+					return fmt.Errorf("%w: round %d: refused batch c%d-b%d left filler %d: partial batch", errUnexpected, round, c, b, f)
+				}
+			}
+
+			if !winner && apiCodeOf(berr) != "InvalidChangeBatch" {
+				return fmt.Errorf("%w: round %d: batch c%d-b%d refused with %v, want InvalidChangeBatch", errUnexpected, round, c, b, berr)
+			}
+		}
+	}
+
+	return nil
+}
+
+// r53Values lists every A record of the zone as name to first value.
+func r53Values(ctx context.Context, client *route53.Client, zoneID string) (map[string]string, error) {
+	values := map[string]string{}
+
+	pager := route53.NewListResourceRecordSetsPaginator(client, &route53.ListResourceRecordSetsInput{HostedZoneId: aws.String(zoneID)})
+	for pager.HasMorePages() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("ListResourceRecordSets: %w", err)
+		}
+
+		for _, rr := range page.ResourceRecordSets {
+			if rr.Type == r53types.RRTypeA && len(rr.ResourceRecords) > 0 {
+				values[aws.ToString(rr.Name)] = aws.ToString(rr.ResourceRecords[0].Value)
+			}
+		}
+	}
+
+	return values, nil
 }
 
 // Two subscriptions passed with --azure-subscription.
