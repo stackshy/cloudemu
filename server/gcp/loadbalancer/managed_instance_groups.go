@@ -28,6 +28,43 @@ func isInstanceGroupCollection(collection string) bool {
 	return collection == resourceInstanceGroups || collection == resourceRegionInstanceGroups
 }
 
+func collectionForScope(scope string) string {
+	if scope == gcprest.ScopeRegions {
+		return resourceRegionInstanceGroups
+	}
+
+	return resourceInstanceGroups
+}
+
+// LockInstanceGroups serializes instance-group namespace checks and
+// backend-service reference checks against group deletion.
+func (h *Handler) LockInstanceGroups() { h.groupMu.Lock() }
+
+// UnlockInstanceGroups releases the lock acquired by LockInstanceGroups.
+func (h *Handler) UnlockInstanceGroups() { h.groupMu.Unlock() }
+
+// InstanceGroupExists reports whether an unmanaged instance group with the
+// given project, scope ("zones" or "regions"), scopeName and name exists.
+func (h *Handler) InstanceGroupExists(ctx context.Context, project, scope, scopeName, name string) bool {
+	store, ok := h.gcpStore()
+	if !ok {
+		return false
+	}
+
+	scopedCtx := projectctx.WithProject(ctx, project)
+	if _, err := store.GetGCPResource(scopedCtx, collectionForScope(scope), scopeName, name); err == nil {
+		return true
+	}
+
+	// Regional unmanaged groups can also be stored under instanceGroups.
+	if scope == gcprest.ScopeRegions {
+		_, err := store.GetGCPResource(scopedCtx, resourceInstanceGroups, scopeName, name)
+		return err == nil
+	}
+
+	return false
+}
+
 func migMatchesScope(igm *gcecompute.InstanceGroupManager, scopeType, collection string) bool {
 	if scopeType == gcprest.ScopeRegions || collection == resourceRegionInstanceGroups {
 		return igm.Region != ""
@@ -55,13 +92,8 @@ func (h *Handler) getManagedInstanceGroup(
 // InstanceGroupUser returns the name of a backend service whose backends include
 // the zonal or regional instance group, or "" when none does.
 func (h *Handler) InstanceGroupUser(ctx context.Context, project, scope, scopeName, name string) string {
-	collection := resourceInstanceGroups
-	if scope == gcprest.ScopeRegions {
-		collection = resourceRegionInstanceGroups
-	}
-
 	return h.backendServiceRefGroup(projectctx.WithProject(ctx, project), gcprest.ResourcePath{
-		Project: project, Scope: scope, ScopeName: scopeName, ResourceType: collection, ResourceName: name,
+		Project: project, Scope: scope, ScopeName: scopeName, ResourceType: collectionForScope(scope), ResourceName: name,
 	})
 }
 

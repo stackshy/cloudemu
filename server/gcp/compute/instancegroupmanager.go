@@ -502,6 +502,13 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
+	unlock, available := h.lockAndCheckMIGGroup(w, r, rp, req.Name)
+	if !available {
+		return
+	}
+
+	defer unlock()
+
 	baseName := req.BaseInstanceName
 	if baseName == "" {
 		baseName = req.Name
@@ -571,8 +578,30 @@ func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 	})
 }
 
+// lockAndCheckMIGGroup acquires the instance-group guard (nested under tmplMu)
+// and rejects a MIG insert whose name is already taken by an unmanaged group.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) lockAndCheckMIGGroup(
+	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, name string,
+) (unlock func(), ok bool) {
+	guard, un := h.lockInstanceGroups()
+	if guard != nil && guard.InstanceGroupExists(r.Context(), rp.Project, rp.Scope, rp.ScopeName, name) {
+		un()
+		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
+			"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/instanceGroups/"+name+"' already exists")
+
+		return func() {}, false
+	}
+
+	return un, true
+}
+
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
+	_, unlock := h.lockInstanceGroups()
+	defer unlock()
+
 	if _, ok := backend.GetInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound",
 			"The resource 'instanceGroupManagers/"+rp.ResourceName+"' was not found")

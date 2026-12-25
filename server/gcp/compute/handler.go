@@ -106,6 +106,24 @@ type GroupUserFinder interface {
 	InstanceGroupUser(ctx context.Context, project, scope, scopeName, name string) string
 }
 
+// instanceGroupGuard is the optional capability that coordinates unmanaged
+// instance groups and backend-service references with managed instance group
+// inserts and deletes. Lock ordering: tmplMu -> guard lock.
+type instanceGroupGuard interface {
+	LockInstanceGroups()
+	UnlockInstanceGroups()
+	InstanceGroupExists(ctx context.Context, project, scope, scopeName, name string) bool
+}
+
+func (h *Handler) lockInstanceGroups() (guard instanceGroupGuard, unlock func()) {
+	if g, ok := h.groupUsers.(instanceGroupGuard); ok {
+		g.LockInstanceGroups()
+		return g, g.UnlockInstanceGroups
+	}
+
+	return nil, func() {}
+}
+
 // SetGroupUserFinder lets a managed instance group delete refuse a group that a
 // backend service still uses.
 func (h *Handler) SetGroupUserFinder(f GroupUserFinder) { h.groupUsers = f }

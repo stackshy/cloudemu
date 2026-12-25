@@ -35,6 +35,7 @@ package loadbalancer
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
@@ -78,6 +79,10 @@ type Handler struct {
 	// from its subnetwork.
 	net     netdriver.Networking
 	compute computedriver.Compute
+	// groupMu serializes instance-group namespace checks (unmanaged vs managed
+	// inserts) and backend-service reference checks against group deletion.
+	// Lock ordering: compute Handler.tmplMu -> groupMu -> provider store locks.
+	groupMu sync.Mutex
 }
 
 // New returns a GCP load balancer handler backed by lb.

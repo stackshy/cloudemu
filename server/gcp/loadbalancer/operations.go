@@ -45,6 +45,11 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
+	// Serialize backend reference checks and backend service creation with
+	// instance group deletions so a referenced group cannot vanish mid-insert.
+	h.groupMu.Lock()
+	defer h.groupMu.Unlock()
+
 	if err := h.validateBackendRefs(r.Context(), req.Backends); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -114,6 +119,11 @@ func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Reque
 		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
 		return
 	}
+
+	// Serialize backend reference checks and backend service mutation with
+	// instance group deletions so a referenced group cannot vanish mid-update.
+	h.groupMu.Lock()
+	defer h.groupMu.Unlock()
 
 	if err := h.validateBackendServicePatch(r.Context(), rp, &req); err != nil {
 		gcprest.WriteCErr(w, err)

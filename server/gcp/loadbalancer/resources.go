@@ -227,6 +227,11 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
+	if isInstanceGroupCollection(rp.ResourceType) {
+		h.groupMu.Lock()
+		defer h.groupMu.Unlock()
+	}
+
 	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), name); managed {
 		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
 			"The resource 'projects/"+rp.Project+"/"+listScopeSegment(rp)+"/"+rp.ResourceType+"/"+name+"' already exists")
@@ -369,6 +374,11 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
 		return
+	}
+
+	if isInstanceGroupCollection(rp.ResourceType) {
+		h.groupMu.Lock()
+		defer h.groupMu.Unlock()
 	}
 
 	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); managed {
