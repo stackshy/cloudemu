@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
@@ -23,6 +24,12 @@ const (
 	fieldUsers          = "users"
 	statusReserved      = "RESERVED"
 	statusInUse         = "IN_USE"
+
+	// purposeSharedVIP lets several internal forwarding rules use one address.
+	purposeSharedVIP = "SHARED_LOADBALANCER_VIP"
+
+	// reasonIPSpaceExhausted is Compute's name for a range with no free IP.
+	reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
 )
 
 // subnetLease is one IP of a subnetwork and what holds it.
@@ -34,6 +41,16 @@ type subnetLease struct {
 	// resources using it.
 	Address bool     `json:"address,omitempty"`
 	Users   []string `json:"users,omitempty"`
+	// Shared lets several forwarding rules use the address.
+	Shared bool `json:"shared,omitempty"`
+}
+
+// takes reports whether holder may use the reserved address of l beside its
+// current users.
+func (l *subnetLease) takes(holder string) bool {
+	isRule := func(path string) bool { return strings.Contains(path, "/forwardingRules/") }
+
+	return len(l.Users) == 0 || l.Shared && isRule(holder) && isRule(l.Users[0])
 }
 
 // ReserveSubnetIP leases want, or the first free host address, in subnet to
@@ -47,8 +64,8 @@ func (m *Mock) ReserveSubnetIP(ctx context.Context, subnet, want, holder string)
 			l = subnetLease{Holder: holder}
 		case l.Holder == holder || slices.Contains(l.Users, holder):
 			return nil
-		case l.Address && len(l.Users) == 0:
-			l.Users = []string{holder}
+		case l.Address && l.takes(holder):
+			l.Users = append(l.Users, holder)
 		default:
 			return ipInUse(ip)
 		}
@@ -84,14 +101,21 @@ func (m *Mock) ReleaseSubnetIP(ctx context.Context, subnet, ip, holder string) {
 }
 
 // reserveAddress leases want, or the first free host address, in subnet to the
-// reserved address with path addr.
-func (m *Mock) reserveAddress(ctx context.Context, subnet, want, addr string) (string, error) {
+// reserved address with path addr. The ephemeral IP of a resource is promoted:
+// the address holds it from now on, with the resource as its user.
+func (m *Mock) reserveAddress(ctx context.Context, subnet, want, addr string, shared bool) (string, error) {
 	return m.reserve(ctx, subnet, want, func(s *subnetData, ip string) error {
-		if _, taken := s.Leases[ip]; taken {
-			return ipInUse(ip)
+		next := subnetLease{Holder: addr, Address: true, Shared: shared}
+
+		if l, taken := s.Leases[ip]; taken {
+			if l.Address {
+				return ipInUse(ip)
+			}
+
+			next.Users = []string{l.Holder}
 		}
 
-		s.Leases[ip] = subnetLease{Holder: addr, Address: true}
+		s.Leases[ip] = next
 
 		return nil
 	})
@@ -144,7 +168,7 @@ func (m *Mock) reserve(ctx context.Context, subnet, want string, take func(s *su
 		if want == "" {
 			ip = firstFreeIP(s)
 			if ip == "" {
-				return cerrors.Newf(cerrors.ResourceExhausted, "The subnetwork resource '%s' has no free IP addresses", path)
+				return cerrors.NewReasonf(cerrors.ResourceExhausted, reasonIPSpaceExhausted, "IP space of '%s' is exhausted.", path)
 			}
 		} else if !ipalloc.GCP.Usable(s.CIDRBlock, want) {
 			return cerrors.Newf(cerrors.InvalidArgument,

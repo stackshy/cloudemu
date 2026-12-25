@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -64,6 +66,20 @@ func firstNetworkIP(nics []networkInterface) string {
 	}
 
 	return ""
+}
+
+// resolveNetworkIP returns the IP a NIC's networkIP names: an IP, or a
+// reference to a reserved address, which gcloud sends for
+// --private-network-ip NAME. An empty networkIP stays empty.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) resolveNetworkIP(ctx context.Context, rp gcprest.ResourcePath, networkIP string) (string, error) {
+	if networkIP == "" {
+		return "", nil
+	}
+
+	return netdriver.ResolveGCPAddressIP(ctx, h.net, rp.Project, regionFromZone(rp.ScopeName),
+		"resource.networkInterfaces[0].networkIP", networkIP)
 }
 
 // subnetProject returns the project a subnet reference names, or fallback for

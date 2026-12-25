@@ -209,7 +209,8 @@ func (m *Mock) PatchGCPBackendService(ctx context.Context, name string, mutate f
 }
 
 // Forwarding rule tags the Compute Engine API stamps on a rule. The provider
-// reads them to lease an internal rule's IP in its subnetwork.
+// reads them to lease an internal rule's IP in its subnetwork, and to refuse a
+// second rule on the same IP, protocol and port.
 const (
 	RuleSchemeTag     = "cloudemu:gcpFrScheme"
 	RuleIPAddressTag  = "cloudemu:gcpFrIPAddress"
@@ -217,6 +218,9 @@ const (
 	RuleNameTag       = "cloudemu:gcpFrName"
 	RuleScopeTag      = "cloudemu:gcpFrScope"
 	RuleProjectTag    = "cloudemu:gcpFrProject"
+	RuleProtocolTag   = "cloudemu:gcpFrIPProtocol"
+	RulePortRangeTag  = "cloudemu:gcpFrPortRange"
+	RulePortsTag      = "cloudemu:gcpFrPorts" // JSON list
 )
 
 // SetSubnetIPs wires the networking provider that leases in-subnet IPs, so a

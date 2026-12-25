@@ -3,6 +3,7 @@ package loadbalancer_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -220,5 +221,163 @@ func TestSDKGCPInternalForwardingRuleSharesSubnetWithAddressesAndInstances(t *te
 
 	if !strings.HasPrefix(ruleIP, "10.20.0.") {
 		t.Fatalf("rule IP %s outside subnet", ruleIP)
+	}
+}
+
+// TestSDKGCPForwardingRuleAddressReferences gives a rule its reserved address
+// in every form the API takes. gcloud --address NAME and Terraform's
+// self_link both send a full URL.
+func TestSDKGCPForwardingRuleAddressReferences(t *testing.T) {
+	e := newIPEnv(t)
+	ctx := context.Background()
+
+	regional := "projects/" + testProject + "/regions/" + ipRegion + "/addresses/"
+
+	for i, prefix := range []string{
+		"https://www.googleapis.com/compute/v1/" + regional,
+		e.ts.URL + "/compute/v1/" + regional,
+		"https://compute.googleapis.com/compute/beta/" + regional,
+		regional,
+		"regions/" + ipRegion + "/addresses/",
+	} {
+		name := fmt.Sprintf("vip%d", i)
+		ip := fmt.Sprintf("10.20.0.%d", 100+i)
+
+		if err := e.reserve(name, ip, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := e.insert("fr-"+name, prefix+name); err != nil {
+			t.Errorf("IPAddress %s: %v", prefix+name, err)
+			continue
+		}
+
+		if got := e.ruleIP(t, "fr-"+name); got != ip {
+			t.Errorf("IPAddress %s: rule IP %s, want %s", prefix+name, got, ip)
+		}
+	}
+
+	wantHTTP(t, "URL of no address", e.insert("bad1", "https://www.googleapis.com/compute/v1/"+regional+"nope"), 404)
+	wantHTTP(t, "URL of another resource", e.insert("bad2", "https://www.googleapis.com/compute/v1/projects/p/global/networks/n"), 400)
+	wantHTTP(t, "not an address", e.insert("bad3", "10.20.0.0:80"), 400)
+
+	opts := []option.ClientOption{option.WithEndpoint(e.ts.URL), option.WithoutAuthentication(), option.WithHTTPClient(e.ts.Client())}
+
+	global, err := gcpcompute.NewGlobalAddressesRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer global.Close()
+
+	rules, err := gcpcompute.NewGlobalForwardingRulesRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rules.Close()
+
+	if err := callOp(ctx, func() (*gcpcompute.Operation, error) {
+		return global.Insert(ctx, &computepb.InsertGlobalAddressRequest{
+			Project: testProject, AddressResource: &computepb.Address{Name: ptrStr("glob"), Address: ptrStr("34.1.2.3")},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := callOp(ctx, func() (*gcpcompute.Operation, error) {
+		return rules.Insert(ctx, &computepb.InsertGlobalForwardingRuleRequest{
+			Project: testProject, ForwardingRuleResource: &computepb.ForwardingRule{
+				Name: ptrStr("fr-glob"), LoadBalancingScheme: ptrStr("EXTERNAL"), PortRange: ptrStr("80"), IPProtocol: ptrStr("TCP"),
+				IPAddress: ptrStr("https://www.googleapis.com/compute/v1/projects/" + testProject + "/global/addresses/glob"),
+			},
+		})
+	}); err != nil {
+		t.Fatalf("global rule with the URL of a global address: %v", err)
+	}
+
+	got, err := rules.Get(ctx, &computepb.GetGlobalForwardingRuleRequest{Project: testProject, ForwardingRule: "fr-glob"})
+	if err != nil || got.GetIPAddress() != "34.1.2.3" {
+		t.Fatalf("global rule IP %s err %v, want 34.1.2.3", got.GetIPAddress(), err)
+	}
+}
+
+// reserve inserts an internal address with ip and purpose in the subnetwork.
+func (e *ipEnv) reserve(name, ip, purpose string) error {
+	ctx := context.Background()
+	addr := &computepb.Address{Name: ptrStr(name), AddressType: ptrStr("INTERNAL"), Subnetwork: ptrStr(e.subnets), Address: ptrStr(ip)}
+
+	if purpose != "" {
+		addr.Purpose = ptrStr(purpose)
+	}
+
+	return callOp(ctx, func() (*gcpcompute.Operation, error) {
+		return e.addrs.Insert(ctx, &computepb.InsertAddressRequest{Project: testProject, Region: ipRegion, AddressResource: addr})
+	})
+}
+
+// TestSDKGCPSharedLoadBalancerVIP serves ports 80 and 443 of one internal IP
+// from two rules, which an address of purpose SHARED_LOADBALANCER_VIP allows.
+// The address lists both rules and cannot be deleted until both are gone.
+func TestSDKGCPSharedLoadBalancerVIP(t *testing.T) {
+	e := newIPEnv(t)
+	ctx := context.Background()
+
+	if err := e.reserve("vip", "10.20.0.50", "SHARED_LOADBALANCER_VIP"); err != nil {
+		t.Fatal(err)
+	}
+
+	rule := func(name, port string) error {
+		return callOp(ctx, func() (*gcpcompute.Operation, error) {
+			return e.frc.Insert(ctx, &computepb.InsertForwardingRuleRequest{Project: testProject, Region: ipRegion,
+				ForwardingRuleResource: &computepb.ForwardingRule{
+					Name: ptrStr(name), LoadBalancingScheme: ptrStr("INTERNAL"), IPProtocol: ptrStr("TCP"), Ports: []string{port},
+					Network: ptrStr("projects/" + testProject + "/global/networks/ipnet"), Subnetwork: ptrStr(e.subnets),
+					IPAddress: ptrStr("10.20.0.50"),
+				}})
+		})
+	}
+	address := func() *computepb.Address {
+		t.Helper()
+
+		a, err := e.addrs.Get(ctx, &computepb.GetAddressRequest{Project: testProject, Region: ipRegion, Address: "vip"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return a
+	}
+	deleteAddress := func() error {
+		return callOp(ctx, func() (*gcpcompute.Operation, error) {
+			return e.addrs.Delete(ctx, &computepb.DeleteAddressRequest{Project: testProject, Region: ipRegion, Address: "vip"})
+		})
+	}
+
+	for name, port := range map[string]string{"fr80": "80", "fr443": "443"} {
+		if err := rule(name, port); err != nil {
+			t.Fatalf("%s on the shared address: %v", name, err)
+		}
+	}
+
+	wantHTTP(t, "a second rule on port 443", rule("fr443b", "443"), 400)
+
+	if a := address(); a.GetStatus() != "IN_USE" || len(a.GetUsers()) != 2 {
+		t.Fatalf("shared address: status %s users %v, want IN_USE by two rules", a.GetStatus(), a.GetUsers())
+	}
+
+	for _, name := range []string{"fr80", "fr443"} {
+		wantHTTP(t, "delete the address before "+name, deleteAddress(), 400)
+
+		if err := callOp(ctx, func() (*gcpcompute.Operation, error) {
+			return e.frc.Delete(ctx, &computepb.DeleteForwardingRuleRequest{Project: testProject, Region: ipRegion, ForwardingRule: name})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if a := address(); a.GetStatus() != "RESERVED" || len(a.GetUsers()) != 0 {
+		t.Fatalf("after both rules: status %s users %v, want RESERVED, none", a.GetStatus(), a.GetUsers())
+	}
+
+	if err := deleteAddress(); err != nil {
+		t.Fatal(err)
 	}
 }

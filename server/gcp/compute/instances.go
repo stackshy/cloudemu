@@ -53,6 +53,12 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		subnet = h.autoSubnetFor(r.Context(), firstNetwork(req.NetworkInterfaces), rp.ScopeName)
 	}
 
+	networkIP, err := h.resolveNetworkIP(r.Context(), rp, firstNetworkIP(req.NetworkInterfaces))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	// The provider leases the networkIP in the subnetwork.
 	cfg := computedriver.InstanceConfig{
 		ImageID:      bootImage(req.Disks),
@@ -60,7 +66,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		SubnetID:     subnet,
 		Tags:         insertTags(&req, rp.ScopeName),
 		UserData:     startupScript(req.Metadata),
-		PrivateIP:    firstNetworkIP(req.NetworkInterfaces),
+		PrivateIP:    networkIP,
 	}
 
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)

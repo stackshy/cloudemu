@@ -2,11 +2,8 @@ package loadbalancer
 
 import (
 	"context"
-	"encoding/json"
-	"net"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -36,21 +33,6 @@ func lastSeg(s string) string {
 	return s
 }
 
-// refRegionName returns the region and name of a subnetwork reference,
-// defaulting the region to fallback for a bare name.
-func refRegionName(ref, fallback string) (region, name string) {
-	parts := strings.Split(ref, "/")
-	region, name = fallback, parts[len(parts)-1]
-
-	for i := 0; i+1 < len(parts); i++ {
-		if parts[i] == "regions" {
-			region = parts[i+1]
-		}
-	}
-
-	return region, name
-}
-
 func refProjectOr(ref, fallback string) string {
 	if p := scope.FromPath(ref); p != "" {
 		return p
@@ -68,7 +50,7 @@ func refProjectOr(ref, fallback string) string {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) assignForwardingRuleIP(ctx context.Context, rp gcprest.ResourcePath, req *forwardingRuleRequest) error {
 	if req.IPAddress != "" {
-		ip, err := h.resolveIPAddress(ctx, rp, req.IPAddress)
+		ip, err := netdriver.ResolveGCPAddressIP(ctx, h.net, rp.Project, scopeKeyOf(rp), "resource.IPAddress", req.IPAddress)
 		if err != nil {
 			return err
 		}
@@ -98,58 +80,6 @@ func (h *Handler) internalRuleSubnet(ctx context.Context, rp gcprest.ResourcePat
 	}
 
 	return h.autoSubnetRef(ctx, req.Network, rp)
-}
-
-// resolveIPAddress turns an IPAddress field into an IP: a literal IP is kept,
-// a reference to a reserved address (URL, relative path or bare name) resolves
-// to that address's IP, anything else is rejected.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) resolveIPAddress(ctx context.Context, rp gcprest.ResourcePath, ref string) (string, error) {
-	if net.ParseIP(ref) != nil {
-		return ref, nil
-	}
-
-	if strings.ContainsAny(ref, " :") || (!strings.Contains(ref, "/") && strings.Contains(ref, ".")) {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'resource.IPAddress': '%s'. Invalid IP address.", ref)
-	}
-
-	store, ok := netdriver.NetworkingAs[netdriver.GCPAddressStore](h.net)
-	if !ok {
-		return ref, nil
-	}
-
-	scope := addressRefScope(ref, scopeKeyOf(rp))
-
-	addr, err := store.GetGCPAddress(ctx, refProjectOr(ref, rp.Project), scope, lastSeg(ref))
-	if err != nil {
-		return "", cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", ref)
-	}
-
-	var a struct {
-		Address string `json:"address"`
-	}
-
-	if json.Unmarshal(addr.Body, &a) != nil || a.Address == "" {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'resource.IPAddress': '%s'.", ref)
-	}
-
-	return a.Address, nil
-}
-
-// addressRefScope is the store scope an address reference names, or fallback
-// for a bare name.
-func addressRefScope(ref, fallback string) string {
-	switch {
-	case strings.Contains(ref, "global/addresses/"):
-		return gcprest.ScopeGlobal
-	case strings.Contains(ref, "regions/"):
-		region, _ := refRegionName(ref, fallback)
-
-		return region
-	}
-
-	return fallback
 }
 
 // autoSubnetRef is the subnetwork an auto-mode network has in the rule's region.

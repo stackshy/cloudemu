@@ -3,6 +3,11 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"net"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // compute.addresses (regional) and compute.globalAddresses reserve an IP: a
@@ -48,4 +53,78 @@ type GCPAddressStore interface {
 	// FailedPrecondition with nothing changed. Returns NotFound when absent.
 	SetGCPAddressLabels(ctx context.Context, project, scope, name string,
 		labels map[string]string, fingerprint string) error
+}
+
+// ResolveGCPAddressIP returns the IP that field of an instance or a forwarding
+// rule names. A literal IP is kept. A reference to a reserved address (a URL, a
+// relative path, or a bare name in the caller's project and addrScope) resolves
+// to the address's IP through n, or to NotFound. Anything else is
+// InvalidArgument.
+func ResolveGCPAddressIP(ctx context.Context, n Networking, project, addrScope, field, ref string) (string, error) {
+	if net.ParseIP(ref) != nil {
+		return ref, nil
+	}
+
+	invalid := cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. Invalid IP address.", field, ref)
+
+	refScope, name, ok := splitAddressRef(ref)
+	if !ok {
+		return "", invalid
+	}
+
+	store, ok := NetworkingAs[GCPAddressStore](n)
+	if !ok {
+		return ref, nil
+	}
+
+	if refScope != "" {
+		addrScope = refScope
+	}
+
+	if p := scope.FromPath(ref); p != "" {
+		project = p
+	}
+
+	addr, err := store.GetGCPAddress(ctx, project, addrScope, name)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", ref)
+	}
+
+	var a struct {
+		Address string `json:"address"`
+	}
+
+	if json.Unmarshal(addr.Body, &a) != nil || a.Address == "" {
+		return "", invalid
+	}
+
+	return a.Address, nil
+}
+
+// splitAddressRef splits a reference to a reserved address into its scope,
+// which is "" for a bare name, and its name. ok is false for anything else.
+func splitAddressRef(ref string) (addrScope, name string, ok bool) {
+	parent, name, isPath := cutLast(ref)
+	if name == "" || strings.ContainsAny(name, " .:") {
+		return "", "", false
+	}
+
+	if !isPath {
+		return "", name, true
+	}
+
+	parent, collection, _ := cutLast(parent)
+	_, addrScope, _ = cutLast(parent)
+
+	return addrScope, name, collection == "addresses"
+}
+
+// cutLast cuts path around its last slash.
+func cutLast(path string) (before, last string, found bool) {
+	i := strings.LastIndex(path, "/")
+	if i < 0 {
+		return "", path, false
+	}
+
+	return path[:i], path[i+1:], true
 }

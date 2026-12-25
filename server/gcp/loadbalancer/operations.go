@@ -1158,8 +1158,8 @@ func fingerprintOf(name string) string {
 // Reserved tag keys carry the GCP forwarding-rule fields the driver's load
 // balancer can't model.
 const (
-	frPortRangeTag   = "cloudemu:gcpFrPortRange"
-	frProtocolTag    = "cloudemu:gcpFrIPProtocol"
+	frPortRangeTag   = providerlb.RulePortRangeTag
+	frProtocolTag    = providerlb.RuleProtocolTag
 	frSchemeTag      = providerlb.RuleSchemeTag
 	frIPAddressTag   = providerlb.RuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"

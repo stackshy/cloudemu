@@ -361,6 +361,12 @@ func (h *Handler) moveNIC(
 		return
 	}
 
+	networkIP, err := h.resolveNetworkIP(r.Context(), rp, body.NetworkIP)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	if network != "" {
 		set[keyNetwork] = network
 	}
@@ -368,7 +374,7 @@ func (h *Handler) moveNIC(
 	// The provider leases the interface's IP in the new subnetwork and frees
 	// the old one.
 	u := &gcecompute.InstanceUpdateGCP{
-		Set: set, SubnetID: regionalSubnetRef(subnet, rp.ScopeName), ClearSubnet: true, PrivateIP: body.NetworkIP,
+		Set: set, SubnetID: regionalSubnetRef(subnet, rp.ScopeName), ClearSubnet: true, PrivateIP: networkIP,
 	}
 
 	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.MoveInstanceNICGCP(r.Context(), inst.ID, u))

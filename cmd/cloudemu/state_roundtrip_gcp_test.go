@@ -1099,8 +1099,9 @@ func ipRestoreRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (serv
 }
 
 // ipRestoreCheck runs after the round trip: a second instance in the subnet
-// gets the next IP, not the first one again, and an address asking for the
-// first IP is refused because the restored instance holds it.
+// gets the next IP, not the first one again, and one asking for the first IP is
+// refused because the restored instance holds it. Reserving that IP promotes it:
+// the address is in use by the restored instance.
 func ipRestoreCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
 	if err != nil {
@@ -1121,13 +1122,29 @@ func ipRestoreCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) erro
 		return fmt.Errorf("%w: second instance after the round trip got %s, want %s", errMismatch, ip, next.Next())
 	}
 
-	_, err = svc.Addresses.Insert(gcpProject, gcpRegion, &compute.Address{
-		Name: c10Address, AddressType: "INTERNAL", Subnetwork: c10SubnetLink(), Address: r["ip"],
+	_, err = svc.Instances.Insert(gcpProject, gcpZone, &compute.Instance{
+		Name: c10First + "-same-ip", MachineType: "zones/" + gcpZone + "/machineTypes/e2-micro",
+		NetworkInterfaces: []*compute.NetworkInterface{{Subnetwork: c10SubnetLink(), NetworkIP: r["ip"]}},
 	}).Context(ctx).Do()
 
 	var gerr *googleapi.Error
 	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest || !strings.Contains(gerr.Message, "already being used") {
-		return fmt.Errorf("%w: address for the restored instance's IP %s: %v, want 400 already being used", errMismatch, r["ip"], err)
+		return fmt.Errorf("%w: instance with the restored instance's IP %s: %v, want 400 already being used", errMismatch, r["ip"], err)
+	}
+
+	if _, err := svc.Addresses.Insert(gcpProject, gcpRegion, &compute.Address{
+		Name: c10Address, AddressType: "INTERNAL", Subnetwork: c10SubnetLink(), Address: r["ip"],
+	}).Context(ctx).Do(); err != nil {
+		return err
+	}
+
+	addr, err := svc.Addresses.Get(gcpProject, gcpRegion, c10Address).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+
+	if addr.Status != "IN_USE" || len(addr.Users) != 1 || path.Base(addr.Users[0]) != c10First {
+		return fmt.Errorf("%w: address on %s is %s, used by %v, want IN_USE by %s", errMismatch, r["ip"], addr.Status, addr.Users, c10First)
 	}
 
 	return nil

@@ -20,7 +20,7 @@ import (
 // in operations.go, plus the generation counters behind the fingerprints.
 const (
 	frAllPortsTag          = "cloudemu:gcpFrAllPorts"
-	frPortsTag             = "cloudemu:gcpFrPorts"
+	frPortsTag             = providerlb.RulePortsTag
 	frLabelsTag            = "cloudemu:gcpFrLabels"
 	frIPVersionTag         = "cloudemu:gcpFrIPVersion"
 	frNetworkTierTag       = "cloudemu:gcpFrNetworkTier"

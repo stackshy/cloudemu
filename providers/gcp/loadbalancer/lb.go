@@ -4,7 +4,6 @@ package loadbalancer
 import (
 	"context"
 	"fmt"
-	"maps"
 	"strings"
 	"sync"
 
@@ -49,6 +48,9 @@ type Mock struct {
 	attrs   map[string]driver.LBAttributes // lbARN -> attributes
 
 	subnetIPs netdriver.SubnetIPs
+	// frontendMu makes the check that no other rule has the same IP, protocol
+	// and port one step with making the rule active.
+	frontendMu sync.Mutex
 }
 
 // New creates a new Cloud Load Balancing mock with the given configuration options.
@@ -118,28 +120,6 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	}
 
 	return &result, nil
-}
-
-// activateRule ends the creation of a rule: it stores the IP the rule leased.
-func (m *Mock) activateRule(arn, ip string) (driver.LBInfo, error) {
-	var active driver.LBInfo
-
-	found := m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
-		if ip != "" {
-			lb.Tags = maps.Clone(lb.Tags)
-			lb.Tags[RuleIPAddressTag] = ip
-		}
-
-		lb.State = lbStateActive
-		active = lb
-
-		return lb
-	})
-	if !found {
-		return active, lbNotFound(arn)
-	}
-
-	return active, nil
 }
 
 // DeleteLoadBalancer deletes a forwarding rule (load balancer) by resource name (ARN).

@@ -413,7 +413,7 @@ func camelReasonToCode(reason string) string {
 		return codeAborted
 	case "forbidden":
 		return codePermissionDenied
-	case "rateLimitExceeded":
+	case "rateLimitExceeded", reasonIPSpaceExhausted:
 		return codeResourceExhausted
 	case "notImplemented":
 		return codeUnimplemented
@@ -459,6 +459,10 @@ func WriteError(w http.ResponseWriter, status int, reason, msg string) {
 	})
 }
 
+// reasonIPSpaceExhausted is the reason Compute gives, with HTTP 400, when a
+// subnetwork has no free IP left.
+const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
+
 // WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status
 // and reason. The wire message is cerrors.Message(err): the error's
 // human-readable text without the canonical code prefix (e.g. "instance x not
@@ -477,6 +481,8 @@ func WriteCErr(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusBadRequest, "invalid", msg)
 	case cerrors.IsFailedPrecondition(err):
 		WriteError(w, http.StatusConflict, "conditionNotMet", msg)
+	case cerrors.ReasonOf(err) == reasonIPSpaceExhausted:
+		WriteError(w, http.StatusBadRequest, reasonIPSpaceExhausted, msg)
 	default:
 		WriteError(w, http.StatusInternalServerError, "internalError", msg)
 	}

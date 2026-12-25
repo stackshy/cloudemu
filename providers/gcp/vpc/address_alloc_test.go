@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -101,6 +102,10 @@ func TestReserveFirstFree(t *testing.T) {
 
 	_, err := m.ReserveSubnetIP(ctx, subnet, "", "holder-4")
 	wantCode(t, "exhausted range", err, cerrors.ResourceExhausted)
+
+	if r, msg := cerrors.ReasonOf(err), cerrors.Message(err); r != "IP_SPACE_EXHAUSTED" || msg != "IP space of '"+subnet+"' is exhausted." {
+		t.Fatalf("exhausted range: reason %q message %q", r, msg)
+	}
 }
 
 // TestReserveWantedTaken checks a named IP: free is leased, held by another
@@ -179,6 +184,114 @@ func TestReleaseReturnsReserved(t *testing.T) {
 
 	if got, err := m.ReserveSubnetIP(ctx, subnet, ip, "x"); err != nil || got != ip {
 		t.Fatalf("IP of a deleted address: ip %s err %v, want it free", got, err)
+	}
+}
+
+// TestPromoteEphemeralIP reserves the IP a VM already uses: the address is
+// IN_USE by the VM at once and stays RESERVED after the VM is gone. The IP of
+// another address is still refused.
+func TestPromoteEphemeralIP(t *testing.T) {
+	ctx := context.Background()
+	m, subnet := newLeaseSubnet(t, leaseOpts(), "10.1.0.0/24")
+
+	const vm = "projects/p1/zones/us-central1-a/instances/vm"
+
+	ip, err := m.ReserveSubnetIP(ctx, subnet, "", vm)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := insertInternalAddress(ctx, m, "keep", subnet, ip); err != nil {
+		t.Fatalf("reserve the IP of a running VM: %v", err)
+	}
+
+	if status, users, _ := addressState(t, m, "keep"); status != "IN_USE" || !slices.Equal(users, []string{vm}) {
+		t.Fatalf("promoted address: status %s users %v, want IN_USE [%s]", status, users, vm)
+	}
+
+	wantCode(t, "a second address on the IP", insertInternalAddress(ctx, m, "again", subnet, ip), cerrors.InvalidArgument)
+	wantCode(t, "delete the address in use", m.DeleteGCPAddress(ctx, "p1", leaseRegion, "keep"), cerrors.FailedPrecondition)
+
+	m.ReleaseSubnetIP(ctx, subnet, ip, vm)
+
+	if status, users, _ := addressState(t, m, "keep"); status != "RESERVED" || len(users) != 0 {
+		t.Fatalf("after the VM is gone: status %s users %v, want RESERVED, none", status, users)
+	}
+
+	if other, err := m.ReserveSubnetIP(ctx, subnet, "", "vm2"); err != nil || other == ip {
+		t.Fatalf("next ephemeral IP %s err %v, want one other than the reserved %s", other, err, ip)
+	}
+}
+
+// TestSharedVIP puts two forwarding rules on an address of purpose
+// SHARED_LOADBALANCER_VIP. It lists both, refuses a VM, survives a restore and
+// is free again only after the last rule. Any other address takes one user.
+func TestSharedVIP(t *testing.T) {
+	ctx := context.Background()
+	m, subnet := newLeaseSubnet(t, leaseOpts(), "10.1.0.0/24")
+
+	const (
+		rules = "projects/p1/regions/us-central1/forwardingRules/"
+		vm    = "projects/p1/zones/us-central1-a/instances/vm"
+		vip   = "10.1.0.50"
+	)
+
+	body, _ := json.Marshal(map[string]string{
+		"name": "vip", "addressType": "INTERNAL", "subnetwork": subnet, "address": vip, "purpose": "SHARED_LOADBALANCER_VIP",
+	})
+	if err := m.InsertGCPAddress(ctx, driver.GCPAddress{Project: "p1", Scope: leaseRegion, Name: "vip", Body: body}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := insertInternalAddress(ctx, m, "single", subnet, "10.1.0.51"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range []string{"fr80", "fr443"} {
+		if _, err := m.ReserveSubnetIP(ctx, subnet, vip, rules+r); err != nil {
+			t.Fatalf("%s on the shared address: %v", r, err)
+		}
+	}
+
+	_, err := m.ReserveSubnetIP(ctx, subnet, vip, vm)
+	wantCode(t, "a VM on the shared address", err, cerrors.InvalidArgument)
+
+	if _, err := m.ReserveSubnetIP(ctx, subnet, "10.1.0.51", rules+"fr80"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = m.ReserveSubnetIP(ctx, subnet, "10.1.0.51", rules+"fr443")
+	wantCode(t, "a second rule on an address that is not shared", err, cerrors.InvalidArgument)
+
+	raw, err := m.Snapshot(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m = vpc.New(leaseOpts())
+	if err := m.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, users, _ := addressState(t, m, "vip"); status != "IN_USE" || !slices.Equal(users, []string{rules + "fr80", rules + "fr443"}) {
+		t.Fatalf("shared address: status %s users %v, want IN_USE by both rules", status, users)
+	}
+
+	m.ReleaseSubnetIP(ctx, subnet, vip, rules+"fr80")
+
+	if status, users, _ := addressState(t, m, "vip"); status != "IN_USE" || !slices.Equal(users, []string{rules + "fr443"}) {
+		t.Fatalf("after one rule: status %s users %v, want IN_USE by fr443", status, users)
+	}
+
+	if _, err := m.ReserveSubnetIP(ctx, subnet, vip, rules+"fr8080"); err != nil {
+		t.Fatalf("a rule on the restored shared address: %v", err)
+	}
+
+	m.ReleaseSubnetIP(ctx, subnet, vip, rules+"fr8080")
+	m.ReleaseSubnetIP(ctx, subnet, vip, rules+"fr443")
+
+	if status, users, _ := addressState(t, m, "vip"); status != "RESERVED" || len(users) != 0 {
+		t.Fatalf("after the last rule: status %s users %v, want RESERVED, none", status, users)
 	}
 }
 
