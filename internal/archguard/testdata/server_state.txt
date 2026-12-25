@@ -38,12 +38,7 @@ internal/monitoring/metricmath.Evaluator.inProgress	building-block	-	memo of one
 internal/monitoring/metricmath.Evaluator.memo	building-block	-	memo of one metric-math evaluation, built per call
 internal/settle.Set.m	building-block	-	storage building block; the provider that holds it saves it
 internal/settle.Set.mu	building-block	-	storage building block; the provider that holds it saves it
-internal/snapshot.Gate.active	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
-internal/snapshot.Gate.next	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
-internal/snapshot.gateShard.mu	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
-internal/snapshot.scope.exited	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
-internal/snapshot.scope.mu	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
-internal/snapshot.scope.parked	building-block	-	writer gate: counts the write scopes of the process; it holds no saved state
+internal/snapshot.Gate.scopes	building-block	-	writer gate: the live write scopes of the process; it holds no saved state
 internal/statemachine.Machine.callbacks	building-block	-	storage building block; the provider that holds it saves it
 internal/statemachine.Machine.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/statemachine.Machine.states	building-block	-	storage building block; the provider that holds it saves it

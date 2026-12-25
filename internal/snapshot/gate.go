@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -17,27 +16,26 @@ type Clock interface {
 	After(d time.Duration) <-chan time.Time
 }
 
-// gateShards spreads the live scopes over several locks, so concurrent
-// requests rarely wait on each other to enter or leave.
-const gateShards = 16
-
 // Gate tracks the write scopes of a serve process. Every request, gRPC call,
 // admin seed and background tick runs inside one, so a capture or an install
-// can wait for one instant where no write is half done. Entering is an atomic
-// add and one short lock. A nil Gate is a no-op: the library has no Gate.
+// can wait for one instant where no write is half done. A nil Gate is a no-op:
+// the library has no Gate.
 type Gate struct {
-	clock  Clock
-	active atomic.Int64
-	next   atomic.Uint64
-	shards [gateShards]gateShard
+	clock Clock
+
+	// scopes maps each live *scope to its scopeState. It is the only state of
+	// the Gate and of its scopes, so a scope changes in one atomic step, and
+	// scopes of different requests do not wait on each other.
+	scopes sync.Map
 }
 
-// gateShard holds the live scopes of one stripe with their labels and start
-// times, for the list of busy writers.
-type gateShard struct {
-	mu     sync.Mutex
-	scopes map[*scope]struct{}
-}
+// scopeState is what a live scope is doing. A scope that ended has none.
+type scopeState bool
+
+const (
+	running scopeState = false
+	parked  scopeState = true
+)
 
 // Writer is one write scope that is running and not parked.
 type Writer struct {
@@ -46,29 +44,15 @@ type Writer struct {
 }
 
 // NewGate returns a Gate whose scope ages come from clock.
-func NewGate(clock Clock) *Gate {
-	g := &Gate{clock: clock}
-
-	for i := range g.shards {
-		g.shards[i].scopes = map[*scope]struct{}{}
-	}
-
-	return g
-}
+func NewGate(clock Clock) *Gate { return &Gate{clock: clock} }
 
 type scopeKey struct{}
 
-// scope is one write scope. parked and exited change under mu; the Gate's
-// counters change only through join and leave, which mu orders.
+// scope is one write scope. It never changes: the Gate holds its state.
 type scope struct {
 	gate  *Gate
 	label string
 	start time.Time
-	shard *gateShard
-
-	mu     sync.Mutex
-	parked bool
-	exited bool
 }
 
 // EnterContext starts a write scope carried in the returned context, and
@@ -85,17 +69,17 @@ func (g *Gate) EnterContext(ctx context.Context, label string) (scoped context.C
 		return ctx, func() {}
 	}
 
-	s := &scope{gate: g, label: label, start: g.clock.Now(), shard: &g.shards[g.next.Add(1)%gateShards]}
-	g.join(s)
+	s := &scope{gate: g, label: label, start: g.clock.Now()}
+	g.scopes.Store(s, running)
 
-	return context.WithValue(ctx, scopeKey{}, s), s.exit
+	return context.WithValue(ctx, scopeKey{}, s), func() { g.scopes.Delete(s) }
 }
 
 // Writers returns the scopes that are running and not parked, oldest first.
-// It reads one shard at a time, so the list is not one instant: it is for
+// Scopes come and go while it reads, so the list is not one instant: it is for
 // reports such as the shutdown warning, not for deciding anything.
 func (g *Gate) Writers() []Writer {
-	if g == nil || g.active.Load() == 0 {
+	if g == nil {
 		return nil
 	}
 
@@ -103,15 +87,13 @@ func (g *Gate) Writers() []Writer {
 
 	var out []Writer
 
-	for i := range g.shards {
-		sh := &g.shards[i]
-
-		sh.mu.Lock()
-		for s := range sh.scopes {
+	g.scopes.Range(func(k, state any) bool {
+		if s, ok := k.(*scope); ok && state == running {
 			out = append(out, Writer{Label: s.label, Age: now.Sub(s.start)})
 		}
-		sh.mu.Unlock()
-	}
+
+		return true
+	})
 
 	slices.SortFunc(out, func(a, b Writer) int { return cmp.Compare(b.Age, a.Age) })
 
@@ -126,73 +108,16 @@ func (g *Gate) Writers() []Writer {
 // stays parked until it ends.
 func Park(ctx context.Context) (resume func()) {
 	s, ok := ctx.Value(scopeKey{}).(*scope)
-	if !ok || !s.park() {
+	if !ok || !s.gate.scopes.CompareAndSwap(s, running, parked) {
 		return func() {}
 	}
 
-	return sync.OnceFunc(s.resume)
+	return sync.OnceFunc(func() { s.gate.scopes.CompareAndSwap(s, parked, running) })
 }
 
-func (g *Gate) join(s *scope) {
-	g.active.Add(1)
-
-	s.shard.mu.Lock()
-	s.shard.scopes[s] = struct{}{}
-	s.shard.mu.Unlock()
-}
-
-func (g *Gate) leave(s *scope) {
-	s.shard.mu.Lock()
-	delete(s.shard.scopes, s)
-	s.shard.mu.Unlock()
-
-	g.active.Add(-1)
-}
-
+// live reports whether the scope has not ended.
 func (s *scope) live() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	_, ok := s.gate.scopes.Load(s)
 
-	return !s.exited
-}
-
-func (s *scope) exit() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.exited {
-		return
-	}
-
-	s.exited = true
-
-	if !s.parked {
-		s.gate.leave(s)
-	}
-}
-
-func (s *scope) park() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.exited || s.parked {
-		return false
-	}
-
-	s.parked = true
-	s.gate.leave(s)
-
-	return true
-}
-
-func (s *scope) resume() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.exited || !s.parked {
-		return
-	}
-
-	s.parked = false
-	s.gate.join(s)
+	return ok
 }

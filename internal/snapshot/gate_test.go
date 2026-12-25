@@ -2,6 +2,8 @@ package snapshot
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -62,6 +64,17 @@ func wantWriters(t *testing.T, g *Gate, want ...string) {
 			t.Fatalf("writers = %v, want %v", got, want)
 		}
 	}
+}
+
+// wantNoScopes fails when the Gate still holds a scope, parked ones included.
+func wantNoScopes(t *testing.T, g *Gate) {
+	t.Helper()
+
+	g.scopes.Range(func(k, state any) bool {
+		t.Errorf("scope %+v (parked: %v) is left in the Gate", k, state)
+
+		return true
+	})
 }
 
 func TestGateNilIsNoOp(t *testing.T) {
@@ -170,9 +183,7 @@ func TestGateExitWhileParked(t *testing.T) {
 	exit()
 	wantWriters(t, g)
 
-	if n := g.active.Load(); n != 0 {
-		t.Fatalf("active = %d after the scope ended, want 0", n)
-	}
+	wantNoScopes(t, g)
 }
 
 func TestGateWritersAgeOnGateClock(t *testing.T) {
@@ -194,9 +205,9 @@ func TestGateWritersAgeOnGateClock(t *testing.T) {
 	}
 }
 
-// 64 writers enter, park, resume and leave at once. The Gate ends empty and
-// never counts more writers than there are. Writers walks the shards one at
-// a time, so its list is not one instant and is not checked for a bound.
+// 64 writers enter, park, resume and leave at once. A writer always sees its
+// own running scope, never sees it while parked, and the Gate ends empty.
+// Writers is not one instant, so its length is not checked for a bound.
 func TestGate64Writers(t *testing.T) {
 	const writers, rounds = 64, 200
 
@@ -204,22 +215,27 @@ func TestGate64Writers(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for range writers {
+	for i := range writers {
 		wg.Go(func() {
-			for range rounds {
-				ctx, exit := g.EnterContext(t.Context(), "writer")
-				if n := g.active.Load(); n < 1 || n > writers {
-					t.Errorf("%d writers counted, want 1 to %d", n, writers)
-				}
+			label := "writer " + strconv.Itoa(i)
 
-				for _, w := range g.Writers() {
-					if w.Label != "writer" {
-						t.Errorf("listed writer %q", w.Label)
-					}
+			for range rounds {
+				ctx, exit := g.EnterContext(t.Context(), label)
+				if !slices.Contains(labels(g), label) {
+					t.Errorf("%s is running and not listed", label)
 				}
 
 				resume := Park(ctx)
+				if slices.Contains(labels(g), label) {
+					t.Errorf("%s is parked and still listed", label)
+				}
+
 				resume()
+
+				if !slices.Contains(labels(g), label) {
+					t.Errorf("%s resumed and is not listed", label)
+				}
+
 				exit()
 			}
 		})
@@ -228,7 +244,41 @@ func TestGate64Writers(t *testing.T) {
 	wg.Wait()
 	wantWriters(t, g)
 
-	if n := g.active.Load(); n != 0 {
-		t.Fatalf("active = %d after every writer left, want 0", n)
+	wantNoScopes(t, g)
+}
+
+// One scope parked, resumed and ended from many goroutines at once ends for
+// good: a resume that loses to the exit does not bring it back.
+func TestGateScopeRace(t *testing.T) {
+	g, _ := newTestGate()
+
+	for range 500 {
+		ctx, exit := g.EnterContext(t.Context(), "request")
+
+		var wg sync.WaitGroup
+
+		for range 4 {
+			wg.Go(func() { Park(ctx)() })
+		}
+
+		wg.Go(exit)
+		wg.Wait()
 	}
+
+	wantNoScopes(t, g)
+}
+
+// BenchmarkGateScope is the cost of one write scope that parks once, with
+// requests on every CPU.
+func BenchmarkGateScope(b *testing.B) {
+	g := NewGate(&stepClock{})
+
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			ctx, exit := g.EnterContext(context.Background(), "request")
+			Park(ctx)()
+			exit()
+		}
+	})
 }
