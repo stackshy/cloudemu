@@ -5,6 +5,7 @@
 //
 // The data comes from Google's published IAM reference: permissions.txt from the
 // custom role support levels, roles.txt from the predefined role tables.
+// `go run ./internal/gcpiamgen` rebuilds both files.
 package catalog
 
 import (

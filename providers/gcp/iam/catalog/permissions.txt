@@ -1,5 +1,7 @@
-# Source: https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support (read 2026-12-24).
+# Source: https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support (read 2026-12-25)
 # and https://docs.cloud.google.com/iam/docs/roles-permissions (basic roles).
+# Copyright Google LLC, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+# Changes: extracted from the HTML tables and regrouped by internal/gcpiamgen.
 # resource<TAB>custom role support<TAB>basic roles that include it, or -<TAB>verbs
 accessapproval.requests	SUPPORTED	admin,owner	approve dismiss invalidate
 accessapproval.requests	SUPPORTED	admin,owner,writer,editor,reader,viewer	get list
