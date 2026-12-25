@@ -591,6 +591,11 @@ func checkEngineStep(st ciStep) []string {
 			st.Name, engineStepDir))
 	}
 
+	if st.Env["CLOUDEMU_BIN"] != "" {
+		out = append(out, fmt.Sprintf("engine step %q sets CLOUDEMU_BIN, but its rows start the %s app in process and never read it",
+			st.Name, engineStepDir))
+	}
+
 	return out
 }
 
@@ -1170,6 +1175,11 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"engine-step-advisory": {func(wf *ciWorkflow) {
 			editJob(wf, realUserLegName, func(j *ciJob) { editEngineStep(j, func(st *ciStep) { st.Run += " || echo advisory" }) })
 		}, "lets a failure pass"},
+		"engine-step-claims-binary": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editEngineStep(j, func(st *ciStep) { st.Env = map[string]string{"CLOUDEMU_BIN": "${{ runner.temp }}/bin/cloudemu"} })
+			})
+		}, "never read it"},
 		"testcontainers-no-image": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) { j.Needs = ciList{"changes"} })
 		}, "testcontainers"},

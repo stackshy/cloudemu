@@ -1026,10 +1026,12 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/image.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/image.json"
-      # The engine rows of contrib/server (RDS on embedded Postgres), in the
-      # other leg only, against this leg's binary. The module and
-      # embedded-Postgres caches use the Contrib (server) job's keys, so the
-      # two jobs share them.
+      # The engine rows of contrib/server (RDS on embedded Postgres through
+      # the real AWS SDK), in the other leg only. They start the contrib/server
+      # app in process, not this leg's binary or image; docs/architecture.md
+      # says where real Postgres through the served engines image is proven.
+      # The module and embedded-Postgres caches use the Contrib (server) job's
+      # keys, so the two jobs share them.
       - name: Go module cache (contrib/server)
         if: matrix.leg == 'other'
         uses: actions/cache@v4
@@ -1047,8 +1049,6 @@ jobs:
       - name: engine rows
         if: matrix.leg == 'other'
         working-directory: contrib/server
-        env:
-          CLOUDEMU_BIN: ${{ runner.temp }}/bin/cloudemu
         run: |
           set -o pipefail
           go test -count=1 -json -timeout 20m -run 'TestRDSEmbeddedPostgresRoundTrip' ./... | tee "$RUNNER_TEMP/engine.json" > /dev/null
