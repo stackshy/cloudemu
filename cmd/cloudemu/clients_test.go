@@ -27,7 +27,9 @@ import (
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/googleapis/gax-go/v2/apierror"
@@ -73,6 +75,14 @@ func awsSQS(inst *servetest.Instance) *sqs.Client {
 
 func awsEKS(inst *servetest.Instance) *awseks.Client {
 	return awseks.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "k", "s", ""))
+}
+
+func awsSNS(inst *servetest.Instance) *sns.Client {
+	return sns.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+func awsSTS(inst *servetest.Instance) *sts.Client {
+	return sts.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
 }
 
 func gcpStorage(t *testing.T, inst *servetest.Instance) *storage.Client {
@@ -403,6 +413,11 @@ func rawCall(ctx context.Context, inst *servetest.Instance, method, url, body st
 		req.Header.Set(k, v)
 	}
 
+	return rawDo(inst, req)
+}
+
+// rawDo sends req over the instance's client and reads the answer whole.
+func rawDo(inst *servetest.Instance, req *http.Request) (*rawResponse, error) {
 	resp, err := inst.HTTPClient().Do(req)
 	if err != nil {
 		return nil, err

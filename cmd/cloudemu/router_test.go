@@ -5,7 +5,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -20,9 +23,13 @@ import (
 	"cloud.google.com/go/storage"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -64,7 +71,22 @@ func TestServeRouter(t *testing.T) {
 		{Name: "aws/s3/unknown-subresource-create", Run: awsS3UnknownSubresourceCreate},
 		{Name: "aws/s3/unknown-subresource-get", Run: awsS3UnknownSubresourceGet},
 		{Name: "aws/s3/list-parameters", Run: awsS3ListParameters},
+		{Name: "aws/router/sqs-query", Gap: e2Gap(), Run: awsSQSQuery},
+		{Name: "aws/router/sqs-query-unsigned", Gap: e2Gap(), Run: awsSQSQueryUnsigned},
+		{Name: "aws/router/sqs-query-queue-url", Gap: e2Gap(), Run: awsSQSQueryQueueURL},
+		{Name: "aws/router/sqs-query-host", Gap: e2Gap(), Run: awsSQSQueryHost},
+		{Name: "aws/router/sqs-query-unknown-action", Gap: e2Gap(), Run: awsSQSQueryUnknownAction},
+		{Name: "aws/router/sns-query", Run: awsSNSQuery},
+		{Name: "aws/router/iam-query", Run: awsIAMQuery},
+		{Name: "aws/router/sts-query", Run: awsSTSQuery},
+		{Name: "aws/router/ec2-query", Run: awsEC2Query},
 	})
+}
+
+// e2Gap marks the rows that fail while AWS query requests are routed by
+// their Action alone: EC2 claims them and answers InvalidAction.
+func e2Gap() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"E2"}, Symptom: "InvalidAction"}
 }
 
 // sigV4Header is an Authorization header with a SigV4 credential scope for
@@ -1062,4 +1084,434 @@ func listKeys(objs []s3types.Object) []string {
 	}
 
 	return keys
+}
+
+// sqsQueryVersion is the API version every SQS query request carries.
+const sqsQueryVersion = "2012-11-05"
+
+// sqsQueryNS opens an SQS query reply or error in its XML namespace.
+const sqsQueryNS = ` xmlns="http://queue.amazonaws.com/doc/2012-11-05/">`
+
+// queryRequest is one AWS query-protocol request: params as a form POST to
+// path. signFor is the service of the SigV4 credential scope, or empty for an
+// unsigned request. host replaces the Host header, as a client that addresses
+// the service's own endpoint sends it.
+type queryRequest struct {
+	signFor, path, host string
+	params              url.Values
+}
+
+// queryCall sends q the way an SDK that speaks the query protocol does,
+// signed with the aws-sdk-go-v2 SigV4 signer.
+func queryCall(ctx context.Context, inst *servetest.Instance, q queryRequest) (*rawResponse, error) {
+	body := q.params.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL[servetest.AWS]+q.path, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+
+	if q.host != "" {
+		req.Host = q.host
+	}
+
+	if q.signFor != "" {
+		sum := sha256.Sum256([]byte(body))
+		creds := aws.Credentials{AccessKeyID: fakeAWSKey.id, SecretAccessKey: fakeAWSKey.secret}
+
+		if err := v4.NewSigner().SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), q.signFor, "us-east-1", time.Now()); err != nil {
+			return nil, err
+		}
+	}
+
+	return rawDo(inst, req)
+}
+
+// queryParams is the form of a query action: Action, Version when set, and
+// the key/value pairs kv.
+func queryParams(action, version string, kv ...string) url.Values {
+	v := url.Values{"Action": {action}}
+	if version != "" {
+		v.Set("Version", version)
+	}
+
+	for i := 0; i+1 < len(kv); i += 2 {
+		v.Set(kv[i], kv[i+1])
+	}
+
+	return v
+}
+
+// sqsQuery sends an SQS query action signed for sqs.
+func sqsQuery(ctx context.Context, inst *servetest.Instance, action string, kv ...string) (*rawResponse, error) {
+	return queryCall(ctx, inst, queryRequest{signFor: "sqs", path: "/", params: queryParams(action, sqsQueryVersion, kv...)})
+}
+
+// wantSQSReply checks a successful SQS query reply to action: 200 and the
+// <action>Response element in the SQS namespace.
+func wantSQSReply(resp *rawResponse, err error, action string) error {
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want(action, http.StatusOK); err != nil {
+		return err
+	}
+
+	return bodyContains(resp, "<"+action+"Response"+sqsQueryNS)
+}
+
+// wantSQSError checks an SQS query error: status, the ErrorResponse envelope
+// in the SQS namespace, the Sender fault and code.
+func wantSQSError(resp *rawResponse, err error, op string, status int, code string) error {
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want(op, status); err != nil {
+		return err
+	}
+
+	if err := bodyContains(resp, "<ErrorResponse"+sqsQueryNS); err != nil {
+		return err
+	}
+
+	if got := xmlTexts(resp.Body, "Type"); !slices.Equal(got, []string{"Sender"}) {
+		return fmt.Errorf("%w: %s: error Type %v, want Sender: %s", errUnexpected, op, got, resp.Body)
+	}
+
+	if got := xmlTexts(resp.Body, "Code"); !slices.Equal(got, []string{code}) {
+		return fmt.Errorf("%w: %s: error Code %v, want %s: %s", errUnexpected, op, got, code, resp.Body)
+	}
+
+	return nil
+}
+
+// xmlTexts returns the text of every leaf element named name in body, in
+// document order.
+func xmlTexts(body []byte, name string) []string {
+	var out []string
+
+	dec := xml.NewDecoder(bytes.NewReader(body))
+
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return out
+		}
+
+		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == name {
+			var s string
+			if dec.DecodeElement(&s, &se) == nil {
+				out = append(out, s)
+			}
+		}
+	}
+}
+
+// wantXMLTexts checks the texts of every element named name in a reply.
+func wantXMLTexts(resp *rawResponse, op, name string, want ...string) error {
+	if got := xmlTexts(resp.Body, name); !slices.Equal(got, want) {
+		return fmt.Errorf("%w: %s: %s %q, want %q: %s", errUnexpected, op, name, got, want, resp.Body)
+	}
+
+	return nil
+}
+
+// awsSQSQuery is R02: a client that speaks the SQS query protocol, signed for
+// sqs, runs a queue and message lifecycle; the deleted queue then answers
+// AWS.SimpleQueueService.NonExistentQueue.
+func awsSQSQuery(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	resp, err := sqsQuery(ctx, inst, "CreateQueue", "QueueName", "r02-query",
+		"Attribute.1.Name", "VisibilityTimeout", "Attribute.1.Value", "45", "Tag.1.Key", "env", "Tag.1.Value", "r02")
+	if err := wantSQSReply(resp, err, "CreateQueue"); err != nil {
+		return err
+	}
+
+	queueURL := strings.Join(xmlTexts(resp.Body, "QueueUrl"), "")
+	if !strings.HasSuffix(queueURL, "/r02-query") {
+		return fmt.Errorf("%w: CreateQueue QueueUrl %q", errUnexpected, queueURL)
+	}
+
+	resp, err = sqsQuery(ctx, inst, "GetQueueUrl", "QueueName", "r02-query")
+	if err := wantSQSReply(resp, err, "GetQueueUrl"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "GetQueueUrl", "QueueUrl", queueURL); err != nil {
+		return err
+	}
+
+	if err := sqsQueryMessage(ctx, inst, queueURL); err != nil {
+		return err
+	}
+
+	resp, err = sqsQuery(ctx, inst, "GetQueueAttributes", "QueueUrl", queueURL, "AttributeName.1", "VisibilityTimeout")
+	if err := wantSQSReply(resp, err, "GetQueueAttributes"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "GetQueueAttributes", "Value", "45"); err != nil {
+		return err
+	}
+
+	resp, err = sqsQuery(ctx, inst, "ListQueueTags", "QueueUrl", queueURL)
+	if err := wantSQSReply(resp, err, "ListQueueTags"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "ListQueueTags", "Key", "env"); err != nil {
+		return err
+	}
+
+	resp, err = sqsQuery(ctx, inst, "DeleteQueue", "QueueUrl", queueURL)
+	if err := wantSQSReply(resp, err, "DeleteQueue"); err != nil {
+		return err
+	}
+
+	resp, err = sqsQuery(ctx, inst, "GetQueueUrl", "QueueName", "r02-query")
+
+	return wantSQSError(resp, err, "GetQueueUrl after DeleteQueue", http.StatusBadRequest, "AWS.SimpleQueueService.NonExistentQueue")
+}
+
+// sqsQueryMessage sends a message with an attribute over the query protocol,
+// receives it with its attribute and deletes it.
+func sqsQueryMessage(ctx context.Context, inst *servetest.Instance, queueURL string) error {
+	resp, err := sqsQuery(ctx, inst, "SendMessage", "QueueUrl", queueURL, "MessageBody", "hello r02",
+		"MessageAttribute.1.Name", "kind", "MessageAttribute.1.Value.DataType", "String",
+		"MessageAttribute.1.Value.StringValue", "greeting")
+	if err := wantSQSReply(resp, err, "SendMessage"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "SendMessage", "MD5OfMessageBody", md5Hex("hello r02")); err != nil {
+		return err
+	}
+
+	resp, err = sqsQuery(ctx, inst, "ReceiveMessage", "QueueUrl", queueURL, "MessageAttributeName.1", "All")
+	if err := wantSQSReply(resp, err, "ReceiveMessage"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "ReceiveMessage", "Body", "hello r02"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "ReceiveMessage", "StringValue", "greeting"); err != nil {
+		return err
+	}
+
+	handle := strings.Join(xmlTexts(resp.Body, "ReceiptHandle"), "")
+
+	resp, err = sqsQuery(ctx, inst, "DeleteMessage", "QueueUrl", queueURL, "ReceiptHandle", handle)
+
+	return wantSQSReply(resp, err, "DeleteMessage")
+}
+
+// awsSQSQueryUnsigned is an unsigned SQS query request: its Version names
+// SQS, so CreateQueue, ListQueues and DeleteQueue reach SQS.
+func awsSQSQueryUnsigned(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	call := func(action string, kv ...string) (*rawResponse, error) {
+		return queryCall(ctx, inst, queryRequest{path: "/", params: queryParams(action, sqsQueryVersion, kv...)})
+	}
+
+	resp, err := call("CreateQueue", "QueueName", "r02-unsigned")
+	if err := wantSQSReply(resp, err, "CreateQueue"); err != nil {
+		return err
+	}
+
+	queueURL := strings.Join(xmlTexts(resp.Body, "QueueUrl"), "")
+
+	resp, err = call("ListQueues", "QueueNamePrefix", "r02-")
+	if err := wantSQSReply(resp, err, "ListQueues"); err != nil {
+		return err
+	}
+
+	if err := wantXMLTexts(resp, "ListQueues", "QueueUrl", queueURL); err != nil {
+		return err
+	}
+
+	resp, err = call("DeleteQueue", "QueueUrl", queueURL)
+
+	return wantSQSReply(resp, err, "DeleteQueue")
+}
+
+// awsSQSQueryQueueURL posts an unsigned query SendMessage to the queue URL
+// itself with no Version and no QueueUrl parameter, as older SQS clients do;
+// the SDK then receives the message over JSON.
+func awsSQSQueryQueueURL(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsSQS(inst)
+
+	created, err := c.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String("r02-path")})
+	if err != nil {
+		return fmt.Errorf("CreateQueue: %w", err)
+	}
+
+	u, err := url.Parse(aws.ToString(created.QueueUrl))
+	if err != nil {
+		return err
+	}
+
+	resp, err := queryCall(ctx, inst, queryRequest{path: u.Path, params: queryParams("SendMessage", "", "MessageBody", "via path")})
+	if err := wantSQSReply(resp, err, "SendMessage"); err != nil {
+		return err
+	}
+
+	got, err := c.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{QueueUrl: created.QueueUrl})
+	if err != nil {
+		return fmt.Errorf("ReceiveMessage: %w", err)
+	}
+
+	if len(got.Messages) != 1 || aws.ToString(got.Messages[0].Body) != "via path" {
+		return fmt.Errorf("%w: ReceiveMessage returned %d messages", errUnexpected, len(got.Messages))
+	}
+
+	return nil
+}
+
+// awsSQSQueryHost sends an unsigned query CreateQueue with no Version to the
+// SQS endpoint host; the SDK then finds the queue.
+func awsSQSQueryHost(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	resp, err := queryCall(ctx, inst, queryRequest{
+		path: "/", host: "sqs.us-east-1.amazonaws.com",
+		params: queryParams("CreateQueue", "", "QueueName", "r02-host"),
+	})
+	if err := wantSQSReply(resp, err, "CreateQueue"); err != nil {
+		return err
+	}
+
+	if _, err := awsSQS(inst).GetQueueUrl(ctx, &sqs.GetQueueUrlInput{QueueName: aws.String("r02-host")}); err != nil {
+		return fmt.Errorf("GetQueueUrl: %w", err)
+	}
+
+	return nil
+}
+
+// awsSQSQueryUnknownAction is an action SQS does not have, signed for sqs: SQS
+// answers 400 InvalidAction in its own error envelope.
+func awsSQSQueryUnknownAction(t *testing.T, inst *servetest.Instance) error {
+	resp, err := sqsQuery(t.Context(), inst, "FrobnicateThings")
+
+	return wantSQSError(resp, err, "FrobnicateThings", http.StatusBadRequest, "InvalidAction")
+}
+
+// awsSNSQuery: the SNS SDK (query protocol) creates, reads, lists and deletes
+// a topic; the deleted topic answers 404 NotFound.
+func awsSNSQuery(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsSNS(inst)
+
+	created, err := c.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String("r-sns-query")})
+	if err != nil {
+		return fmt.Errorf("CreateTopic: %w", err)
+	}
+
+	attrs, err := c.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: created.TopicArn})
+	if err != nil {
+		return fmt.Errorf("GetTopicAttributes: %w", err)
+	}
+
+	if attrs.Attributes["TopicArn"] != aws.ToString(created.TopicArn) {
+		return fmt.Errorf("%w: TopicArn attribute %q", errUnexpected, attrs.Attributes["TopicArn"])
+	}
+
+	list, err := c.ListTopics(ctx, &sns.ListTopicsInput{})
+	if err != nil {
+		return fmt.Errorf("ListTopics: %w", err)
+	}
+
+	if len(list.Topics) != 1 || aws.ToString(list.Topics[0].TopicArn) != aws.ToString(created.TopicArn) {
+		return fmt.Errorf("%w: ListTopics returned %d topics", errUnexpected, len(list.Topics))
+	}
+
+	if _, err := c.DeleteTopic(ctx, &sns.DeleteTopicInput{TopicArn: created.TopicArn}); err != nil {
+		return fmt.Errorf("DeleteTopic: %w", err)
+	}
+
+	_, err = c.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: created.TopicArn})
+
+	return wantAPIError("GetTopicAttributes after DeleteTopic", err, http.StatusNotFound, "NotFound")
+}
+
+// awsIAMQuery: the IAM SDK (query protocol) creates, reads and deletes a
+// user; the deleted user answers 404 NoSuchEntity.
+func awsIAMQuery(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsIAM(inst)
+
+	if _, err := c.CreateUser(ctx, &iam.CreateUserInput{UserName: aws.String("r-iam-query")}); err != nil {
+		return fmt.Errorf("CreateUser: %w", err)
+	}
+
+	got, err := c.GetUser(ctx, &iam.GetUserInput{UserName: aws.String("r-iam-query")})
+	if err != nil {
+		return fmt.Errorf("GetUser: %w", err)
+	}
+
+	if aws.ToString(got.User.UserName) != "r-iam-query" {
+		return fmt.Errorf("%w: GetUser UserName %q", errUnexpected, aws.ToString(got.User.UserName))
+	}
+
+	if _, err := c.DeleteUser(ctx, &iam.DeleteUserInput{UserName: aws.String("r-iam-query")}); err != nil {
+		return fmt.Errorf("DeleteUser: %w", err)
+	}
+
+	_, err = c.GetUser(ctx, &iam.GetUserInput{UserName: aws.String("r-iam-query")})
+
+	return wantAPIError("GetUser after DeleteUser", err, http.StatusNotFound, "NoSuchEntity")
+}
+
+// awsSTSQuery: the STS SDK (query protocol) reads the caller identity.
+func awsSTSQuery(t *testing.T, inst *servetest.Instance) error {
+	got, err := awsSTS(inst).GetCallerIdentity(t.Context(), &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return fmt.Errorf("GetCallerIdentity: %w", err)
+	}
+
+	if len(aws.ToString(got.Account)) != 12 || !strings.HasPrefix(aws.ToString(got.Arn), "arn:aws:") {
+		return fmt.Errorf("%w: GetCallerIdentity Account %q Arn %q", errUnexpected, aws.ToString(got.Account), aws.ToString(got.Arn))
+	}
+
+	return nil
+}
+
+// awsEC2Query: the EC2 SDK (EC2 query protocol) creates, lists and deletes a
+// key pair; the deleted key pair answers InvalidKeyPair.NotFound.
+func awsEC2Query(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsEC2(inst)
+
+	created, err := c.CreateKeyPair(ctx, &ec2.CreateKeyPairInput{KeyName: aws.String("r-ec2-query")})
+	if err != nil {
+		return fmt.Errorf("CreateKeyPair: %w", err)
+	}
+
+	if aws.ToString(created.KeyMaterial) == "" {
+		return fmt.Errorf("%w: CreateKeyPair returned no key material", errUnexpected)
+	}
+
+	list, err := c.DescribeKeyPairs(ctx, &ec2.DescribeKeyPairsInput{KeyNames: []string{"r-ec2-query"}})
+	if err != nil {
+		return fmt.Errorf("DescribeKeyPairs: %w", err)
+	}
+
+	if len(list.KeyPairs) != 1 {
+		return fmt.Errorf("%w: DescribeKeyPairs returned %d key pairs", errUnexpected, len(list.KeyPairs))
+	}
+
+	if _, err := c.DeleteKeyPair(ctx, &ec2.DeleteKeyPairInput{KeyName: aws.String("r-ec2-query")}); err != nil {
+		return fmt.Errorf("DeleteKeyPair: %w", err)
+	}
+
+	_, err = c.DescribeKeyPairs(ctx, &ec2.DescribeKeyPairsInput{KeyNames: []string{"r-ec2-query"}})
+
+	return wantAPIError("DescribeKeyPairs after DeleteKeyPair", err, http.StatusBadRequest, "InvalidKeyPair.NotFound")
 }
