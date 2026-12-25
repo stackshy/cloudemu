@@ -33,6 +33,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
@@ -840,7 +841,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 	}
 
 	resp := callResponse{
-		ExecutionID: strconv.FormatInt(time.Now().UnixNano(), 10),
+		ExecutionID: idgen.FunctionExecutionID(),
 	}
 
 	if out.Error != "" {

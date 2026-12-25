@@ -86,6 +86,9 @@ type TargetGroupInfo struct {
 	HealthPath  string
 	HealthCheck HealthCheck
 	Tags        map[string]string
+	// CreatedTime is when the target group (GCP backend service) was created.
+	// Providers that don't track it leave it zero.
+	CreatedTime time.Time
 }
 
 // ModifyTargetGroupInput carries the mutable health-check fields of a target

@@ -59,7 +59,7 @@ const (
 	subnetNetworkTag    = "cloudemu:gcpSubnetNet"
 	autoSubnetTag       = "cloudemu:gcpAutoSubnet"
 	legacyNetTag        = "cloudemu:gcpLegacyNet"
-	createdAtTag        = "cloudemu:gcpCreatedAt"
+	createdAtTag        = "cloudemu:gcpCreatedAt" // pre-CreatedAt snapshots only
 	netDescTag          = "cloudemu:gcpNetDesc"
 	netRoutingModeTag   = "cloudemu:gcpNetRoutingMode"
 	netMtuTag           = "cloudemu:gcpNetMtu"
@@ -95,7 +95,15 @@ const (
 
 // nowRFC3339 returns the current time formatted the way GCP stamps
 // creationTimestamp on every resource.
-func nowRFC3339() string { return time.Now().UTC().Format(time.RFC3339) }
+// createdStamp is the provider's creation time in RFC3339. A record from an
+// older snapshot carries it in createdAtTag instead.
+func createdStamp(t time.Time, tags map[string]string) string {
+	if t.IsZero() {
+		return tags[createdAtTag]
+	}
+
+	return t.UTC().Format(time.RFC3339)
+}
 
 // instanceLister is the minimal, optional compute-side lookup the subnetwork
 // delete guard needs: it lists instances so the handler can reject deleting a
@@ -428,7 +436,7 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 // tags and are reconstructed on read (else Terraform shows a perpetual diff).
 func networkStorage(req *networkRequest) (cidr string, tags map[string]string) {
 	cidr = internalNetCIDR
-	tags = map[string]string{netNameTag: req.Name, createdAtTag: nowRFC3339()}
+	tags = map[string]string{netNameTag: req.Name}
 
 	if req.IPv4Range != "" {
 		cidr = req.IPv4Range
@@ -700,7 +708,6 @@ func subnetTags(req *subnetworkRequest) map[string]string {
 	tags := map[string]string{
 		subnetNameTag:    req.Name,
 		subnetNetworkTag: lastSegment(req.Network),
-		createdAtTag:     nowRFC3339(),
 	}
 
 	if req.Purpose != "" {
@@ -1156,7 +1163,7 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 	// (allowed/denied/direction/priority/targetTags), so persist the rule spec
 	// verbatim in a reserved tag and reconstruct it on read. Without this a
 	// created firewall reads back with no rules.
-	tags := map[string]string{firewallNameTag: req.Name, createdAtTag: nowRFC3339()}
+	tags := map[string]string{firewallNameTag: req.Name}
 	if spec := marshalFirewallSpec(&req); spec != "" {
 		tags[firewallSpecTag] = spec
 	}
@@ -1665,7 +1672,7 @@ func toNetworkResponse(info *netdriver.VPCInfo, rp gcprest.ResourcePath, host st
 		Name:                                  name,
 		Description:                           info.Tags[netDescTag],
 		AutoCreateSubnetworks:                 info.Tags[autoSubnetTag] == trueValue,
-		CreationTimestamp:                     info.Tags[createdAtTag],
+		CreationTimestamp:                     createdStamp(info.CreatedAt, info.Tags),
 		SelfLink:                              gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "networks", name),
 		NetworkFirewallPolicyEnforcementOrder: fwPolicyOrderOr(info.Tags[netFwOrderTag]),
 	}
@@ -1740,7 +1747,7 @@ func toSubnetworkResponse(info *netdriver.SubnetInfo, rp gcprest.ResourcePath, h
 		Description:           info.Tags[subnetDescTag],
 		Fingerprint:           subnetFingerprint(info),
 		Role:                  subnetRole(info.Tags),
-		CreationTimestamp:     info.Tags[createdAtTag],
+		CreationTimestamp:     createdStamp(info.CreatedAt, info.Tags),
 	}
 
 	if s := info.Tags[subnetSecondaryTag]; s != "" {
@@ -1807,7 +1814,7 @@ func toFirewallResponse(info *netdriver.SecurityGroupInfo, rp gcprest.ResourcePa
 		ID:                numericID(info.ID),
 		Name:              name,
 		Description:       info.Description,
-		CreationTimestamp: info.Tags[createdAtTag],
+		CreationTimestamp: createdStamp(info.CreatedAt, info.Tags),
 		SelfLink:          gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "firewalls", name),
 	}
 

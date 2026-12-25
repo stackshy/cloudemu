@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -70,4 +72,48 @@ func requireNoError(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestPutGCPNetResourceUsesClock: a new resource and a reserved address get
+// the provider clock's creationTimestamp; a replace keeps the first one.
+func TestPutGCPNetResourceUsesClock(t *testing.T) {
+	ctx := context.Background()
+	clk := config.NewFakeClock(time.Date(2024, 9, 10, 11, 12, 13, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clk), config.WithProjectID(tProject)))
+	key := regional(ColRouters, "rt")
+
+	requireNoError(t, m.PutGCPNetResource(ctx, key, json.RawMessage(`{"name":"rt","creationTimestamp":"1999-01-01T00:00:00Z"}`)))
+
+	clk.Advance(time.Hour)
+	requireNoError(t, m.PutGCPNetResource(ctx, key, json.RawMessage(`{"name":"rt","description":"v2"}`)))
+
+	res, err := m.GetGCPNetResource(ctx, key)
+	requireNoError(t, err)
+
+	if got := createdOf(t, res.Body); got != "2024-09-10T11:12:13Z" {
+		t.Errorf("router creationTimestamp = %q, want the first insert's clock time", got)
+	}
+
+	requireNoError(t, m.InsertGCPAddress(ctx, driver.GCPAddress{
+		Project: tProject, Scope: "global", Name: "a", Body: json.RawMessage(`{"name":"a"}`),
+	}))
+
+	addr, err := m.GetGCPAddress(ctx, tProject, "global", "a")
+	requireNoError(t, err)
+
+	if got := createdOf(t, addr.Body); got != "2024-09-10T12:12:13Z" {
+		t.Errorf("address creationTimestamp = %q, want the provider clock", got)
+	}
+}
+
+func createdOf(t *testing.T, body json.RawMessage) string {
+	t.Helper()
+
+	var obj struct {
+		CreationTimestamp string `json:"creationTimestamp"`
+	}
+
+	requireNoError(t, json.Unmarshal(body, &obj))
+
+	return obj.CreationTimestamp
 }

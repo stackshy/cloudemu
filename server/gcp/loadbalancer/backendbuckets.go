@@ -17,7 +17,6 @@ package loadbalancer
 import (
 	"context"
 	"net/http"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -197,10 +196,9 @@ func (h *Handler) insertBackendBucket(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	res := lbdriver.GCPResource{
-		Name:              name,
-		ID:                numericID(resourceBackendBuckets + "/" + name),
-		CreationTimestamp: time.Now().UTC().Format(time.RFC3339),
-		Body:              body,
+		Name: name,
+		ID:   numericID(resourceBackendBuckets + "/" + name),
+		Body: body,
 	}
 
 	if err := store.InsertGCPBackendBucket(r.Context(), res); err != nil {

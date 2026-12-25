@@ -246,10 +246,9 @@ func (h *Handler) enrichAddress(ctx context.Context, body map[string]any, rp gcp
 	body["id"] = numericID(rp.Project + "/" + scopeOf(rp) + "/" + name)
 	body["status"] = "RESERVED"
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, name)
-	body["creationTimestamp"] = nowRFC3339()
 
-	// labelFingerprint is stamped by the provider on insert, as is the IP of
-	// an internal address leased in its subnetwork.
+	// labelFingerprint and creationTimestamp are stamped by the provider on
+	// insert, as is the IP of an internal address leased in its subnetwork.
 	if addr, ok := body["address"].(string); (!ok || addr == "") && internalSubnet(rp, body) == "" {
 		body["address"] = h.addresses.allocIP(ctx)
 	}

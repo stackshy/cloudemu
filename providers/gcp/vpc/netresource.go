@@ -234,14 +234,34 @@ func stampNewResource(key driver.GCPNetKey, spec netSpec, id, created string, ob
 	}
 }
 
-// PutGCPNetResource stores body verbatim under key.
+// PutGCPNetResource stores body under key. The body keeps the
+// creationTimestamp of the resource it replaces; a new resource gets the
+// provider clock's time, whatever the caller sent.
 func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body json.RawMessage) error {
+	obj, err := decodeObject(body)
+	if err != nil {
+		return err
+	}
+
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
 
-	m.netResources.Set(netStoreKey(key), &driver.GCPNetResource{
-		GCPNetKey: key, Body: append(json.RawMessage(nil), body...),
-	})
+	obj[fieldCreated] = m.nowStamp()
+
+	if prior, ok := m.netResources.Get(netStoreKey(key)); ok {
+		if p, perr := decodeObject(prior.Body); perr == nil {
+			if ts, isStr := p[fieldCreated].(string); isStr && ts != "" {
+				obj[fieldCreated] = ts
+			}
+		}
+	}
+
+	rec, err := encodeRecord(key, "", obj)
+	if err != nil {
+		return err
+	}
+
+	m.netResources.Set(netStoreKey(key), rec)
 
 	return nil
 }

@@ -33,9 +33,8 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	// The dns driver's ZoneInfo models neither dnsName, description, nor
-	// creationTime, so they round-trip through reserved tags alongside the user
-	// labels. creationTime mirrors Cloud DNS's server-assigned timestamp.
+	// The dns driver's ZoneInfo does not model description, so it round-trips
+	// through a reserved tag alongside the user labels, as dnsName does.
 	tags := make(map[string]string, len(req.Labels)+reservedTagCount)
 	for k, v := range req.Labels {
 		tags[k] = v
@@ -48,8 +47,6 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 	if req.Description != "" {
 		tags[descriptionTag] = req.Description
 	}
-
-	tags[creationTimeTag] = time.Now().UTC().Format(time.RFC3339)
 
 	info, err := h.dns.CreateZone(r.Context(), dnsdriver.ZoneConfig{
 		Name:               req.Name,

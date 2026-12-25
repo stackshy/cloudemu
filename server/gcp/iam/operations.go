@@ -918,10 +918,9 @@ func toRoleJSON(project, roleID string, props *roleProps) role {
 // only populated on create (GCP returns the private key material exactly
 // once). GET and LIST pass an empty string.
 func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) serviceAccountKey {
+	// The provider stamps createdAt; a key without one reports no validity
+	// window rather than one starting now.
 	validAfter := createdAt
-	if validAfter == "" {
-		validAfter = time.Now().UTC().Format(time.RFC3339)
-	}
 
 	validBefore := validAfter
 	if t, err := time.Parse(time.RFC3339, validAfter); err == nil {

@@ -824,7 +824,7 @@ func recreateEnv(t *testing.T, opts ...iam.Option) (drv *hookedIAM, h *iam.Handl
 	t.Helper()
 
 	drv = newHookedIAM()
-	h = iam.New(drv, opts...)
+	h = iam.New(drv, config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)), opts...)
 	email = "re-create@" + testProject + ".iam.gserviceaccount.com"
 	call = func(method, path, body string) int {
 		rec := httptest.NewRecorder()
@@ -1155,7 +1155,7 @@ func TestDriverDisabledSigningKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := iam.New(drv)
+	h := iam.New(drv, config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/projects/-/serviceAccounts"+path, strings.NewReader(body)))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "FAILED_PRECONDITION") {

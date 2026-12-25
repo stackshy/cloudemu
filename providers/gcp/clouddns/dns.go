@@ -193,6 +193,7 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		ForwardingConfig:   cloneForwarding(cfg.ForwardingConfig),
 		PeeringConfig:      clonePeering(cfg.PeeringConfig),
 		CloudLoggingConfig: mergeLogging(nil, cfg.CloudLoggingConfig),
+		CreatedAt:          m.opts.Clock.Now().UTC(),
 	}
 
 	m.zones.Set(id, zone)

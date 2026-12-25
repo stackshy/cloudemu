@@ -74,7 +74,7 @@ func (h *Handler) serveDNSKeys(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	created := info.Tags[creationTimeTag]
+	created := zoneCreationTime(info)
 
 	if rt.changeID != "" {
 		writeDNSKey(w, keys, rt.changeID, created)

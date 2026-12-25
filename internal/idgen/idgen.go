@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
+	"strings"
 	"sync/atomic"
 )
 
@@ -180,6 +181,13 @@ const route53ChangeIDLen = 14
 // Route53ChangeID returns a Route 53 change id: "C" plus 14 random uppercase
 // alphanumerics. crypto/rand.Text never fails.
 func Route53ChangeID() string { return "C" + rand.Text()[:route53ChangeIDLen] }
+
+// functionExecutionIDLen is the length of a Cloud Functions execution id.
+const functionExecutionIDLen = 12
+
+// FunctionExecutionID returns a Cloud Functions execution id: 12 random
+// lowercase base32 characters. crypto/rand.Text never fails.
+func FunctionExecutionID() string { return strings.ToLower(rand.Text()[:functionExecutionIDLen]) }
 
 // AccessKeyID returns an AWS-shaped IAM access key id: the "AKIA" prefix plus 16
 // uppercase base32 characters (20 chars total). The AWS SDKs and CLI validate the

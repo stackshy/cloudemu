@@ -29,6 +29,7 @@ type vpcData struct {
 	CIDRBlock string
 	State     string
 	Tags      map[string]string
+	CreatedAt time.Time
 }
 
 type subnetData struct {
@@ -40,7 +41,8 @@ type subnetData struct {
 	Tags             map[string]string
 	// Leases are the subnetwork's IPs held by instances, addresses and
 	// forwarding rules, keyed by IP.
-	Leases map[string]subnetLease `json:",omitempty"`
+	Leases    map[string]subnetLease `json:",omitempty"`
+	CreatedAt time.Time
 }
 
 type sgData struct {
@@ -51,6 +53,7 @@ type sgData struct {
 	IngressRules []driver.SecurityRule
 	EgressRules  []driver.SecurityRule
 	Tags         map[string]string
+	CreatedAt    time.Time
 }
 
 // Mock is an in-memory mock implementation of GCP VPC networking.
@@ -115,6 +118,7 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 		CIDRBlock: cfg.CIDRBlock,
 		State:     "READY",
 		Tags:      tags,
+		CreatedAt: m.opts.Clock.Now().UTC(),
 	}
 	m.vpcs.Set(id, v)
 
@@ -213,6 +217,7 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 		AvailabilityZone: cfg.AvailabilityZone,
 		State:            "READY",
 		Tags:             tags,
+		CreatedAt:        m.opts.Clock.Now().UTC(),
 	}
 	m.subnets.Set(id, s)
 
@@ -297,6 +302,7 @@ func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroup
 		IngressRules: []driver.SecurityRule{},
 		EgressRules:  []driver.SecurityRule{},
 		Tags:         tags,
+		CreatedAt:    m.opts.Clock.Now().UTC(),
 	}
 	m.securityGroups.Set(id, sg)
 
@@ -552,6 +558,7 @@ func toVPCInfo(v *vpcData) driver.VPCInfo {
 		CIDRBlock: v.CIDRBlock,
 		State:     v.State,
 		Tags:      copyTags(v.Tags),
+		CreatedAt: v.CreatedAt,
 	}
 }
 
@@ -563,6 +570,7 @@ func toSubnetInfo(s *subnetData) driver.SubnetInfo {
 		AvailabilityZone: s.AvailabilityZone,
 		State:            s.State,
 		Tags:             copyTags(s.Tags),
+		CreatedAt:        s.CreatedAt,
 	}
 }
 
@@ -581,5 +589,6 @@ func toSGInfo(sg *sgData) driver.SecurityGroupInfo {
 		IngressRules: ingress,
 		EgressRules:  egress,
 		Tags:         copyTags(sg.Tags),
+		CreatedAt:    sg.CreatedAt,
 	}
 }

@@ -1679,14 +1679,15 @@ func mapToDocument(item map[string]any, p firestorePath, id string) document {
 	}
 }
 
-// storedTime formats a reserved timestamp key as an RFC3339 string. An item
-// written through the Go API has none and falls back to the current time.
+// storedTime formats a reserved timestamp key as an RFC3339 string, or "" for
+// an item that carries no commit time (one written through the Go library
+// rather than the wire), so the field is omitted rather than invented.
 func storedTime(item map[string]any, key string) string {
 	if t, ok := item[key].(time.Time); ok {
 		return t.UTC().Format(time.RFC3339Nano)
 	}
 
-	return time.Now().UTC().Format(time.RFC3339Nano)
+	return ""
 }
 
 // stampTimes records commit timestamps on item before it is written. On a

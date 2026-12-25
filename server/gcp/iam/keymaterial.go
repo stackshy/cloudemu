@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"errors"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -45,15 +44,6 @@ type Option func(*Handler)
 // Without it generateAccessToken answers 501.
 func WithTokenStore(s *oauth.Store) Option {
 	return func(h *Handler) { h.tokens = s }
-}
-
-// WithClock supplies the clock for JWT expiration checks.
-func WithClock(c config.Clock) Option {
-	return func(h *Handler) {
-		if c != nil {
-			h.clock = c
-		}
-	}
 }
 
 var _ oauth.Directory = (*Handler)(nil)

@@ -131,6 +131,9 @@ type ZoneInfo struct {
 	ForwardingConfig   *ForwardingConfig
 	PeeringConfig      *PeeringConfig
 	CloudLoggingConfig *CloudLoggingConfig
+	// CreatedAt is the GCP Cloud DNS creationTime, stamped by the provider.
+	// Other providers leave it zero.
+	CreatedAt time.Time
 }
 
 // AliasTarget describes an AWS Route 53 alias target (an A/AAAA record that

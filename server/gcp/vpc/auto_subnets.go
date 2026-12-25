@@ -82,7 +82,6 @@ func (h *Handler) createAutoSubnets(ctx context.Context, vpcID, netName string) 
 			Tags: map[string]string{
 				subnetNameTag:        netName,
 				subnetNetworkTag:     netName,
-				createdAtTag:         nowRFC3339(),
 				autoCreatedSubnetTag: trueValue,
 			},
 		}

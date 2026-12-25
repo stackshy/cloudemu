@@ -1585,3 +1585,32 @@ func TestDeleteSubnet_CascadesRouteTableAssociations(t *testing.T) {
 	require.NoError(t, m.DeleteSubnet(ctx, s.ID))
 	require.Error(t, m.DisassociateRouteTable(ctx, assoc.ID), "association must die with the subnet")
 }
+
+// TestCreatedAtUsesClock: networks, subnets and firewalls carry the provider
+// clock's creation time.
+func TestCreatedAtUsesClock(t *testing.T) {
+	ctx := context.Background()
+	clk := config.NewFakeClock(time.Date(2024, 7, 8, 9, 10, 11, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clk), config.WithProjectID("test-project")))
+
+	v, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/8"})
+	require.NoError(t, err)
+	assert.Equal(t, clk.Now(), v.CreatedAt)
+
+	clk.Advance(time.Hour)
+
+	s, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.1.0.0/24", AvailabilityZone: "us-central1"})
+	require.NoError(t, err)
+	assert.Equal(t, clk.Now(), s.CreatedAt)
+
+	clk.Advance(time.Hour)
+
+	sg, err := m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "fw", VPCID: v.ID})
+	require.NoError(t, err)
+	assert.Equal(t, clk.Now(), sg.CreatedAt)
+
+	got, err := m.DescribeVPCs(ctx, []string{v.ID})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, time.Date(2024, 7, 8, 9, 10, 11, 0, time.UTC), got[0].CreatedAt)
+}

@@ -75,15 +75,11 @@ server/gcp/artifactregistry/handler.go:New	debt	G1	WS3-15d
 server/gcp/cloudasset/handler.go:Handler.batchGetAssetsHistory	debt	G1	WS3-15d
 server/gcp/cloudasset/handler.go:Handler.buildAndCacheExportOperation	debt	G1	WS3-15d
 server/gcp/cloudasset/handler.go:completedExportOperation	debt	G1	WS3-15d
-server/gcp/cloudasset/handler.go:nowRFC	debt	G1	WS3-15d
 server/gcp/clouddns/operations.go:Handler.commitChange	debt	G1	WS3-15d
-server/gcp/clouddns/operations.go:Handler.createZone	debt	G1	WS3-15d
 server/gcp/clouddns/operations.go:Handler.seedApexRecords	debt	G1	WS3-15d
 server/gcp/clouddns/zone_operations.go:Handler.recordZoneOp	debt	G1	WS3-15d
 server/gcp/cloudfunctions/gen2.go:computeGen2Outputs	debt	G1	WS2-64
 server/gcp/cloudfunctions/gen2.go:operationMetadata	debt	G1	WS2-64
-server/gcp/cloudfunctions/gen2_invoke.go:Handler.serveV2Call	debt	G1	WS3-15d
-server/gcp/cloudfunctions/handler.go:Handler.serveCall	debt	G1	WS3-15d
 server/gcp/cloudfunctions/handler.go:Handler.writeGen1Op	debt	G1	WS3-15d
 server/gcp/cloudrun/handler.go:Handler.writeDoneOp	debt	G1	WS3-15d
 server/gcp/cloudsql/types.go:doneOperationWithTarget	debt	G1	WS3-15d
@@ -92,24 +88,12 @@ server/gcp/firestore/admin_types.go:buildDBRecord	debt	G1	WS3-15d
 server/gcp/firestore/admin_types.go:patchDBRecord	debt	G1	WS3-15d
 server/gcp/firestore/admin_types.go:versionRetention	debt	G1	WS3-15d
 server/gcp/firestore/handler.go:New	debt	G1	WS3-15d
-server/gcp/firestore/handler.go:storedTime	debt	G1	WS3-15d
-server/gcp/firestore/transaction.go:newTransactionID	debt	G1	WS3-15d
-server/gcp/gcs/handler.go:Handler.createBucket	debt	G1	WS3-15d
-server/gcp/gcs/notifications.go:Handler.emitToConfig	debt	G1	WS3-15d
-server/gcp/iam/handler.go:New	debt	G1	WS3-15d
-server/gcp/iam/operations.go:toKeyJSON	debt	G1	WS3-15d
-server/gcp/loadbalancer/backendbuckets.go:Handler.insertBackendBucket	debt	G1	WS3-15d
-server/gcp/loadbalancer/operations.go:Handler.insertBackendService	debt	G1	WS3-15d
-server/gcp/loadbalancer/operations.go:forwardingRuleTags	debt	G1	WS3-15d
-server/gcp/loadbalancer/resources.go:Handler.insertGCPResource	debt	G1	WS3-15d
-server/gcp/loadbalancer/serviceattachments.go:Handler.insertServiceAttachment	debt	G1	WS3-15d
 server/gcp/memorystore/handler.go:New	debt	G1	WS3-15d
 server/gcp/oauth/authenticator.go:NewAuthenticator	debt	G1	WS3-15d
 server/gcp/oauth/handler.go:NewHandler	debt	G1	WS3-15d
 server/gcp/oauth/store.go:NewStore	debt	G1	WS3-15d
 server/gcp/pubsub/model.go:New	debt	G1	WS3-15d
 server/gcp/servicenetworking/handler.go:Handler.writeDoneOperation	debt	G1	WS3-15d
-server/gcp/vpc/handler.go:nowRFC3339	debt	G1	WS3-15d
 server/openshift/ocm/operations.go:Handler.serveToken	debt	G1	WS3-15e
 server/wire/gcprest/gcprest.go:NewDoneOperation	debt	G1	WS2-12	2
 server/wire/gcprest/gcprest.go:newOpName	debt	G1	WS2-12	2

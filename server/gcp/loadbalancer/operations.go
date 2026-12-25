@@ -53,7 +53,6 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 	tags := backendServiceTags(&req)
 	mergeBackendServiceExtras(tags, raw)
 
-	tags[bsCreationTag] = time.Now().UTC().Format(time.RFC3339)
 	tags[bsNameTag] = req.Name
 	tags[bsScopeTag] = scopeKeyOf(rp)
 
@@ -607,7 +606,7 @@ func toBackendServiceResponse(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourceP
 	resp.PortName = tg.Tags[bsPortNameTag]
 	resp.LoadBalancingScheme = tg.Tags[bsSchemeTag]
 	resp.SessionAffinity = tg.Tags[bsSessionAffinityTag]
-	resp.CreationTimestamp = tg.Tags[bsCreationTag]
+	resp.CreationTimestamp = createdStamp(tg.CreatedTime, tg.Tags, bsCreationTag)
 	// Real GCP always returns a fingerprint and changes it on every mutation, so
 	// a patch carrying a stale one can be rejected.
 	resp.Fingerprint = generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)
@@ -683,7 +682,7 @@ const (
 	bsSchemeTag          = "cloudemu:gcpBsScheme"
 	bsSessionAffinityTag = "cloudemu:gcpBsSessionAffinity"
 	bsTimeoutSecTag      = "cloudemu:gcpBsTimeoutSec"
-	bsCreationTag        = "cloudemu:gcpBsCreationTimestamp"
+	bsCreationTag        = "cloudemu:gcpBsCreationTimestamp" // pre-CreatedTime snapshots only
 	bsBackendsTag        = "cloudemu:gcpBsBackends"
 	bsConnDrainTag       = "cloudemu:gcpBsConnectionDraining"
 	bsCdnPolicyTag       = "cloudemu:gcpBsCdnPolicy"
@@ -775,7 +774,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 		LoadBalancingScheme: forwardingRuleScheme(lb),
 		Network:             lb.Tags[frNetworkTag],
 		Subnetwork:          lb.Tags[frSubnetworkTag],
-		CreationTimestamp:   lb.Tags[frCreationTag],
+		CreationTimestamp:   createdStamp(lb.CreatedTime, lb.Tags, frCreationTag),
 		SelfLink:            gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceForwardingRules, name),
 	}
 
@@ -1165,7 +1164,7 @@ const (
 	frSchemeTag      = providerlb.RuleSchemeTag
 	frIPAddressTag   = providerlb.RuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
-	frCreationTag    = "cloudemu:gcpFrCreationTimestamp"
+	frCreationTag    = "cloudemu:gcpFrCreationTimestamp" // pre-CreatedTime snapshots only
 	frTargetTag      = "cloudemu:gcpFrTarget"
 	frNetworkTag     = "cloudemu:gcpFrNetwork"
 	frSubnetworkTag  = providerlb.RuleSubnetworkTag
@@ -1178,12 +1177,20 @@ const (
 	frProjectTag = providerlb.RuleProjectTag
 )
 
+// createdStamp is the provider's creation time in RFC3339. A record from an
+// older snapshot carries it in legacyTag instead.
+func createdStamp(t time.Time, tags map[string]string, legacyTag string) string {
+	if t.IsZero() {
+		return tags[legacyTag]
+	}
+
+	return t.UTC().Format(time.RFC3339)
+}
+
 // forwardingRuleTags folds the GCP-specific forwarding-rule fields into a tag
 // map so they round-trip through the driver's LB record.
 func forwardingRuleTags(req *forwardingRuleRequest) map[string]string {
-	tags := map[string]string{
-		frCreationTag: time.Now().UTC().Format(time.RFC3339),
-	}
+	tags := map[string]string{}
 
 	if req.PortRange != "" {
 		tags[frPortRangeTag] = req.PortRange

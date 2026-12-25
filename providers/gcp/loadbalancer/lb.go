@@ -90,6 +90,8 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 		DNSName: dnsName,
 		Subnets: subnets,
 		Tags:    tags,
+
+		CreatedTime: m.opts.Clock.Now().UTC(),
 	}
 
 	m.lbs.Set(arn, lb)
@@ -154,6 +156,8 @@ func (m *Mock) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConf
 		VPCID:      cfg.VPCID,
 		HealthPath: cfg.HealthPath,
 		Tags:       tags,
+
+		CreatedTime: m.opts.Clock.Now().UTC(),
 	}
 
 	m.tgs.Set(arn, tg)

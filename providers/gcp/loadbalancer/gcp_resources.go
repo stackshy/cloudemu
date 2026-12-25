@@ -3,6 +3,7 @@ package loadbalancer
 import (
 	"context"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -19,12 +20,14 @@ var (
 )
 
 // PutGCPResource stores an opaque GCP Compute Load Balancing resource in the
-// project ctx addresses, returning AlreadyExists when the (collection, scope,
-// name) triple is already taken there.
+// project ctx addresses, stamped with its creation time, returning
+// AlreadyExists when the (collection, scope, name) triple is already taken
+// there.
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (m *Mock) PutGCPResource(ctx context.Context, res driver.GCPResource) error {
 	res.Body = cloneBody(res.Body)
+	res.CreationTimestamp = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 	if err := m.prepareInsert(&res); err != nil {
 		return err
 	}

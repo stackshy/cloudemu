@@ -90,7 +90,7 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 
 	if err := h.routers.put(rp.Project, rp.ScopeName, req.Name,
-		enrichRouter(body, rp, hostOf(r), req.Name, nil)); err != nil {
+		enrichRouter(body, rp, hostOf(r), req.Name)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
@@ -155,7 +155,7 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName, prior)); err != nil {
+		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
@@ -167,12 +167,12 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 }
 
 // updateRouter serves routers.update (PUT): the body replaces the stored
-// router, so a field it omits is cleared. The creation timestamp survives.
+// router, so a field it omits is cleared. The provider keeps the creation
+// timestamp.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	prior, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
+	if _, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName); !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "router "+rp.ResourceName+" not found")
 		return
 	}
@@ -183,7 +183,7 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 
 	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(body, rp, hostOf(r), rp.ResourceName, prior)); err != nil {
+		enrichRouter(body, rp, hostOf(r), rp.ResourceName)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
@@ -274,17 +274,17 @@ func mergeRouterPatch(prior, patch json.RawMessage) json.RawMessage {
 	return merged
 }
 
-// enrichRouter stamps the server-assigned fields (kind, id, selfLink, region,
-// creationTimestamp) real Compute returns on a router, and fills the NAT
-// idle-timeout defaults on each nat block, while preserving everything the
-// caller sent (bgp, nats, interfaces). Without selfLink a Get returns a body
-// the Terraform google_compute_router provider dereferences unconditionally,
-// crashing its Read; without the timeout defaults a google_compute_router_nat
-// create never stops diffing. On patch, prior carries the stored body so the
-// original creationTimestamp survives a read-modify-write (adding a NAT).
+// enrichRouter stamps the server-assigned fields (kind, id, selfLink, region)
+// real Compute returns on a router, and fills the NAT idle-timeout defaults on
+// each nat block, while preserving everything the caller sent (bgp, nats,
+// interfaces). Without selfLink a Get returns a body the Terraform
+// google_compute_router provider dereferences unconditionally, crashing its
+// Read; without the timeout defaults a google_compute_router_nat create never
+// stops diffing. The provider keeps the original creationTimestamp across a
+// read-modify-write (adding a NAT).
 //
 //nolint:gocritic // rp is a request-scoped value
-func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name string, prior json.RawMessage) json.RawMessage {
+func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name string) json.RawMessage {
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
 		return raw
@@ -294,7 +294,6 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 	body["id"] = numericID(rp.Project + "/" + rp.ScopeName + "/routers/" + name)
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, gcprest.ScopeRegions, rp.ScopeName, resourceRouters, name)
 	body["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + rp.ScopeName
-	body["creationTimestamp"] = routerCreationTimestamp(body, prior)
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	applyNatDefaults(body)
@@ -330,26 +329,6 @@ func dropNullElements(v any) any {
 	}
 
 	return v
-}
-
-// routerCreationTimestamp keeps the creationTimestamp stable across a patch:
-// the caller's read-modify-write echoes the value we returned, and any stored
-// prior wins over it, so only a first insert stamps a fresh time.
-func routerCreationTimestamp(body map[string]any, prior json.RawMessage) string {
-	if prior != nil {
-		var p map[string]any
-		if err := json.Unmarshal(prior, &p); err == nil {
-			if ts, ok := p["creationTimestamp"].(string); ok && ts != "" {
-				return ts
-			}
-		}
-	}
-
-	if ts, ok := body["creationTimestamp"].(string); ok && ts != "" {
-		return ts
-	}
-
-	return nowRFC3339()
 }
 
 // applyNatDefaults fills the idle-timeout fields real Compute defaults on each

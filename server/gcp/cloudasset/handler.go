@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	assetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -51,6 +52,8 @@ var errFeedNotFound = errors.New("feed not found")
 type Handler struct {
 	engine    *resourcediscovery.Engine
 	projectID string
+	// clock stamps the readTime of a list.
+	clock config.Clock
 
 	feeds *assetprov.Mock // the provider's feeds
 
@@ -61,8 +64,8 @@ type Handler struct {
 // New returns a Cloud Asset handler backed by engine. projectID is used
 // for feed-name validation and asset scoping; if empty, the engine's own
 // AccountID (which holds the GCP project ID for GCP engines) is used so
-// callers don't have to repeat it.
-func New(engine *resourcediscovery.Engine, feeds *assetprov.Mock, projectID string) *Handler {
+// callers don't have to repeat it. clock stamps list read times.
+func New(engine *resourcediscovery.Engine, feeds *assetprov.Mock, projectID string, clock config.Clock) *Handler {
 	if projectID == "" && engine != nil {
 		projectID = engine.AccountID()
 	}
@@ -70,6 +73,7 @@ func New(engine *resourcediscovery.Engine, feeds *assetprov.Mock, projectID stri
 	return &Handler{
 		engine:     engine,
 		projectID:  projectID,
+		clock:      clock,
 		feeds:      feeds,
 		operations: make(map[string]map[string]any),
 	}
@@ -492,7 +496,7 @@ func (h *Handler) listAssets(w http.ResponseWriter, r *http.Request, _ string) {
 
 	page := allResults[start:]
 
-	resp := map[string]any{"readTime": nowRFC()}
+	resp := map[string]any{"readTime": h.clock.Now().UTC().Format(time.RFC3339Nano)}
 
 	if pageSize > 0 && pageSize < len(page) {
 		page = page[:pageSize]
@@ -737,10 +741,6 @@ func decodePageToken(tok string) int {
 	}
 
 	return n
-}
-
-func nowRFC() string {
-	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
 // scopeProject extracts the project id from a "projects/{p}" scope. It returns

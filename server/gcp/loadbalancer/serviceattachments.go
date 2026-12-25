@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -133,11 +132,10 @@ func (h *Handler) insertServiceAttachment(w http.ResponseWriter, r *http.Request
 	}
 
 	err := store.InsertGCPServiceAttachment(r.Context(), lbdriver.GCPResource{
-		Scope:             rp.ScopeName,
-		Name:              name,
-		ID:                numericID(resourceServiceAttachments + "/" + rp.ScopeName + "/" + name),
-		CreationTimestamp: time.Now().UTC().Format(time.RFC3339),
-		Body:              body,
+		Scope: rp.ScopeName,
+		Name:  name,
+		ID:    numericID(resourceServiceAttachments + "/" + rp.ScopeName + "/" + name),
+		Body:  body,
 	})
 	if err != nil {
 		gcprest.WriteCErr(w, err)

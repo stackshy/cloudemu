@@ -115,8 +115,8 @@ func TestGCPAddressStoreSnapshot(t *testing.T) {
 
 	restored, err := dst.GetGCPAddress(ctx, "p", "global", "a")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"name":"a","address":"10.128.0.1","labelFingerprint":"`+addressLabelFingerprint(nil)+`"}`,
-		string(restored.Body))
+	assert.JSONEq(t, `{"name":"a","address":"10.128.0.1","creationTimestamp":"2025-01-01T00:00:00Z",`+
+		`"labelFingerprint":"`+addressLabelFingerprint(nil)+`"}`, string(restored.Body))
 
 	ip2, err := dst.AllocateGCPAddressIP(ctx)
 	require.NoError(t, err)

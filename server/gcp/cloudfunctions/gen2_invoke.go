@@ -3,10 +3,9 @@ package cloudfunctions
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -173,7 +172,7 @@ func (h *Handler) serveV2Call(w http.ResponseWriter, r *http.Request, p v2Path) 
 		return
 	}
 
-	resp := callResponse{ExecutionID: strconv.FormatInt(time.Now().UnixNano(), 10)}
+	resp := callResponse{ExecutionID: idgen.FunctionExecutionID()}
 
 	if out.Error != "" {
 		resp.Error = out.Error

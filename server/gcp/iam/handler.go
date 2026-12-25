@@ -70,9 +70,9 @@ type Handler struct {
 	policies gcpiam.Store
 }
 
-// New returns an IAM handler backed by drv.
-func New(drv iamdriver.IAM, opts ...Option) *Handler {
-	h := &Handler{iam: drv, clock: config.RealClock{}, policies: resourceiam.New()}
+// New returns an IAM handler backed by drv. clock checks JWT expiry.
+func New(drv iamdriver.IAM, clock config.Clock, opts ...Option) *Handler {
+	h := &Handler{iam: drv, clock: clock, policies: resourceiam.New()}
 
 	for _, opt := range opts {
 		opt(h)

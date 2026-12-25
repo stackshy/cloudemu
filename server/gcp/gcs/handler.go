@@ -32,8 +32,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -164,6 +164,9 @@ type Handler struct {
 	// object writes/deletes still succeed without Pub/Sub wired.
 	publisher TopicPublisher
 
+	// clock stamps a notification's eventTime.
+	clock config.Clock
+
 	// functionInvoker delivers an object-change event directly to every gen2
 	// Cloud Function whose Cloud Storage eventTrigger is bound to the bucket,
 	// the Eventarc-backed delivery a real gen2 storage trigger uses, independent
@@ -197,8 +200,9 @@ type resumableSession struct {
 	buf []byte
 }
 
-// New returns a GCS handler backed by b.
-func New(b storagedriver.Bucket) *Handler {
+// New returns a GCS handler backed by b. clock stamps notification event
+// times.
+func New(b storagedriver.Bucket, clock config.Clock) *Handler {
 	ext, _ := b.(storagedriver.GCSExtensions)
 	lifecycle, _ := b.(lifecycleRawStore)
 	iamCfg, _ := b.(iamConfigStore)
@@ -221,6 +225,7 @@ func New(b storagedriver.Bucket) *Handler {
 		keys:       keys,
 
 		bucket:    b,
+		clock:     clock,
 		ext:       ext,
 		lifecycle: lifecycle,
 		iamCfg:    iamCfg,
@@ -534,7 +539,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeResource(w, r, h.bucketView(r, body.Name, time.Now().UTC().Format(time.RFC3339)))
+	writeResource(w, r, h.bucketView(r, body.Name, h.bucketCreated(r.Context(), body.Name)))
 }
 
 // defaultMaxBuckets is the buckets.list page size when maxResults is unset.

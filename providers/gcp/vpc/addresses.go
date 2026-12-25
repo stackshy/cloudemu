@@ -61,6 +61,7 @@ func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) err
 	}
 
 	obj[fieldLabelFingerprint] = addressLabelFingerprint(labelsOf(obj))
+	obj[fieldCreated] = m.nowStamp()
 
 	body, err := json.Marshal(obj)
 	if err != nil {

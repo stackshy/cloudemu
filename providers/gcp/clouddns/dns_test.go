@@ -382,3 +382,21 @@ func TestDeleteZoneRefusesNonEmptyZone(t *testing.T) {
 	require.True(t, cerrors.IsNotFound(err))
 	assert.Zero(t, m.records.Len(), "records left after the zone was deleted")
 }
+
+// TestCreateZoneUsesClock: a zone's creation time comes from the provider
+// clock and survives an update.
+func TestCreateZoneUsesClock(t *testing.T) {
+	ctx := context.Background()
+	clk := config.NewFakeClock(time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clk), config.WithProjectID("test-project")))
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "clock.example.com"})
+	require.NoError(t, err)
+	assert.Equal(t, clk.Now(), zone.CreatedAt)
+
+	clk.Advance(time.Hour)
+
+	got, err := m.GetZone(ctx, zone.ID)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC), got.CreatedAt)
+}

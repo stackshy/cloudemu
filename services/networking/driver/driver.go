@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -39,6 +40,9 @@ type VPCInfo struct {
 	// via DescribeVpcs and matched by tools like Terraform's
 	// `data "aws_vpc" "default"`.
 	IsDefault bool
+	// CreatedAt is when the network was created (GCP creationTimestamp).
+	// Providers that don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SubnetConfig describes a subnet to create.
@@ -73,6 +77,9 @@ type SubnetInfo struct {
 	// (AWS only). Real EC2 reports this as defaultForAz on DescribeSubnets, and
 	// RunInstances with no SubnetId lands in a subnet where this is true.
 	IsDefault bool
+	// CreatedAt is when the subnet was created (GCP creationTimestamp).
+	// Providers that don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SecurityGroupConfig describes a security group to create.
@@ -92,6 +99,9 @@ type SecurityGroupInfo struct {
 	IngressRules []SecurityRule
 	EgressRules  []SecurityRule
 	Tags         map[string]string
+	// CreatedAt is when the group (GCP firewall) was created. Providers that
+	// don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SecurityRule describes a security group rule.

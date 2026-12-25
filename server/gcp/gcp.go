@@ -490,7 +490,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
+		iamH = iam.New(d.IAM, d.Clock, iam.WithTokenStore(tokens))
 		iamH.SetIAMStore(iamStore)
 		hs = append(hs, oauth.NewHandler(tokens, iamH, d.Clock))
 	}
@@ -1079,7 +1079,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// is /v1/projects/ broadly, which would otherwise swallow the colon-
 	// suffix custom methods that share the same prefix.
 	if d.ResourceDiscovery != nil && d.CloudAsset != nil {
-		hs = append(hs, cloudasset.New(d.ResourceDiscovery, d.CloudAsset, d.ProjectID))
+		hs = append(hs, cloudasset.New(d.ResourceDiscovery, d.CloudAsset, d.ProjectID, d.Clock))
 	}
 
 	// IAM matches /v1/projects/{p}/{serviceAccounts|roles}[/…]; its
@@ -1294,7 +1294,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	}
 
 	if d.Storage != nil {
-		gcsHandler := gcs.New(d.Storage)
+		gcsHandler := gcs.New(d.Storage, d.Clock)
 		// GCS -> Pub/Sub: an object finalize/delete emits an event to each
 		// matching bucket notificationConfig's topic, completing the
 		// GCS -> Pub/Sub -> Cloud Functions chain.

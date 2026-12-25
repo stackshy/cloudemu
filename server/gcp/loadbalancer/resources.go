@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -231,12 +230,11 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 	}
 
 	res := lbdriver.GCPResource{
-		Collection:        rp.ResourceType,
-		Scope:             scopeKeyOf(rp),
-		Name:              name,
-		ID:                numericID(rp.ResourceType + "/" + name),
-		CreationTimestamp: time.Now().UTC().Format(time.RFC3339),
-		Body:              body,
+		Collection: rp.ResourceType,
+		Scope:      scopeKeyOf(rp),
+		Name:       name,
+		ID:         numericID(rp.ResourceType + "/" + name),
+		Body:       body,
 	}
 
 	if err := store.PutGCPResource(r.Context(), res); err != nil {

@@ -210,3 +210,15 @@ func TestSecretARNSuffix(t *testing.T) {
 	// almost never collide.
 	assert.NotEqual(t, SecretARNSuffix(), SecretARNSuffix())
 }
+
+func TestFunctionExecutionID(t *testing.T) {
+	a, b := FunctionExecutionID(), FunctionExecutionID()
+
+	if len(a) != functionExecutionIDLen || a == b {
+		t.Fatalf("FunctionExecutionID() = %q, %q; want two different %d-char ids", a, b, functionExecutionIDLen)
+	}
+
+	if a != strings.ToLower(a) {
+		t.Fatalf("FunctionExecutionID() = %q, want lower case", a)
+	}
+}

@@ -174,13 +174,11 @@ func (tr *transactionRegistry) end(id string) {
 	delete(tr.state, id)
 }
 
-// newTransactionID returns a fresh base64-encoded token. A timestamp-seeded
-// fallback keeps it non-empty even if the entropy source is unavailable.
+// newTransactionID returns a fresh base64-encoded token. crypto/rand.Read
+// never fails.
 func newTransactionID() string {
 	buf := make([]byte, transactionIDBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return base64.StdEncoding.EncodeToString([]byte(time.Now().UTC().Format(time.RFC3339Nano)))
-	}
+	_, _ = rand.Read(buf)
 
 	return base64.StdEncoding.EncodeToString(buf)
 }
