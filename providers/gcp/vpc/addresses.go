@@ -44,6 +44,7 @@ func cloneAddress(a *driver.GCPAddress) driver.GCPAddress {
 // InsertGCPAddress stores a new reserved address and stamps its
 // labelFingerprint from the labels it was created with. An INTERNAL regional
 // address leases its IP in its subnetwork: the one it names, or the first free.
+// A VPC_PEERING address with no address gets the first free aligned range.
 func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) error {
 	obj, err := addressObject(addr.Body)
 	if err != nil {
@@ -53,6 +54,15 @@ func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) err
 	key := addressKey(addr.Project, addr.Scope, addr.Name)
 	if m.addresses.Has(key) {
 		return addressExists(addr.Name)
+	}
+
+	if needsPeeringRange(obj) {
+		m.rangeMu.Lock()
+		defer m.rangeMu.Unlock()
+
+		if pickErr := m.pickPeeringRange(addr.Project, obj); pickErr != nil {
+			return pickErr
+		}
 	}
 
 	undo, err := m.leaseAddressIP(ctx, &addr, key, obj)

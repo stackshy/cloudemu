@@ -46,6 +46,16 @@ func (a *API) AddEgressRule(ctx context.Context, groupID string, rule driver.Sec
 		func(ctx context.Context) error { return a.Mock.AddEgressRule(ctx, groupID, rule) })
 }
 
+func (a *API) AddGCPPeering(ctx context.Context, project string, network string, p *driver.GCPNetworkPeering) error {
+	if a.chain == nil {
+		return a.Mock.AddGCPPeering(ctx, project, network, p)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPeering", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "network": network, "p": p} },
+		func(ctx context.Context) error { return a.Mock.AddGCPPeering(ctx, project, network, p) })
+}
+
 func (a *API) AddGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, body json.RawMessage, replace bool) error {
 	if a.chain == nil {
 		return a.Mock.AddGCPPolicyAssociation(ctx, key, body, replace)
@@ -560,16 +570,6 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
 }
 
-func (a *API) ExpandSubnetCIDR(ctx context.Context, id string, cidr string) error {
-	if a.chain == nil {
-		return a.Mock.ExpandSubnetCIDR(ctx, id, cidr)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ExpandSubnetCIDR", CanFail: true},
-		func() map[string]any { return map[string]any{"id": id, "cidr": cidr} },
-		func(ctx context.Context) error { return a.Mock.ExpandSubnetCIDR(ctx, id, cidr) })
-}
-
 func (a *API) GCPEffectivePolicies(ctx context.Context, networkPath string, region string) ([]json.RawMessage, error) {
 	if a.chain == nil {
 		return a.Mock.GCPEffectivePolicies(ctx, networkPath, region)
@@ -694,6 +694,18 @@ func (a *API) ListGCPNetResources(ctx context.Context, collection string, projec
 		})
 }
 
+func (a *API) ListGCPPeerings(ctx context.Context, project string, network string) ([]driver.GCPNetworkPeering, error) {
+	if a.chain == nil {
+		return a.Mock.ListGCPPeerings(ctx, project, network)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ListGCPPeerings", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "network": network} },
+		func(ctx context.Context) ([]driver.GCPNetworkPeering, error) {
+			return a.Mock.ListGCPPeerings(ctx, project, network)
+		})
+}
+
 func (a *API) ListGCPPolicyAssociations(ctx context.Context, target string) ([]json.RawMessage, error) {
 	if a.chain == nil {
 		return a.Mock.ListGCPPolicyAssociations(ctx, target)
@@ -748,6 +760,16 @@ func (a *API) PatchGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRe
 		func(ctx context.Context) error { return a.Mock.PatchGCPPolicyRule(ctx, ref, body) })
 }
 
+func (a *API) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetPatch) error {
+	if a.chain == nil {
+		return a.Mock.PatchGCPSubnet(ctx, id, p)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPSubnet", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "p": p} },
+		func(ctx context.Context) error { return a.Mock.PatchGCPSubnet(ctx, id, p) })
+}
+
 func (a *API) PutGCPNetResource(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) error {
 	if a.chain == nil {
 		return a.Mock.PutGCPNetResource(ctx, key, body)
@@ -798,6 +820,16 @@ func (a *API) RemoveEgressRule(ctx context.Context, groupID string, rule driver.
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveEgressRule", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "rule": rule} },
 		func(ctx context.Context) error { return a.Mock.RemoveEgressRule(ctx, groupID, rule) })
+}
+
+func (a *API) RemoveGCPPeering(ctx context.Context, project string, network string, name string) error {
+	if a.chain == nil {
+		return a.Mock.RemoveGCPPeering(ctx, project, network, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPeering", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "network": network, "name": name} },
+		func(ctx context.Context) error { return a.Mock.RemoveGCPPeering(ctx, project, network, name) })
 }
 
 func (a *API) RemoveGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, name string) error {
@@ -904,6 +936,16 @@ func (a *API) SetGCPNetResourceLabels(ctx context.Context, key driver.GCPNetKey,
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetGCPNetResourceLabels", CanFail: true},
 		func() map[string]any { return map[string]any{"key": key, "labels": labels, "fingerprint": fingerprint} },
 		func(ctx context.Context) error { return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint) })
+}
+
+func (a *API) UpdateGCPPeering(ctx context.Context, project string, network string, p *driver.GCPNetworkPeering) error {
+	if a.chain == nil {
+		return a.Mock.UpdateGCPPeering(ctx, project, network, p)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateGCPPeering", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "network": network, "p": p} },
+		func(ctx context.Context) error { return a.Mock.UpdateGCPPeering(ctx, project, network, p) })
 }
 
 func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[string]string) error {

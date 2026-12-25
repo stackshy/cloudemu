@@ -173,18 +173,9 @@ func (m *Mock) networkRef(ref, project string) (string, error) {
 }
 
 func (m *Mock) hasNetwork(project, name string) bool {
-	for _, v := range m.vpcs.All() {
-		owner := v.Tags[ProjectTag]
-		if owner == "" {
-			owner = m.opts.ProjectID
-		}
+	_, ok := m.findNetwork(project, name)
 
-		if owner == project && v.Tags[NetworkNameTag] == name {
-			return true
-		}
-	}
-
-	return false
+	return ok
 }
 
 // subnetRef resolves a subnetwork reference in region, which must belong to

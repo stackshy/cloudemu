@@ -34,7 +34,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -132,24 +131,23 @@ type Handler struct {
 	ops *gcprest.OperationRegistry
 	// iam keeps subnetwork policies keyed by full resource name.
 	iam gcpiam.Store
-	// peeringMu serializes peering changes. Each one reads a network's
-	// peerings, checks the peer network, and writes the list back, so two
-	// concurrent changes must not interleave.
-	peeringMu sync.Mutex
-	// subnetMu makes a subnetwork's fingerprint check and write one step, so
-	// two concurrent patches cannot both pass the same fingerprint.
-	subnetMu sync.Mutex
-	// addrMu serializes the aligned-range pick for VPC_PEERING addresses.
-	addrMu sync.Mutex
+	// peerings and subnets reach the provider's network peering and
+	// subnetwork change surfaces; nil when the driver has neither.
+	peerings netdriver.GCPPeerings
+	subnets  netdriver.GCPSubnetPatcher
 }
 
 // New returns a networks handler. compute is optional (may be nil): when
 // provided, deleteSubnetwork rejects deleting a subnet that still has instances.
 func New(n netdriver.Networking, compute instanceLister) *Handler {
 	netRes, _ := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](n)
+	peerings, _ := netdriver.NetworkingAs[netdriver.GCPPeerings](n)
+	subnets, _ := netdriver.NetworkingAs[netdriver.GCPSubnetPatcher](n)
 
 	return &Handler{
 		netRes:    netRes,
+		peerings:  peerings,
+		subnets:   subnets,
 		net:       n,
 		compute:   compute,
 		routers:   newBodyStore(n, resourceRouters),
@@ -817,9 +815,6 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.subnetMu.Lock()
-	defer h.subnetMu.Unlock()
-
 	s, err := findSubnetByName(r.Context(), h.net, rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -836,11 +831,13 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
+	// The provider applies the patch only while the subnetwork is still at
+	// the generation it was checked against.
+	gen := subnetGeneration(s.Tags)
 	set, remove := subnetPatchTags(&req)
-	set[subnetGenTag] = nextGeneration(s.Tags)
 
-	if err := h.writeSubnetTags(r.Context(), s.ID, set, remove); err != nil {
-		gcprest.WriteCErr(w, err)
+	if err := h.patchSubnet(r.Context(), s.ID, netdriver.GCPSubnetPatch{IfGeneration: &gen, SetTags: set, RemoveTags: remove}); err != nil {
+		writeNetError(w, err, false)
 		return
 	}
 
@@ -875,19 +872,18 @@ func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *ne
 	return true
 }
 
-// writeSubnetTags sets and removes a subnetwork's tags.
-func (h *Handler) writeSubnetTags(ctx context.Context, id string, set map[string]string, remove []string) error {
-	if len(set) > 0 {
-		if err := h.net.UpdateSubnetTags(ctx, id, set); err != nil {
-			return err
-		}
+// errSubnetPatchUnsupported is returned when the networking driver cannot
+// change a GCP subnetwork.
+var errSubnetPatchUnsupported = cerrors.New(cerrors.Unimplemented,
+	"subnetwork changes are not supported by this networking driver")
+
+// patchSubnet applies one subnetwork change in the provider.
+func (h *Handler) patchSubnet(ctx context.Context, id string, p netdriver.GCPSubnetPatch) error {
+	if h.subnets == nil {
+		return errSubnetPatchUnsupported
 	}
 
-	if len(remove) > 0 {
-		return h.net.RemoveSubnetTags(ctx, id, remove)
-	}
-
-	return nil
+	return h.subnets.PatchGCPSubnet(ctx, id, p)
 }
 
 // setSubnetPrivateIPGoogleAccess serves subnetworks.setPrivateIpGoogleAccess,
@@ -896,9 +892,6 @@ func (h *Handler) writeSubnetTags(ctx context.Context, id string, set map[string
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setSubnetPrivateIPGoogleAccess(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.subnetMu.Lock()
-	defer h.subnetMu.Unlock()
-
 	s, err := findSubnetByName(r.Context(), h.net, rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -911,18 +904,16 @@ func (h *Handler) setSubnetPrivateIPGoogleAccess(w http.ResponseWriter, r *http.
 		return
 	}
 
-	set := map[string]string{subnetGenTag: nextGeneration(s.Tags)}
-
-	var remove []string
+	patch := netdriver.GCPSubnetPatch{SetTags: map[string]string{}}
 
 	if req.PrivateIPGoogleAccess {
-		set[subnetPGATag] = trueValue
+		patch.SetTags[subnetPGATag] = trueValue
 	} else {
-		remove = []string{subnetPGATag}
+		patch.RemoveTags = []string{subnetPGATag}
 	}
 
-	if err = h.writeSubnetTags(r.Context(), s.ID, set, remove); err != nil {
-		gcprest.WriteCErr(w, err)
+	if err = h.patchSubnet(r.Context(), s.ID, patch); err != nil {
+		writeNetError(w, err, false)
 		return
 	}
 
@@ -963,19 +954,8 @@ func subnetPatchTags(req *subnetworkRequest) (set map[string]string, remove []st
 	return set, remove
 }
 
-// subnetCIDRExpander is the optional provider capability for widening a
-// subnetwork's primary IP range. Discovered by type assertion (mirroring
-// VPCAttributes/SubnetAttributes); GCP's expandIpCidrRange has no cross-cloud
-// analog, so it stays out of the portable Networking interface.
-type subnetCIDRExpander interface {
-	ExpandSubnetCIDR(ctx context.Context, id, cidr string) error
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.subnetMu.Lock()
-	defer h.subnetMu.Unlock()
-
 	s, err := findSubnetByName(r.Context(), h.net, rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -998,21 +978,12 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	expander, ok := h.net.(subnetCIDRExpander)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-			"subnetwork range expansion not supported")
+	// The range was checked against this generation; the provider widens it
+	// only if nothing changed the subnetwork since.
+	gen := subnetGeneration(s.Tags)
 
-		return
-	}
-
-	if err := expander.ExpandSubnetCIDR(r.Context(), s.ID, req.IPCIDRRange); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if err := h.net.UpdateSubnetTags(r.Context(), s.ID, map[string]string{subnetGenTag: nextGeneration(s.Tags)}); err != nil {
-		gcprest.WriteCErr(w, err)
+	if err := h.patchSubnet(r.Context(), s.ID, netdriver.GCPSubnetPatch{IfGeneration: &gen, CIDRBlock: req.IPCIDRRange}); err != nil {
+		writeNetError(w, err, false)
 		return
 	}
 

@@ -28,14 +28,14 @@ const (
 // the way compute.addresses.insert does. An EXTERNAL address (the default)
 // gets a public IP and reads back addressType EXTERNAL with networkTier
 // PREMIUM unless the caller chose a tier. An INTERNAL address in a subnetwork
-// names the subnetwork by self link; the provider leases its IP there. Other
-// INTERNAL addresses (a private services access range, for one) keep the
-// provider's synthetic allocator.
+// names the subnetwork by self link; the provider leases its IP there. The
+// provider also picks the range of a VPC_PEERING address. Other INTERNAL
+// addresses keep the provider's synthetic allocator.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, host, name string,
 	body map[string]any,
-) error {
+) {
 	addrType, _ := body["addressType"].(string)
 	if addrType == "" {
 		addrType = addressTypeExternal
@@ -45,7 +45,7 @@ func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, ho
 	ip, _ := body["address"].(string)
 
 	if body["purpose"] == purposeVPCPeering && ip == "" {
-		return h.assignPeeringRange(ctx, rp.Project, body)
+		return
 	}
 
 	if addrType == addressTypeExternal {
@@ -57,7 +57,7 @@ func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, ho
 			body["address"] = h.publicIP(ctx, rp, name)
 		}
 
-		return nil
+		return
 	}
 
 	if subnetRef := internalSubnet(rp, body); subnetRef != "" {
@@ -65,8 +65,6 @@ func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, ho
 		body["subnetwork"] = gcprest.SelfLink(host, refProject(subnetRef, rp.Project), gcprest.ScopeRegions, region,
 			resourceSubnetworks, name)
 	}
-
-	return nil
 }
 
 // internalSubnet is the subnetwork reference of an INTERNAL regional address,
@@ -82,19 +80,6 @@ func internalSubnet(rp gcprest.ResourcePath, body map[string]any) string {
 	}
 
 	return subnetRef
-}
-
-// lockAddressAlloc takes the project-wide range lock for a VPC_PEERING
-// address, so concurrent reservations never share a range. Its unlock is a
-// no-op for any other address.
-func (h *Handler) lockAddressAlloc(body map[string]any) func() {
-	if body["purpose"] != purposeVPCPeering {
-		return func() {}
-	}
-
-	h.addrMu.Lock()
-
-	return h.addrMu.Unlock
 }
 
 // subnetRefParts returns the region and name of a subnetwork reference,

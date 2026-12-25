@@ -1,0 +1,30 @@
+package driver
+
+import "context"
+
+// GCPSubnetGenerationTag is the internal tag holding a GCP subnetwork's change
+// counter. Every PatchGCPSubnet moves it up by one, so the fingerprint derived
+// from it changes with every change.
+const GCPSubnetGenerationTag = "cloudemu:gcpSubnetGen"
+
+// GCPSubnetPatch is one change to a GCP subnetwork.
+type GCPSubnetPatch struct {
+	// IfGeneration, when set, is the generation the change was checked
+	// against. A subnetwork that changed since is refused with
+	// FailedPrecondition and left as it is.
+	IfGeneration *int
+	// CIDRBlock, when set, replaces the primary range (expandIpCidrRange).
+	CIDRBlock  string
+	SetTags    map[string]string
+	RemoveTags []string
+}
+
+// GCPSubnetPatcher changes a GCP subnetwork in one step.
+// It serves subnetworks.patch, setPrivateIpGoogleAccess and
+// expandIpCidrRange under the provider lock. AWS and Azure do not implement
+// it.
+type GCPSubnetPatcher interface {
+	// PatchGCPSubnet applies a change and moves the generation up by one.
+	// id is the subnetwork's driver id; a missing one is NotFound.
+	PatchGCPSubnet(ctx context.Context, id string, p GCPSubnetPatch) error
+}

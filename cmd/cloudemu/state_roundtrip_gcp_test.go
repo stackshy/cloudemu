@@ -54,6 +54,7 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
+		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
@@ -509,6 +510,115 @@ func networkRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 	}
 
 	return obs, observe(obs, "subnet", s)
+}
+
+const (
+	vpcRowNetA  = "rt-peer-a"
+	vpcRowNetB  = "rt-peer-b"
+	vpcRowRange = "rt-psa"
+)
+
+// vpcPeeringCreate peers two networks both ways, patches a subnetwork under
+// its fingerprint and reserves a VPC_PEERING range: the state the provider
+// writes for networks.addPeering, subnetworks.patch and the range pick.
+func vpcPeeringCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, name := range []string{vpcRowNetA, vpcRowNetB} {
+		if _, err := svc.Networks.Insert(gcpProject, &compute.Network{
+			Name: name, AutoCreateSubnetworks: false, ForceSendFields: []string{"AutoCreateSubnetworks"},
+		}).Context(ctx).Do(); err != nil {
+			return nil, err
+		}
+
+		if _, err := svc.Subnetworks.Insert(gcpProject, gcpRegion, &compute.Subnetwork{
+			Name: name, Network: "global/networks/" + name, IpCidrRange: fmt.Sprintf("10.%d.0.0/24", 65+i),
+		}).Context(ctx).Do(); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, p := range [][2]string{{vpcRowNetA, vpcRowNetB}, {vpcRowNetB, vpcRowNetA}} {
+		if _, err := svc.Networks.AddPeering(gcpProject, p[0], &compute.NetworksAddPeeringRequest{
+			NetworkPeering: &compute.NetworkPeering{
+				Name: p[0] + "-to-" + p[1], Network: "global/networks/" + p[1], ExchangeSubnetRoutes: true,
+			},
+		}).Context(ctx).Do(); err != nil {
+			return nil, err
+		}
+	}
+
+	sub, err := svc.Subnetworks.Get(gcpProject, gcpRegion, vpcRowNetA).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Subnetworks.Patch(gcpProject, gcpRegion, vpcRowNetA, &compute.Subnetwork{
+		Description: "patched", Fingerprint: sub.Fingerprint,
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.GlobalAddresses.Insert(gcpProject, &compute.Address{
+		Name: vpcRowRange, Purpose: "VPC_PEERING", AddressType: "INTERNAL", PrefixLength: 20,
+		Network: "global/networks/" + vpcRowNetA,
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"network": vpcRowNetA, "range": vpcRowRange}, nil
+}
+
+func vpcPeeringWant() servetest.Observed {
+	return servetest.Observed{
+		"network.name": `"rt-peer-a"`,
+		"network.peerings.0.exchangeSubnetRoutes": "true",
+		"network.peerings.0.name":                 `"rt-peer-a-to-rt-peer-b"`,
+		"network.peerings.0.state":                `"ACTIVE"`,
+		"range.name":                              `"rt-psa"`,
+		"range.prefixLength":                      "20",
+		"range.purpose":                           `"VPC_PEERING"`,
+		"subnet.description":                      `"patched"`,
+		"subnet.ipCidrRange":                      `"10.65.0.0/24"`,
+	}
+}
+
+func vpcPeeringRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	n, err := svc.Networks.Get(gcpProject, r["network"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	s, err := svc.Subnetworks.Get(gcpProject, gcpRegion, r["network"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	a, err := svc.GlobalAddresses.Get(gcpProject, r["range"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	for prefix, v := range map[string]any{"network": n, "subnet": s, "range": a} {
+		if err := observe(obs, prefix, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return obs, nil
 }
 
 const s75Parent = "projects/" + gcpProject + "/locations/" + gcpRegion

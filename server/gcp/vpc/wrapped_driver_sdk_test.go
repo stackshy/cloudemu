@@ -16,8 +16,9 @@ import (
 )
 
 // TestWrappedDriverKeepsGCPCollections runs the handler on a chaos-wrapped
-// networking driver: routers, routes, addresses and the GCP-only collections
-// must still reach the provider through the wrapper.
+// networking driver: routers, routes, addresses, peerings, subnetwork patches
+// and the GCP-only collections must still reach the provider through the
+// wrapper.
 func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
 	wrapped := chaos.WrapNetworking(cloudP.VPC, chaos.New(config.RealClock{}))
@@ -35,6 +36,12 @@ func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 		{"address", "POST", "regions/us-central1/addresses", `{"name":"a1"}`},
 		{"router get", "GET", "regions/us-central1/routers/rt", ""},
 		{"route get", "GET", "global/routes/r1", ""},
+		{"subnet", "POST", "regions/us-central1/subnetworks", `{"name":"s1","network":"global/networks/n1","ipCidrRange":"10.1.0.0/24"}`},
+		{"subnet patch", "PATCH", "regions/us-central1/subnetworks/s1", `{"description":"d"}`},
+		{"network 2", "POST", "global/networks", `{"name":"n2","autoCreateSubnetworks":false}`},
+		{"peering", "POST", "global/networks/n1/addPeering", `{"networkPeering":{"name":"p","network":"global/networks/n2"}}`},
+		{"peering range", "POST", "global/addresses",
+			`{"name":"psa","purpose":"VPC_PEERING","addressType":"INTERNAL","prefixLength":16,"network":"global/networks/n1"}`},
 	}
 
 	for _, s := range steps {

@@ -109,6 +109,25 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 | `RemoveGCPPolicyRule` |  |
 | `SetGCPNetResourceLabels` |  |
 
+### GCPPeerings
+
+GCPPeerings is the GCP-only network peering surface.
+
+| Operation | Description |
+| --- | --- |
+| `AddGCPPeering` | AddGCPPeering adds a peering to a network after GCP's checks. |
+| `ListGCPPeerings` | ListGCPPeerings returns a network's peerings with their live state. |
+| `RemoveGCPPeering` | RemoveGCPPeering removes the named peering, or returns NotFound. |
+| `UpdateGCPPeering` | UpdateGCPPeering changes the mutable fields of a peering. |
+
+### GCPSubnetPatcher
+
+GCPSubnetPatcher changes a GCP subnetwork in one step.
+
+| Operation | Description |
+| --- | --- |
+| `PatchGCPSubnet` | PatchGCPSubnet applies a change and moves the generation up by one. |
+
 ### SubnetIPs
 
 SubnetIPs is implemented by networking providers that own in-subnet address leases.

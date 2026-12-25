@@ -79,7 +79,13 @@ type Mock struct {
 	// write that relies on it one step.
 	netResources *memstore.Store[*driver.GCPNetResource]
 	netMu        sync.Mutex
-	opts         *config.Options
+	// peeringMu makes each network peering change, with the checks it reads
+	// from both networks, one step.
+	peeringMu sync.Mutex
+	// rangeMu makes each VPC_PEERING range pick and the insert that holds it
+	// one step, so two reservations never share a range.
+	rangeMu sync.Mutex
+	opts    *config.Options
 }
 
 // New creates a new GCP VPC mock.
@@ -259,21 +265,6 @@ func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 // DescribeSubnets returns subnets matching the given IDs, or all subnets if ids is empty.
 func (m *Mock) DescribeSubnets(ctx context.Context, ids []string) ([]driver.SubnetInfo, error) {
 	return describeScoped(ctx, m, m.subnets, ids, func(s *subnetData) map[string]string { return s.Tags }, toSubnetInfo), nil
-}
-
-// ExpandSubnetCIDR widens a subnetwork's primary IP range, backing GCP's
-// subnetworks.expandIpCidrRange. The wire layer validates that cidr is a
-// superset of the current range before calling; here it just replaces the
-// stored block under the store lock.
-func (m *Mock) ExpandSubnetCIDR(_ context.Context, id, cidr string) error {
-	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
-		s.CIDRBlock = cidr
-		return s
-	}) {
-		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
-	}
-
-	return nil
 }
 
 // CreateSecurityGroup creates a new firewall rule group.

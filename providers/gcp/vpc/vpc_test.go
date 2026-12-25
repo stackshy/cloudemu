@@ -2,10 +2,15 @@ package vpc
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1613,4 +1618,368 @@ func TestCreatedAtUsesClock(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, time.Date(2024, 7, 8, 9, 10, 11, 0, time.UTC), got[0].CreatedAt)
+}
+
+// raceCalls is how many calls each provider race makes at once.
+const raceCalls = 16
+
+// raceAll runs call(i) raceCalls times at once and returns the errors.
+func raceAll(call func(i int) error) []error {
+	errs := make([]error, raceCalls)
+
+	var wg sync.WaitGroup
+
+	for i := range raceCalls {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			errs[i] = call(i)
+		}()
+	}
+
+	wg.Wait()
+
+	return errs
+}
+
+func wantErrCode(t *testing.T, what string, err error, code cerrors.Code) {
+	t.Helper()
+
+	if cerrors.GetCode(err) != code {
+		t.Fatalf("%s: err %v, want %s", what, err, code)
+	}
+}
+
+// namedNetwork creates a network named name with one subnetwork per cidr.
+func namedNetwork(t *testing.T, m *Mock, name string, cidrs ...string) string {
+	t.Helper()
+
+	ctx := context.Background()
+
+	v, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/8", Tags: map[string]string{NetworkNameTag: name}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, cidr := range cidrs {
+		_, err := m.CreateSubnet(ctx, driver.SubnetConfig{
+			VPCID: v.ID, CIDRBlock: cidr, AvailabilityZone: "us-central1",
+			Tags: map[string]string{subnetNameTag: fmt.Sprintf("%s-s%d", name, i)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return v.ID
+}
+
+func peeringTo(name, peer string) *driver.GCPNetworkPeering {
+	return &driver.GCPNetworkPeering{Name: name, Network: "global/networks/" + peer}
+}
+
+// peeringNamed returns the peering called name of network.
+func peeringNamed(t *testing.T, m *Mock, network, name string) driver.GCPNetworkPeering {
+	t.Helper()
+
+	all, err := m.ListGCPPeerings(context.Background(), "test-project", network)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range all {
+		if p.Name == name {
+			return p
+		}
+	}
+
+	t.Fatalf("network %s has no peering %s: %+v", network, name, all)
+
+	return driver.GCPNetworkPeering{}
+}
+
+func TestGCPNetworkPeeringLifecycle(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	const proj = "test-project"
+
+	namedNetwork(t, m, "a", "10.1.0.0/24")
+	namedNetwork(t, m, "b", "10.2.0.0/24")
+
+	if err := m.AddGCPPeering(ctx, proj, "a", peeringTo("a-b", "b")); err != nil {
+		t.Fatalf("add a-b: %v", err)
+	}
+
+	p := peeringNamed(t, m, "a", "a-b")
+	if p.State != peeringInactive || p.Network != "projects/test-project/global/networks/b" {
+		t.Fatalf("one-sided peering = %+v, want INACTIVE to projects/test-project/global/networks/b", p)
+	}
+
+	if !p.AutoCreateRoutes || !p.ExchangeSubnetRoutes || !*p.ExportSubnetRoutesWithPublicIP ||
+		*p.ExportCustomRoutes || *p.ImportCustomRoutes || p.StackType != defaultPeeringStack {
+		t.Fatalf("defaults = %+v", p)
+	}
+
+	if err := m.AddGCPPeering(ctx, proj, "b", peeringTo("b-a", "a")); err != nil {
+		t.Fatalf("add b-a: %v", err)
+	}
+
+	if got := peeringNamed(t, m, "a", "a-b").State; got != peeringActive {
+		t.Fatalf("state after the peer peers back = %s, want ACTIVE", got)
+	}
+
+	export := true
+	if err := m.UpdateGCPPeering(ctx, proj, "a", &driver.GCPNetworkPeering{Name: "a-b", ExportCustomRoutes: &export}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	if p := peeringNamed(t, m, "a", "a-b"); !*p.ExportCustomRoutes || !*p.ExportSubnetRoutesWithPublicIP {
+		t.Fatalf("after update = %+v, want exportCustomRoutes set and the rest kept", p)
+	}
+
+	if err := m.RemoveGCPPeering(ctx, proj, "a", "a-b"); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+
+	if all, _ := m.ListGCPPeerings(ctx, proj, "a"); len(all) != 0 {
+		t.Fatalf("peerings after remove = %+v", all)
+	}
+
+	v, _ := m.findNetwork(proj, "a")
+	if _, kept := v.Tags[peeringsTag]; kept {
+		t.Fatal("removing the last peering left the peerings tag")
+	}
+}
+
+func TestGCPNetworkPeeringRejections(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	const proj = "test-project"
+
+	namedNetwork(t, m, "va", "10.1.0.0/24")
+	namedNetwork(t, m, "vb", "10.2.0.0/24")
+	namedNetwork(t, m, "vc", "10.1.0.128/25")
+
+	if err := m.AddGCPPeering(ctx, proj, "va", peeringTo("a-b", "vb")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.AddGCPPeering(ctx, proj, "va", peeringTo("a-c", "vc")); err != nil {
+		t.Fatalf("one-sided peering with an overlapping network: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		network string
+		p       *driver.GCPNetworkPeering
+		want    cerrors.Code
+	}{
+		{"missing network", "nope", peeringTo("x", "vb"), cerrors.NotFound},
+		{"missing name", "va", peeringTo("", "vb"), cerrors.InvalidArgument},
+		{"missing peer", "va", &driver.GCPNetworkPeering{Name: "x"}, cerrors.InvalidArgument},
+		{"itself", "va", peeringTo("x", "va"), cerrors.InvalidArgument},
+		{"taken name", "va", peeringTo("a-b", "vc"), cerrors.InvalidArgument},
+		{"same peer twice", "va", peeringTo("a-b-2", "vb"), cerrors.InvalidArgument},
+		{"peer not found", "va", peeringTo("x", "gone"), cerrors.NotFound},
+		{"overlapping ranges", "vc", peeringTo("c-a", "va"), cerrors.InvalidArgument},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wantErrCode(t, tt.name, m.AddGCPPeering(ctx, proj, tt.network, tt.p), tt.want)
+		})
+	}
+
+	wantErrCode(t, "remove missing", m.RemoveGCPPeering(ctx, proj, "va", "nope"), cerrors.NotFound)
+	wantErrCode(t, "update missing", m.UpdateGCPPeering(ctx, proj, "va", peeringTo("nope", "")), cerrors.NotFound)
+
+	if all, _ := m.ListGCPPeerings(ctx, proj, "va"); len(all) != 2 {
+		t.Fatalf("rejected changes touched the peerings: %+v", all)
+	}
+}
+
+func TestConcurrentGCPPeeringAddsKeepEveryEntry(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	namedNetwork(t, m, "hub")
+
+	for i := range raceCalls {
+		namedNetwork(t, m, fmt.Sprintf("spoke%d", i))
+	}
+
+	for _, err := range raceAll(func(i int) error {
+		return m.AddGCPPeering(ctx, "test-project", "hub", peeringTo(fmt.Sprintf("p%d", i), fmt.Sprintf("spoke%d", i)))
+	}) {
+		if err != nil {
+			t.Fatalf("add: %v", err)
+		}
+	}
+
+	if all, _ := m.ListGCPPeerings(ctx, "test-project", "hub"); len(all) != raceCalls {
+		t.Fatalf("hub has %d peerings, want %d", len(all), raceCalls)
+	}
+}
+
+func TestGCPSubnetPatchFingerprintGeneration(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	vpcID := namedNetwork(t, m, "n")
+
+	s, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: vpcID, CIDRBlock: "10.1.0.0/24",
+		Tags: map[string]string{"cloudemu:gcpSubnetPGA": "true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() driver.SubnetInfo {
+		got, _ := m.DescribeSubnets(ctx, []string{s.ID})
+		return got[0]
+	}
+
+	zero := 0
+	if err := m.PatchGCPSubnet(ctx, s.ID, driver.GCPSubnetPatch{IfGeneration: &zero,
+		SetTags: map[string]string{"cloudemu:gcpSubnetDesc": "first"}, RemoveTags: []string{"cloudemu:gcpSubnetPGA"}}); err != nil {
+		t.Fatalf("patch at generation 0: %v", err)
+	}
+
+	got := read()
+	if got.Tags[driver.GCPSubnetGenerationTag] != "1" || got.Tags["cloudemu:gcpSubnetDesc"] != "first" ||
+		got.Tags["cloudemu:gcpSubnetPGA"] != "" {
+		t.Fatalf("after patch tags = %v", got.Tags)
+	}
+
+	wantErrCode(t, "stale generation", m.PatchGCPSubnet(ctx, s.ID, driver.GCPSubnetPatch{IfGeneration: &zero,
+		SetTags: map[string]string{"cloudemu:gcpSubnetDesc": "stale"}}), cerrors.FailedPrecondition)
+
+	if read().Tags["cloudemu:gcpSubnetDesc"] != "first" {
+		t.Fatal("a stale patch changed the subnetwork")
+	}
+
+	if err := m.PatchGCPSubnet(ctx, s.ID, driver.GCPSubnetPatch{CIDRBlock: "10.1.0.0/23"}); err != nil {
+		t.Fatalf("unchecked patch: %v", err)
+	}
+
+	if got := read(); got.CIDRBlock != "10.1.0.0/23" || got.Tags[driver.GCPSubnetGenerationTag] != "2" {
+		t.Fatalf("after expand cidr=%s generation=%s", got.CIDRBlock, got.Tags[driver.GCPSubnetGenerationTag])
+	}
+
+	wantErrCode(t, "missing subnetwork", m.PatchGCPSubnet(ctx, "nope", driver.GCPSubnetPatch{}), cerrors.NotFound)
+}
+
+func TestConcurrentGCPSubnetPatchFingerprintOneWins(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	s, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: namedNetwork(t, m, "n"), CIDRBlock: "10.1.0.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	zero := 0
+	wins := 0
+
+	for _, err := range raceAll(func(i int) error {
+		return m.PatchGCPSubnet(ctx, s.ID, driver.GCPSubnetPatch{IfGeneration: &zero,
+			SetTags: map[string]string{"cloudemu:gcpSubnetDesc": strconv.Itoa(i)}})
+	}) {
+		switch {
+		case err == nil:
+			wins++
+		case cerrors.GetCode(err) != cerrors.FailedPrecondition:
+			t.Fatalf("patch: %v", err)
+		}
+	}
+
+	if wins != 1 {
+		t.Fatalf("%d patches applied at one generation, want 1", wins)
+	}
+}
+
+// insertPeeringRange reserves a VPC_PEERING range of prefix in project and
+// returns the address it got.
+func insertPeeringRange(m *Mock, project, name string, prefix int, address string) (string, error) {
+	body := map[string]any{"name": name, "purpose": "VPC_PEERING", "addressType": "INTERNAL",
+		"prefixLength": prefix, "network": "global/networks/n"}
+	if address != "" {
+		body["address"] = address
+	}
+
+	raw, _ := json.Marshal(body)
+
+	ctx := context.Background()
+	if err := m.InsertGCPAddress(ctx, driver.GCPAddress{Project: project, Scope: driver.GCPScopeGlobal, Name: name, Body: raw}); err != nil {
+		return "", err
+	}
+
+	a, err := m.GetGCPAddress(ctx, project, driver.GCPScopeGlobal, name)
+	if err != nil {
+		return "", err
+	}
+
+	obj, err := addressObject(a.Body)
+
+	return str(obj, fieldAddress), err
+}
+
+func TestGCPPeeringRangeReservations(t *testing.T) {
+	m := newTestMock()
+
+	if _, err := m.CreateSubnet(context.Background(), driver.SubnetConfig{
+		VPCID: namedNetwork(t, m, "n"), CIDRBlock: "10.0.0.0/16",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	steps := []struct {
+		name, project, pinned string
+		prefix                int
+		want                  string
+	}{
+		{"skips the subnetwork range", "test-project", "", 16, "10.1.0.0"},
+		{"skips the first range", "test-project", "", 16, "10.2.0.0"},
+		{"pinned address kept", "test-project", "10.9.0.0", 16, "10.9.0.0"},
+		{"skips a pinned range", "test-project", "", 20, "10.3.0.0"},
+		{"other projects do not block", "other", "", 16, "10.0.0.0"},
+	}
+
+	for _, s := range steps {
+		got, err := insertPeeringRange(m, s.project, s.name, s.prefix, s.pinned)
+		if err != nil || got != s.want {
+			t.Fatalf("%s: address %q err %v, want %s", s.name, got, err, s.want)
+		}
+	}
+
+	_, err := insertPeeringRange(m, "test-project", "whole-pool", 8, "")
+	wantErrCode(t, "exhausted pool", err, cerrors.ResourceExhausted)
+}
+
+func TestConcurrentGCPPeeringRangesDistinct(t *testing.T) {
+	m := newTestMock()
+
+	got := make([]string, raceCalls)
+
+	for _, err := range raceAll(func(i int) error {
+		var err error
+		got[i], err = insertPeeringRange(m, "test-project", fmt.Sprintf("r%d", i), 16, "")
+
+		return err
+	}) {
+		if err != nil {
+			t.Fatalf("reserve: %v", err)
+		}
+	}
+
+	seen := map[string]bool{}
+
+	for _, ip := range got {
+		if seen[ip] {
+			t.Fatalf("two reservations got %s", ip)
+		}
+
+		seen[ip] = true
+	}
 }

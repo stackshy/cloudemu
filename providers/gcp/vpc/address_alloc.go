@@ -3,6 +3,8 @@ package vpc
 import (
 	"context"
 	"encoding/json"
+	"net"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
@@ -303,4 +305,72 @@ func internalAddressSubnet(addr *driver.GCPAddress, obj map[string]any) string {
 // addressHolder is the relative path of a reserved address, the holder of its lease.
 func addressHolder(addr *driver.GCPAddress) string {
 	return "projects/" + addr.Project + "/regions/" + addr.Scope + "/addresses/" + addr.Name
+}
+
+// VPC_PEERING ranges (private services access) come from 10.0.0.0/8.
+const (
+	purposeVPCPeering = "VPC_PEERING"
+	peeringRangePool  = "10.0.0.0/8"
+	fieldPrefixLength = "prefixLength"
+)
+
+// needsPeeringRange reports whether an address body is a VPC_PEERING range
+// the caller did not pin to an address.
+func needsPeeringRange(obj map[string]any) bool {
+	return str(obj, "purpose") == purposeVPCPeering && str(obj, fieldAddress) == ""
+}
+
+// pickPeeringRange gives a VPC_PEERING address the first free block of its
+// prefixLength, aligned to its size and clear of every subnetwork range and
+// every other VPC_PEERING range of project. The caller holds rangeMu until
+// the address is stored.
+func (m *Mock) pickPeeringRange(project string, obj map[string]any) error {
+	prefix, _ := num(obj, fieldPrefixLength)
+
+	ip := ipalloc.FreeBlock(peeringRangePool, int(prefix), m.takenRanges(project))
+	if ip == "" {
+		return cerrors.New(cerrors.ResourceExhausted, "no free range of the requested size is available")
+	}
+
+	obj[fieldAddress] = ip
+
+	return nil
+}
+
+// takenRanges returns the subnetwork ranges and the VPC_PEERING ranges of
+// project.
+func (m *Mock) takenRanges(project string) []*net.IPNet {
+	var taken []*net.IPNet
+
+	for _, s := range m.subnets.All() {
+		if m.ownerOf(s.Tags) != project {
+			continue
+		}
+
+		if _, n, err := net.ParseCIDR(s.CIDRBlock); err == nil {
+			taken = append(taken, n)
+		}
+	}
+
+	ranges := m.addresses.Filter(func(_ string, a *driver.GCPAddress) bool {
+		return a.Project == project && a.Scope == driver.GCPScopeGlobal
+	})
+
+	for _, a := range ranges {
+		obj, err := addressObject(a.Body)
+		if err != nil || str(obj, "purpose") != purposeVPCPeering {
+			continue
+		}
+
+		prefix, _ := num(obj, fieldPrefixLength)
+		if prefix <= 0 {
+			continue
+		}
+
+		if _, n, err := net.ParseCIDR(str(obj, fieldAddress) + "/" + strconv.Itoa(int(prefix))); err == nil {
+			taken = append(taken, n)
+		}
+	}
+
+	return taken
 }

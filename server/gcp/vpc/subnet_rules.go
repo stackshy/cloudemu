@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	subnetGenTag  = "cloudemu:gcpSubnetGen"
 	subnetRoleTag = "cloudemu:gcpSubnetRole"
 
 	roleActive = "ACTIVE"
@@ -27,16 +26,12 @@ const (
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
-// zero and moves up on every change, so the fingerprint changes with it.
+// zero and the provider moves it up on every change, so the fingerprint
+// changes with it.
 func subnetGeneration(tags map[string]string) int {
-	n, _ := strconv.Atoi(tags[subnetGenTag])
+	n, _ := strconv.Atoi(tags[netdriver.GCPSubnetGenerationTag])
 
 	return n
-}
-
-// nextGeneration is the generation tag value after one more mutation.
-func nextGeneration(tags map[string]string) string {
-	return strconv.Itoa(subnetGeneration(tags) + 1)
 }
 
 // subnetFingerprint is the optimistic-concurrency token of a subnetwork. It

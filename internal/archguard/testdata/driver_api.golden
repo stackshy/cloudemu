@@ -2894,6 +2894,11 @@ services/networking/driver.GCPNetResourceStore.PutGCPNetResource(context.Context
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyAssociation(context.Context, GCPNetKey, string) error
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyRule(context.Context, GCPPolicyRuleRef) error
 services/networking/driver.GCPNetResourceStore.SetGCPNetResourceLabels(context.Context, GCPNetKey, map[string]string, string) error
+services/networking/driver.GCPPeerings.AddGCPPeering(context.Context, string, string, *GCPNetworkPeering) error
+services/networking/driver.GCPPeerings.ListGCPPeerings(context.Context, string, string) ([]GCPNetworkPeering, error)
+services/networking/driver.GCPPeerings.RemoveGCPPeering(context.Context, string, string, string) error
+services/networking/driver.GCPPeerings.UpdateGCPPeering(context.Context, string, string, *GCPNetworkPeering) error
+services/networking/driver.GCPSubnetPatcher.PatchGCPSubnet(context.Context, string, GCPSubnetPatch) error
 services/networking/driver.IPAM.AllocateIpamPoolCidr(context.Context, AllocateIpamPoolCidrConfig) (*IpamPoolAllocation, error)
 services/networking/driver.IPAM.CreateIpam(context.Context, IpamConfig) (*Ipam, error)
 services/networking/driver.IPAM.CreateIpamPool(context.Context, IpamPoolConfig) (*IpamPool, error)

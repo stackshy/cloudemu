@@ -1,7 +1,7 @@
 // Package ipalloc hands out host addresses from an IPv4 subnet range the way
-// GCP and Azure do, so every holder of a subnet address draws from the same
-// rules and never collides. Its functions are pure: the caller owns the set of
-// used addresses and the lock that guards it.
+// GCP and Azure do, and aligned ranges from an address pool, so every holder
+// draws from the same rules and never collides. Its functions are pure: the
+// caller owns the set of used addresses and the lock that guards it.
 package ipalloc
 
 import (
@@ -99,4 +99,49 @@ func (l Layout) hostRange(cidr string) (first, last uint32, ok bool) {
 	}
 
 	return netInt + low, broadcast - high, true
+}
+
+// FreeBlock returns the network address of the first block of the given
+// prefix length inside pool, aligned to its size, that overlaps no range in
+// used. It returns "" for a non-IPv4 pool, a pool of the whole address space,
+// a prefix outside the pool, or a pool with no free block.
+func FreeBlock(pool string, prefix int, used []*net.IPNet) string {
+	_, p, err := net.ParseCIDR(pool)
+	if err != nil || p.IP.To4() == nil {
+		return ""
+	}
+
+	const ipv4Bits = 32
+
+	poolBits, _ := p.Mask.Size()
+	if poolBits == 0 || prefix < poolBits || prefix > ipv4Bits {
+		return ""
+	}
+
+	base := binary.BigEndian.Uint32(p.IP.To4())
+	step := uint32(1) << (ipv4Bits - prefix)
+	blocks := uint32(1) << (prefix - poolBits)
+
+	for i := range blocks {
+		var buf [net.IPv4len]byte
+
+		binary.BigEndian.PutUint32(buf[:], base+i*step)
+
+		cand := &net.IPNet{IP: net.IP(buf[:]), Mask: net.CIDRMask(prefix, ipv4Bits)}
+		if !overlapsAny(cand, used) {
+			return cand.IP.String()
+		}
+	}
+
+	return ""
+}
+
+func overlapsAny(c *net.IPNet, set []*net.IPNet) bool {
+	for _, t := range set {
+		if c.Contains(t.IP) || t.Contains(c.IP) {
+			return true
+		}
+	}
+
+	return false
 }

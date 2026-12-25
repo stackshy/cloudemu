@@ -203,9 +203,6 @@ server/gcp/pubsub.Handler.triggerCtx	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerGen	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerQueue	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerWorkers	debt	I1	WS2-52
-server/gcp/vpc.Handler.addrMu	lock	G1	WS2-57
-server/gcp/vpc.Handler.peeringMu	lock	G1	WS2-57
-server/gcp/vpc.Handler.subnetMu	lock	G1	WS2-57
 server/oci/workrequest.Store.mu	debt	C1	WS2-14
 server/oci/workrequest.Store.order	debt	C1	WS2-14
 server/oci/workrequest.Store.requests	debt	C1	WS2-14

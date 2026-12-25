@@ -214,13 +214,7 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	unlock := h.lockAddressAlloc(body)
-	defer unlock()
-
-	if err := h.assignAddress(r.Context(), rp, hostOf(r), named.Name, body); err != nil {
-		writeAddressErr(w, err)
-		return
-	}
+	h.assignAddress(r.Context(), rp, hostOf(r), named.Name, body)
 
 	err := h.addresses.insert(r.Context(), rp.Project, scopeOf(rp), named.Name,
 		h.enrichAddress(r.Context(), body, rp, hostOf(r), named.Name))
@@ -248,8 +242,10 @@ func (h *Handler) enrichAddress(ctx context.Context, body map[string]any, rp gcp
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, name)
 
 	// labelFingerprint and creationTimestamp are stamped by the provider on
-	// insert, as is the IP of an internal address leased in its subnetwork.
-	if addr, ok := body["address"].(string); (!ok || addr == "") && internalSubnet(rp, body) == "" {
+	// insert, as is the IP of an internal address leased in its subnetwork and
+	// the range of a VPC_PEERING address.
+	if addr, ok := body["address"].(string); (!ok || addr == "") && internalSubnet(rp, body) == "" &&
+		body["purpose"] != purposeVPCPeering {
 		body["address"] = h.addresses.allocIP(ctx)
 	}
 

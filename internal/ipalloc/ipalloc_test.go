@@ -1,6 +1,9 @@
 package ipalloc
 
-import "testing"
+import (
+	"net"
+	"testing"
+)
 
 func TestFirstFree(t *testing.T) {
 	tests := []struct {
@@ -55,5 +58,50 @@ func TestUsable(t *testing.T) {
 		if got := tt.layout.Usable("10.1.0.0/16", tt.ip); got != tt.want {
 			t.Errorf("layout %d Usable(%q)=%v want %v", tt.layout, tt.ip, got, tt.want)
 		}
+	}
+}
+
+func TestFreeBlock(t *testing.T) {
+	cidrs := func(in ...string) []*net.IPNet {
+		out := make([]*net.IPNet, 0, len(in))
+
+		for _, c := range in {
+			_, n, err := net.ParseCIDR(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			out = append(out, n)
+		}
+
+		return out
+	}
+
+	tests := []struct {
+		name   string
+		pool   string
+		prefix int
+		used   []*net.IPNet
+		want   string
+	}{
+		{"first block", "10.0.0.0/8", 16, nil, "10.0.0.0"},
+		{"skips a used range", "10.0.0.0/8", 16, cidrs("10.0.0.0/16"), "10.1.0.0"},
+		{"skips a block a smaller range sits in", "10.0.0.0/8", 16, cidrs("10.0.5.0/24", "10.1.0.0/16"), "10.2.0.0"},
+		{"skips a block inside a larger range", "10.0.0.0/8", 24, cidrs("10.0.0.0/23"), "10.0.2.0"},
+		{"whole pool", "10.0.0.0/8", 8, nil, "10.0.0.0"},
+		{"exhausted", "10.0.0.0/8", 8, cidrs("10.200.0.0/16"), ""},
+		{"prefix wider than pool", "10.0.0.0/8", 7, nil, ""},
+		{"prefix too long", "10.0.0.0/8", 33, nil, ""},
+		{"whole address space", "0.0.0.0/0", 8, nil, ""},
+		{"not ipv4", "fd00::/8", 16, nil, ""},
+		{"malformed", "nope", 16, nil, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FreeBlock(tt.pool, tt.prefix, tt.used); got != tt.want {
+				t.Errorf("FreeBlock(%q, %d)=%q want %q", tt.pool, tt.prefix, got, tt.want)
+			}
+		})
 	}
 }

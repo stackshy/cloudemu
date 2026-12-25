@@ -15448,6 +15448,38 @@
         ]
       },
       {
+        "name": "GCPPeerings",
+        "doc": "GCPPeerings is the GCP-only network peering surface.",
+        "operations": [
+          {
+            "name": "AddGCPPeering",
+            "doc": "AddGCPPeering adds a peering to a network after GCP's checks."
+          },
+          {
+            "name": "ListGCPPeerings",
+            "doc": "ListGCPPeerings returns a network's peerings with their live state."
+          },
+          {
+            "name": "RemoveGCPPeering",
+            "doc": "RemoveGCPPeering removes the named peering, or returns NotFound."
+          },
+          {
+            "name": "UpdateGCPPeering",
+            "doc": "UpdateGCPPeering changes the mutable fields of a peering."
+          }
+        ]
+      },
+      {
+        "name": "GCPSubnetPatcher",
+        "doc": "GCPSubnetPatcher changes a GCP subnetwork in one step.",
+        "operations": [
+          {
+            "name": "PatchGCPSubnet",
+            "doc": "PatchGCPSubnet applies a change and moves the generation up by one."
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
