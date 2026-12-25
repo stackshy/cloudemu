@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
 	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
 	"github.com/stackshy/cloudemu/v2/server/azure/acr"
@@ -131,7 +132,6 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
@@ -266,7 +266,7 @@ type Drivers struct {
 	// SQLVirtualMachine serves Microsoft.SqlVirtualMachine/sqlVirtualMachines:
 	// the SQL-management overlay on a compute VM.
 	SQLVirtualMachine sqlvirtualmachinesrv.Store
-	// ContainerApps serves Microsoft.App managedEnvironments and containerApps.
+	// ContainerApps serves Microsoft.App managedEnvironments, containerApps and jobs.
 	ContainerApps containerappssrv.Store
 	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
 	// OpenShift) on the shared Kubernetes data plane.
@@ -1007,7 +1007,9 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.ServiceBus != nil {
-		srv.Register(servicebus.New(d.ServiceBus))
+		sbHandler := servicebus.New(d.ServiceBus)
+		persistHandlerState(d.HandlerState, "azure/servicebus", sbHandler)
+		srv.Register(sbHandler)
 	}
 
 	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,
@@ -1016,7 +1018,9 @@ func New(d Drivers) http.Handler {
 	// self-contained control-plane handler with no backing driver (its state is
 	// namespace-scoped ARM containers, like locks/tags), so it is always
 	// registered. The Event Hubs data plane is AMQP/Kafka only and out of scope.
-	srv.Register(eventhubsrv.New())
+	ehHandler := eventhubsrv.New()
+	persistHandlerState(d.HandlerState, "azure/eventhub", ehHandler)
+	srv.Register(ehHandler)
 
 	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
 	// databases): a distinct ARM provider name from every other Azure handler,
@@ -1041,6 +1045,7 @@ func New(d Drivers) http.Handler {
 	// Event Hubs it is a self-contained control-plane handler with no backing
 	// driver (its state is workspace-scoped ARM containers), so it is always
 	// registered. Created above and joined to the resource-group purge cascade.
+	persistHandlerState(d.HandlerState, "azure/synapse", synapseHandler)
 	srv.Register(synapseHandler)
 
 	// Application Insights components share the microsoft.insights ARM provider
@@ -1287,7 +1292,7 @@ func New(d Drivers) http.Handler {
 		srv.Register(sqlVMHandler)
 	}
 
-	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps}: a
+	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps,jobs}: a
 	// distinct ARM provider name from every other Azure handler, so registration
 	// order is unconstrained. Registered before the BlobStorage fallback.
 	if containerAppsHandler != nil {
@@ -1468,7 +1473,9 @@ func New(d Drivers) http.Handler {
 // handlers when the data plane is enabled. The core handler is driver-backed;
 // the rest are self-contained handlers that own their in-memory state and
 // claim disjoint /api path prefixes (so registration order is unconstrained).
-// They sit before the blob fallback so their REST URLs aren't swallowed.
+// The stateful ones register with the handler-state store so a snapshot
+// carries their data until it moves into the provider. They sit before the
+// blob fallback so their REST URLs aren't swallowed.
 func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
 	if d.DatabricksDataPlane == nil {
 		return
@@ -1476,19 +1483,55 @@ func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
 
 	srv.Register(databricks.NewDataPlane(d.DatabricksDataPlane))
 	srv.Register(hostmeta.New())
-	srv.Register(secrets.New())
-	srv.Register(token.New())
-	srv.Register(gitcredentials.New())
-	srv.Register(repos.New())
-	srv.Register(dbfs.New())
-	srv.Register(wsfs.New())
-	srv.Register(sqlwarehouses.New())
 	srv.Register(queryhistory.New())
-	srv.Register(pipelines.New())
-	srv.Register(serving.New())
-	srv.Register(unitycatalog.New())
-	srv.Register(ucstorage.New())
-	srv.Register(scim.New())
+
+	secretsHandler := secrets.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/secrets", secretsHandler)
+	srv.Register(secretsHandler)
+
+	tokenHandler := token.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/token", tokenHandler)
+	srv.Register(tokenHandler)
+
+	gitCredHandler := gitcredentials.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/gitcredentials", gitCredHandler)
+	srv.Register(gitCredHandler)
+
+	reposHandler := repos.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/repos", reposHandler)
+	srv.Register(reposHandler)
+
+	dbfsHandler := dbfs.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/dbfs", dbfsHandler)
+	srv.Register(dbfsHandler)
+
+	wsfsHandler := wsfs.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/wsfs", wsfsHandler)
+	srv.Register(wsfsHandler)
+
+	warehousesHandler := sqlwarehouses.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
+	srv.Register(warehousesHandler)
+
+	pipelinesHandler := pipelines.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/pipelines", pipelinesHandler)
+	srv.Register(pipelinesHandler)
+
+	servingHandler := serving.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
+	srv.Register(servingHandler)
+
+	catalogHandler := unitycatalog.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/unitycatalog", catalogHandler)
+	srv.Register(catalogHandler)
+
+	ucStorageHandler := ucstorage.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/ucstorage", ucStorageHandler)
+	srv.Register(ucStorageHandler)
+
+	scimHandler := scim.New()
+	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
+	srv.Register(scimHandler)
 }
 
 // persistHandlerState registers h with the handler-state store so a snapshot

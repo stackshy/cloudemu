@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/eventmatch"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -116,9 +117,10 @@ type Mock struct {
 	httpClient HTTPDoer
 	tokens     tokenCache
 	limiter    rateLimiter
-	// apiDestSlots bounds how many API destination deliveries run at once.
-	apiDestSlots chan struct{}
-	replays      *memstore.Store[driver.Replay]
+	// deliveries runs API destination calls in the background, at most
+	// maxAPIDestinationDeliveries at once; Close stops them.
+	deliveries *lifecycle.Pool
+	replays    *memstore.Store[driver.Replay]
 	// activeReplays counts replays currently delivering, bounded by
 	// maxActiveReplays.
 	activeReplays atomic.Int32
@@ -177,7 +179,7 @@ func New(opts *config.Options) *Mock {
 		partnerSources:  memstore.New[partnerSource](),
 		endpointSettle:  settle.NewSet(),
 		httpClient:      defaultHTTPClient(),
-		apiDestSlots:    make(chan struct{}, maxAPIDestinationDeliveries),
+		deliveries:      lifecycle.NewPool(maxAPIDestinationDeliveries, lifecycle.DefaultQueue),
 	}
 
 	// Create the default event bus automatically.
@@ -641,7 +643,7 @@ func (m *Mock) deliverEnvelope(ctx context.Context, matched []driver.Rule, event
 // event to the target's dead-letter queue when one is configured.
 //
 // An API destination target is called over HTTP in the background (see
-// goDeliverAPIDestination), so a slow or rate-limited endpoint never holds up
+// deliverAPIDestination), so a slow or rate-limited endpoint never holds up
 // the PutEvents caller. Every other target is dispatched in line.
 func (m *Mock) deliverToTarget(
 	ctx context.Context, rule *driver.Rule, t *driver.Target, busName string, envelope []byte, reserved map[string]json.RawMessage,
@@ -649,16 +651,7 @@ func (m *Mock) deliverToTarget(
 	body := targetBody(t, envelope, reserved)
 
 	if isAPIDestination(t.ARN) {
-		target, ruleName := *t, rule.Name
-		// The delivery outlives the PutEvents request, whose context the HTTP
-		// server cancels once the handler returns.
-		bgCtx := context.WithoutCancel(ctx)
-
-		m.goDeliverAPIDestination(func() {
-			if !m.dispatchAPIDestination(bgCtx, &target, body) {
-				m.deadLetter(bgCtx, ruleName, &target, busName, envelope)
-			}
-		})
+		m.deliverAPIDestination(ctx, rule.Name, t, busName, body, envelope)
 
 		return
 	}

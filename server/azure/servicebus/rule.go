@@ -51,6 +51,11 @@ func (h *Handler) createRule(w http.ResponseWriter, r *http.Request, sp sbPath, 
 		return
 	}
 
+	if err := checkRuleLimits(&req.Properties); err != nil {
+		writeRequestError(w, err)
+		return
+	}
+
 	h.mu.Lock()
 
 	s, ok := h.lookupSub(sp, topic, sub)

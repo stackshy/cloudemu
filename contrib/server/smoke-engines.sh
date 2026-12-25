@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test for the engines image: start it with the real Postgres engine,
-# create an RDS instance through the AWS CLI and run SELECT 1 against it.
-# Guards #1819 (initdb refused to run as root while the banner said "real").
+# create an RDS instance through the AWS CLI and run SELECT 1 against it. Guards
+# #1819 (initdb refused to run as root while the banner said "real"). The
+# documented docker run commands, the README's serve line among them, run on
+# this image and the plain one in TestDockerDocumentedCommands (cmd/cloudemu).
 #
 #   contrib/server/smoke-engines.sh [image]    (default image: cloudemu-engines-test)
 #

@@ -385,7 +385,7 @@ func TestPreReleaseCreateReturns201(t *testing.T) {
 			body: `{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"P@ssw0rd!23"}}`,
 		},
 		{
-			name: "serviceBus", provider: "Microsoft.ServiceBus", resType: "namespaces", resName: "sb201",
+			name: "serviceBus", provider: "Microsoft.ServiceBus", resType: "namespaces", resName: "sbns201",
 			body: `{"location":"eastus","sku":{"name":"Standard"}}`,
 		},
 		{

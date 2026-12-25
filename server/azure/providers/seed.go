@@ -40,6 +40,8 @@ func defaultProviders() []providerEntry {
 		newProvider("Microsoft.Cache", rpregistration.StateNotRegistered, regional, "redis"),
 		newProvider("Microsoft.EventGrid", rpregistration.StateNotRegistered, regional, "topics"),
 		newProvider("Microsoft.OperationalInsights", rpregistration.StateNotRegistered, regional, "workspaces"),
+		newProvider("Microsoft.App", rpregistration.StateNotRegistered, regional,
+			"managedEnvironments", "containerApps", "jobs"),
 		newProvider("Microsoft.Web", rpregistration.StateNotRegistered, regional, "sites"),
 		newProvider("Microsoft.NotificationHubs", rpregistration.StateNotRegistered, regional, "namespaces"),
 		newProvider("Microsoft.DBforPostgreSQL", rpregistration.StateNotRegistered, regional,

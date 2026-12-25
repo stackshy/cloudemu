@@ -3,12 +3,12 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"io"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/acm"
 	"github.com/stackshy/cloudemu/v2/providers/aws/aoss"
@@ -67,10 +67,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/rds"
 	"github.com/stackshy/cloudemu/v2/providers/aws/redshift"
+	"github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/route53"
 	"github.com/stackshy/cloudemu/v2/providers/aws/route53resolver"
 	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sagemaker"
+	"github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/providers/aws/secretsmanager"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sesv2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn"
@@ -233,9 +235,14 @@ type Provider struct {
 	APIGatewayV2        *apigatewayv2.Mock
 	CloudFormation      *cloudformation.Mock
 	CloudFront          *cloudfront.Mock
-	ResourceDiscovery   *resourcediscovery.Engine
-	AccountID           string
-	Region              string
+	// SavingsPlans holds the account's Savings Plans, shared by every region.
+	SavingsPlans *savingsplans.Mock
+	// ResourceExplorer holds the region's Resource Explorer views, indexes and
+	// default view.
+	ResourceExplorer  *resourceexplorer2.Mock
+	ResourceDiscovery *resourcediscovery.Engine
+	AccountID         string
+	Region            string
 	// EnforceAuth mirrors config.Options.EnforceAuth: when true the AWS wire
 	// server verifies each request's SigV4 signature. Off by default.
 	EnforceAuth bool
@@ -253,8 +260,9 @@ type Provider struct {
 // shared instance across every region rather than one per region. Real AWS
 // isolates regional services (EC2, DynamoDB, SQS, …) per region but serves these
 // from one global data plane: IAM users/roles, Route 53 hosted zones, CloudFront
-// distributions, and Global Accelerator accelerators are the same in every
-// region, and the S3 bucket-name namespace (S3Names) is globally unique.
+// distributions, Global Accelerator accelerators and the account's Savings
+// Plans are the same in every region, and the S3 bucket-name namespace
+// (S3Names) is globally unique.
 //
 // The multi-region region mux builds a fresh regional Provider per region but
 // injects one shared GlobalServices into all of them (see NewRegional), so a
@@ -269,6 +277,7 @@ type GlobalServices struct {
 	Route53           *route53.Mock
 	CloudFront        *cloudfront.Mock
 	GlobalAccelerator *globalaccelerator.Mock
+	SavingsPlans      *savingsplans.Mock
 	S3Names           *s3.NameReservation
 }
 
@@ -281,6 +290,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		Route53:           route53.New(o),
 		CloudFront:        cloudfront.New(o),
 		GlobalAccelerator: globalaccelerator.New(o),
+		SavingsPlans:      savingsplans.New(o),
 		S3Names:           s3.NewNameReservation(),
 	}
 }
@@ -293,6 +303,7 @@ func (p *Provider) Globals() *GlobalServices {
 		Route53:           p.Route53,
 		CloudFront:        p.CloudFront,
 		GlobalAccelerator: p.GlobalAccelerator,
+		SavingsPlans:      p.SavingsPlans,
 		S3Names:           p.S3.NameReservation(),
 	}
 }
@@ -388,12 +399,23 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 		APIGateway:          apigateway.New(o),
 		APIGatewayV2:        apigatewayv2.New(o),
 		CloudFront:          g.CloudFront,
+		SavingsPlans:        g.SavingsPlans,
+		ResourceExplorer:    resourceexplorer2.New(o),
 		AccountID:           o.AccountID,
 		Region:              o.Region,
 		EnforceAuth:         o.EnforceAuth,
 		Clock:               o.Clock,
 		engineClosers:       o.EngineClosers(),
 	}
+}
+
+// wireAppFlow gives AppFlow the services its flow runs report to (CloudWatch and
+// the default EventBridge bus) and the Lambda functions that describe custom
+// connectors.
+func wireAppFlow(p *Provider) {
+	p.AppFlow.SetMonitoring(p.CloudWatch)
+	p.AppFlow.SetEventPublisher(p.EventBridge)
+	p.AppFlow.SetLambdaInvoker(p.Lambda)
 }
 
 // wireBedrockAgentRuntime links Bedrock Agents to the services they use: the
@@ -461,6 +483,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.Athena.SetMonitoring(p.CloudWatch)
 	p.Athena.SetCatalog(p.Glue)
 	p.EMR.SetMonitoring(p.CloudWatch)
+	wireAppFlow(p)
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC)
 	p.ElastiCache.SetSubnetResolver(p.VPC)
@@ -678,40 +701,21 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
+	// SQS, EFS, Kafka, ELB, RDS, Athena, EMR and AppFlow run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
-	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// AWS/RDS, AWS/Athena, AWS/ElasticMapReduce and AWS/AppFlow metrics they just published.
+	return []config.Tickable{
+		p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.AppFlow, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch,
+	}
 }
 
-// Close tears down any real engines wired into the provider via
-// config.With<X>Engine, stopping the Docker containers or subprocesses they
-// own. It is a no-op when no engine is wired (the in-memory default) and is
-// safe to call more than once, since engine Close is idempotent.
+// Close stops the background work of every service (found by
+// lifecycle.Discover, like the snapshot services) and then tears down any real
+// engines wired in via config.With<X>Engine. A reset, a restore and shutdown
+// call it on the provider they replace, so no delivery, drain or session of
+// the old state keeps running. It is safe to call more than once.
 func (p *Provider) Close() error {
-	var errs []error
-
-	// Stop SNS http(s) deliveries so none is POSTed after a reset or shutdown.
-	if p.SNS != nil {
-		if err := p.SNS.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	// Stop Step Functions executions parked on a callback, activity or .sync wait.
-	if p.SFN != nil {
-		if err := p.SFN.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	for _, c := range p.engineClosers {
-		if err := c.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
+	return lifecycle.CloseAll(append(lifecycle.Discover(p), p.engineClosers...)...)
 }
 
 // SnapshotServices returns the provider's services that support identity-
@@ -735,6 +739,7 @@ var globalSnapshotKeys = map[string]struct{}{
 	"route53":           {},
 	"cloudfront":        {},
 	"globalaccelerator": {},
+	"savingsplans":      {},
 }
 
 // GlobalSnapshotServices returns only the shared global services' snapshotters,

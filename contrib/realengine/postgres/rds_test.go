@@ -16,6 +16,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -26,7 +27,7 @@ import (
 // delete the instance, except it all runs against CloudEmu backed by a real
 // embedded Postgres (no Docker, no cloud account).
 func TestRDSPostgresE2E(t *testing.T) {
-	eng := postgres.New(55450)
+	eng := postgres.New(rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
 	// Boot the AWS wire server with the real Postgres engine wired in.

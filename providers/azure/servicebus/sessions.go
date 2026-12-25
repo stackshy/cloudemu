@@ -129,7 +129,7 @@ func (m *Mock) RenewSessionLock(_ context.Context, queueURL, sessionID, lockOwne
 		lockSecs = qd.visibilityTimeout
 	}
 
-	s.LockedUntil = now.Add(time.Duration(lockSecs) * time.Second)
+	s.LockedUntil = now.Add(seconds(lockSecs))
 
 	return nil
 }
@@ -182,7 +182,7 @@ func (qd *queueData) acquireSessionLock(sid, lockOwner string, now time.Time, lo
 	}
 
 	s.LockOwner = lockOwner
-	s.LockedUntil = now.Add(time.Duration(lockSecs) * time.Second)
+	s.LockedUntil = now.Add(seconds(lockSecs))
 
 	return true
 }

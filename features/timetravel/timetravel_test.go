@@ -1,8 +1,10 @@
 package timetravel_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
+	"github.com/stackshy/cloudemu/v2/providers/azure"
 )
 
 // awsWorld is a minimal live-state harness: it captures the current provider's
@@ -200,5 +203,133 @@ func TestErrorsAndDelete(t *testing.T) {
 
 	if len(reg.List()) != 0 {
 		t.Fatalf("list after delete = %v, want empty", reg.List())
+	}
+}
+
+// azureWorld is awsWorld for Azure: page and append blobs change their body in
+// place, so a checkpoint must hold its own copy of every body.
+type azureWorld struct {
+	ctx context.Context
+	p   *azure.Provider
+}
+
+func (w *azureWorld) capture() ([]byte, error) {
+	snap, err := persist.ExportAll(w.ctx, map[string]persist.Services{"azure": w.p.SnapshotServices()},
+		persist.Options{IncludeAssets: true})
+	if err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(snap)
+}
+
+func (w *azureWorld) restore(state []byte) error {
+	var snap persist.Snapshot
+	if err := json.Unmarshal(state, &snap); err != nil {
+		return err
+	}
+
+	w.p = cloudemu.NewAzure()
+
+	return persist.RestoreAll(w.ctx, &snap, map[string]persist.Services{"azure": w.p.SnapshotServices()})
+}
+
+func (w *azureWorld) body(t *testing.T, container, blob string) []byte {
+	t.Helper()
+
+	obj, err := w.p.BlobStorage.GetObject(w.ctx, container, blob)
+	if err != nil {
+		t.Fatalf("get %s/%s: %v", container, blob, err)
+	}
+
+	return obj.Data
+}
+
+const (
+	ttContainer = "tt"
+	ttPageBlob  = "disk.vhd"
+	ttAppend    = "log.txt"
+	ttPageSize  = 512
+)
+
+func newAzureWorld(t *testing.T) (*azureWorld, *timetravel.Registry) {
+	t.Helper()
+
+	w := &azureWorld{ctx: context.Background(), p: cloudemu.NewAzure()}
+	if err := w.p.BlobStorage.CreateBucket(w.ctx, ttContainer); err != nil {
+		t.Fatalf("create container: %v", err)
+	}
+
+	return w, timetravel.New(nil, w.capture, w.restore)
+}
+
+// TestRewindAfterPutPageRestoresCheckpointBody: Put Page writes into the page
+// blob's body in place. A rewind after it brings back the body as it was at
+// the checkpoint.
+func TestRewindAfterPutPageRestoresCheckpointBody(t *testing.T) {
+	w, reg := newAzureWorld(t)
+	saved := bytes.Repeat([]byte("a"), ttPageSize)
+
+	if _, err := w.p.BlobStorage.CreatePageBlob(w.ctx, ttContainer, ttPageBlob, 2*ttPageSize, nil, nil); err != nil {
+		t.Fatalf("create page blob: %v", err)
+	}
+
+	if _, err := w.p.BlobStorage.PutPage(w.ctx, ttContainer, ttPageBlob, 0, ttPageSize-1, saved); err != nil {
+		t.Fatalf("put page: %v", err)
+	}
+
+	if err := reg.Save("cp"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	if _, err := w.p.BlobStorage.PutPage(w.ctx, ttContainer, ttPageBlob, 0, ttPageSize-1, bytes.Repeat([]byte("b"), ttPageSize)); err != nil {
+		t.Fatalf("put page after save: %v", err)
+	}
+
+	if err := reg.Rewind("cp"); err != nil {
+		t.Fatalf("rewind: %v", err)
+	}
+
+	want := append(slices.Clone(saved), make([]byte, ttPageSize)...)
+	if got := w.body(t, ttContainer, ttPageBlob); !bytes.Equal(got, want) {
+		t.Fatalf("page blob after rewind starts %q, want the checkpoint body", got[:8])
+	}
+}
+
+// TestAppendBlobCheckpointUnaffected: blocks appended after a checkpoint are
+// gone after a rewind, and the blob takes appends again.
+func TestAppendBlobCheckpointUnaffected(t *testing.T) {
+	w, reg := newAzureWorld(t)
+
+	if _, err := w.p.BlobStorage.CreateAppendBlob(w.ctx, ttContainer, ttAppend, "text/plain", nil); err != nil {
+		t.Fatalf("create append blob: %v", err)
+	}
+
+	if _, _, _, err := w.p.BlobStorage.AppendBlock(w.ctx, ttContainer, ttAppend, []byte("one,")); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	if err := reg.Save("cp"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	if _, _, _, err := w.p.BlobStorage.AppendBlock(w.ctx, ttContainer, ttAppend, []byte("two,")); err != nil {
+		t.Fatalf("append after save: %v", err)
+	}
+
+	if err := reg.Rewind("cp"); err != nil {
+		t.Fatalf("rewind: %v", err)
+	}
+
+	if got := string(w.body(t, ttContainer, ttAppend)); got != "one," {
+		t.Fatalf("append blob after rewind = %q, want %q", got, "one,")
+	}
+
+	if _, _, _, err := w.p.BlobStorage.AppendBlock(w.ctx, ttContainer, ttAppend, []byte("three,")); err != nil {
+		t.Fatalf("append after rewind: %v", err)
+	}
+
+	if got := string(w.body(t, ttContainer, ttAppend)); got != "one,three," {
+		t.Fatalf("append blob after rewind and append = %q, want %q", got, "one,three,")
 	}
 }

@@ -150,6 +150,8 @@ type Extras interface {
 	DeleteBucketIf(ctx context.Context, name, ifMatch string) error
 	CopyObjectWith(ctx context.Context, spec osprovider.CopySpec) error
 	DeleteObjectIf(ctx context.Context, bucket, key, versionID, ifMatch string) (string, bool, error)
+
+	AllowAnonymousRead(ctx context.Context, bucket string, list bool) error
 }
 
 // Handler serves OCI Object Storage against a storage driver.
@@ -318,6 +320,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if rt.Bucket == "" {
 		h.serveBucketCollection(w, r, &rt)
+		return
+	}
+
+	if !h.publicReadOK(w, r, &rt) {
 		return
 	}
 

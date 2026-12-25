@@ -15,6 +15,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -28,7 +29,7 @@ import (
 //
 // ARM is a control plane whose SDK refuses bearer tokens over plaintext, so the
 // harness boots a TLS server (BootAzureTLS) and pairs a static credential
-// (FakeAzureCred) with the test server transport.
+// (sdkconfig.AzureCredential) with the test server transport.
 func TestAzureComputeCompat(t *testing.T) {
 	const (
 		svc  = "compute"
@@ -60,7 +61,7 @@ func TestAzureComputeCompat(t *testing.T) {
 		},
 	}
 
-	client, err := armcompute.NewVirtualMachinesClient("sub-compat", compat.FakeAzureCred(), opts)
+	client, err := armcompute.NewVirtualMachinesClient("sub-compat", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewVirtualMachinesClient: %v", err)
 	}

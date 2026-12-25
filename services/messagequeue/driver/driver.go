@@ -225,6 +225,13 @@ type Message struct {
 	// SystemProperties carries Azure Service Bus brokered-message system
 	// properties preserved from the send (see SendMessageInput.SystemProperties).
 	SystemProperties map[string]string
+	// EnqueuedAt is when the message entered the entity (Azure Service Bus
+	// EnqueuedTimeUtc: the send time, or the scheduled enqueue time). Providers
+	// that don't track it leave it zero.
+	EnqueuedAt time.Time
+	// LockedUntil is when the receive lock on the message expires (Azure
+	// Service Bus LockedUntilUtc). Providers that don't track it leave it zero.
+	LockedUntil time.Time
 }
 
 // BatchSendEntry represents a single message in a batch send.

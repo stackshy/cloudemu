@@ -1,0 +1,78 @@
+package resourceexplorer2_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	rex "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
+	rextypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/persist"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+)
+
+func rexClientFor(t *testing.T, cloud *awsprovider.Provider) *rex.Client {
+	t.Helper()
+
+	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	return newREXClient(t, ts.URL)
+}
+
+// TestViewsSurviveProviderRestore drives the real client: a view, the
+// region's index and the default view read back the same from a server over
+// a provider restored the way a --persist restart does.
+func TestViewsSurviveProviderRestore(t *testing.T) {
+	ctx := context.Background()
+	src := cloudemu.NewAWS()
+	c := rexClientFor(t, src)
+
+	idx, err := c.CreateIndex(ctx, &rex.CreateIndexInput{Tags: map[string]string{"env": "prod"}})
+	if err != nil {
+		t.Fatalf("CreateIndex: %v", err)
+	}
+
+	view, err := c.CreateView(ctx, &rex.CreateViewInput{
+		ViewName: aws.String("kept"), Filters: &rextypes.SearchFilter{FilterString: aws.String("service:s3")},
+	})
+	if err != nil {
+		t.Fatalf("CreateView: %v", err)
+	}
+
+	viewARN := aws.ToString(view.View.ViewArn)
+	if _, err := c.AssociateDefaultView(ctx, &rex.AssociateDefaultViewInput{ViewArn: aws.String(viewARN)}); err != nil {
+		t.Fatalf("AssociateDefaultView: %v", err)
+	}
+
+	snap, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dst := cloudemu.NewAWS()
+	if err := persist.Restore(ctx, dst.SnapshotServices(), &snap); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	r := rexClientFor(t, dst)
+
+	got, err := r.GetView(ctx, &rex.GetViewInput{ViewArn: aws.String(viewARN)})
+	if err != nil || aws.ToString(got.View.Filters.FilterString) != "service:s3" {
+		t.Fatalf("GetView after restore = %+v, err %v", got, err)
+	}
+
+	gotIdx, err := r.GetIndex(ctx, &rex.GetIndexInput{})
+	if err != nil || aws.ToString(gotIdx.Arn) != aws.ToString(idx.Arn) || gotIdx.Tags["env"] != "prod" {
+		t.Fatalf("GetIndex after restore = %+v, err %v, want ARN %s", gotIdx, err, aws.ToString(idx.Arn))
+	}
+
+	def, err := r.GetDefaultView(ctx, &rex.GetDefaultViewInput{})
+	if err != nil || aws.ToString(def.ViewArn) != viewARN {
+		t.Fatalf("GetDefaultView after restore = %v, err %v, want %s", aws.ToString(def.ViewArn), err, viewARN)
+	}
+}

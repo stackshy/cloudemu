@@ -3,7 +3,7 @@
 
 provider-native `containerapps` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (28)
+## Operations (45)
 
 | Operation | Description |
 | --- | --- |
@@ -11,18 +11,25 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `ActivateRevision` |  |
 | `CreateOrUpdateApp` |  |
 | `CreateOrUpdateEnvironment` |  |
+| `CreateOrUpdateJob` |  |
 | `DeactivateRevision` |  |
 | `DeleteApp` |  |
 | `DeleteDaprComponent` |  |
 | `DeleteEnvStorage` |  |
 | `DeleteEnvironment` |  |
+| `DeleteJob` |  |
 | `DiscoverApps` |  |
 | `DiscoverEnvironments` |  |
+| `DiscoverJobs` |  |
+| `DomainVerificationID` |  |
 | `GetApp` |  |
 | `GetDaprComponent` |  |
 | `GetEnvStorage` |  |
 | `GetEnvironment` |  |
+| `GetJob` |  |
+| `GetJobExecution` |  |
 | `GetRevision` |  |
+| `Identity` |  |
 | `ListAppSecrets` |  |
 | `ListAppsByResourceGroup` |  |
 | `ListAppsBySubscription` |  |
@@ -30,11 +37,21 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `ListEnvStorages` |  |
 | `ListEnvironmentsByResourceGroup` |  |
 | `ListEnvironmentsBySubscription` |  |
+| `ListJobExecutions` |  |
+| `ListJobSecrets` |  |
+| `ListJobsByResourceGroup` |  |
+| `ListJobsBySubscription` |  |
 | `ListRevisions` |  |
 | `PurgeResourceGroup` |  |
 | `PutDaprComponent` |  |
 | `PutEnvStorage` |  |
 | `RestartRevision` |  |
+| `StartJob` |  |
+| `StopJob` |  |
+| `StopJobExecution` |  |
+| `UpdateApp` |  |
+| `UpdateEnvironment` |  |
+| `UpdateJob` |  |
 
 ## Not in scope
 

@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -114,9 +115,17 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, sp sbPath,
 		return
 	}
 
+	rec, existed := ns.Topics[name]
+
+	if err := cmp.Or(checkTopicTier(ns, &req.Properties), checkTopicLimits(&req.Properties, rec)); err != nil {
+		h.mu.Unlock()
+		writeRequestError(w, err)
+
+		return
+	}
+
 	now := time.Now().UTC()
 
-	rec, existed := ns.Topics[name]
 	if !existed {
 		rec = &topicRecord{
 			Name: name, Subs: map[string]*subscriptionRecord{}, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now,
@@ -191,7 +200,6 @@ func (h *Handler) withTopic(w http.ResponseWriter, sp sbPath, name string, fn fu
 
 func buildTopicProps(in *topicProperties, created, updated time.Time, subCount int) topicProperties {
 	out := *in
-	out.Status = statusActive
 	out.SubscriptionCount = int32Count(subCount)
 
 	if out.DefaultMessageTimeToLive == "" {

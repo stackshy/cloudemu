@@ -3,6 +3,7 @@ package cloudwatchlogs_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,8 @@ type liveTailEnv struct {
 	cfg       aws.Config
 	// shutdown is stamped onto every request, like cloudemu serve does.
 	shutdown *wire.ShutdownNotifier
+	// provider is closed by a reset or shutdown in serve.
+	provider io.Closer
 
 	mu    sync.Mutex
 	hosts []string
@@ -50,6 +53,7 @@ func newLiveTailEnv(t *testing.T) *liveTailEnv {
 
 	env := &liveTailEnv{clock: config.NewFakeClock(time.Now()), shutdown: wire.NewShutdownNotifier()}
 	cloud := cloudemu.NewAWS(config.WithClock(env.clock))
+	env.provider = cloud
 	srv := awsserver.New(awsserver.Drivers{CloudWatchLogs: cloud.CloudWatchLogs})
 
 	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -400,6 +404,44 @@ func TestStartLiveTailStreamingHostPrefix(t *testing.T) {
 
 		if got := msg.Headers.Get(eventstreamapi.EventTypeHeader); got == nil || got.String() != want {
 			t.Fatalf("event type = %v, want %s", got, want)
+		}
+	}
+}
+
+// TestSDKLiveTailEndsWhenProviderCloses: closing the provider, as serve does
+// on a reset or shutdown, ends an open StartLiveTail stream.
+func TestSDKLiveTailEndsWhenProviderCloses(t *testing.T) {
+	env := newLiveTailEnv(t)
+	arn := env.groupARN(t, "/lt/close", "s")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	out, err := env.client.StartLiveTail(ctx, &cwl.StartLiveTailInput{LogGroupIdentifiers: []string{arn}})
+	if err != nil {
+		t.Fatalf("StartLiveTail: %v", err)
+	}
+
+	stream := out.GetStream()
+	defer stream.Close()
+
+	ev := stream.Events()
+	if _, ok := nextEvent(t, ev).(*cwltypes.StartLiveTailResponseStreamMemberSessionStart); !ok {
+		t.Fatal("expected sessionStart")
+	}
+
+	if err := env.provider.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	for deadline := time.After(liveTailSDKWait); ; {
+		select {
+		case _, ok := <-ev:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the Live Tail stream stayed open after the provider closed")
 		}
 	}
 }

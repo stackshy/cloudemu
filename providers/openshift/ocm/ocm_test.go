@@ -11,8 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 func TestOCM_CreateGetListDelete(t *testing.T) {

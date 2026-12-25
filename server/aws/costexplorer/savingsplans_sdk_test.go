@@ -46,7 +46,7 @@ func newSPEnv(t *testing.T, start time.Time) *spEnv {
 	}
 
 	srv := awsserver.New(awsserver.Drivers{
-		CostExplorer: cloud.ResourceDiscovery, SavingsPlans: true, AccountID: spAccount, Region: "us-east-1", Clock: fc,
+		CostExplorer: cloud.ResourceDiscovery, SavingsPlans: cloud.SavingsPlans, AccountID: spAccount, Region: "us-east-1", Clock: fc,
 	})
 
 	ts := httptest.NewServer(srv)

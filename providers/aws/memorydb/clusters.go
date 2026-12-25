@@ -474,24 +474,11 @@ func (m *Mock) UpdateCluster(_ context.Context, cfg mdbdriver.UpdateClusterConfi
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cfg.Name)
 	}
 
-	if cfg.ACLName != "" {
-		if !m.acls.Has(cfg.ACLName) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "ACL %q not found", cfg.ACLName)
-		}
-
-		m.linkACLCluster(c.ACLName, cfg.Name, false)
-		m.linkACLCluster(cfg.ACLName, cfg.Name, true)
-		c.ACLName = cfg.ACLName
+	if err := m.validateClusterRefs(cfg.ACLName, cfg.ParameterGroupName, ""); err != nil {
+		return nil, err
 	}
 
-	if cfg.ParameterGroupName != "" {
-		if !m.parameterGroups.Has(cfg.ParameterGroupName) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "parameter group %q not found", cfg.ParameterGroupName)
-		}
-
-		c.ParameterGroupName = cfg.ParameterGroupName
-	}
-
+	c.ParameterGroupName = orKeep(cfg.ParameterGroupName, c.ParameterGroupName)
 	c.Description = orKeep(cfg.Description, c.Description)
 	c.NodeType = orKeep(cfg.NodeType, c.NodeType)
 	c.EngineVersion = orKeep(cfg.EngineVersion, c.EngineVersion)
@@ -505,6 +492,12 @@ func (m *Mock) UpdateCluster(_ context.Context, cfg mdbdriver.UpdateClusterConfi
 
 	if err := m.reconfigureShards(&c, &cfg); err != nil {
 		return nil, err
+	}
+
+	if cfg.ACLName != "" {
+		m.linkACLCluster(c.ACLName, cfg.Name, false)
+		m.linkACLCluster(cfg.ACLName, cfg.Name, true)
+		c.ACLName = cfg.ACLName
 	}
 
 	m.clusters.Set(cfg.Name, c)
@@ -647,7 +640,7 @@ func (m *Mock) FailoverShard(_ context.Context, clusterName, shardName string) (
 	}
 
 	if shard < 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "shard %q not found in cluster %q", shardName, clusterName)
+		return nil, &mdbdriver.NotFoundError{Kind: "Shard", Name: shardName}
 	}
 
 	if c.Shards[shard].NumberOfNodes < minNodesForFailover {
