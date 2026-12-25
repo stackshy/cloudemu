@@ -196,6 +196,7 @@ Gaps left on purpose, each with the place in the code where it sits. `servetest.
 
 | Id | Issue | What | Where | Why | Fix locus | GitHub |
 |---|---|---|---|---|---|---|
+| T1-def-keys-without-row | T1 | 166 of the 202 snapshot keys have no state row that writes them; they are listed with T1 in `cmd/cloudemu/testdata/snapshot_keys_without_row.txt` | `cmd/cloudemu/testdata/snapshot_keys_without_row.txt:1`, `cmd/cloudemu/state_roundtrip_test.go:45` | the baseline rows cover the services the persistence fixes touch; rows for the other keys are outside this PR | a state row per listed service in `cmd/cloudemu/state_roundtrip_<cloud>_test.go`, removing its line; `TestGuardStateRowsCoverSnapshotKeys` fails until the line goes | - |
 
 ## Rules and guards
 
@@ -230,6 +231,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardSnapshotCompleteness` | every exported field of the AWS, Azure, GCP and OCI providers (interface fields resolved to their value), the OCM mock and the Kubernetes API server that holds state within four struct hops (a memstore, `sync.Map`, atomic, or a struct with a mutex plus a map or slice) is `Snapshottable`; `guardExclude` stays empty. Ratchet `persist/testdata/completeness.txt` | `persist/completeness_test.go` | W0-07 |
 | `TestGuardSnapshotCoverage` | every state field of a provider type with `Snapshot` and `Restore`, and every unexported state field of a package struct a saved field holds, is read in the `Snapshot` call graph (every `MarshalJSON` of the package included) or has a line: `transient`, `derived` (names the Restore function), `static`, `callback`, `covered` or `debt`. Ratchet `testdata/snapshot_coverage.txt`, keyed `<dir>.<Type>.<field>` | `internal/archguard/snapshot_coverage_test.go` | W0-07 |
 | `TestGuardSnapshotKeys` | the snapshot section names (`aws/<service>` for global services and OCM, `aws@<region>/<service>`, `azure/<service>`, `gcp/<service>`, `oci/<service>`, `kubernetes`) equal `persist/testdata/snapshot_keys.golden`; `-update` rewrites it | `persist/snapshot_keys_test.go` | W0-07 |
+| `TestGuardStateRowsCoverSnapshotKeys` | per leg, the admin-restore instances of the state rows run every `Create`; a snapshot key of the leg (`persist/testdata/snapshot_keys.golden`) whose segment did not change is listed with T1 in `cmd/cloudemu/testdata/snapshot_keys_without_row.txt`, and a listed key that changed fails ("remove it"), so the list only shrinks. Runs in the Real-user legs | `cmd/cloudemu/state_roundtrip_test.go` | W0-10 |
 | `TestGuardStructure` | (a) no directory under `providers/<cloud>` or `server/<cloud>` (aws, azure, gcp, oci, openshift) repeats the cloud as a prefix; (b) a directory directly under `providers/` is a cloud, `kubernetes` or `operations`, under `server/` a cloud, `kubernetes`, `admin`, `authctx`, `grpc`, `serveflags`, `serverkit` or `wire`; (c) the tracked top-level directories are the contract's list | `internal/archguard/structure_test.go` | W0-06 |
 | `TestGuardWireStateRegistries` | no side door puts handler state into a snapshot: no `persistHandlerState` registration or declaration, no function that takes a `handlerstate.Persister`, no `AttachWireState` or `RegisterAdminState` call. Ratchet `testdata/wire_state_registry.txt` | `internal/archguard/wire_state_registry_test.go` | W0-07 |
 | `TestGuardWiringParityAWS` | every cross-service `Set<X>` injector an AWS mock exposes is called by `providers/aws` `New()`, or is a listed exemption | `providers/wiring_parity_test.go` | W0-06 |
@@ -241,7 +243,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 
 Guards that later commits add. This list is not parsed. Each guard moves to the table above in the commit that adds it.
 
-- W0-10: `TestGuardStateRowsCoverSnapshotKeys`. W0-11: `TestGuardEveryListenerEnforcesAuth`. W0-15: `TestGuardEveryFixtureRuns`.
+- W0-11: `TestGuardEveryListenerEnforcesAuth`. W0-15: `TestGuardEveryFixtureRuns`.
 - W0-Z1: `TestGuardOneFakeCredential`. W0-Z2: `TestGuardIssueTableClosed`, `TestGuardRowsRunInEveryMode`.
 - Operation guards, all in `internal/archguard/operation_test.go`: `TestGuardOperationSlotSites`, `TestGuardOperationMarkersNotPathP` and `TestGuardOperationMarkersHaveRecorder` (ratchet `testdata/operation_recorder.txt`) from WS4-37; the async header and poll path guards of WS2-15.
 - WS1: `TestGuardSnapshotImports`, `TestGuardNoDetachedScope`, `TestGuardRestoreHasNoSideEffects`, `TestGuardNoEngineTypeAssertion`, `TestGuardNoIPAllocInHandlers`, `TestGuardFormatBump`, `TestGuardNoReadersOfOlderLayouts`, `TestGuardGlobalTagsMatchGlobalServices`, `TestGuardRestoreAllOrNothing`, `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.

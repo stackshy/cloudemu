@@ -25,10 +25,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/googleapis/gax-go/v2/apierror"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/identity"
-	"k8s.io/client-go/rest"
+	"google.golang.org/api/googleapi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -131,25 +134,6 @@ func ociIdentity(inst *servetest.Instance) (identity.IdentityClient, error) {
 	return c, err
 }
 
-// k8sClient trusts the chain the Kubernetes listener presents. Build a new
-// one after every restart: the serving CA changes on each start until A12 is
-// fixed.
-func k8sClient(t *testing.T, inst *servetest.Instance) *http.Client {
-	t.Helper()
-
-	ca, err := inst.K8sPresentedCA(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	hc, err := rest.HTTPClientFor(sdkconfig.K8s(inst.URL[servetest.K8s], ca, ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return hc
-}
-
 // errStatus means a plain REST call answered with an unexpected status.
 var errStatus = errors.New("unexpected status")
 
@@ -195,7 +179,7 @@ func restCall(ctx context.Context, hc *http.Client, method, url, body string, wa
 // notFound turns an SDK error that means "gone" into servetest.ErrNotFound:
 // an HTTP 404 from any SDK, or one of the service's own error codes (AWS
 // services such as SQS and DynamoDB answer 400 for a missing resource).
-func notFound(err error, codes ...string) error {
+func notFound(err error, awsCodes ...string) error {
 	if err == nil {
 		return nil
 	}
@@ -205,13 +189,19 @@ func notFound(err error, codes ...string) error {
 		apiErr  smithy.APIError
 		ociErr  common.ServiceError
 		azErr   *azcore.ResponseError
+		gErr    *googleapi.Error
+		gaxErr  *apierror.APIError
 	)
 
 	switch {
-	case errors.As(err, &apiErr) && slices.Contains(codes, apiErr.ErrorCode()),
+	case errors.As(err, &apiErr) && slices.Contains(awsCodes, apiErr.ErrorCode()),
 		errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound,
 		errors.As(err, &ociErr) && ociErr.GetHTTPStatusCode() == http.StatusNotFound,
-		errors.As(err, &azErr) && azErr.StatusCode == http.StatusNotFound:
+		errors.As(err, &azErr) && azErr.StatusCode == http.StatusNotFound,
+		errors.As(err, &gErr) && gErr.Code == http.StatusNotFound,
+		errors.As(err, &gaxErr) && (gaxErr.HTTPCode() == http.StatusNotFound || gaxErr.GRPCStatus().Code() == codes.NotFound),
+		status.Code(err) == codes.NotFound,
+		errors.Is(err, storage.ErrBucketNotExist), errors.Is(err, storage.ErrObjectNotExist):
 		return fmt.Errorf("%w: %w", servetest.ErrNotFound, err)
 	default:
 		return err

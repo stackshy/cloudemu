@@ -377,3 +377,34 @@ func TestRoundTripFlagValue(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundTripSnapshotSegments(t *testing.T) {
+	before := `{"schemaVersion":3,"meta":{"name":"a"},"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
+		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":4},` +
+		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
+		`"gcp":{"services":{"gcs":{}}}}}`
+	after := `{"schemaVersion":3,"meta":{"name":"b"},"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
+		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":9},` +
+		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +
+		`"gcp":{"services":{"gcs":{"buckets":["b"]}}}}}`
+
+	was, err := snapshotSegments([]byte(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now, err := snapshotSegments([]byte(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := slices.Sorted(maps.Keys(now)); !slices.Equal(got, []string{"aws/iam", "aws@<region>/s3", "gcp/gcs", "kubernetes"}) {
+		t.Fatalf("keys %v", got)
+	}
+
+	for k, changed := range map[string]bool{"aws/iam": false, "aws@<region>/s3": false, "gcp/gcs": true, "kubernetes": false} {
+		if (was[k] != now[k]) != changed {
+			t.Errorf("%s: changed %v, want %v (a reorder, the id counter and meta are no change)", k, !changed, changed)
+		}
+	}
+}

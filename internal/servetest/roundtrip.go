@@ -5,6 +5,7 @@ package servetest
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -788,3 +789,188 @@ func (n *nesting) step(c byte) {
 }
 
 func (n nesting) top() bool { return n.brackets == 0 && n.parens == 0 }
+
+// SnapshotChanges starts the instances Run starts for the rows of leg in
+// admin-restore mode, runs every Create, and returns the snapshot keys whose
+// segment differs from the export taken before the first Create. Keys are
+// <provider>/<service>, with every AWS region written aws@<region>, plus the
+// top-level sections such as kubernetes. Case.Modes is ignored.
+func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
+	t.Helper()
+
+	if want := Leg(os.Getenv(envLeg)); want != "" && want != leg {
+		skipf(t, markerOtherLeg, "leg %s, this job runs %s", leg, want)
+	}
+
+	all := slices.Clone(cases)
+	for i := range all {
+		all[i].Modes = nil
+	}
+
+	r, err := newRunner(t.Name(), all, []Mode{ModeAdminRestore}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	groups, _ := r.plan(ModeAdminRestore)
+	changed := map[string]bool{}
+
+	for _, g := range groups {
+		if g.leg != leg {
+			continue
+		}
+
+		for k := range r.groupChanges(t, g) {
+			changed[k] = true
+		}
+	}
+
+	return changed
+}
+
+func (r *runner) groupChanges(t *testing.T, g *group) map[string]bool {
+	t.Helper()
+
+	env := r.start(t, ModeAdminRestore, g).env()
+	ctx := t.Context()
+
+	was := exportSegments(t, env.Inst)
+
+	for _, rw := range g.rows {
+		if _, err := rw.c.Create(ctx, env); err != nil {
+			t.Fatalf("%s: create: %v", rw.c.Name, err)
+		}
+	}
+
+	now := exportSegments(t, env.Inst)
+	out := map[string]bool{}
+
+	for k, v := range now {
+		if was[k] != v {
+			out[k] = true
+		}
+	}
+
+	for k := range was {
+		if _, ok := now[k]; !ok {
+			out[k] = true
+		}
+	}
+
+	return out
+}
+
+func exportSegments(t *testing.T, inst *Instance) map[string]string {
+	t.Helper()
+
+	b, err := inst.Admin().Export(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	segs, err := snapshotSegments(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return segs
+}
+
+// snapshotSegments splits an export into its keys, each with a canonical
+// form of its segment: object keys sorted and arrays sorted, so a pure
+// reorder between two exports is no change. A provider's idCounter is not a
+// segment.
+func snapshotSegments(b []byte) (map[string]string, error) {
+	var snap map[string]json.RawMessage
+	if err := json.Unmarshal(b, &snap); err != nil {
+		return nil, err
+	}
+
+	out := map[string]string{}
+
+	for top, raw := range snap {
+		switch top {
+		case "schemaVersion", "meta": // the header, not state
+		case "providers":
+			if err := providerSegments(raw, out); err != nil {
+				return nil, err
+			}
+		default:
+			c, err := canonicalJSON(raw)
+			if err != nil {
+				return nil, err
+			}
+
+			out[top] = c
+		}
+	}
+
+	return out, nil
+}
+
+func providerSegments(raw json.RawMessage, out map[string]string) error {
+	var provs map[string]struct {
+		Services map[string]json.RawMessage `json:"services"`
+	}
+
+	if err := json.Unmarshal(raw, &provs); err != nil {
+		return err
+	}
+
+	for _, p := range slices.Sorted(maps.Keys(provs)) {
+		name, region, regional := strings.Cut(p, "@")
+		if regional {
+			name += "@<region>"
+		}
+
+		for svc, seg := range provs[p].Services {
+			c, err := canonicalJSON(seg)
+			if err != nil {
+				return err
+			}
+
+			out[name+"/"+svc] += region + ":" + c
+		}
+	}
+
+	return nil
+}
+
+func canonicalJSON(raw json.RawMessage) (string, error) {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", err
+	}
+
+	b, err := json.Marshal(canonicalValue(v))
+
+	return string(b), err
+}
+
+func canonicalValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, c := range x {
+			x[k] = canonicalValue(c)
+		}
+	case []any:
+		keys := make([]string, len(x))
+
+		for i := range x {
+			x[i] = canonicalValue(x[i])
+			b, _ := json.Marshal(x[i])
+			keys[i] = string(b)
+		}
+
+		slices.Sort(keys)
+
+		out := make([]any, len(keys))
+		for i, k := range keys {
+			out[i] = json.RawMessage(k)
+		}
+
+		return out
+	}
+
+	return v
+}

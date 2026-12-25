@@ -5,7 +5,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -29,10 +32,89 @@ func TestServeStateRoundTrip(t *testing.T) {
 	servetest.Run(t, stateRows())
 }
 
+// keysWithoutRow lists the snapshot keys no state row writes yet, one per
+// line as "<key> T1", sorted. The list only shrinks (T1-def-keys-without-row).
+const keysWithoutRow = "testdata/snapshot_keys_without_row.txt"
+
+// TestGuardStateRowsCoverSnapshotKeys holds every snapshot key to a state
+// row. Per leg it starts the admin-restore instances of the rows, runs every
+// Create and compares the export with the one taken before: a key of the leg
+// (persist/testdata/snapshot_keys.golden) whose segment did not change must
+// be in keysWithoutRow, and a listed key that changed fails until it is
+// removed. It needs every row of the leg, so it runs in the Real-user legs.
+func TestGuardStateRowsCoverSnapshotKeys(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and execs a binary; skipped in -short")
+	}
+
+	root, err := servetest.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys := readLines(t, filepath.Join(root, "persist", "testdata", "snapshot_keys.golden"))
+	listed := map[string]bool{}
+
+	for _, l := range readLines(t, keysWithoutRow) {
+		key, issue, _ := strings.Cut(l, " ")
+		if issue != "T1" || !slices.Contains(keys, key) {
+			t.Errorf("%s: line %q: want \"<snapshot key> T1\" for a key of persist/testdata/snapshot_keys.golden", keysWithoutRow, l)
+		}
+
+		listed[key] = true
+	}
+
+	for _, leg := range servetest.Legs() {
+		t.Run(string(leg), func(t *testing.T) {
+			changed := servetest.SnapshotChanges(t, stateRows(), leg)
+
+			for _, k := range keys {
+				switch {
+				case keyLeg(k) != leg:
+				case changed[k] && listed[k]:
+					t.Errorf("snapshot key %s now has a state row: remove it from %s", k, keysWithoutRow)
+				case !changed[k] && !listed[k]:
+					t.Errorf("snapshot key %s: no state row writes it; add a row (or list it in %s with T1)", k, keysWithoutRow)
+				}
+			}
+		})
+	}
+}
+
+// keyLeg is the CI leg whose rows write snapshot key k.
+func keyLeg(k string) servetest.Leg {
+	switch first, _, _ := strings.Cut(k, "/"); first {
+	case "aws", "aws@<region>":
+		return servetest.LegAWS
+	case "azure":
+		return servetest.LegAzure
+	case "gcp":
+		return servetest.LegGCP
+	default:
+		return servetest.LegOther
+	}
+}
+
+func readLines(t *testing.T, path string) []string {
+	t.Helper()
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	if !slices.IsSorted(lines) || len(slices.Compact(slices.Clone(lines))) != len(lines) {
+		t.Errorf("%s: lines must be sorted and unique", path)
+	}
+
+	return lines
+}
+
 // stateRows is every round-trip table; Run checks that the names are unique
 // across them.
 func stateRows() []servetest.Case {
-	return slices.Concat(awsRows(), azureRows(), ociRows())
+	return slices.Concat(awsRows(), azureRows(), gcpRows(), ociRows(), k8sRows())
 }
 
 // modesWithoutCLI is every mode but cross-process-restore. Rows whose
