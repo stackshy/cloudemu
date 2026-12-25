@@ -575,7 +575,7 @@ func upsertTypedUpdateEntry(
 		return append([]metav1.ManagedFieldsEntry(nil), existing...)
 	}
 
-	out := make([]metav1.ManagedFieldsEntry, 0, len(existing)+1)
+	out := make([]metav1.ManagedFieldsEntry, 0, len(existing))
 	merged := false
 
 	for i := range existing {
