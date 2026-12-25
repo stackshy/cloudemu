@@ -10,7 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // A managed nodegroup's desired size, labels and taints become real Node objects

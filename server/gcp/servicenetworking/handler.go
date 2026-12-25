@@ -7,18 +7,17 @@
 // removes it while tearing the network down, so an unimplemented API blocks
 // the teardown rather than just the feature.
 //
-// Connections are stored per network. The peering itself is not modeled:
-// nothing in the emulator routes packets, so a connection is a record that
-// exists or does not.
+// The connections live in the provider (providers/gcp/servicenetworking),
+// keyed by consumer network; this handler only translates the protocol.
 package servicenetworking
 
 import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
+	snprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -41,23 +40,17 @@ const connectionTypeURL = "type.googleapis.com/google.cloud.servicenetworking.v1
 // deleteVerb is an accepted alias suffix on a deleteConnection call.
 const deleteVerb = ":deleteConnection"
 
-// peeringName is the VPC peering every Service Networking connection reports.
-const peeringName = "servicenetworking-googleapis-com"
-
 // Handler serves the Service Networking REST surface.
 type Handler struct {
-	mu sync.RWMutex
-	// connections is keyed by the network the caller named, so a delete
-	// removes what a create added rather than clearing everything.
-	connections map[string]json.RawMessage
+	sn *snprov.Mock
 	// ops records every operation this handler mints so a poll replays it and
 	// an unknown name is 404 NOT_FOUND.
 	ops *lro.Registry
 }
 
-// New returns a Service Networking handler.
-func New() *Handler {
-	return &Handler{connections: map[string]json.RawMessage{}, ops: lro.NewRegistry()}
+// New returns a Service Networking handler over the provider's connections.
+func New(sn *snprov.Mock) *Handler {
+	return &Handler{sn: sn, ops: lro.NewRegistry()}
 }
 
 // SetOperationRegistry records this handler's operations in the server-wide
@@ -101,26 +94,11 @@ func network(r *http.Request) string {
 		return n
 	}
 
-	return "-"
+	return snprov.AllNetworks
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	out := make([]json.RawMessage, 0, len(h.connections))
-
-	if n := network(r); n != "-" {
-		if c, ok := h.connections[n]; ok {
-			out = append(out, c)
-		}
-	} else {
-		for _, c := range h.connections {
-			out = append(out, c)
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"connections": out})
+	writeJSON(w, http.StatusOK, map[string]any{"connections": h.sn.List(network(r))})
 }
 
 func (h *Handler) upsert(w http.ResponseWriter, r *http.Request) {
@@ -138,22 +116,14 @@ func (h *Handler) upsert(w http.ResponseWriter, r *http.Request) {
 	key := bodyNetwork(r, body)
 
 	if isDeleteConnection(r) {
-		h.mu.Lock()
-		delete(h.connections, key)
-		h.mu.Unlock()
-
+		h.sn.Disconnect(key)
 		h.writeDoneOperation(w, opmeta.Empty())
 
 		return
 	}
 
-	body = withServiceAndPeering(r, body)
-
-	h.mu.Lock()
-	h.connections[key] = body
-	h.mu.Unlock()
-
-	h.writeDoneOperation(w, opmeta.Response(body, connectionTypeURL))
+	stored := h.sn.Connect(serviceName(r), key, body)
+	h.writeDoneOperation(w, opmeta.Response(stored, connectionTypeURL))
 }
 
 // isDeleteConnection reports a connections.deleteConnection call: a POST to a
@@ -198,35 +168,14 @@ func bodyNetwork(r *http.Request, body json.RawMessage) string {
 	}
 }
 
-// withServiceAndPeering fills the output-only service and peering fields a
-// real Connection carries, leaving the body unchanged when it is not a JSON
-// object.
-func withServiceAndPeering(r *http.Request, body json.RawMessage) json.RawMessage {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(body, &fields) != nil || fields == nil {
-		return body
-	}
-
+// serviceName is the {service} segment of the request path.
+func serviceName(r *http.Request) string {
 	service := strings.TrimPrefix(r.URL.Path, basePrefix)
 	if i := strings.Index(service, "/"); i >= 0 {
 		service = service[:i]
 	}
 
-	set := func(k, v string) {
-		if _, ok := fields[k]; !ok {
-			fields[k], _ = json.Marshal(v)
-		}
-	}
-
-	set("service", "services/"+service)
-	set("peering", peeringName)
-
-	out, err := json.Marshal(fields)
-	if err != nil {
-		return body
-	}
-
-	return out
+	return service
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
@@ -235,17 +184,14 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
 	// every connection in the process, including ones belonging to networks
 	// the caller has nothing to do with.
 	n := r.URL.Query().Get("network")
-	if n == "" || n == "-" {
+	if n == "" || n == snprov.AllNetworks {
 		writeError(w, http.StatusBadRequest, "required",
 			"the network query parameter is required to delete a connection")
 
 		return
 	}
 
-	h.mu.Lock()
-	delete(h.connections, n)
-	h.mu.Unlock()
-
+	h.sn.Disconnect(n)
 	h.writeDoneOperation(w, opmeta.Empty())
 }
 

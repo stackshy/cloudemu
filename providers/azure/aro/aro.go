@@ -18,7 +18,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -405,7 +405,7 @@ func (m *Mock) Kubeconfig(subscription, rg, name string) []byte {
 	if m.k8sAPI != nil {
 		if uid, ok := m.k8sUIDs[clusterKey(subscription, rg, name)]; ok {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, name)
+				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid))
 			}
 		}
 	}

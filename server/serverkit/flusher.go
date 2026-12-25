@@ -2,6 +2,7 @@ package serverkit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -41,6 +42,16 @@ const (
 	defaultOnRequestDebounce = 50 * time.Millisecond
 )
 
+// The health fields of a failed save (owner decision 5).
+const (
+	healthStateFile = "stateFile"
+	healthError     = "error"
+)
+
+// errFinalSave means the save on stop failed, so the state file does not hold
+// the last changes.
+var errFinalSave = errors.New("state not saved on stop to state file")
+
 // saveFunc performs one whole-emulator snapshot to the state file. includeAssets
 // controls whether object bodies are written. It is injected so serverkit owns
 // the snapTargets locking and tests can substitute a deterministic save.
@@ -76,6 +87,10 @@ type flusher struct {
 	// signalCh wakes the on-request loop; buffered(1) with non-blocking sends so
 	// markDirty never blocks a request.
 	signalCh chan struct{}
+
+	// saveErr holds the error of the last save, nil once a save succeeds.
+	// health reads it (owner decision 5).
+	saveErr atomic.Pointer[string]
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -214,37 +229,68 @@ func (f *flusher) coalesceAndSave() bool {
 // runSave performs one periodic/on-request save. It honors the same
 // includeAssets as the final shutdown save, so object bodies are crash-safe on
 // every save by default (and dropped only under --persist-metadata-only). On
-// failure it re-marks dirty so the next tick/cycle retries, and logs a warning.
+// failure it re-marks dirty so the next tick/cycle retries.
 func (f *flusher) runSave() {
-	if err := f.save(context.Background(), f.includeAssets); err != nil {
+	if err := f.record(f.save(context.Background(), f.includeAssets)); err != nil {
 		f.dirty.Store(true)
-		fmt.Fprintf(f.out, "warning: failed to save state to %s: %v\n", f.stateFile, err)
 	}
+}
+
+// record keeps the outcome of a save for health and logs every failure as an
+// error naming the state file. It returns err.
+func (f *flusher) record(err error) error {
+	if err == nil {
+		f.saveErr.Store(nil)
+
+		return nil
+	}
+
+	msg := err.Error()
+	f.saveErr.Store(&msg)
+	fmt.Fprintf(f.out, "error: save state file %s: %v\n", f.stateFile, err)
+
+	return err
+}
+
+// health returns nil while state saves work (or none ran yet), and otherwise
+// the state file and the last save error.
+func (f *flusher) health() map[string]string {
+	if f == nil {
+		return nil
+	}
+
+	msg := f.saveErr.Load()
+	if msg == nil {
+		return nil
+	}
+
+	return map[string]string{healthStateFile: f.stateFile, healthError: *msg}
 }
 
 // Stop halts the background loop, waits for any in-flight save to finish, then
 // performs the single deterministic final save (unless the strategy is manual).
 // Because the loop has fully drained before this final save, no earlier save can
-// rename over it and regress the on-disk snapshot to an older version.
-func (f *flusher) Stop(ctx context.Context) {
+// rename over it and regress the on-disk snapshot to an older version. A failed
+// final save is returned, so serve exits non-zero.
+func (f *flusher) Stop(ctx context.Context) error {
 	if f == nil {
-		return
+		return nil
 	}
 
 	close(f.stopCh)
 	f.wg.Wait()
 
 	if f.strategy == StrategyManual {
-		return
+		return nil
 	}
 
-	if err := f.save(ctx, f.includeAssets); err != nil {
-		fmt.Fprintf(f.out, "warning: failed to save state to %s: %v\n", f.stateFile, err)
-
-		return
+	if err := f.record(f.save(ctx, f.includeAssets)); err != nil {
+		return fmt.Errorf("%w: %s", errFinalSave, f.stateFile)
 	}
 
 	if !f.quiet {
 		fmt.Fprintf(f.out, "state saved to %s\n", f.stateFile)
 	}
+
+	return nil
 }

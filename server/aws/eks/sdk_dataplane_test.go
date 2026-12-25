@@ -24,8 +24,8 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2"
+	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	cloudkube "github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestSDKEKSDataPlane_NamespaceAndConfigMap drives the full path:

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -347,5 +348,33 @@ func TestWriteFileFreshNestedDirAndOverwrite(t *testing.T) {
 	}
 	if len(got2.Providers["aws"].Services) != 2 {
 		t.Fatalf("overwrite not reflected: %+v", got2)
+	}
+}
+
+// TestReadFileErrorNamesFile: whatever is wrong with a state file, the error
+// says which file, so serve's refusal to start points at it.
+func TestReadFileErrorNamesFile(t *testing.T) {
+	dir := t.TempDir()
+
+	cases := map[string]func(path string) error{
+		"missing":    func(string) error { return nil },
+		"directory":  func(path string) error { return os.Mkdir(path, 0o700) },
+		"not json":   func(path string) error { return os.WriteFile(path, []byte("{ not json"), 0o600) },
+		"truncated":  func(path string) error { return os.WriteFile(path, []byte(`{"schemaVersion": 5, "provi`), 0o600) },
+		"empty":      func(path string) error { return os.WriteFile(path, nil, 0o600) },
+		"old schema": func(path string) error { return os.WriteFile(path, []byte(`{"schemaVersion": 4}`), 0o600) },
+		"new schema": func(path string) error { return os.WriteFile(path, []byte(`{"schemaVersion": 99}`), 0o600) },
+	}
+
+	for name, write := range cases {
+		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".json")
+		if err := write(path); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := persist.ReadFile(path)
+		if err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("%s: ReadFile error = %v, want one naming %s", name, err, path)
+		}
 	}
 }

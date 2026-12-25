@@ -1,0 +1,626 @@
+//go:build unix
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armlocks"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/core"
+	"github.com/oracle/oci-go-sdk/v65/identity"
+	compute "google.golang.org/api/compute/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+)
+
+// TestServeScope holds the scope rows: a resource lives in its region,
+// subscription, project or compartment and is not visible from another, and
+// global services are visible from every region.
+func TestServeScope(t *testing.T) {
+	runServeRows(t, []serveRow{
+		{Name: "aws/scope/region", Run: awsRegionScope},
+		{Name: "aws/scope/iam-global", Run: awsIAMGlobal},
+		{
+			Name: "azure/scope/subscription",
+			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
+			Run:  azureSubscriptionScope,
+		},
+		{Name: "gcp/scope/project", Run: gcpProjectScope},
+		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
+		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},
+		{Name: "azure/scope/delete-removes-extensions", Run: azureDeleteRemovesExtensions},
+		{Name: "azure/scope/tags-api-patch", Run: azureTagsAPIPatch},
+	})
+}
+
+// awsRegionScope is G20: a queue made in us-east-1 is not listed or found in
+// eu-west-1.
+func awsRegionScope(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	east := sqs.NewFromConfig(awsConfig(inst, "us-east-1", fakeAWSKey))
+	west := sqs.NewFromConfig(awsConfig(inst, "eu-west-1", fakeAWSKey))
+
+	if _, err := east.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String("g20-queue")}); err != nil {
+		return fmt.Errorf("CreateQueue: %w", err)
+	}
+
+	if _, err := east.GetQueueUrl(ctx, &sqs.GetQueueUrlInput{QueueName: aws.String("g20-queue")}); err != nil {
+		return fmt.Errorf("GetQueueUrl in us-east-1: %w", err)
+	}
+
+	list, err := west.ListQueues(ctx, &sqs.ListQueuesInput{})
+	if err != nil {
+		return fmt.Errorf("ListQueues in eu-west-1: %w", err)
+	}
+
+	if len(list.QueueUrls) != 0 {
+		return fmt.Errorf("%w: eu-west-1 lists %v, want no queue", errUnexpected, list.QueueUrls)
+	}
+
+	if _, err := west.GetQueueUrl(ctx, &sqs.GetQueueUrlInput{QueueName: aws.String("g20-queue")}); err == nil {
+		return fmt.Errorf("%w: eu-west-1 finds the us-east-1 queue", errUnexpected)
+	}
+
+	return nil
+}
+
+// awsIAMGlobal is G21a: IAM is global, so a role made through us-east-1 is
+// read through any region.
+func awsIAMGlobal(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if _, err := iam.NewFromConfig(awsConfig(inst, "us-east-1", fakeAWSKey)).CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName: aws.String("g21a-role"), AssumeRolePolicyDocument: aws.String(trustEC2),
+	}); err != nil {
+		return fmt.Errorf("CreateRole: %w", err)
+	}
+
+	for _, region := range []string{"eu-west-1", "ap-southeast-2"} {
+		out, err := iam.NewFromConfig(awsConfig(inst, region, fakeAWSKey)).GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String("g21a-role")})
+		if err != nil {
+			return fmt.Errorf("GetRole through %s: %w", region, err)
+		}
+
+		if aws.ToString(out.Role.RoleName) != "g21a-role" {
+			return fmt.Errorf("%w: GetRole through %s = %q", errUnexpected, region, aws.ToString(out.Role.RoleName))
+		}
+	}
+
+	return nil
+}
+
+// Two subscriptions passed with --azure-subscription.
+const (
+	scopeSubA = "aaaaaaaa-0000-0000-0000-000000000001"
+	scopeSubB = "bbbbbbbb-0000-0000-0000-000000000002"
+)
+
+// azureSubscriptionScope is G22: a resource group made in subscription A is
+// not read or listed in subscription B.
+func azureSubscriptionScope(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	for _, sub := range []string{scopeSubA, scopeSubB} {
+		if err := ensureAzureSubscription(ctx, inst, sub); err != nil {
+			return err
+		}
+	}
+
+	rgA, err := armresources.NewResourceGroupsClient(scopeSubA, sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	rgB, err := armresources.NewResourceGroupsClient(scopeSubB, sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	if _, err := rgA.CreateOrUpdate(ctx, "rg-g22", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil); err != nil {
+		return fmt.Errorf("create in A: %w", err)
+	}
+
+	if _, err := rgA.Get(ctx, "rg-g22", nil); err != nil {
+		return fmt.Errorf("get in A: %w", err)
+	}
+
+	_, err = rgB.Get(ctx, "rg-g22", nil)
+	if err := wantAPIError("get in B", err, http.StatusNotFound, "ResourceGroupNotFound"); err != nil {
+		return err
+	}
+
+	for pager := rgB.NewListPager(nil); pager.More(); {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return fmt.Errorf("list in B: %w", err)
+		}
+
+		for _, g := range page.Value {
+			if g.Name != nil && *g.Name == "rg-g22" {
+				return fmt.Errorf("%w: subscription B lists rg-g22", errUnexpected)
+			}
+		}
+	}
+
+	return nil
+}
+
+// gcpProjectScope is G23: a network made in project p1 is not read or listed
+// in project p2.
+func gcpProjectScope(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	for _, p := range []string{"g23-p1", "g23-p2"} {
+		if err := sdkconfig.EnsureGCPProject(ctx, gcpOpts(inst, ""), p); err != nil {
+			return err
+		}
+	}
+
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	if err := gcpInsertNetwork(ctx, svc, "g23-p1", "g23-net"); err != nil {
+		return err
+	}
+
+	if _, err := svc.Networks.Get("g23-p1", "g23-net").Context(ctx).Do(); err != nil {
+		return fmt.Errorf("get in p1: %w", err)
+	}
+
+	_, err = svc.Networks.Get("g23-p2", "g23-net").Context(ctx).Do()
+	if err := wantAPIError("get in p2", err, http.StatusNotFound, ""); err != nil {
+		return err
+	}
+
+	list, err := svc.Networks.List("g23-p2").Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list in p2: %w", err)
+	}
+
+	for _, n := range list.Items {
+		if n.Name == "g23-net" {
+			return fmt.Errorf("%w: project p2 lists g23-net", errUnexpected)
+		}
+	}
+
+	return nil
+}
+
+// gcpInsertNetwork creates a custom-mode network and waits for its global
+// operation.
+func gcpInsertNetwork(ctx context.Context, svc *compute.Service, project, name string) error {
+	op, err := svc.Networks.Insert(project, &compute.Network{Name: name, AutoCreateSubnetworks: false,
+		ForceSendFields: []string{"AutoCreateSubnetworks"}}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("insert network %s in %s: %w", name, project, err)
+	}
+
+	for op.Status != "DONE" {
+		if op, err = svc.GlobalOperations.Wait(project, op.Name).Context(ctx).Do(); err != nil {
+			return fmt.Errorf("wait for %s: %w", name, err)
+		}
+	}
+
+	if op.Error != nil && len(op.Error.Errors) > 0 {
+		return fmt.Errorf("%w: insert network %s: %s", errUnexpected, name, op.Error.Errors[0].Message)
+	}
+
+	return nil
+}
+
+// ociCompartmentScope is G24: a VCN is listed only in its own compartment.
+func ociCompartmentScope(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	idc, vn, err := ociClients(inst)
+	if err != nil {
+		return err
+	}
+
+	comp := func(name string) (string, error) {
+		out, err := idc.CreateCompartment(ctx, identity.CreateCompartmentRequest{CreateCompartmentDetails: identity.CreateCompartmentDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), Name: common.String(name), Description: common.String(name),
+		}})
+		if err != nil {
+			return "", fmt.Errorf("CreateCompartment %s: %w", name, err)
+		}
+
+		return *out.Id, nil
+	}
+
+	c1, err := comp("g24-c1")
+	if err != nil {
+		return err
+	}
+
+	c2, err := comp("g24-c2")
+	if err != nil {
+		return err
+	}
+
+	vcn, err := vn.CreateVcn(ctx, core.CreateVcnRequest{CreateVcnDetails: core.CreateVcnDetails{
+		CompartmentId: common.String(c1), CidrBlock: common.String("10.30.0.0/16"), DisplayName: common.String("g24-vcn"),
+	}})
+	if err != nil {
+		return fmt.Errorf("CreateVcn: %w", err)
+	}
+
+	listed := func(compartment string) (bool, error) {
+		out, err := vn.ListVcns(ctx, core.ListVcnsRequest{CompartmentId: common.String(compartment)})
+		if err != nil {
+			return false, fmt.Errorf("ListVcns: %w", err)
+		}
+
+		return slices.ContainsFunc(out.Items, func(v core.Vcn) bool { return *v.Id == *vcn.Id }), nil
+	}
+
+	if in1, err := listed(c1); err != nil || !in1 {
+		return fmt.Errorf("%w: compartment 1 does not list the VCN (%v)", errUnexpected, err)
+	}
+
+	if in2, err := listed(c2); err != nil || in2 {
+		return fmt.Errorf("%w: compartment 2 lists the VCN of compartment 1 (%v)", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// ociClients are oci-go-sdk identity and virtual network clients for the OCI
+// listener.
+func ociClients(inst *servetest.Instance) (identity.IdentityClient, core.VirtualNetworkClient, error) {
+	p, err := ociProvider()
+	if err != nil {
+		return identity.IdentityClient{}, core.VirtualNetworkClient{}, err
+	}
+
+	idc, err := identity.NewIdentityClientWithConfigurationProvider(p)
+	if err != nil {
+		return identity.IdentityClient{}, core.VirtualNetworkClient{}, err
+	}
+
+	idc.Host = inst.URL[servetest.OCI]
+
+	vn, err := core.NewVirtualNetworkClientWithConfigurationProvider(p)
+	if err != nil {
+		return identity.IdentityClient{}, core.VirtualNetworkClient{}, err
+	}
+
+	vn.Host = inst.URL[servetest.OCI]
+
+	return idc, vn, nil
+}
+
+// Names of the extension resources the Azure extension rows attach.
+const (
+	extLock = "ext-lock"
+	extDiag = "ext-diag"
+	// extPartner is a diagnostic setting destination the server does not look
+	// up, so the setting needs no workspace or storage account.
+	extPartner = "/subscriptions/" + azureSub + "/resourceGroups/rg-ext/providers/Microsoft.Datadog/monitors/m1"
+)
+
+// azureExtensions are the clients of the extension resources a resource
+// carries: management locks, tags at scope and diagnostic settings.
+type azureExtensions struct {
+	*azureClients
+	locks *armlocks.ManagementLocksClient
+	tags  *armresources.TagsClient
+	diags *armmonitor.DiagnosticSettingsClient
+	moves *armresources.Client
+}
+
+func newAzureExtensions(ctx context.Context, inst *servetest.Instance) (*azureExtensions, error) {
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return nil, err
+	}
+
+	cred, opts := sdkconfig.AzureCredential(), azureOpts(inst)
+	e := &azureExtensions{azureClients: c}
+
+	if e.locks, err = armlocks.NewManagementLocksClient(azureSub, cred, opts); err != nil {
+		return nil, err
+	}
+
+	if e.tags, err = armresources.NewTagsClient(azureSub, cred, opts); err != nil {
+		return nil, err
+	}
+
+	if e.diags, err = armmonitor.NewDiagnosticSettingsClient(cred, opts); err != nil {
+		return nil, err
+	}
+
+	if e.moves, err = armresources.NewClient(azureSub, cred, opts); err != nil {
+		return nil, err
+	}
+
+	return e, nil
+}
+
+// armID is the ARM id of a resource in the default subscription.
+func armID(rg, typ, name string) string {
+	return "/subscriptions/" + azureSub + "/resourceGroups/" + rg + "/providers/" + typ + "/" + name
+}
+
+// scope is id as the SDK scope parameters take it, without the leading slash.
+func scope(id string) string { return strings.TrimPrefix(id, "/") }
+
+// attach puts a CanNotDelete lock, the tag ext=tag through the tags API and a
+// diagnostic setting on the resource id.
+func (e *azureExtensions) attach(ctx context.Context, id string, diag bool) error {
+	if _, err := e.locks.CreateOrUpdateByScope(ctx, scope(id), extLock, armlocks.ManagementLockObject{
+		Properties: &armlocks.ManagementLockProperties{Level: to.Ptr(armlocks.LockLevelCanNotDelete)},
+	}, nil); err != nil {
+		return fmt.Errorf("create lock: %w", err)
+	}
+
+	if _, err := e.tags.CreateOrUpdateAtScope(ctx, scope(id), armresources.TagsResource{
+		Properties: &armresources.Tags{Tags: map[string]*string{"ext": to.Ptr("tag")}},
+	}, nil); err != nil {
+		return fmt.Errorf("put scope tags: %w", err)
+	}
+
+	if !diag {
+		return nil
+	}
+
+	if _, err := e.diags.CreateOrUpdate(ctx, scope(id), extDiag, armmonitor.DiagnosticSettingsResource{
+		Properties: &armmonitor.DiagnosticSettings{MarketplacePartnerID: to.Ptr(extPartner)},
+	}, nil); err != nil {
+		return fmt.Errorf("create diagnostic setting: %w", err)
+	}
+
+	return nil
+}
+
+// scopeTags reads the tags at id through the tags API.
+func (e *azureExtensions) scopeTags(ctx context.Context, id string) (map[string]string, error) {
+	out, err := e.tags.GetAtScope(ctx, scope(id), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	tags := map[string]string{}
+
+	if out.Properties != nil {
+		for k, v := range out.Properties.Tags {
+			tags[k] = aws.ToString(v)
+		}
+	}
+
+	return tags, nil
+}
+
+// lockNames lists the names of the locks at id.
+func (e *azureExtensions) lockNames(ctx context.Context, id string) ([]string, error) {
+	var names []string
+
+	for pager := e.locks.NewListByScopePager(scope(id), nil); pager.More(); {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, l := range page.Value {
+			names = append(names, aws.ToString(l.Name))
+		}
+	}
+
+	return names, nil
+}
+
+// azureMoveWithExtensions is a WS3 row: moving a storage account to another
+// resource group carries its lock, its scope tags and its diagnostic setting
+// to the new id, and none stays at the old one.
+func azureMoveWithExtensions(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	e, err := newAzureExtensions(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	const src, dst, acct = "rg-ws3-move-src", "rg-ws3-move-dst", "ws3moveacct"
+
+	for _, rg := range []string{src, dst} {
+		if err := e.group(ctx, rg); err != nil {
+			return err
+		}
+	}
+
+	if err := e.storageAccount(ctx, src, acct); err != nil {
+		return fmt.Errorf("create storage account: %w", err)
+	}
+
+	oldID, newID := armID(src, "Microsoft.Storage/storageAccounts", acct), armID(dst, "Microsoft.Storage/storageAccounts", acct)
+
+	if err := e.attach(ctx, oldID, true); err != nil {
+		return err
+	}
+
+	poller, err := e.moves.BeginMoveResources(ctx, src, armresources.MoveInfo{
+		Resources: []*string{to.Ptr(oldID)}, TargetResourceGroup: to.Ptr("/subscriptions/" + azureSub + "/resourceGroups/" + dst),
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("MoveResources: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: 100 * time.Millisecond}); err != nil {
+		return fmt.Errorf("MoveResources poll: %w", err)
+	}
+
+	if _, err := e.locks.GetByScope(ctx, scope(newID), extLock, nil); err != nil {
+		return fmt.Errorf("lock at the new id: %w", err)
+	}
+
+	if tags, err := e.scopeTags(ctx, newID); err != nil || tags["ext"] != "tag" {
+		return fmt.Errorf("%w: scope tags at the new id = %v, %v", errUnexpected, tags, err)
+	}
+
+	if _, err := e.diags.Get(ctx, scope(newID), extDiag, nil); err != nil {
+		return fmt.Errorf("diagnostic setting at the new id: %w", err)
+	}
+
+	_, err = e.locks.GetByScope(ctx, scope(oldID), extLock, nil)
+	if err := wantAPIError("lock at the old id", err, http.StatusNotFound, ""); err != nil {
+		return err
+	}
+
+	_, err = e.diags.Get(ctx, scope(oldID), extDiag, nil)
+
+	return wantAPIError("diagnostic setting at the old id", err, http.StatusNotFound, "")
+}
+
+// azureDeleteRemovesExtensions is a WS3 row: a VNet with a CanNotDelete lock
+// refuses deletion; once the lock is removed the VNet deletes, and a VNet
+// created again under the same name has no locks and no scope tags.
+func azureDeleteRemovesExtensions(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	e, err := newAzureExtensions(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	const rg, vnet = "rg-ws3-delete", "ws3-delete-vnet"
+
+	if err := e.group(ctx, rg); err != nil {
+		return err
+	}
+
+	if err := e.vnet(ctx, rg, vnet); err != nil {
+		return fmt.Errorf("create vnet: %w", err)
+	}
+
+	id := armID(rg, "Microsoft.Network/virtualNetworks", vnet)
+
+	if err := e.attach(ctx, id, false); err != nil {
+		return err
+	}
+
+	_, err = e.vnets.BeginDelete(ctx, rg, vnet, nil)
+	if err := wantAPIError("delete the locked vnet", err, http.StatusConflict, "ScopeLocked"); err != nil {
+		return err
+	}
+
+	if _, err := e.locks.DeleteByScope(ctx, scope(id), extLock, nil); err != nil {
+		return fmt.Errorf("delete lock: %w", err)
+	}
+
+	poller, err := e.vnets.BeginDelete(ctx, rg, vnet, nil)
+	if err != nil {
+		return fmt.Errorf("delete vnet: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: 100 * time.Millisecond}); err != nil {
+		return fmt.Errorf("delete vnet poll: %w", err)
+	}
+
+	_, err = e.tags.GetAtScope(ctx, scope(id), nil)
+	if err := wantAPIError("scope tags of the deleted vnet", err, http.StatusNotFound, ""); err != nil {
+		return err
+	}
+
+	if err := e.vnet(ctx, rg, vnet); err != nil {
+		return fmt.Errorf("create the vnet again: %w", err)
+	}
+
+	if names, err := e.lockNames(ctx, id); err != nil || len(names) != 0 {
+		return fmt.Errorf("%w: locks of the new vnet = %v, %v", errUnexpected, names, err)
+	}
+
+	if tags, err := e.scopeTags(ctx, id); err != nil || len(tags) != 0 {
+		return fmt.Errorf("%w: scope tags of the new vnet = %v, %v", errUnexpected, tags, err)
+	}
+
+	return nil
+}
+
+// azureTagsAPIPatch is a WS3 row: TagsClient.UpdateAtScope merges, deletes and
+// replaces the tags of a VNet, and the VNet reads them back.
+func azureTagsAPIPatch(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	e, err := newAzureExtensions(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	const rg, vnet = "rg-ws3-tags", "ws3-tags-vnet"
+
+	if err := e.group(ctx, rg); err != nil {
+		return err
+	}
+
+	poller, err := e.vnets.BeginCreateOrUpdate(ctx, rg, vnet, armnetwork.VirtualNetwork{
+		Location: to.Ptr("eastus"),
+		Tags:     map[string]*string{"env": to.Ptr("a")},
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.41.0.0/16")}},
+		},
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("create vnet: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		return fmt.Errorf("create vnet poll: %w", err)
+	}
+
+	id := armID(rg, "Microsoft.Network/virtualNetworks", vnet)
+
+	for _, step := range []struct {
+		op   armresources.TagsPatchOperation
+		tags map[string]string
+		want map[string]string
+	}{
+		{armresources.TagsPatchOperationMerge, map[string]string{"team": "b"}, map[string]string{"env": "a", "team": "b"}},
+		{armresources.TagsPatchOperationDelete, map[string]string{"env": "a"}, map[string]string{"team": "b"}},
+		{armresources.TagsPatchOperationReplace, map[string]string{"only": "c"}, map[string]string{"only": "c"}},
+	} {
+		patch := armresources.TagsPatchResource{Operation: to.Ptr(step.op), Properties: &armresources.Tags{Tags: map[string]*string{}}}
+		for k, v := range step.tags {
+			patch.Properties.Tags[k] = to.Ptr(v)
+		}
+
+		if _, err := e.tags.UpdateAtScope(ctx, scope(id), patch, nil); err != nil {
+			return fmt.Errorf("UpdateAtScope %s: %w", step.op, err)
+		}
+
+		got, err := e.vnets.Get(ctx, rg, vnet, nil)
+		if err != nil {
+			return fmt.Errorf("get vnet after %s: %w", step.op, err)
+		}
+
+		tags := map[string]string{}
+		for k, v := range got.Tags {
+			tags[k] = aws.ToString(v)
+		}
+
+		if !maps.Equal(tags, step.want) {
+			return fmt.Errorf("%w: vnet tags after %s = %v, want %v", errUnexpected, step.op, tags, step.want)
+		}
+	}
+
+	return nil
+}

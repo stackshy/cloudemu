@@ -14,6 +14,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -56,7 +57,7 @@ func TestAzureDNSCompat(t *testing.T) {
 		},
 	}
 
-	factory, err := armdns.NewClientFactory(testSub, compat.FakeAzureCred(), &arm.ClientOptions{
+	factory, err := armdns.NewClientFactory(testSub, sdkconfig.AzureCredential(), &arm.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Cloud:     myCloud,
 			Transport: sess.Transport(),

@@ -26,10 +26,18 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE} -X main.builtBy=docker" \
     -o /out/cloudemu ./cmd/cloudemu
 
+# distroless has no shell, so the /data directory is made here and copied in.
+RUN mkdir -p /out/data
+
 # --- runtime stage -----------------------------------------------------------
 FROM gcr.io/distroless/static-debian12:nonroot
 
 COPY --from=build /out/cloudemu /usr/local/bin/cloudemu
+
+# /data is where a named volume keeps --state-file. The image runs as nonroot
+# (65532), so it owns /data; an empty named volume copies that owner on first
+# mount. No VOLUME line: it would leave an anonymous volume behind every run.
+COPY --from=build --chown=65532:65532 /out/data /data
 
 # AWS (LocalStack-compatible), Azure (HTTPS), GCP, Kubernetes data-plane, OCI.
 # OCI (4571) is opt-in (--providers …,oci) so it isn't published by default, but

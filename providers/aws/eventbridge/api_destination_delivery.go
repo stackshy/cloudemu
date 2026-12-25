@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -33,7 +34,7 @@ const (
 	maxRetryWindow = 30 * time.Second
 
 	// maxAPIDestinationDeliveries is how many API destination deliveries may
-	// be in flight at once per provider. Deliveries past it wait for a slot.
+	// be in flight at once per provider. Deliveries past it wait in the queue.
 	maxAPIDestinationDeliveries = 64
 
 	// defaultMaxEventAge is how long EventBridge keeps retrying an event when
@@ -171,29 +172,48 @@ func isAPIDestination(arn string) bool {
 	return strings.Contains(arn, ":api-destination/")
 }
 
-// goDeliverAPIDestination runs one API destination delivery in the background,
-// as EventBridge delivers after PutEvents has returned. It takes a delivery
-// slot when one is free; otherwise a goroutine waits for one, so the caller
-// never blocks. Rate-limit waits, retries and the dead-letter send all happen
-// in that goroutine, with no lock held. The provider has no shutdown hook, so a
-// delivery still running when the process exits is dropped; each one ends
-// within maxRetryWindow plus one request timeout.
-func (m *Mock) goDeliverAPIDestination(deliver func()) {
-	run := func() {
-		defer func() { <-m.apiDestSlots }()
+// deliverAPIDestination calls an API destination target in the background,
+// as EventBridge delivers after PutEvents has returned. The call runs on the
+// provider's delivery pool, so it ends when the provider closes on a reset or
+// shutdown; rate-limit waits, retries and the dead-letter send happen there,
+// with no lock held. When the queue is full the event is not delivered and
+// counts as a failed invocation, with its dead-letter send, as on EventBridge.
+func (m *Mock) deliverAPIDestination(ctx context.Context, ruleName string, t *driver.Target, busName, body string, envelope []byte) {
+	depth := recursionguard.Depth(ctx)
+	target := *t // the job outlives the caller's rule copy
 
-		deliver()
+	queued := m.deliveries.Submit(func(poolCtx context.Context) {
+		dctx := recursionguard.WithDepth(poolCtx, depth)
+
+		if !m.dispatchAPIDestination(dctx, &target, body) && dctx.Err() == nil {
+			m.deadLetter(dctx, ruleName, &target, busName, envelope)
+		}
+	})
+	if !queued {
+		m.deadLetter(ctx, ruleName, &target, busName, envelope)
+	}
+}
+
+// Close stops the API destination deliveries: queued ones are dropped and
+// the ones in flight are canceled.
+func (m *Mock) Close() error {
+	return m.deliveries.Close()
+}
+
+// sleep waits for d and reports false when ctx ends first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
 	}
 
-	select {
-	case m.apiDestSlots <- struct{}{}:
-		go run()
-	default:
-		go func() {
-			m.apiDestSlots <- struct{}{}
+	t := time.NewTimer(d)
+	defer t.Stop()
 
-			run()
-		}()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -220,11 +240,9 @@ func (m *Mock) dispatchAPIDestination(ctx context.Context, t *driver.Target, bod
 		}
 
 		delay := retryDelay(attempt, retryAfter)
-		if time.Now().Add(delay).After(deadline) {
+		if time.Now().Add(delay).After(deadline) || !sleep(ctx, delay) {
 			return false
 		}
-
-		time.Sleep(delay)
 	}
 }
 
@@ -232,7 +250,9 @@ func (m *Mock) dispatchAPIDestination(ctx context.Context, t *driver.Target, bod
 // event, whether a failure may be retried, and the endpoint's Retry-After. A
 // 401 or 407 drops the cached OAuth token so a retry fetches a fresh one.
 func (m *Mock) callOnce(ctx context.Context, call *destinationCall) (delivered, retry bool, retryAfter time.Duration) {
-	time.Sleep(m.limiter.reserve(call.dest.ARN, call.dest.InvocationRateLimitPerSecond, time.Now()))
+	if !sleep(ctx, m.limiter.reserve(call.dest.ARN, call.dest.InvocationRateLimitPerSecond, time.Now())) {
+		return false, false, 0
+	}
 
 	status, retryAfter, err := m.sendToDestination(ctx, call)
 	if err == nil && status >= http.StatusOK && status < http.StatusMultipleChoices {

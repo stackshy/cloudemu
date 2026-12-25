@@ -231,12 +231,6 @@ func (h *Handler) publishLayerVersion(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
-	// Stage the zip bytes so a function importing this layer can have its files
-	// overlaid into the deployment package at CreateFunction.
-	if req.Content != nil {
-		h.putLayerContent(lv.Name, lv.Version, req.Content.ZipFile)
-	}
-
 	writeJSON(w, http.StatusCreated, toLayerVersionResponse(lv))
 }
 

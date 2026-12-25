@@ -179,5 +179,7 @@ func TestFlusherResetRace(t *testing.T) {
 	close(done)
 	wg.Wait()
 
-	app.flusher.Stop(context.Background())
+	if err := app.flusher.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 }
