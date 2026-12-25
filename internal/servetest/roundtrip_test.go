@@ -101,6 +101,8 @@ func fakeRunner(t *testing.T, srv *fakeServer, cases []Case, modes []Mode, patte
 }
 
 func TestRoundTripModeOrder(t *testing.T) {
+	t.Setenv(envLeg, "") // the CI leg must not filter the runner's own rows
+
 	srv := newFakeServer()
 	r := fakeRunner(t, srv, []Case{fakeCase(srv, "aws/s3/a")},
 		[]Mode{ModeCrash, ModeAdminRestore, ModeGraceful, ModeRewind, ModeCrash, ModeCrossProcessRestore}, "")
@@ -261,6 +263,8 @@ func TestRoundTripDuplicateNames(t *testing.T) {
 }
 
 func TestRoundTripRunSelection(t *testing.T) {
+	t.Setenv(envLeg, "") // the CI leg must not filter the runner's own rows
+
 	names := []string{"aws/s3/bucket", "aws/iam/role", "aws/eks/cluster+configmap", "gcp/gcs/bucket+object", "k8s/deployment", "oci/vcn"}
 	path := func(mode, name string) []string {
 		return slices.Concat([]string{"TestServeStateRoundTrip", mode}, strings.Split(name, "/"))
