@@ -113,7 +113,7 @@ func stateRows() []servetest.Case {
 	return slices.Concat(
 		awsRows(), awsAppRows(), awsDataRows(), awsEdgeRows(),
 		azureRows(), databricksRows(),
-		gcpRows(), gcpSecurityRows(),
+		gcpRows(), gcpAppRows(), gcpSecurityRows(),
 		ociRows(), k8sRows(),
 	)
 }
