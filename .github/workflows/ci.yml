@@ -1504,7 +1504,9 @@ jobs:
   # branch, no debt, lock or drift line is added and no site count rises,
   # except a moved or renamed site of the same issue, so a new violation
   # cannot pass by adding its own line or counting itself into a listed one.
-  # Push, schedule and dispatch runs compare the branch with itself.
+  # A dispatch run on a branch compares with development, like the pull request
+  # it will become. Push, schedule and dispatch runs on development and master
+  # compare the branch with itself.
   ratchets:
     name: Ratchets
     runs-on: ubuntu-latest
@@ -1518,7 +1520,7 @@ jobs:
           cache: true
       - name: ratchets only shrink, row minimums only rise
         env:
-          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || github.ref_name }}
+          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
         run: go test -count=1 -run '^(TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
 
   lint:

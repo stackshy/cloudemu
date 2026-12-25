@@ -653,9 +653,16 @@ func showsFailedTests(st ciStep) bool {
 	return strings.Contains(st.If, "failure()") && strings.Contains(st.Run, "jq ") && strings.Contains(st.Run, `.Action == "fail"`)
 }
 
+// ratchetBaseRef is the revision the Ratchets job compares with: the base
+// branch of a pull request, development for a dispatch run on any branch but
+// master, and else the branch itself. A dispatch run that compared its branch
+// with itself would pass with lines the pull request then fails on.
+const ratchetBaseRef = "origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && " +
+	"github.ref_name != 'master' && 'development') || github.ref_name }}"
+
 // checkRatchetCI wants the Ratchets job to run TestGuardRatchetsOnlyShrink
-// on every event, with CLOUDEMU_RATCHET_BASE set and a full-history checkout
-// that has the base branch's ratchet files.
+// on every event, with CLOUDEMU_RATCHET_BASE set to ratchetBaseRef and a
+// full-history checkout that has the base branch's ratchet files.
 func checkRatchetCI(wf ciWorkflow) []string {
 	id := jobByName(wf, ratchetJobName)
 	if id == "" {
@@ -678,10 +685,10 @@ func checkRatchetCI(wf ciWorkflow) []string {
 
 	if !slices.ContainsFunc(j.Steps, func(st ciStep) bool {
 		return strings.Contains(st.Run, "go test -count=1") && strings.Contains(st.Run, "TestGuardRatchetsOnlyShrink") &&
-			strings.Contains(st.Run, "TestGuardRowFloorsOnlyRise") && (st.Env[envRatchetBase] != "" || j.Env[envRatchetBase] != "")
+			strings.Contains(st.Run, "TestGuardRowFloorsOnlyRise") && st.Env[envRatchetBase] == ratchetBaseRef
 	}) {
-		out = append(out, fmt.Sprintf("%q must run go test -count=1 -run TestGuardRatchetsOnlyShrink and TestGuardRowFloorsOnlyRise with %s set",
-			ratchetJobName, envRatchetBase))
+		out = append(out, fmt.Sprintf("%q must run go test -count=1 -run TestGuardRatchetsOnlyShrink and TestGuardRowFloorsOnlyRise with %s set to %s",
+			ratchetJobName, envRatchetBase, ratchetBaseRef))
 	}
 
 	return out
@@ -1343,6 +1350,13 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"ratchets-no-base": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.Env = nil }) })
 		}, "with CLOUDEMU_RATCHET_BASE set"},
+		"ratchets-own-branch": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Env = map[string]string{envRatchetBase: "origin/${{ github.base_ref || github.ref_name }}"}
+				})
+			})
+		}, "with CLOUDEMU_RATCHET_BASE set to origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch'"},
 		"ratchets-docs-only": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) { j.If = "needs.changes.outputs.root != 'false'" })
 		}, "must run on every event"},
