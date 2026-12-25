@@ -292,3 +292,55 @@ func TestGCSBucketIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 		t.Fatalf("expected exactly the single winning binding to persist, got %v", members)
 	}
 }
+
+const conditionalPolicy = `{"version":3,"bindings":[{"role":"roles/storage.objectViewer",` +
+	`"members":["user:bob@example.com"],"condition":{"title":"t","expression":"resource.name.startsWith('projects/_/buckets/x')"}}]}`
+
+// TestGCSBucketIAMRequestedPolicyVersion checks optionsRequestedPolicyVersion: a
+// policy with conditions needs 3 or greater, any other policy is served at
+// every version, and a value that is not an integer is rejected.
+func TestGCSBucketIAMRequestedPolicyVersion(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-plain")
+	g.createBucket("iam-cond")
+
+	if status, _, resp := g.do(http.MethodPut, "/storage/v1/b/iam-cond/iam", conditionalPolicy); status != http.StatusOK {
+		t.Fatalf("set conditional policy: %d %s", status, resp)
+	}
+
+	for _, tc := range []struct {
+		bucket, query string
+		want          int
+	}{
+		{"iam-cond", "?optionsRequestedPolicyVersion=1", http.StatusBadRequest},
+		{"iam-cond", "?optionsRequestedPolicyVersion=2", http.StatusBadRequest},
+		{"iam-cond", "", http.StatusBadRequest},
+		{"iam-cond", "?optionsRequestedPolicyVersion=3", http.StatusOK},
+		{"iam-cond", "?optionsRequestedPolicyVersion=4", http.StatusOK},
+		{"iam-plain", "", http.StatusOK},
+		{"iam-plain", "?optionsRequestedPolicyVersion=1", http.StatusOK},
+		{"iam-plain", "?optionsRequestedPolicyVersion=3", http.StatusOK},
+		{"iam-plain", "?optionsRequestedPolicyVersion=abc", http.StatusBadRequest},
+	} {
+		status, _, resp := g.do(http.MethodGet, "/storage/v1/b/"+tc.bucket+"/iam"+tc.query, "")
+		if status != tc.want {
+			t.Errorf("%s%s: got %d %s, want %d", tc.bucket, tc.query, status, resp, tc.want)
+		}
+
+		if tc.want == http.StatusBadRequest &&
+			(!strings.Contains(resp, `"reason":"invalidParameter"`) || !strings.Contains(resp, "optionsRequestedPolicyVersion")) {
+			t.Errorf("%s%s: error does not name the parameter: %s", tc.bucket, tc.query, resp)
+		}
+	}
+
+	// The SDK's V3 handle asks for version 3, its default handle for version 1.
+	ctx := context.Background()
+
+	policy, err := g.client.Bucket("iam-cond").IAM().V3().Policy(ctx)
+	if err != nil || len(policy.Bindings) != 1 || policy.Bindings[0].GetCondition().GetTitle() != "t" {
+		t.Errorf("V3 policy = %+v, %v", policy, err)
+	}
+
+	_, err = g.client.Bucket("iam-cond").IAM().Policy(ctx)
+	wantAPIError(t, err, http.StatusBadRequest, "invalidParameter")
+}

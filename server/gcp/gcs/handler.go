@@ -25,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -1058,8 +1059,22 @@ func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string)
 }
 
 func (h *Handler) getBucketIAM(w http.ResponseWriter, r *http.Request, name string) {
+	requested, err := requestedPolicyVersion(r.URL.Query())
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
 	if h.ext != nil {
-		if raw, err := h.ext.BucketIAMPolicy(r.Context(), name); err == nil {
+		if raw, pErr := h.ext.BucketIAMPolicy(r.Context(), name); pErr == nil {
+			if requested < conditionalPolicyVersion && hasIAMConditions(raw) {
+				writeError(w, http.StatusBadRequest, reasonInvalidParameter, fmt.Sprintf(
+					"%s is %d, but the policy of bucket %s has IAM Conditions, which need version %d or greater.",
+					paramRequestedPolicyVersion, requested, name, conditionalPolicyVersion))
+
+				return
+			}
+
 			writeRawJSON(w, raw)
 			return
 		}
