@@ -74,16 +74,8 @@ func (h *Handler) withBucketSettings(ctx context.Context, name string, res *buck
 func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) error {
 	ctx := r.Context()
 
-	if h.ext != nil {
-		if err := h.ext.SetBucketAttrsGCS(ctx, body.Name, body.Location, body.StorageClass); err != nil {
-			return err
-		}
-	}
-
-	if len(body.Labels) > 0 {
-		if err := h.bucket.PutBucketTagging(ctx, body.Name, body.Labels); err != nil {
-			return err
-		}
+	if err := h.applyCreateAttrs(ctx, body); err != nil {
+		return err
 	}
 
 	if err := h.applyIAMConfig(ctx, body.Name, body.IamConfiguration); err != nil {
@@ -110,6 +102,21 @@ func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) err
 	}
 
 	return h.applyBucketACLs(r, body.Name, body)
+}
+
+// applyCreateAttrs sets the location, storage class and labels of a new bucket.
+func (h *Handler) applyCreateAttrs(ctx context.Context, body *bucketResource) error {
+	if h.ext != nil {
+		if err := h.ext.SetBucketAttrsGCS(ctx, body.Name, body.Location, body.StorageClass); err != nil {
+			return err
+		}
+	}
+
+	if len(body.Labels) == 0 {
+		return nil
+	}
+
+	return h.bucket.PutBucketTagging(ctx, body.Name, body.Labels)
 }
 
 // applyBucketSettings applies softDeletePolicy, defaultEventBasedHold and the

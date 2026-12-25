@@ -594,21 +594,24 @@ func (h *Handler) getBucket(w http.ResponseWriter, r *http.Request, name string)
 	}
 
 	for _, b := range buckets {
-		if b.Name == name {
-			status, short, pErr := h.bucketReadPrecondition(r, name)
-			if pErr != nil {
-				writePreconditionOrErr(w, pErr)
-				return
-			}
+		if b.Name != name {
+			continue
+		}
 
-			if short {
-				writeConditionalRead(w, status)
-				return
-			}
-
-			writeResource(w, r, h.bucketView(r, b.Name, b.CreatedAt))
+		status, short, pErr := h.bucketReadPrecondition(r, name)
+		if pErr != nil {
+			writePreconditionOrErr(w, pErr)
 			return
 		}
+
+		if short {
+			writeConditionalRead(w, status)
+			return
+		}
+
+		writeResource(w, r, h.bucketView(r, b.Name, b.CreatedAt))
+
+		return
 	}
 
 	writeError(w, http.StatusNotFound, "notFound", "bucket "+name+" not found")

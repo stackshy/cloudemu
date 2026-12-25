@@ -67,7 +67,7 @@ func (*Mock) ValidateStorageClassGCS(class string) error {
 
 // zoneSuffixPattern is what follows the region in a zone code: "-A", or "-AI1A"
 // for an AI zone.
-var zoneSuffixPattern = regexp.MustCompile(`-(?:AI[0-9]+)?[A-Z]$`)
+var zoneSuffixPattern = regexp.MustCompile(`-(?:AI\d+)?[A-Z]$`)
 
 // validateLocation checks a bucket's upper case location code; empty selects
 // the default. The codes are those of
