@@ -4131,19 +4131,20 @@ func TestFunctionVersions(t *testing.T) {
 	gcpP := NewGCP()
 
 	providers := []struct {
-		name string
-		d    serverlessdriver.Serverless
+		name    string
+		d       serverlessdriver.Serverless
+		runtime string
 	}{
-		{"AWS", awsP.Lambda},
-		{"Azure", azureP.Functions},
-		{"GCP", gcpP.CloudFunctions},
+		{"AWS", awsP.Lambda, "go1.x"},
+		{"Azure", azureP.Functions, "go1.x"},
+		{"GCP", gcpP.CloudFunctions, "go126"},
 	}
 
 	for _, p := range providers {
 		t.Run(p.name, func(t *testing.T) {
 			_, err := p.d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 				Name:    "version-func",
-				Runtime: "go1.x",
+				Runtime: p.runtime,
 				Handler: "main",
 				Memory:  128,
 				Timeout: 30,
@@ -4166,7 +4167,7 @@ func TestFunctionVersions(t *testing.T) {
 			// configuration are unchanged since the last one).
 			if _, err := p.d.UpdateFunction(ctx, "version-func", serverlessdriver.FunctionConfig{
 				Name:    "version-func",
-				Runtime: "go1.x",
+				Runtime: p.runtime,
 				Handler: "main",
 				Memory:  256,
 				Timeout: 60,
@@ -4202,19 +4203,20 @@ func TestFunctionAliases(t *testing.T) {
 	gcpP := NewGCP()
 
 	providers := []struct {
-		name string
-		d    serverlessdriver.Serverless
+		name    string
+		d       serverlessdriver.Serverless
+		runtime string
 	}{
-		{"AWS", awsP.Lambda},
-		{"Azure", azureP.Functions},
-		{"GCP", gcpP.CloudFunctions},
+		{"AWS", awsP.Lambda, "go1.x"},
+		{"Azure", azureP.Functions, "go1.x"},
+		{"GCP", gcpP.CloudFunctions, "go126"},
 	}
 
 	for _, p := range providers {
 		t.Run(p.name, func(t *testing.T) {
 			_, err := p.d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 				Name:    "alias-func",
-				Runtime: "go1.x",
+				Runtime: p.runtime,
 				Handler: "main",
 				Memory:  128,
 				Timeout: 30,
@@ -4387,19 +4389,20 @@ func TestFunctionConcurrency(t *testing.T) {
 	gcpP := NewGCP()
 
 	providers := []struct {
-		name string
-		d    serverlessdriver.Serverless
+		name    string
+		d       serverlessdriver.Serverless
+		runtime string
 	}{
-		{"AWS", awsP.Lambda},
-		{"Azure", azureP.Functions},
-		{"GCP", gcpP.CloudFunctions},
+		{"AWS", awsP.Lambda, "go1.x"},
+		{"Azure", azureP.Functions, "go1.x"},
+		{"GCP", gcpP.CloudFunctions, "go126"},
 	}
 
 	for _, p := range providers {
 		t.Run(p.name, func(t *testing.T) {
 			_, err := p.d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 				Name:    "conc-func",
-				Runtime: "go1.x",
+				Runtime: p.runtime,
 				Handler: "main",
 				Memory:  128,
 				Timeout: 30,
@@ -8406,13 +8409,13 @@ func testGSIOperations(t *testing.T, ctx context.Context, d driver.Database) {
 }
 
 // Event Source Mapping Tests
-func testEventSourceMapping(t *testing.T, ctx context.Context, d serverlessdriver.Serverless) {
+func testEventSourceMapping(t *testing.T, ctx context.Context, d serverlessdriver.Serverless, runtime string) {
 	t.Helper()
 
 	// Create a function first (needed for context but not enforced by the mock).
 	_, err := d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 		Name:    "esm-func",
-		Runtime: "go1.x",
+		Runtime: runtime,
 		Handler: "main",
 		Memory:  128,
 		Timeout: 30,
@@ -8585,19 +8588,19 @@ func testEventSourceMapping(t *testing.T, ctx context.Context, d serverlessdrive
 func TestEventSourceMappingAWS(t *testing.T) {
 	ctx := context.Background()
 	p := NewAWS()
-	testEventSourceMapping(t, ctx, p.Lambda)
+	testEventSourceMapping(t, ctx, p.Lambda, "go1.x")
 }
 
 func TestEventSourceMappingAzure(t *testing.T) {
 	ctx := context.Background()
 	p := NewAzure()
-	testEventSourceMapping(t, ctx, p.Functions)
+	testEventSourceMapping(t, ctx, p.Functions, "go1.x")
 }
 
 func TestEventSourceMappingGCP(t *testing.T) {
 	ctx := context.Background()
 	p := NewGCP()
-	testEventSourceMapping(t, ctx, p.CloudFunctions)
+	testEventSourceMapping(t, ctx, p.CloudFunctions, "go126")
 }
 
 // ─── VPC Endpoints ────────────────────────────────────────────

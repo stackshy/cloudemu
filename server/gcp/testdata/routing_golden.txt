@@ -202,6 +202,7 @@ GET - /v1/projects/demo/locations/us-central1/secrets/s1/versions/latest:access 
 POST - /v1/projects/demo/locations/us-central1/secrets?secretId=s1 body={} -> *secretmanager.Handler
 GET - /v1/projects/demo/serviceAccounts -> *iam.Handler
 GET - /v1/projects/demo/locations/us-central1/functions -> *cloudfunctions.Handler
+GET - /v1/projects/demo/locations/us-central1/defaultServiceAccount -> *cloudfunctions.BuildAccountHandler
 GET - /v1/projects/demo/locations/us-central1/services -> *metastore.Handler
 GET - /v1/projects/demo/locations/us-central1/jobs -> *scheduler.Handler
 GET - /v1/projects/demo/locations/us-central1/keyRings -> *kms.Handler
