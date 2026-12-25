@@ -538,7 +538,9 @@ func TestAzureDatabricksDataPlaneSurvivesRestore(t *testing.T) {
 
 	dst := cloudemu.NewAzure()
 	dstSrv := azureserver.NewFromProvider(dst)
-	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	// With file bytes, as serve --persist saves by default; a metadata-only save
+	// keeps the DBFS paths and drops their bytes.
+	roundTripWith(t, "azure", src.SnapshotServices(), dst.SnapshotServices(), persist.Options{IncludeAssets: true})
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
 		api + "secrets/list?scope=s", api + "secrets/get?scope=s&key=k", api + "token/list", api + "git-credentials/1",
