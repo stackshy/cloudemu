@@ -261,6 +261,10 @@ func TestGuardBucketSubresourcesNeverHitBucketCRUD(t *testing.T) {
 				t.Errorf("%s answered the object listing: %s", m.Name, last)
 			}
 
+			if bytes.Contains(last, []byte("<Code>MethodNotAllowed</Code>")) {
+				t.Errorf("%s answered 405 for its own method: an unserved sub-resource answers 501: %s", m.Name, last)
+			}
+
 			if !bucketExists(t, client, bucket) {
 				t.Errorf("%s deleted the bucket", m.Name)
 			}

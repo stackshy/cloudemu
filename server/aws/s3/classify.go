@@ -231,12 +231,13 @@ func classifyBucket(r *http.Request, a *opArgs) opID {
 }
 
 // bucketCRUD names CreateBucket, DeleteBucket, ListObjects or HeadBucket. A
-// GET, PUT or DELETE with a query key bucket CRUD does not take names a
-// sub-resource this handler does not serve: it answers 501, as S3 does for a
-// feature it does not support, and never creates, deletes or lists the bucket.
+// GET, PUT, DELETE or POST with a query key bucket CRUD does not take names a
+// sub-resource this handler does not serve (such as POST ?metadataTable): it
+// answers 501, as S3 does for a feature it does not support, and never
+// creates, deletes or lists the bucket. A bare POST stays 405.
 func bucketCRUD(method string, q url.Values) opID {
 	switch method {
-	case http.MethodGet, http.MethodPut, http.MethodDelete:
+	case http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPost:
 		for k := range q {
 			if !bucketCRUDQueryKeys[k] {
 				return opNotImplemented

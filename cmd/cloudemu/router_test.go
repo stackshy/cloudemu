@@ -73,6 +73,7 @@ func TestServeRouter(t *testing.T) {
 		{Name: "aws/s3/unknown-subresource-delete", Run: awsS3UnknownSubresourceDelete},
 		{Name: "aws/s3/unknown-subresource-create", Run: awsS3UnknownSubresourceCreate},
 		{Name: "aws/s3/unknown-subresource-get", Run: awsS3UnknownSubresourceGet},
+		{Name: "aws/s3/unknown-subresource-post", Run: awsS3UnknownSubresourcePost},
 		{Name: "aws/s3/list-parameters", Run: awsS3ListParameters},
 		{Name: "aws/router/sqs-query", Run: awsSQSQuery},
 		{Name: "aws/router/sqs-query-unsigned", Run: awsSQSQueryUnsigned},
@@ -903,6 +904,31 @@ func awsS3UnknownSubresourceGet(t *testing.T, inst *servetest.Instance) error {
 	notListing("GET ?abac", resp.Body)
 
 	return errors.Join(errs...)
+}
+
+// awsS3UnknownSubresourcePost: a POST sub-resource serve does not implement
+// (CreateBucketMetadataTableConfiguration) answers 501 NotImplemented, not 405,
+// so the client learns the feature is missing rather than a wrong verb.
+func awsS3UnknownSubresourcePost(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	c := awsS3(inst)
+
+	const bucket = "r15p"
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		return fmt.Errorf("create %s: %w", bucket, err)
+	}
+
+	_, err := c.CreateBucketMetadataTableConfiguration(ctx, &s3.CreateBucketMetadataTableConfigurationInput{
+		Bucket: aws.String(bucket),
+		MetadataTableConfiguration: &s3types.MetadataTableConfiguration{
+			S3TablesDestination: &s3types.S3TablesDestination{
+				TableBucketArn: aws.String("arn:aws:s3tables:us-east-1:000000000000:bucket/t"), TableName: aws.String("t"),
+			},
+		},
+	})
+
+	return wantAPIError("CreateBucketMetadataTableConfiguration", err, http.StatusNotImplemented, "NotImplemented")
 }
 
 // awsS3ListParameters pins the bucket requests that keep reaching bucket CRUD:

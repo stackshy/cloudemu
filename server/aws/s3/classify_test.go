@@ -56,15 +56,15 @@ func TestClassifyBucketCRUDQueryKeys(t *testing.T) {
 	}
 }
 
-// TestClassifyUnknownBucketSubresource: a bucket GET, PUT or DELETE with a key
-// no bucket operation takes names a sub-resource the handler does not serve.
-// It answers 501 NotImplemented and never reaches bucket CRUD, alone or next
-// to allowlisted keys.
+// TestClassifyUnknownBucketSubresource: a bucket GET, PUT, DELETE or POST with
+// a key no bucket operation takes names a sub-resource the handler does not
+// serve. It answers 501 NotImplemented and never reaches bucket CRUD, alone or
+// next to allowlisted keys.
 func TestClassifyUnknownBucketSubresource(t *testing.T) {
 	targets := []string{"/b?metrics&id=x", "/b?abac", "/b?frobnicate=1", "/b?list-type=2&analytics", "/b?prefix=a&x-id=Frob&inventory"}
 
 	for _, target := range targets {
-		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPost} {
 			if op, _ := classify(httptest.NewRequest(method, target, http.NoBody)); op != opNotImplemented {
 				t.Errorf("%s %s: classify = %s, want %s", method, target, op, opNotImplemented)
 			}
@@ -76,8 +76,16 @@ func TestClassifyUnknownBucketSubresource(t *testing.T) {
 		}
 	}
 
-	if op, _ := classify(httptest.NewRequest(http.MethodPost, "/b?metrics", http.NoBody)); op != opNotAllowed {
-		t.Errorf("POST /b?metrics: classify = %s, want %s", op, opNotAllowed)
+	// CreateBucketMetadataTableConfiguration is a POST sub-resource this
+	// handler does not serve; a bare POST is no bucket operation at all.
+	if op, _ := classify(httptest.NewRequest(http.MethodPost, "/b?metadataTable", http.NoBody)); op != opNotImplemented {
+		t.Errorf("POST /b?metadataTable: classify = %s, want %s", op, opNotImplemented)
+	}
+
+	for _, target := range []string{"/b", "/b?x-id=Frob"} {
+		if op, _ := classify(httptest.NewRequest(http.MethodPost, target, http.NoBody)); op != opNotAllowed {
+			t.Errorf("POST %s: classify = %s, want %s", target, op, opNotAllowed)
+		}
 	}
 }
 
