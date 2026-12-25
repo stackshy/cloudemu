@@ -44,7 +44,7 @@ func startEnforceAuthServer(t *testing.T, dir string) {
 		<-done
 	})
 
-	if _, err := waitForEndpoints(endpointsPath(dir), 10*time.Second); err != nil {
+	if _, err := waitForEndpoints(endpointsPath(dir), 10*time.Second, nil); err != nil {
 		t.Fatalf("server not ready: %v", err)
 	}
 }

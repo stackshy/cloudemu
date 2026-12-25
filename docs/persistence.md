@@ -99,6 +99,31 @@ Details:
   `--persist-metadata-only` to leave bodies out of every save for a smaller, faster
   snapshot; restored objects then come back as zero-byte keys until re-uploaded.
 
+### A state file serve cannot read or write
+
+serve never replaces a state file it cannot read. If the file is not valid JSON,
+is cut short, has another schema version, is a directory or cannot be opened,
+`serve --persist` (and `cloudemu start --persist`) stops at start with an error
+that names the file and leaves the file as it is:
+
+```text
+cloudemu: restore persisted state: state file ./state.json: parse snapshot "./state.json": ...; the file was not changed: move or delete it to start empty
+```
+
+Move or delete the file to start empty. A missing file or an empty one is a
+first run and starts empty.
+
+A save that fails (a read-only or full disk, a missing directory) logs
+`error: save state file <path>: <err>` every time it fails, and
+`/_cloudemu/health` answers 503 until a save succeeds:
+
+```json
+{"status": "unhealthy", "stateFile": "./state.json", "error": "..."}
+```
+
+The state stays marked as changed, so the next save tries again. If the save on
+shutdown fails, serve exits non-zero.
+
 ### Crash-safe writes
 
 Each save is atomic. The file is written to a temp file, `fsync`ed, `rename`d onto

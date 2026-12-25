@@ -39,6 +39,7 @@ var (
 	errTimeout     = errors.New("timed out")
 	errNoEndpoints = errors.New("no endpoints to probe")
 	errUnknownCmd  = errors.New("unknown lifecycle command")
+	errServeExited = errors.New("serve exited during start")
 )
 
 // endpointOrder is the canonical provider order for probing and printing.
@@ -157,27 +158,35 @@ func terminate(p *os.Process) error {
 	return waitExit(p.Pid, stopTimeout)
 }
 
-// killChild stops a process we started (our direct child), reaping it so it
-// doesn't linger as a zombie. SIGTERM first, escalate to SIGKILL after
-// stopTimeout. Reaping via Wait is what makes this safe on the spawnServe
-// failure path, where the CLI is still the child's parent.
-func killChild(cmd *exec.Cmd) {
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-
-	done := make(chan struct{})
+// watchExit reaps a process we started in the background and closes the
+// returned channel once it has exited, so start notices a serve that dies
+// during start-up instead of waiting for its endpoints until the timeout.
+func watchExit(cmd *exec.Cmd) <-chan struct{} {
+	exited := make(chan struct{})
 
 	go func() {
-		_, _ = cmd.Process.Wait()
+		_ = cmd.Wait()
 
-		close(done)
+		close(exited)
 	}()
 
+	return exited
+}
+
+// killChild stops a process we started (our direct child), reaping it so it
+// doesn't linger as a zombie. SIGTERM first, escalate to SIGKILL after
+// stopTimeout. exited is the child's watchExit channel; reaping through it is
+// what makes this safe on the spawnServe failure path, where the CLI is still
+// the child's parent.
+func killChild(cmd *exec.Cmd, exited <-chan struct{}) {
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+
 	select {
-	case <-done:
+	case <-exited:
 	case <-time.After(stopTimeout):
 		_ = cmd.Process.Kill()
 
-		<-done
+		<-exited
 	}
 }
 
@@ -347,8 +356,9 @@ func readEndpoints(path string) (map[string]string, error) {
 	return out, nil
 }
 
-// waitForEndpoints polls the endpoints file until serve has written it.
-func waitForEndpoints(path string, timeout time.Duration) (map[string]string, error) {
+// waitForEndpoints polls the endpoints file until serve has written it. It
+// returns errServeExited as soon as exited closes; a nil exited never does.
+func waitForEndpoints(path string, timeout time.Duration, exited <-chan struct{}) (map[string]string, error) {
 	deadline := time.Now().Add(timeout)
 
 	for {
@@ -361,7 +371,11 @@ func waitForEndpoints(path string, timeout time.Duration) (map[string]string, er
 			return nil, fmt.Errorf("waiting for endpoints file %s: %w", path, errTimeout)
 		}
 
-		time.Sleep(healthInterval)
+		select {
+		case <-exited:
+			return nil, errServeExited
+		case <-time.After(healthInterval):
+		}
 	}
 }
 
@@ -471,13 +485,19 @@ func spawnServe(dir string, serveArgs []string, epPath string) (map[string]strin
 		return nil, startErr
 	}
 
-	eps, readyErr := waitForEndpoints(epPath, startupTimeout)
+	exited := watchExit(cmd)
+
+	eps, readyErr := waitForEndpoints(epPath, startupTimeout, exited)
+	if errors.Is(readyErr, errServeExited) {
+		return nil, serveExitError(dir, cmd)
+	}
+
 	if readyErr == nil {
 		readyErr = waitServerReady(eps, startupTimeout)
 	}
 
 	if readyErr != nil {
-		killChild(cmd) // don't leave an untracked, detached child
+		killChild(cmd, exited) // don't leave an untracked, detached child
 
 		return nil, fmt.Errorf("cloudemu failed to start (see %s): %w", logPath(dir), readyErr)
 	}
@@ -492,12 +512,24 @@ func spawnServe(dir string, serveArgs []string, epPath string) (map[string]strin
 	// A persisted state is what makes the daemon findable by stop/status; if we
 	// can't record it, kill the child rather than orphan it.
 	if err := writeState(dir, state); err != nil {
-		killChild(cmd)
+		killChild(cmd, exited)
 
 		return nil, fmt.Errorf("failed to persist daemon state (daemon killed): %w", err)
 	}
 
 	return eps, nil
+}
+
+// serveExitError reports a serve that exited during start with what it wrote
+// to its log, such as an unreadable state file. Call it after the child's
+// watchExit channel closed.
+func serveExitError(dir string, cmd *exec.Cmd) error {
+	out, err := os.ReadFile(logPath(dir))
+	if err != nil {
+		return fmt.Errorf("%w (%s), see %s", errServeExited, cmd.ProcessState, logPath(dir))
+	}
+
+	return fmt.Errorf("%w (%s):\n%s", errServeExited, cmd.ProcessState, strings.TrimSpace(string(out)))
 }
 
 // runStop signals the running daemon to shut down and waits for it to exit.

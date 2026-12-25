@@ -1075,6 +1075,7 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func([]byte) (int, error)) htt
 
 	c := admin.NewControl(b, reset, seedFn, a.snapshot, a.restore, a.extraHandler())
 	c.RequireToken(a.adminToken)
+	c.SetHealthCheck(a.flusher.health)
 
 	return c
 }
@@ -1284,7 +1285,10 @@ func (a *App) shutdown(servers []listenerServer) error {
 	// below), keeping the engines readable through the export.
 	// Stop the ticks first so none can change state after the final save.
 	a.ticker.stop()
-	a.flusher.Stop(ctx)
+
+	if err := a.flusher.Stop(ctx); err != nil && shutErr == nil {
+		shutErr = err
+	}
 
 	a.rebuildMu.Lock()
 	cur := a.providers

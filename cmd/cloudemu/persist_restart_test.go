@@ -113,21 +113,15 @@ func runPersistRows(t *testing.T, rows []persistRow) {
 // TestPersistRestartPolicy holds the rows that restart serve with --persist.
 func TestPersistRestartPolicy(t *testing.T) {
 	runPersistRows(t, []persistRow{
-		{label: "P01", leg: servetest.LegOther, gap: gapB1("exit 0"), run: persistRefusesCorruptFile},
-		{label: "P02", leg: servetest.LegOther, gap: gapB1("exit 0"), run: persistRefusesOtherSchemas},
-		{label: "P03", leg: servetest.LegOther, gap: gapB1("exit 0"), run: persistRefusesTruncatedFile},
+		{label: "P01", leg: servetest.LegOther, run: persistRefusesCorruptFile},
+		{label: "P02", leg: servetest.LegOther, run: persistRefusesOtherSchemas},
+		{label: "P03", leg: servetest.LegOther, run: persistRefusesTruncatedFile},
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
-		{label: "P08a", leg: servetest.LegOther, gap: gapB1("health 200"), run: persistFailedSaveIsLoud},
-		{label: "P13", leg: servetest.LegOther, gap: gapB1("exit 0"), run: startRefusesCorruptFile},
+		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
+		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
 	})
-}
-
-// gapB1 marks a row about a state file serve cannot read or write (B1): today
-// serve starts empty on an unreadable file and only warns when a save fails.
-func gapB1(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"B1"}, Symptom: symptom}
 }
 
 // persistRefusesCorruptFile is P01: a state file that is not JSON.
@@ -198,8 +192,12 @@ func exitText(e servetest.Exit) string {
 	return fmt.Sprintf("exit %d", e.Code)
 }
 
-// p08aFailing is how long P08a lets saves fail: several 150 ms ticks.
-const p08aFailing = time.Second
+const (
+	// p08aFailing is how long P08a lets saves fail: several 150 ms ticks.
+	p08aFailing = time.Second
+	// p08aRecover bounds the wait for health 200 once the state file is saved.
+	p08aRecover = 2 * time.Second
+)
 
 // persistFailedSaveIsLoud is P08a (owner decision 5): while the state
 // directory is read-only every failed save logs an error naming the file and
@@ -253,15 +251,23 @@ func persistFailedSaveIsLoud(t *testing.T, leg servetest.Leg) error {
 
 	inst.WaitSaved(since)
 
-	if code, body, err = inst.Admin().Health(ctx); err != nil {
-		return err
-	}
+	// health turns 200 right after the save that wrote the file returns.
+	deadline := time.Now().Add(p08aRecover)
+	for {
+		if code, body, err = inst.Admin().Health(ctx); err != nil {
+			return err
+		}
 
-	if code != http.StatusOK {
-		return fmt.Errorf("%w: health %d %s after a save succeeded, want 200", errStatus, code, body)
-	}
+		if code == http.StatusOK {
+			return nil
+		}
 
-	return nil
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: health %d %s after a save succeeded, want 200", errStatus, code, body)
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // startRefusesCorruptFile is P13: `cloudemu start --persist` on a run dir

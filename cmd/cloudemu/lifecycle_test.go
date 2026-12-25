@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -158,8 +159,22 @@ func TestReadEndpointsPrunesEmpty(t *testing.T) {
 }
 
 func TestWaitForEndpointsTimeout(t *testing.T) {
-	if _, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), 200*time.Millisecond); err == nil {
+	if _, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), 200*time.Millisecond, nil); err == nil {
 		t.Fatal("waitForEndpoints(absent) = nil, want timeout")
+	}
+}
+
+// TestWaitForEndpointsNoticesExit: a serve that exits during start fails the
+// wait at once instead of after the start-up timeout.
+func TestWaitForEndpointsNoticesExit(t *testing.T) {
+	exited := make(chan struct{})
+	close(exited)
+
+	start := time.Now()
+
+	_, err := waitForEndpoints(filepath.Join(t.TempDir(), "never.json"), time.Minute, exited)
+	if !errors.Is(err, errServeExited) || time.Since(start) > 10*time.Second {
+		t.Fatalf("waitForEndpoints after the child exited = %v after %s, want errServeExited at once", err, time.Since(start))
 	}
 }
 
@@ -227,7 +242,7 @@ func TestKillChildReaps(t *testing.T) {
 		t.Fatal("child not alive after start")
 	}
 
-	killChild(cmd) // SIGTERM + reap (Wait), no zombie left behind
+	killChild(cmd, watchExit(cmd)) // SIGTERM + reap (Wait), no zombie left behind
 
 	if processAlive(cmd.Process.Pid) {
 		t.Fatal("child still alive after killChild")

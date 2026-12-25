@@ -11,27 +11,24 @@ import (
 )
 
 // restoreState loads the snapshot at path (if any) into the freshly-built
-// providers and the shared Kubernetes data plane. A missing file is not an error:
-// the server just starts empty, exactly as it does without --persist. Providers
-// present in the snapshot but not running now are skipped. k8s may be nil (the
-// data plane is disabled), in which case any persisted Kubernetes state is left
-// alone.
+// providers and the shared Kubernetes data plane. A missing or empty file is
+// not an error: the server just starts empty, exactly as it does without
+// --persist. Any other read error stops the start and leaves the file alone,
+// because starting empty would save over the user's state at the next save.
+// Providers present in the snapshot but not running now are skipped. k8s may
+// be nil (the data plane is disabled), in which case any persisted Kubernetes
+// state is left alone.
 func restoreState(
 	ctx context.Context, path string, targets map[string]persist.Services,
 	ensure func(providerKey string) (persist.Services, bool), k8s *kubernetes.APIServer,
 ) error {
 	snap, err := persist.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) || emptyFile(path) {
 			return nil // first run, nothing to restore
 		}
 
-		// A corrupt / truncated / unknown-schema snapshot must not wedge startup
-		// on the very stop→start path this feature serves: warn and start empty
-		// rather than aborting.
-		fmt.Fprintf(os.Stderr, "warning: ignoring unreadable state file %s: %v\n", path, err)
-
-		return nil
+		return fmt.Errorf("state file %s: %w; the file was not changed: move or delete it to start empty", path, err)
 	}
 
 	// ensure materializes an AWS region ("aws@<region>") captured in the snapshot
@@ -42,6 +39,13 @@ func restoreState(
 	}
 
 	return restoreKubernetes(ctx, &snap, k8s)
+}
+
+// emptyFile reports whether path is a regular file of zero bytes.
+func emptyFile(path string) bool {
+	fi, err := os.Stat(path)
+
+	return err == nil && fi.Mode().IsRegular() && fi.Size() == 0
 }
 
 // restoreKubernetes reinstates the shared Kubernetes data plane from the

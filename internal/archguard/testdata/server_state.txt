@@ -241,6 +241,7 @@ server/serverkit.App.targets	process	-	serve process: listeners, persistence sch
 server/serverkit.App.tickables	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.vcr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.dirty	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.flusher.saveErr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.signalCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

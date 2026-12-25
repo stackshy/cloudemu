@@ -127,7 +127,10 @@ cloudemu start --persist          # your resources are back
 cloudemu delete                   # also removes the snapshot + assets
 ```
 
-`start` manages the snapshot path for you (in the run directory). While the
+`start` manages the snapshot path for you (in the run directory). If that file
+can't be read (corrupt, cut short, another schema version), `start --persist`
+exits non-zero, prints serve's error naming the file, and leaves the file alone;
+move or delete it to start empty. While the
 server runs, `--persist` saves in the background, so a `kill -9`, panic or power
 loss loses at most the changes since the last save. `--persist-strategy`
 (`scheduled`, the default, every `--persist-interval` of 15s / `on-request` /
@@ -526,6 +529,10 @@ curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json
 # liveness check
 curl http://127.0.0.1:4566/_cloudemu/health
 ```
+
+`health` answers 200 `{"status":"ok"}`. With `--persist`, it answers 503 with
+`stateFile` and `error` while saves of the state file fail, until a save
+succeeds.
 
 `reset` rebuilds every provider (and the shared Kubernetes data plane) with empty
 state and swaps it in atomically. Requests already in flight finish against the
