@@ -306,14 +306,16 @@ func parseFloatCPUMilli(v string) (int, bool) {
 		return 0, false
 	}
 
+	// Round down: rounding up would lift 0.0796 to the 0.08 minimum and 0.9996 to
+	// a whole vCPU.
 	scaled := f * millisPerCPU
-	rounded := math.Round(scaled)
+	milli := math.Floor(scaled + cpuIntTolerance)
 
-	if rounded >= millisPerCPU && math.Abs(scaled-rounded) > cpuIntTolerance {
+	if milli >= millisPerCPU && scaled-milli > cpuIntTolerance {
 		return 0, false
 	}
 
-	return int(rounded), true
+	return int(milli), true
 }
 
 // parseCPUMilli parses a Kubernetes-style CPU quantity ("2", "0.5", "500m")

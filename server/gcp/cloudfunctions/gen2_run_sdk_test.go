@@ -447,7 +447,7 @@ func TestSDKGen2AvailableCPUValidation(t *testing.T) {
 	fns, _, _ := newFunctionsAndRun(t)
 	ctx := context.Background()
 
-	for _, bad := range []string{"lots", "1.5", "3"} {
+	for _, bad := range []string{"lots", "0.0796", "1.5", "3"} {
 		t.Run("create/reject/"+bad, func(t *testing.T) {
 			body := gen2Body()
 			body.ServiceConfig = &cloudfunctions2.ServiceConfig{AvailableCpu: bad}
@@ -462,10 +462,21 @@ func TestSDKGen2AvailableCPUValidation(t *testing.T) {
 		t.Fatalf("Create cpu=0.5: %v", err)
 	}
 
-	_, err := fns.Projects.Locations.Functions.Patch(runParent+"/functions/cpu-ok", &cloudfunctions2.Function{
-		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableCpu: "lots"},
-	}).UpdateMask("serviceConfig.availableCpu").Context(ctx).Do()
-	wantAPIError(t, err, http.StatusBadRequest)
+	patch := func(cpu string) error {
+		_, err := fns.Projects.Locations.Functions.Patch(runParent+"/functions/cpu-ok", &cloudfunctions2.Function{
+			ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableCpu: cpu},
+		}).UpdateMask("serviceConfig.availableCpu").Context(ctx).Do()
+
+		return err
+	}
+
+	for _, bad := range []string{"lots", "0.0796"} {
+		wantAPIError(t, patch(bad), http.StatusBadRequest)
+	}
+
+	if err := patch("0.08"); err != nil {
+		t.Fatalf("Patch cpu=0.08: %v", err)
+	}
 }
 
 func TestSDKPaginationValidation(t *testing.T) {

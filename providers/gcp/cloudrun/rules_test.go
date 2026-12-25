@@ -86,7 +86,7 @@ func TestServiceCPUValidation(t *testing.T) {
 	m := newMock(t, nil)
 	ctx := context.Background()
 
-	for _, bad := range []string{"lots", "banana", "", "0", "-1", "0.07", "1.5", "1.0001", "3", "NaN", "+Inf", "1.5m"} {
+	for _, bad := range []string{"lots", "banana", "", "0", "-1", "0.07", "0.0796", "1.5", "1.0001", "3", "NaN", "+Inf", "1.5m"} {
 		t.Run("reject/"+bad, func(t *testing.T) {
 			sm := newMock(t, nil)
 			cfg := svcCfg()
@@ -99,6 +99,7 @@ func TestServiceCPUValidation(t *testing.T) {
 	for _, good := range []struct{ cpu, mem string }{
 		{"0.08", "512Mi"},
 		{"0.1666", "512Mi"},
+		{"0.9996", "512Mi"},
 		{"0.5", "512Mi"},
 		{"500m", "512Mi"},
 		{"1", "512Mi"},
