@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -117,6 +118,11 @@ type CacheInfo struct {
 	// providers that do not model it.
 	RedisVersion string
 
+	// Zones and Identity are the availability zones and managed identity of an
+	// Azure Redis cache. Empty for providers that do not model them.
+	Zones    []string                `json:",omitempty"`
+	Identity *azureidentity.Identity `json:",omitempty"`
+
 	// SecurityGroupIDs, SnapshotRetentionLimit, SnapshotWindow and
 	// PreferredMaintenanceWindow are the AWS ElastiCache cluster settings echoed
 	// on Describe so IaC converges after apply. A replication group member
@@ -206,6 +212,12 @@ type CacheConfig struct {
 	// RedisVersion is the requested Azure Redis engine version (`redisVersion`);
 	// empty defaults to the backend's default. Empty for non-Azure callers.
 	RedisVersion string
+
+	// Zones and Identity are the availability zones and managed identity of an
+	// Azure Redis cache. On UpdateCache, nil leaves the stored value unchanged
+	// and an identity of type None removes it. Nil for non-Azure callers.
+	Zones    []string
+	Identity *azureidentity.Identity
 
 	// SnapshotName restores the new cache cluster from an existing ElastiCache
 	// snapshot: the cluster's engine, engine version, node type, node count, and

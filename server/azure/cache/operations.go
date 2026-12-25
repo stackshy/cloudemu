@@ -84,6 +84,8 @@ func cacheConfigFromBody(rp *azurearm.ResourcePath, body *redisJSON) cachedriver
 		Location: body.Location,
 		NodeType: nodeTypeFromBody(body),
 		Tags:     body.Tags,
+		Zones:    body.Zones,
+		Identity: body.Identity,
 		Scope:    scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
 	}
 	applySKUAndClustering(&cfg, body)

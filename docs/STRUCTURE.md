@@ -174,7 +174,7 @@ Every portable-API service in `services/` puts its interface in a `driver/`
 subpackage. These are not portable-API services, so they have no `driver/`:
 
 - `services/resourcediscovery`: a cross-service engine that consumes other drivers.
-- `services/cost`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`pricing` is the rate-table lookup that feeds the `cost` estimate model).
+- `services/azureidentity`, `services/cost`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`azureidentity` is the managed identity block of Azure resources, `pricing` is the rate-table lookup that feeds the `cost` estimate model).
 
 A new portable-API service must have `driver/`.
 
