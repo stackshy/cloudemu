@@ -385,7 +385,8 @@ func refZone(ref string) (zone, name string) {
 
 // validateBackendRefs rejects a backend-service create/patch whose backends[]
 // names an instance group or network endpoint group that does not exist, or
-// sets an unrecognized balancingMode.
+// sets an unrecognized balancingMode. The provider checks the groups again under
+// its lock when it stores the backend service.
 func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) error {
 	store, ok := h.gcpStore()
 
@@ -399,7 +400,7 @@ func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) e
 			continue
 		}
 
-		collection, scope, name := parseGroupRef(backends[i].Group)
+		collection, scope, name := lbdriver.ParseGCPBackendGroup(backends[i].Group)
 		if collection == "" {
 			continue
 		}

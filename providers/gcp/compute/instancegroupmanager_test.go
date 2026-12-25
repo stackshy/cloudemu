@@ -1,9 +1,12 @@
 package compute
 
 import (
+	"context"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -89,4 +92,50 @@ func TestAllInstanceGroupManagers(t *testing.T) {
 	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "b", Zone: "z2", TargetSize: 1}))
 
 	assert.Len(t, m.AllInstanceGroupManagersGCP(""), 2)
+}
+
+// TestInstanceGroupManagerSharesGroupNames checks that a managed group and the
+// load balancer's unmanaged groups and backend services see each other, also after
+// a restore from a snapshot whose load balancer section has no managed groups.
+func TestInstanceGroupManagerSharesGroupNames(t *testing.T) {
+	const zone, group = "us-central1-a", "zones/us-central1-a/instanceGroups/web"
+
+	ctx := context.Background()
+	web := InstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1}
+	unmanaged := func(name string) lbdriver.GCPResource {
+		return lbdriver.GCPResource{Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: name}
+	}
+
+	src := newTestMock()
+	src.SetInstanceGroups(loadbalancer.New(src.opts))
+	require.NoError(t, src.CreateInstanceGroupManagerGCP(web))
+
+	data, err := src.Snapshot(ctx, false)
+	require.NoError(t, err)
+
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	m.SetInstanceGroups(lb)
+	require.NoError(t, m.Restore(ctx, data))
+
+	assert.True(t, cerrors.IsAlreadyExists(lb.PutGCPResource(ctx, unmanaged("web"))))
+	require.NoError(t, lb.PutGCPResource(ctx, unmanaged("plain")))
+	assert.True(t, cerrors.IsAlreadyExists(m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "plain", Zone: zone})))
+
+	bs := lbdriver.TargetGroupConfig{Name: "bs", Tags: map[string]string{
+		lbdriver.GCPBackendServiceBackendsTag: `[{"group":"` + group + `"}]`,
+	}}
+	_, err = lb.CreateTargetGroup(ctx, bs)
+	require.NoError(t, err)
+	assert.True(t, cerrors.IsFailedPrecondition(m.DeleteUnusedInstanceGroupManagerGCP("", zone, "web")))
+
+	// GKE removes the group of a deleted node pool even when it is in use.
+	require.NoError(t, m.DeleteInstanceGroupManagerGCP("", zone, "web"))
+	assert.True(t, cerrors.IsNotFound(m.DeleteUnusedInstanceGroupManagerGCP("", zone, "web")))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(web))
+
+	m.UpsertInstanceGroupManagerGCP(InstanceGroupManager{Name: "pool", Zone: zone})
+	assert.True(t, cerrors.IsAlreadyExists(lb.PutGCPResource(ctx, unmanaged("pool"))))
+	require.NoError(t, m.DeleteUnusedInstanceGroupManagerGCP("", zone, "pool"))
+	require.NoError(t, lb.PutGCPResource(ctx, unmanaged("pool")))
 }

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -21,7 +22,7 @@ type migBackend interface {
 	GetInstanceGroupManagerGCP(project, zone, name string) (gcecompute.InstanceGroupManager, bool)
 	ListInstanceGroupManagersGCP(project, zone string) []gcecompute.InstanceGroupManager
 	AllInstanceGroupManagersGCP(project string) []gcecompute.InstanceGroupManager
-	DeleteInstanceGroupManagerGCP(project, zone, name string) error
+	DeleteUnusedInstanceGroupManagerGCP(project, scope, name string) error
 	ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error
 	PatchInstanceGroupManagerGCP(project, scope, name string, patched gcecompute.InstanceGroupManager) error
 }
@@ -502,13 +503,6 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	unlock, available := h.lockAndCheckMIGGroup(w, r, rp, req.Name)
-	if !available {
-		return
-	}
-
-	defer unlock()
-
 	baseName := req.BaseInstanceName
 	if baseName == "" {
 		baseName = req.Name
@@ -578,49 +572,15 @@ func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 	})
 }
 
-// lockAndCheckMIGGroup acquires the instance-group guard (nested under tmplMu)
-// and rejects a MIG insert whose name is already taken by an unmanaged group.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) lockAndCheckMIGGroup(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, name string,
-) (unlock func(), ok bool) {
-	guard, un := h.lockInstanceGroups()
-	if guard != nil && guard.InstanceGroupExists(r.Context(), rp.Project, rp.Scope, rp.ScopeName, name) {
-		un()
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/instanceGroups/"+name+"' already exists")
-
-		return func() {}, false
-	}
-
-	return un, true
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
-	_, unlock := h.lockInstanceGroups()
-	defer unlock()
-
-	if _, ok := backend.GetInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"The resource 'instanceGroupManagers/"+rp.ResourceName+"' was not found")
-
+	err := backend.DeleteUnusedInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName)
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
 		return
 	}
 
-	// Deleting the manager deletes its instance group, which must not belong to
-	// a backend service.
-	if h.groupUsers != nil {
-		if user := h.groupUsers.InstanceGroupUser(r.Context(), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceName); user != "" {
-			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-				"The instance_group_manager resource '"+rp.ResourceName+"' is already being used by '"+user+"'")
-
-			return
-		}
-	}
-
-	if err := backend.DeleteInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

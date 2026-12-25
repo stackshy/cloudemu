@@ -250,6 +250,9 @@ func New(opts ...config.Option) *Provider {
 	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring)
+	// A managed instance group and the backend services that use it are in two
+	// services that share the instance group names.
+	p.GCE.SetInstanceGroups(p.LB)
 	p.GCS.SetMonitoring(p.CloudMonitoring)
 	p.Firestore.SetMonitoring(p.CloudMonitoring)
 	p.CloudFunctions.SetMonitoring(p.CloudMonitoring)

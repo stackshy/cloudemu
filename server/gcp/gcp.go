@@ -595,7 +595,6 @@ func New(d Drivers) *server.Server {
 
 		if computeH != nil {
 			computeH.SetIPReserver(lbH)
-			computeH.SetGroupUserFinder(lbH)
 		}
 
 		if netH != nil {

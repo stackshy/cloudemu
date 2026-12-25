@@ -1,6 +1,9 @@
 package driver
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // GCPResource is an opaque GCP global/regional Compute Load Balancing resource
 // (healthChecks, targetPools, urlMaps) that the portable LoadBalancer model
@@ -23,13 +26,16 @@ type GCPResource struct {
 // providers do not implement it.
 type GCPComputeResourceStore interface {
 	// PutGCPResource stores res, returning AlreadyExists when a resource with
-	// the same (collection, scope, name) already exists.
+	// the same (collection, scope, name) already exists. An instance group also
+	// shares its name with the managed ones (see GCPManagedInstanceGroups).
 	PutGCPResource(ctx context.Context, res GCPResource) error
 	// GetGCPResource returns the stored resource, or NotFound.
 	GetGCPResource(ctx context.Context, collection, scope, name string) (*GCPResource, error)
 	// ListGCPResources returns every resource in a (collection, scope) bucket.
 	ListGCPResources(ctx context.Context, collection, scope string) ([]GCPResource, error)
-	// DeleteGCPResource removes the resource, returning NotFound when absent.
+	// DeleteGCPResource removes the resource, returning NotFound when absent. An
+	// instance or network endpoint group a backend service uses is a
+	// FailedPrecondition, and a managed instance group an InvalidArgument.
 	DeleteGCPResource(ctx context.Context, collection, scope, name string) error
 	// UpdateGCPResource applies mutate to the stored resource in place under the
 	// store lock (compute *.patch / *.update), returning NotFound when absent.
@@ -88,4 +94,74 @@ type GCPBackendBucketStore interface {
 	// DeleteGCPBackendBucket removes the named backend bucket, returning
 	// NotFound when absent.
 	DeleteGCPBackendBucket(ctx context.Context, name string) error
+}
+
+// Collections a backend service's backends can point at.
+const (
+	GCPInstanceGroupCollection        = "instanceGroups"
+	GCPRegionInstanceGroupCollection  = "regionInstanceGroups"
+	GCPNetworkEndpointGroupCollection = "networkEndpointGroups"
+)
+
+// Tags of a backend-service-backed target group that the wire handler writes and
+// the provider reads: the JSON list of backends, and the name the client gave the
+// backend service.
+const (
+	GCPBackendServiceBackendsTag = "cloudemu:gcpBsBackends"
+	GCPBackendServiceNameTag     = "cloudemu:gcpBsName"
+)
+
+// ParseGCPBackendGroup splits a backend's group reference into the collection,
+// scope and name its GCPResource is stored under. A
+// ".../zones/{z}/instanceGroups/{n}" reference maps to the zonal
+// GCPInstanceGroupCollection and ".../regions/{r}/instanceGroups/{n}" to
+// GCPRegionInstanceGroupCollection. A network endpoint group is zonal, regional or
+// global. The scope is the zone or region name, or "global". Returns empty strings
+// when ref names neither kind of group.
+func ParseGCPBackendGroup(ref string) (collection, scope, name string) {
+	const global, zones, regions = "global", "zones", "regions"
+
+	parts := strings.Split(ref, "/")
+
+	for i := 0; i+2 < len(parts); i++ {
+		if parts[i] == global && parts[i+1] == GCPNetworkEndpointGroupCollection {
+			return GCPNetworkEndpointGroupCollection, global, parts[i+2]
+		}
+
+		if i+3 >= len(parts) || (parts[i] != zones && parts[i] != regions) {
+			continue
+		}
+
+		switch {
+		case parts[i+2] == GCPNetworkEndpointGroupCollection:
+			return GCPNetworkEndpointGroupCollection, parts[i+1], parts[i+3]
+		case parts[i+2] != GCPInstanceGroupCollection:
+		case parts[i] == zones:
+			return GCPInstanceGroupCollection, parts[i+1], parts[i+3]
+		default:
+			return GCPRegionInstanceGroupCollection, parts[i+1], parts[i+3]
+		}
+	}
+
+	return "", "", ""
+}
+
+// GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP
+// load-balancer provider. It owns the names of the instance groups that managed
+// instance groups create, which they share with the unmanaged instance groups
+// stored as GCPResource values. One lock covers these names, the unmanaged groups
+// and the backends of backend services. The compute provider calls it when a
+// managed instance group is created or deleted. scope is a zone or region name.
+type GCPManagedInstanceGroups interface {
+	// ClaimGCPManagedInstanceGroup takes the name for a new managed group,
+	// returning AlreadyExists when any instance group has it.
+	ClaimGCPManagedInstanceGroup(project, scope, name string) error
+	// RetireGCPManagedInstanceGroup starts the delete of a managed group. It
+	// returns FailedPrecondition when a backend service uses the group, and
+	// NotFound when there is none or its delete has started. The name stays taken,
+	// and no backend service can use it, until SetGCPManagedInstanceGroup.
+	RetireGCPManagedInstanceGroup(project, scope, name string) error
+	// SetGCPManagedInstanceGroup records without any check that the managed group
+	// exists, or that it is gone and its name is free.
+	SetGCPManagedInstanceGroup(project, scope, name string, exists bool)
 }

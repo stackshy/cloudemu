@@ -4,22 +4,15 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-// migReader is the optional compute capability that exposes managed instance
-// groups so their backing instanceGroups resources resolve live without
-// duplicating state in the load balancer store.
-type migReader interface {
-	GetInstanceGroupManagerGCP(project, scope, name string) (gcecompute.InstanceGroupManager, bool)
-	ListInstanceGroupManagersGCP(project, scope string) []gcecompute.InstanceGroupManager
-	AllInstanceGroupManagersGCP(project string) []gcecompute.InstanceGroupManager
-}
-
-func (h *Handler) migReader() (migReader, bool) {
-	mr, ok := h.compute.(migReader)
+// migReader returns the compute capability that reads managed instance groups, so
+// their instanceGroups resources are served live, without a second copy here.
+func (h *Handler) migReader() (computedriver.GCPInstanceGroupManagerReader, bool) {
+	mr, ok := h.compute.(computedriver.GCPInstanceGroupManagerReader)
 
 	return mr, ok
 }
@@ -28,44 +21,7 @@ func isInstanceGroupCollection(collection string) bool {
 	return collection == resourceInstanceGroups || collection == resourceRegionInstanceGroups
 }
 
-func collectionForScope(scope string) string {
-	if scope == gcprest.ScopeRegions {
-		return resourceRegionInstanceGroups
-	}
-
-	return resourceInstanceGroups
-}
-
-// LockInstanceGroups serializes instance-group namespace checks and
-// backend-service reference checks against group deletion.
-func (h *Handler) LockInstanceGroups() { h.groupMu.Lock() }
-
-// UnlockInstanceGroups releases the lock acquired by LockInstanceGroups.
-func (h *Handler) UnlockInstanceGroups() { h.groupMu.Unlock() }
-
-// InstanceGroupExists reports whether an unmanaged instance group with the
-// given project, scope ("zones" or "regions"), scopeName and name exists.
-func (h *Handler) InstanceGroupExists(ctx context.Context, project, scope, scopeName, name string) bool {
-	store, ok := h.gcpStore()
-	if !ok {
-		return false
-	}
-
-	scopedCtx := projectctx.WithProject(ctx, project)
-	if _, err := store.GetGCPResource(scopedCtx, collectionForScope(scope), scopeName, name); err == nil {
-		return true
-	}
-
-	// Regional unmanaged groups can also be stored under instanceGroups.
-	if scope == gcprest.ScopeRegions {
-		_, err := store.GetGCPResource(scopedCtx, resourceInstanceGroups, scopeName, name)
-		return err == nil
-	}
-
-	return false
-}
-
-func migMatchesScope(igm *gcecompute.InstanceGroupManager, scopeType, collection string) bool {
+func migMatchesScope(igm *computedriver.GCPInstanceGroupManager, scopeType, collection string) bool {
 	if scopeType == gcprest.ScopeRegions || collection == resourceRegionInstanceGroups {
 		return igm.Region != ""
 	}
@@ -75,26 +31,18 @@ func migMatchesScope(igm *gcecompute.InstanceGroupManager, scopeType, collection
 
 func (h *Handler) getManagedInstanceGroup(
 	ctx context.Context, scopeType, collection, scopeName, name string,
-) (gcecompute.InstanceGroupManager, bool) {
+) (computedriver.GCPInstanceGroupManager, bool) {
 	mr, ok := h.migReader()
 	if !ok || !isInstanceGroupCollection(collection) {
-		return gcecompute.InstanceGroupManager{}, false
+		return computedriver.GCPInstanceGroupManager{}, false
 	}
 
 	igm, found := mr.GetInstanceGroupManagerGCP(projectctx.ProjectOr(ctx, ""), scopeName, name)
 	if !found || !migMatchesScope(&igm, scopeType, collection) {
-		return gcecompute.InstanceGroupManager{}, false
+		return computedriver.GCPInstanceGroupManager{}, false
 	}
 
 	return igm, true
-}
-
-// InstanceGroupUser returns the name of a backend service whose backends include
-// the zonal or regional instance group, or "" when none does.
-func (h *Handler) InstanceGroupUser(ctx context.Context, project, scope, scopeName, name string) string {
-	return h.backendServiceRefGroup(projectctx.WithProject(ctx, project), gcprest.ResourcePath{
-		Project: project, Scope: scope, ScopeName: scopeName, ResourceType: collectionForScope(scope), ResourceName: name,
-	})
 }
 
 func (h *Handler) managedInstanceGroupExists(ctx context.Context, collection, scopeName, name string) bool {
@@ -107,7 +55,7 @@ func (h *Handler) managedInstanceGroupExists(ctx context.Context, collection, sc
 // resource whose size tracks targetSize live.
 //
 //nolint:gocritic // rp is a request-scoped value
-func managedInstanceGroupJSON(igm *gcecompute.InstanceGroupManager, rp gcprest.ResourcePath, host string) map[string]any {
+func managedInstanceGroupJSON(igm *computedriver.GCPInstanceGroupManager, rp gcprest.ResourcePath, host string) map[string]any {
 	scope, scopeName := gcprest.ScopeZones, igm.Zone
 	if igm.Zone == "" {
 		scope, scopeName = gcprest.ScopeRegions, igm.Region

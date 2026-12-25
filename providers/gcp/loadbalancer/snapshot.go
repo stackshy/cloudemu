@@ -12,18 +12,19 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // lbSnapshot is the full serialized state of the Cloud Load Balancing mock. The
-// five stores hold fully-exported driver value types and round-trip through the
+// stores hold fully-exported value types and round-trip through the
 // generic memstore helper; the health and attrs maps are string-keyed all the
 // way down, so they serialize directly. The mutexes and *config.Options are
 // intentionally not captured.
 type lbSnapshot struct {
-	LBs          json.RawMessage                            `json:"lbs,omitempty"`
-	TargetGrp    json.RawMessage                            `json:"targetGroups,omitempty"`
-	Listeners    json.RawMessage                            `json:"listeners,omitempty"`
-	Rules        json.RawMessage                            `json:"rules,omitempty"`
-	GCPResources json.RawMessage                            `json:"gcpResources,omitempty"`
-	Health       map[string]map[string]*driver.TargetHealth `json:"health,omitempty"`
-	Attrs        map[string]driver.LBAttributes             `json:"attrs,omitempty"`
+	LBs           json.RawMessage                            `json:"lbs,omitempty"`
+	TargetGrp     json.RawMessage                            `json:"targetGroups,omitempty"`
+	Listeners     json.RawMessage                            `json:"listeners,omitempty"`
+	Rules         json.RawMessage                            `json:"rules,omitempty"`
+	GCPResources  json.RawMessage                            `json:"gcpResources,omitempty"`
+	ManagedGroups json.RawMessage                            `json:"managedGroups,omitempty"`
+	Health        map[string]map[string]*driver.TargetHealth `json:"health,omitempty"`
+	Attrs         map[string]driver.LBAttributes             `json:"attrs,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -50,6 +51,7 @@ func (m *Mock) snapshotStores(snap *lbSnapshot) error {
 		{&snap.Listeners, m.listeners.Snapshot},
 		{&snap.Rules, m.rules.Snapshot},
 		{&snap.GCPResources, m.gcpResources.Snapshot},
+		{&snap.ManagedGroups, m.managedGroups.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -118,6 +120,7 @@ func (m *Mock) restoreStores(snap *lbSnapshot) error {
 		{snap.Listeners, m.listeners.LoadSnapshot},
 		{snap.Rules, m.rules.LoadSnapshot},
 		{snap.GCPResources, m.gcpResources.LoadSnapshot},
+		{snap.ManagedGroups, m.managedGroups.LoadSnapshot},
 	}
 
 	for _, l := range loads {

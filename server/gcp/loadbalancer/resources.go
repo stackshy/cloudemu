@@ -227,17 +227,6 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	if isInstanceGroupCollection(rp.ResourceType) {
-		h.groupMu.Lock()
-		defer h.groupMu.Unlock()
-	}
-
-	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), name); managed {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"The resource 'projects/"+rp.Project+"/"+listScopeSegment(rp)+"/"+rp.ResourceType+"/"+name+"' already exists")
-		return
-	}
-
 	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -376,23 +365,12 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	if isInstanceGroupCollection(rp.ResourceType) {
-		h.groupMu.Lock()
-		defer h.groupMu.Unlock()
-	}
-
-	if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); managed {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"The instance group '"+rp.ResourceName+"' is managed by an instance group manager and cannot be deleted directly.")
-		return
-	}
-
 	// Real GCP refuses to delete a resource still referenced by another (400
 	// resourceInUseByAnotherResource); deleting it here would orphan the
 	// dependent: a backend service pointing at a missing health check, a target
-	// proxy at a missing url-map, an https proxy at a missing certificate, a
-	// backend service at a missing instance group, or a forwarding rule at a
-	// missing proxy.
+	// proxy at a missing url-map, an https proxy at a missing certificate, or a
+	// forwarding rule at a missing proxy. The provider makes the same check for the
+	// groups backend services use.
 	if ref := h.gcpResourceInUse(r.Context(), rp); ref != "" {
 		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse,
 			"The "+singularOf(rp.ResourceType)+" resource '"+rp.ResourceName+"' is already being used by '"+ref+"'")
@@ -400,7 +378,13 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	if err := store.DeleteGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); err != nil {
+	err := store.DeleteGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName)
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse, cerrors.Message(err))
+		return
+	}
+
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

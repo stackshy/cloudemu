@@ -20,7 +20,6 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -74,8 +73,6 @@ type Handler struct {
 	net netdriver.Networking
 	// reserver, when set, reports subnet IPs held outside compute.
 	reserver ipalloc.Reserver
-	// groupUsers, when set, names the backend service using a managed group.
-	groupUsers GroupUserFinder
 	// ops stores the compute#operations this handler mints so get, wait, list
 	// and delete read them back. Shared with the networks and load-balancing
 	// handlers, which mint compute operations this handler's /operations route
@@ -99,34 +96,6 @@ func New(c computedriver.Compute, net netdriver.Networking) *Handler {
 // SetIPReserver lets instance IP allocation avoid IPs held by other services
 // (internal forwarding rules).
 func (h *Handler) SetIPReserver(r ipalloc.Reserver) { h.reserver = r }
-
-// GroupUserFinder names the backend service whose backends include an instance
-// group, or returns "" when none does. scope is "zones" or "regions".
-type GroupUserFinder interface {
-	InstanceGroupUser(ctx context.Context, project, scope, scopeName, name string) string
-}
-
-// instanceGroupGuard is the optional capability that coordinates unmanaged
-// instance groups and backend-service references with managed instance group
-// inserts and deletes. Lock ordering: tmplMu -> guard lock.
-type instanceGroupGuard interface {
-	LockInstanceGroups()
-	UnlockInstanceGroups()
-	InstanceGroupExists(ctx context.Context, project, scope, scopeName, name string) bool
-}
-
-func (h *Handler) lockInstanceGroups() (guard instanceGroupGuard, unlock func()) {
-	if g, ok := h.groupUsers.(instanceGroupGuard); ok {
-		g.LockInstanceGroups()
-		return g, g.UnlockInstanceGroups
-	}
-
-	return nil, func() {}
-}
-
-// SetGroupUserFinder lets a managed instance group delete refuse a group that a
-// backend service still uses.
-func (h *Handler) SetGroupUserFinder(f GroupUserFinder) { h.groupUsers = f }
 
 // SetOperationRegistry wires the shared compute-operation registry so this
 // handler records the operations it mints and 404s a poll for an operation name

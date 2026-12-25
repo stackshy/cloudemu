@@ -16,7 +16,7 @@ import (
 // L7 front-end, security and endpoint collections served through the opaque
 // store.
 const (
-	resourceNEGs              = "networkEndpointGroups"
+	resourceNEGs              = lbdriver.GCPNetworkEndpointGroupCollection
 	resourceSecurityPolicies  = "securityPolicies"
 	resourceSslPolicies       = "sslPolicies"
 	resourceTargetTCPProxies  = "targetTcpProxies"

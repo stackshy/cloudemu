@@ -4,28 +4,14 @@ import (
 	"encoding/json"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
-// InstanceGroupManager is the in-memory record backing a zonal or regional GCE
-// managed instance group (compute#instanceGroupManager). A regional group sets
-// Region and leaves Zone empty. Only the fields the emulator
-// round-trips are modeled: targetSize is the load-bearing one, since the
-// Terraform google provider derives a GKE node pool's node_count by summing the
-// targetSize of the MIGs its instanceGroupUrls point at. Host-dependent links
-// (selfLink, zone URL, instanceGroup URL) are built by the wire handler from the
-// request host, so they are not stored here. Spec keeps the insert body so a
-// read echoes the fields the emulator does not model (versions, policies).
-type InstanceGroupManager struct {
-	Project          string          `json:"project,omitempty"`
-	Name             string          `json:"name"`
-	Zone             string          `json:"zone"`
-	Region           string          `json:"region,omitempty"`
-	Spec             json.RawMessage `json:"spec,omitempty"`
-	TargetSize       int             `json:"targetSize"`
-	BaseInstanceName string          `json:"baseInstanceName,omitempty"`
-	InstanceTemplate string          `json:"instanceTemplate,omitempty"`
-	CreatedAt        string          `json:"createdAt,omitempty"`
-}
+var _ driver.GCPInstanceGroupManagerReader = (*Mock)(nil)
+
+// InstanceGroupManager is the record of a managed instance group (MIG).
+type InstanceGroupManager = driver.GCPInstanceGroupManager
 
 // migKey scopes a managed instance group by its project and its zone or
 // region, since MIG names are unique per project and scope (the same name in
@@ -62,15 +48,6 @@ func validateTargetSize(field string, size int) error {
 		"Invalid value for field '%s': '%d'. Must be greater than or equal to 0", field, size)
 }
 
-// Scope returns the zone of a zonal group or the region of a regional one.
-func (igm *InstanceGroupManager) Scope() string {
-	if igm.Zone != "" {
-		return igm.Zone
-	}
-
-	return igm.Region
-}
-
 // CreateInstanceGroupManagerGCP registers a zonal MIG, rejecting a duplicate
 // name in the same zone. Used by the compute wire handler's insert route
 // (google_compute_instance_group_manager / instanceGroupManagers.insert).
@@ -96,11 +73,37 @@ func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
 	igm.Spec = append(json.RawMessage(nil), igm.Spec...)
 	igm.Project = m.orDefault(igm.Project)
 
-	if !m.migs.SetIfAbsent(migKey(igm.Project, igm.Scope(), igm.Name), igm) {
-		return cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
+	key := migKey(igm.Project, igm.Scope(), igm.Name)
+	taken := cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
+
+	if m.migs.Has(key) {
+		return taken
+	}
+
+	if m.instanceGroups != nil {
+		if err := m.instanceGroups.ClaimGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name); err != nil {
+			return err
+		}
+	}
+
+	if !m.migs.SetIfAbsent(key, igm) {
+		return taken
 	}
 
 	return nil
+}
+
+// SetInstanceGroups wires the load balancer service that owns the instance group
+// names, so a group that exists there or that a backend service uses is respected.
+func (m *Mock) SetInstanceGroups(groups lbdriver.GCPManagedInstanceGroups) {
+	m.instanceGroups = groups
+}
+
+// setInstanceGroup records that the instance group of a MIG exists or is gone.
+func (m *Mock) setInstanceGroup(project, scope, name string, exists bool) {
+	if m.instanceGroups != nil {
+		m.instanceGroups.SetGCPManagedInstanceGroup(project, scope, name, exists)
+	}
 }
 
 // UpsertInstanceGroupManagerGCP creates or overwrites a MIG, preserving the
@@ -125,6 +128,7 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(igm InstanceGroupManager) {
 		igm.CreatedAt = m.opts.Clock.Now().UTC().Format(timeFormat)
 	}
 
+	m.setInstanceGroup(igm.Project, igm.Zone, igm.Name, true)
 	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
 }
 
@@ -172,11 +176,44 @@ func (m *Mock) AllInstanceGroupManagersGCP(project string) []InstanceGroupManage
 	return out
 }
 
-// DeleteInstanceGroupManagerGCP removes a MIG. A missing group is a no-op for
-// GKE cleanup callers, but the wire delete route checks existence first and
-// returns 404 itself, so this never needs to surface NotFound.
+// DeleteInstanceGroupManagerGCP removes a MIG and its instance group even when a
+// backend service uses it. A missing group is a no-op. It is the cleanup GKE runs
+// when a node pool is deleted.
 func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
-	m.migs.Delete(migKey(m.orDefault(project), zone, name))
+	project = m.orDefault(project)
+
+	m.migs.Delete(migKey(project, zone, name))
+	m.setInstanceGroup(project, zone, name, false)
+
+	return nil
+}
+
+// DeleteUnusedInstanceGroupManagerGCP removes a MIG and its instance group
+// (instanceGroupManagers.delete). It returns NotFound when there is no such MIG
+// and FailedPrecondition when a backend service uses its instance group.
+func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(project, scope, name string) error {
+	project = m.orDefault(project)
+	key := migKey(project, scope, name)
+	missing := cerrors.Newf(cerrors.NotFound, "The resource 'instanceGroupManagers/%s' was not found", name)
+
+	if !m.migs.Has(key) {
+		return missing
+	}
+
+	// Retiring first keeps the name taken, and the group out of reach of a new
+	// backend service, until the MIG is gone.
+	if m.instanceGroups != nil {
+		if err := m.instanceGroups.RetireGCPManagedInstanceGroup(project, scope, name); err != nil {
+			return err
+		}
+	}
+
+	if !m.migs.Delete(key) {
+		return missing
+	}
+
+	m.setInstanceGroup(project, scope, name, false)
+
 	return nil
 }
 

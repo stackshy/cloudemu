@@ -29,8 +29,8 @@ const (
 	resourceTargetHTTPProxies    = "targetHttpProxies"
 	resourceTargetHTTPSProxies   = "targetHttpsProxies"
 	resourceSslCertificates      = "sslCertificates"
-	resourceInstanceGroups       = "instanceGroups"
-	resourceRegionInstanceGroups = "regionInstanceGroups"
+	resourceInstanceGroups       = lbdriver.GCPInstanceGroupCollection
+	resourceRegionInstanceGroups = lbdriver.GCPRegionInstanceGroupCollection
 )
 
 // POST action verbs on a named L7 resource.
@@ -273,7 +273,8 @@ func singularOf(collection string) string {
 
 // gcpResourceInUse returns the name of a resource still referencing the opaque
 // resource being deleted, or "" when the delete is safe. It centralizes the
-// per-collection reference-integrity guards so no delete orphans a dependent.
+// per-collection reference-integrity guards so no delete orphans a dependent. The
+// provider guards the groups backend services use, in DeleteGCPResource.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) gcpResourceInUse(ctx context.Context, rp gcprest.ResourcePath) string {
@@ -298,8 +299,6 @@ func (h *Handler) gcpResourceInUse(ctx context.Context, rp gcprest.ResourcePath)
 	case resourceTargetHTTPProxies, https, resourceTargetTCPProxies, ssl, resourceTargetGRPCProxies,
 		resourceTargetInstances:
 		return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
-	case resourceInstanceGroups, resourceRegionInstanceGroups, resourceNEGs:
-		return h.backendServiceRefGroup(ctx, rp)
 	default:
 		return ""
 	}
@@ -450,39 +449,6 @@ func (h *Handler) forwardingRuleRefTarget(ctx context.Context, collection, name 
 		target := lbs[i].Tags[frTargetTag]
 		if lastPathSegment(target) == name && (!strings.Contains(target, "/") || strings.Contains(target, collection+"/")) {
 			return displayName(lbs[i].Tags, frNameTag, lbs[i].Name)
-		}
-	}
-
-	return ""
-}
-
-// backendServiceRefGroup returns the name of a backend service whose backends[]
-// reference the instance group identified by rp (scope + name), or "" when none does.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) backendServiceRefGroup(ctx context.Context, rp gcprest.ResourcePath) string {
-	tgs, err := h.lb.DescribeTargetGroups(ctx, nil)
-	if err != nil {
-		return ""
-	}
-
-	for i := range tgs {
-		var backends []backend
-
-		decodeJSONTag(tgs[i].Tags, bsBackendsTag, &backends)
-
-		for j := range backends {
-			if backends[j].Group == "" {
-				continue
-			}
-
-			// Match the group's scope AND name, not just the trailing name: a
-			// same-named instance group in a different zone/region must not be
-			// falsely reported as in use.
-			coll, scope, name := parseGroupRef(backends[j].Group)
-			if coll == rp.ResourceType && name == rp.ResourceName && scope == scopeKeyOf(rp) {
-				return displayName(tgs[i].Tags, bsNameTag, tgs[i].Name)
-			}
 		}
 	}
 
