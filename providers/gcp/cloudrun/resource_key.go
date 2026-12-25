@@ -141,7 +141,20 @@ func revisionServiceKey(r *driver.Revision) string {
 	return resourceRef{r.Project, r.Location, r.Service}.key()
 }
 
-const wildcardID = "-"
+const (
+	wildcardID         = "-"
+	parentKindJobs     = "jobs"
+	parentKindServices = "services"
+)
+
+// parentMatchesName reports whether a full child resource name carries a
+// parent id matching actualParent. Bare ids carry no parent segment, so they
+// match unconditionally.
+func parentMatchesName(name, parentKind, actualParent string) bool {
+	parent := parseParentSegment(name, parentKind)
+
+	return parent == "" || parent == actualParent
+}
 
 // parseParentSegment returns the parent resource id ({job} or {service}) from a
 // full child resource name of shape

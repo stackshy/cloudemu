@@ -411,7 +411,7 @@ func (m *Mock) GetRevision(ctx context.Context, name string) (*driver.Revision, 
 	defer m.mu.Unlock()
 
 	rev, _, ok := find(ctx, m, m.revisions, name)
-	if !ok {
+	if !ok || !parentMatchesName(name, parentKindServices, rev.Service) {
 		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", lastSegment(name))
 	}
 
@@ -431,7 +431,7 @@ func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
 	defer m.mu.Unlock()
 
 	rev, key, ok := find(ctx, m, m.revisions, name)
-	if !ok {
+	if !ok || !parentMatchesName(name, parentKindServices, rev.Service) {
 		return cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
 	}
 

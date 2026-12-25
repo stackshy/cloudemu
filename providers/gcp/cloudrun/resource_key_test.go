@@ -224,3 +224,84 @@ func TestWildcardParentLists(t *testing.T) {
 		t.Fatalf("missing job wildcard tasks err = %v, want NotFound", err)
 	}
 }
+
+func TestChildOpsRequireMatchingParent(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	svcA := webIn("p1", "us-central1")
+	svcA.Name = "svc-a"
+	createdA, err := m.CreateService(ctx, svcA)
+	requireNoError(t, err)
+
+	svcA.Containers[0].Image = "p1/us-central1:v2"
+	_, err = m.UpdateService(ctx, svcA)
+	requireNoError(t, err)
+
+	svcB := webIn("p1", "us-central1")
+	svcB.Name = "svc-b"
+	_, err = m.CreateService(ctx, svcB)
+	requireNoError(t, err)
+
+	revA := createdA.LatestReadyRevision
+	wrongSvc := "projects/p1/locations/us-central1/services/svc-b/revisions/" + revA
+	missingSvc := "projects/p1/locations/us-central1/services/no-such-svc/revisions/" + revA
+	rightSvc := "projects/p1/locations/us-central1/services/svc-a/revisions/" + revA
+
+	for _, bad := range []string{wrongSvc, missingSvc} {
+		if _, err := m.GetRevision(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("GetRevision(%q) = %v, want NotFound", bad, err)
+		}
+
+		if err := m.DeleteRevision(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("DeleteRevision(%q) = %v, want NotFound", bad, err)
+		}
+	}
+
+	if _, err := m.GetRevision(ctx, rightSvc); err != nil {
+		t.Fatalf("revision deleted or missing under true parent: %v", err)
+	}
+
+	jobA := jobCfg()
+	jobA.Name, jobA.Project, jobA.Location = "job-a", "p1", "us-central1"
+	_, err = m.CreateJob(ctx, jobA)
+	requireNoError(t, err)
+
+	jobB := jobCfg()
+	jobB.Name, jobB.Project, jobB.Location = "job-b", "p1", "us-central1"
+	_, err = m.CreateJob(ctx, jobB)
+	requireNoError(t, err)
+
+	exec, err := m.RunJob(ctx, "projects/p1/locations/us-central1/jobs/job-a")
+	requireNoError(t, err)
+
+	wrongJob := "projects/p1/locations/us-central1/jobs/job-b/executions/" + exec.Name
+	missingJob := "projects/p1/locations/us-central1/jobs/no-such-job/executions/" + exec.Name
+	rightJob := "projects/p1/locations/us-central1/jobs/job-a/executions/" + exec.Name
+
+	for _, bad := range []string{wrongJob, missingJob} {
+		if _, err := m.GetExecution(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("GetExecution(%q) = %v, want NotFound", bad, err)
+		}
+
+		if _, err := m.CancelExecution(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("CancelExecution(%q) = %v, want NotFound", bad, err)
+		}
+
+		if _, err := m.DeleteExecution(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("DeleteExecution(%q) = %v, want NotFound", bad, err)
+		}
+
+		if _, err := m.ListTasks(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("ListTasks(%q) = %v, want NotFound", bad, err)
+		}
+
+		if _, err := m.GetTask(ctx, bad+"/tasks/"+exec.Name+"-0"); !cerrors.IsNotFound(err) {
+			t.Errorf("GetTask(%q) = %v, want NotFound", bad, err)
+		}
+	}
+
+	if _, err := m.GetExecution(ctx, rightJob); err != nil {
+		t.Fatalf("execution deleted or missing under true parent: %v", err)
+	}
+}

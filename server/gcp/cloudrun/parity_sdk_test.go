@@ -598,3 +598,57 @@ func TestSDKServiceDescriptionLimit(t *testing.T) {
 	_, err = svcs.Patch(parent+"/services/ok-desc", in).Context(ctx).Do()
 	wantInvalidArgument(t, err, "512")
 }
+
+func TestSDKChildOpsRequireMatchingParent(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	op, err := svcs.Create(parent, sdkService()).ServiceId("svc-a").Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var created run.GoogleCloudRunV2Service
+	decodeOpResponse(t, op, &created)
+
+	revID := lastSeg(created.LatestReadyRevision)
+	if _, err := svcs.Revisions.Get(parent + "/services/no-such-svc/revisions/" + revID).Context(ctx).Do(); err == nil {
+		t.Fatal("expected 404 getting revision through wrong service")
+	}
+
+	_, err = svcs.Revisions.Delete(parent + "/services/no-such-svc/revisions/" + revID).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, revID)
+
+	if _, err := svcs.Revisions.Get(created.LatestReadyRevision).Context(ctx).Do(); err != nil {
+		t.Fatalf("revision vanished after wrong-parent delete: %v", err)
+	}
+
+	if _, err := jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("job-a").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	runOp, err := jobs.Run(parent+"/jobs/job-a", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, runOp, &exec)
+
+	execID := lastSeg(exec.Name)
+	wrongExec := parent + "/jobs/no-such-job/executions/" + execID
+
+	_, err = jobs.Executions.Get(wrongExec).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, execID)
+
+	_, err = jobs.Executions.Cancel(wrongExec, &run.GoogleCloudRunV2CancelExecutionRequest{}).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, execID)
+
+	_, err = jobs.Executions.Delete(wrongExec).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, execID)
+
+	if _, err := jobs.Executions.Get(exec.Name).Context(ctx).Do(); err != nil {
+		t.Fatalf("execution vanished after wrong-parent delete: %v", err)
+	}
+}

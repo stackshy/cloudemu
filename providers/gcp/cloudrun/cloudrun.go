@@ -332,7 +332,7 @@ func (m *Mock) GetExecution(ctx context.Context, name string) (*driver.Execution
 	defer m.mu.Unlock()
 
 	exec, _, ok := find(ctx, m, m.executions, name)
-	if !ok {
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 

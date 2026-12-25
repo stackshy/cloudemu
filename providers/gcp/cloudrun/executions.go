@@ -146,7 +146,7 @@ func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execut
 	defer m.mu.Unlock()
 
 	exec, _, ok := find(ctx, m, m.executions, name)
-	if !ok {
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
@@ -179,7 +179,7 @@ func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execut
 	defer m.mu.Unlock()
 
 	exec, key, ok := find(ctx, m, m.executions, name)
-	if !ok {
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
@@ -197,14 +197,14 @@ func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Ta
 	defer m.mu.Unlock()
 
 	ref := parseRef(executionName, "", "")
-	jobSeg := parseParentSegment(executionName, "jobs")
+	jobSeg := parseParentSegment(executionName, parentKindJobs)
 
 	if ref.location == wildcardID || jobSeg == wildcardID || ref.id == wildcardID {
 		return m.listTasksWildcardLocked(ctx, ref, jobSeg)
 	}
 
 	exec, _, ok := find(ctx, m, m.executions, executionName)
-	if !ok {
+	if !ok || !parentMatchesName(executionName, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
@@ -262,7 +262,7 @@ func (m *Mock) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 	defer m.mu.Unlock()
 
 	exec, _, ok := find(ctx, m, m.executions, strings.TrimSuffix(name, id[cut:]))
-	if !ok || idx < 0 || idx >= len(exec.Tasks) {
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) || idx < 0 || idx >= len(exec.Tasks) {
 		return nil, cerrors.Newf(cerrors.NotFound, "task %q not found", id)
 	}
 
