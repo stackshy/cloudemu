@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -92,6 +93,86 @@ func (m *Mock) Start(id string) {
 	got := cloneStoreWriteSites(newGoPkg(fset, "p", map[string]*ast.File{"p/p.go": f}), map[string]bool{"vm": true})
 	if len(got) != 1 || got[0].pos != "p/p.go:15" {
 		t.Fatalf("sites = %v, want only the vm write at p/p.go:15", got)
+	}
+}
+
+// TestCloneStoresWriteThroughHelperFixture proves the strict rule follows a
+// value from Get into the same-package functions and methods it is passed to,
+// and into the methods called on it: a helper that writes it loses the write
+// as surely as the caller would (the old detachNICs). A helper that only
+// reads it, a value receiver, and a call into another object pass.
+func TestCloneStoresWriteThroughHelperFixture(t *testing.T) {
+	const src = `package p
+
+import "github.com/stackshy/cloudemu/v2/internal/memstore"
+
+type vm struct {
+	state string
+	nics  []string
+}
+
+type nicAttacher interface{ Detach(v *vm) }
+
+type Mock struct {
+	vms *memstore.Store[*vm]
+	nic nicAttacher
+}
+
+func (m *Mock) Terminate(id string) {
+	v, _ := m.vms.Get(id)
+	m.detach(v) // want
+	m.read(v)
+	clearState(v) // want
+	v.reset() // want
+	_ = v.copyState()
+	m.loop(v)
+	m.setNIC(id, &v.nics) // want
+	m.nic.Detach(v)
+}
+
+func (m *Mock) detach(inst *vm) { inst.nics = nil }
+
+func (m *Mock) read(inst *vm) string { return inst.state }
+
+func clearState(inst *vm) { setState(inst, "") }
+
+func setState(inst *vm, s string) { inst.state = s }
+
+func (v *vm) reset() { v.state = "" }
+
+func (v vm) copyState() string { v.state = "x"; return v.state }
+
+func (m *Mock) loop(inst *vm) {
+	if inst.state == "" {
+		m.loop(inst)
+	}
+}
+
+func (m *Mock) setNIC(_ string, nics *[]string) { *nics = nil }
+`
+
+	fset := token.NewFileSet()
+
+	f, err := parser.ParseFile(fset, "p/p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want []string
+
+	for i, line := range strings.Split(src, "\n") {
+		if strings.HasSuffix(line, "// want") {
+			want = append(want, "p/p.go:"+strconv.Itoa(i+1))
+		}
+	}
+
+	var got []string
+	for _, st := range cloneStoreWriteSites(newGoPkg(fset, "p", map[string]*ast.File{"p/p.go": f}), map[string]bool{"vm": true}) {
+		got = append(got, st.pos)
+	}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("sites = %v, want %v", got, want)
 	}
 }
 
