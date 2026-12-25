@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -33,16 +34,39 @@ const (
 )
 
 // TestServeLoad holds the load rows: serve stays up and consistent under
-// concurrent writes while its state is exported.
+// concurrent writes while its state is exported. The per-cloud race rows
+// exist only when CLOUDEMU_SERVE_RACE=1 builds serve with -race, where the
+// log scan fails on a data race.
 func TestServeLoad(t *testing.T) {
-	runServeRows(t, []serveRow{
+	rows := []serveRow{
 		{
 			Name: "serve/concurrent-mutation", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP)},
 			Run:  serveConcurrentMutation,
 		},
 		{Name: "serve/load-with-snapshots", Leg: servetest.LegAWS, Run: serveLoadWithSnapshots},
-	})
+	}
+
+	if os.Getenv("CLOUDEMU_SERVE_RACE") == "1" {
+		rows = append(rows, raceLoadRows()...)
+	}
+
+	runServeRows(t, rows)
+}
+
+// raceLoadRows are L01a-c: L01's load for one cloud's write against a
+// race-built serve.
+func raceLoadRows() []serveRow {
+	raceAWS := &servetest.Gap{Issues: []string{"A10"}, Symptom: `DATA RACE`, Flaky: true, Log: []string{"WARNING: DATA RACE"}}
+
+	return []serveRow{
+		{
+			Name: "serve/concurrent-mutation-race-aws", Leg: servetest.LegAWS,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS), servetest.WithExpectedLog(raceAWS)},
+			Gap:  raceAWS,
+			Run:  serveRaceMutation(s3TagMutation),
+		},
+	}
 }
 
 // mutation is one kind of write the load workers repeat on one resource.
@@ -55,15 +79,42 @@ type mutation struct {
 // serveConcurrentMutation is L01: 8 workers rewrite S3 bucket tags, Azure VM
 // tags and GCP instance labels for 10 s while the state is exported every
 // 200 ms. Serve never dies with a fatal error, every kind of write keeps
-// succeeding and every export works.
+// succeeding and every export works. It also runs on the race-built serve of
+// the nightly race step, which keeps a row in the other leg; L01a-c run one
+// cloud's write each there.
 func serveConcurrentMutation(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
-
-	muts, err := loadMutations(ctx, inst)
+	muts, err := loadMutations(t.Context(), inst)
 	if err != nil {
 		return err
 	}
 
+	return mutationLoad(t.Context(), inst, muts)
+}
+
+// serveRaceMutation is L01a-c: L01 for one cloud's write against a
+// race-built serve (CLOUDEMU_SERVE_RACE=1), which must report no data race.
+func serveRaceMutation(write func(context.Context, *servetest.Instance) (*mutation, error)) func(*testing.T, *servetest.Instance) error {
+	return func(t *testing.T, inst *servetest.Instance) error {
+		m, err := write(t.Context(), inst)
+		if err != nil {
+			return err
+		}
+
+		if err := mutationLoad(t.Context(), inst, []*mutation{m}); err != nil {
+			return err
+		}
+
+		if log := inst.Log(); strings.Contains(log, "WARNING: DATA RACE") {
+			return fmt.Errorf("%w: serve reported a DATA RACE under %s", errUnexpected, m.name)
+		}
+
+		return nil
+	}
+}
+
+// mutationLoad runs the workers over muts for 10 s while the state is
+// exported every 200 ms, then checks the verdict.
+func mutationLoad(ctx context.Context, inst *servetest.Instance, muts []*mutation) error {
 	deadline := time.Now().Add(loadDuration)
 
 	var (
