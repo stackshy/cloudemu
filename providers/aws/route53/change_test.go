@@ -227,3 +227,85 @@ func TestNewChangeSubmittedAtUsesClock(t *testing.T) {
 		t.Fatalf("GetChange = %+v, want %s INSYNC at %v", got, a.ID, m.opts.Clock.Now())
 	}
 }
+
+func cnameRecord(name, target string) driver.RecordConfig {
+	return driver.RecordConfig{Name: name, Type: "CNAME", TTL: 60, Values: []string{target}}
+}
+
+// TestCNAMEStandsAlone: no other record set may share a name with a CNAME. The
+// check is on what a batch leaves behind, so a batch may swap an A for a
+// CNAME, and a refused batch applies nothing.
+func TestCNAMEStandsAlone(t *testing.T) {
+	ctx := context.Background()
+	www := aRecord("www.example.com", "192.0.2.1")
+	alias := change(driver.RecordCreate, cnameRecord("alias.example.com", "www.example.com"))
+	blue := cnameRecord("w.example.com", "blue.example.com")
+	green := cnameRecord("w.example.com", "green.example.com")
+	blue.SetID, green.SetID = "blue", "green"
+
+	tests := []struct {
+		name    string
+		changes []driver.RecordChange
+		refused string
+	}{
+		{"cname beside an A, any case", []driver.RecordChange{
+			change(driver.RecordCreate, cnameRecord("WWW.example.com.", "b.example.com")),
+		}, "RRSet of type CNAME with DNS name WWW.example.com. is not permitted as it conflicts with " +
+			"other records with the same DNS name in zone example.com."},
+		{"A beside a cname", []driver.RecordChange{alias, change(driver.RecordUpsert, aRecord("alias.example.com", "192.0.2.3"))},
+			"RRSet of type CNAME with DNS name alias.example.com. is not permitted as it conflicts with " +
+				"other records with the same DNS name in zone example.com."},
+		{"swap in one batch", []driver.RecordChange{
+			change(driver.RecordDelete, www), change(driver.RecordCreate, cnameRecord("www.example.com", "b.example.com")),
+		}, ""},
+		{"replace a cname", []driver.RecordChange{
+			alias, change(driver.RecordUpsert, cnameRecord("alias.example.com", "c.example.com")),
+		}, ""},
+		{"routing siblings", []driver.RecordChange{change(driver.RecordCreate, blue), change(driver.RecordCreate, green)}, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestMock()
+			zoneID := zoneWithApex(t, m)
+			before, _ := m.ListRecords(ctx, zoneID)
+
+			err := m.ApplyRecordChanges(ctx, zoneID, tc.changes)
+			if tc.refused == "" {
+				requireNoError(t, err)
+				return
+			}
+
+			if !errors.IsFailedPrecondition(err) || errors.Message(err) != tc.refused {
+				t.Fatalf("ApplyRecordChanges = %v, want FailedPrecondition %q", err, tc.refused)
+			}
+
+			after, _ := m.ListRecords(ctx, zoneID)
+			assertEqual(t, len(before), len(after))
+		})
+	}
+}
+
+// TestCreateRecordBesideCNAME: the single create follows the same rule.
+func TestCreateRecordBesideCNAME(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	z := createTestZone(m)
+
+	cname := cnameRecord("a.example.com", "b.example.com")
+	cname.ZoneID = z.ID
+	_, err := m.CreateRecord(ctx, cname)
+	requireNoError(t, err)
+
+	rec := aRecord("a.example.com", "192.0.2.1")
+	rec.ZoneID = z.ID
+
+	want := "RRSet of type A with DNS name a.example.com. is not permitted because a conflicting RRSet of type CNAME " +
+		"with the same DNS name already exists in zone example.com."
+	if _, err = m.CreateRecord(ctx, rec); !errors.IsFailedPrecondition(err) || errors.Message(err) != want {
+		t.Fatalf("CreateRecord beside a CNAME = %v, want FailedPrecondition %q", err, want)
+	}
+
+	records, _ := m.ListRecords(ctx, z.ID)
+	assertEqual(t, 1, len(records))
+}

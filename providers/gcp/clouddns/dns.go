@@ -384,7 +384,7 @@ func (m *Mock) createRecord(cfg *driver.RecordConfig) (*driver.RecordInfo, error
 	// racing on the same key can never both succeed (a Has-then-Set pair
 	// would let both callers observe "absent" before either writes).
 	if !m.records.SetIfAbsent(key, rec) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "resource record set %q already exists in zone %q", cfg.Name, cfg.ZoneID)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "resource record set %q of type %q already exists", cfg.Name, cfg.Type)
 	}
 
 	// Update zone record count.
@@ -438,7 +438,7 @@ func (m *Mock) deleteRecord(zoneID, name, recordType string) error {
 	}
 
 	if deleted == 0 {
-		return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", name, recordType, zoneID)
+		return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found", name, recordType)
 	}
 
 	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
@@ -482,7 +482,7 @@ func (m *Mock) getRecord(zoneID, name, recordType string) (*driver.RecordInfo, e
 		}
 	}
 
-	return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", name, recordType, zoneID)
+	return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found", name, recordType)
 }
 
 // ListRecords returns all resource record sets for the specified managed zone.
@@ -551,7 +551,7 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 	// store's lock: a Get-then-Set pair could let a concurrent DeleteRecord
 	// land in between, silently resurrecting a record the caller just deleted.
 	if !m.records.Update(key, func(driver.RecordInfo) driver.RecordInfo { return rec }) {
-		return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
+		return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found", cfg.Name, cfg.Type)
 	}
 
 	result := rec

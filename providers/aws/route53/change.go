@@ -10,13 +10,16 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
+const typeCNAME = "CNAME"
+
 // Compile-time check that Mock applies change batches.
 var _ driver.RecordChangeBatcher = (*Mock)(nil)
 
 // ApplyRecordChanges applies a Route 53 change batch. The changes run in
 // order, each checked against the zone as the earlier ones leave it; a DELETE
 // repeats the record set's current TTL and values; the apex SOA and NS record
-// sets survive the batch. Either every change applies or none does: the check
+// sets survive the batch, and a CNAME it leaves shares its name with no other
+// type. Either every change applies or none does: the check
 // and the writes happen under the record lock, so batches sent through any
 // region's endpoint apply in one serial order.
 func (m *Mock) ApplyRecordChanges(_ context.Context, zoneID string, changes []driver.RecordChange) error {
@@ -37,6 +40,10 @@ func (m *Mock) ApplyRecordChanges(_ context.Context, zoneID string, changes []dr
 	}
 
 	if err := b.checkApex(zone.Name); err != nil {
+		return err
+	}
+
+	if err := b.checkCNAME(zone.Name, changes); err != nil {
 		return err
 	}
 
@@ -149,6 +156,62 @@ func (b *batch) checkApex(zoneName string) error {
 	}
 
 	return nil
+}
+
+// checkCNAME rejects a batch that leaves one of its record sets beside another
+// type at the same name when either of the two is a CNAME. A record set the
+// batch deletes again is not checked. The messages are Route 53's own.
+func (b *batch) checkCNAME(zoneName string, changes []driver.RecordChange) error {
+	types := b.typesByName()
+
+	for i := range changes {
+		rr := &changes[i].Record
+		at := types[nameKey(rr.Name)]
+
+		if !b.present[foldKey(rr.Name, rr.Type, rr.SetID)] || !at[typeCNAME] || len(at) == 1 {
+			continue
+		}
+
+		if strings.EqualFold(rr.Type, typeCNAME) {
+			return errors.Newf(errors.FailedPrecondition,
+				"RRSet of type CNAME with DNS name %s is not permitted as it conflicts with other records with the same DNS name in zone %s",
+				fqdn(rr.Name), fqdn(zoneName))
+		}
+
+		return errors.Newf(errors.FailedPrecondition,
+			"RRSet of type %s with DNS name %s is not permitted because a conflicting RRSet of type CNAME "+
+				"with the same DNS name already exists in zone %s", rr.Type, fqdn(rr.Name), fqdn(zoneName))
+	}
+
+	return nil
+}
+
+// typesByName lists the record types present at each name (nameKey).
+func (b *batch) typesByName() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+
+	for key, present := range b.present {
+		if !present {
+			continue
+		}
+
+		name, rest, _ := strings.Cut(key, "|")
+		rtype, _, _ := strings.Cut(rest, "|")
+		name = nameKey(name)
+
+		if out[name] == nil {
+			out[name] = map[string]bool{}
+		}
+
+		out[name][rtype] = true
+	}
+
+	return out
+}
+
+// nameKey is a DNS name in the form two equal names share.
+func nameKey(name string) string {
+	return strings.ToLower(strings.TrimSuffix(name, "."))
 }
 
 // applyBatch writes a checked batch. stored maps each record set that exists

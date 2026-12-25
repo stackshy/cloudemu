@@ -427,7 +427,8 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 	m.recMu.Lock()
 	defer m.recMu.Unlock()
 
-	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
+	zone, ok := m.zones.Get(cfg.ZoneID)
+	if !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", cfg.ZoneID)
 	}
 
@@ -447,6 +448,13 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 
 	if m.records.Has(key) {
 		return nil, errors.Newf(errors.AlreadyExists, "record %q already exists in zone %q", cfg.Name, cfg.ZoneID)
+	}
+
+	b := m.newBatch(cfg.ZoneID)
+	b.present[foldKey(cfg.Name, cfg.Type, cfg.SetID)] = true
+
+	if err := b.checkCNAME(zone.Name, []driver.RecordChange{{Action: driver.RecordCreate, Record: cfg}}); err != nil {
+		return nil, err
 	}
 
 	rec := recordFromConfig(cfg)

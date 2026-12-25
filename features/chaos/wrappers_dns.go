@@ -3,6 +3,7 @@ package chaos
 import (
 	"context"
 	"slices"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -17,14 +18,33 @@ type chaosDNS struct {
 }
 
 // WrapDNS returns a DNS driver that consults engine on zone and record calls.
-// The GCP Cloud DNS extras of inner stay available on the result.
+// The GCP Cloud DNS extras and the Route 53 change records of inner stay
+// available on the result.
 func WrapDNS(inner dnsdriver.DNS, engine *Engine) dnsdriver.DNS {
 	wrapped := &chaosDNS{DNS: inner, engine: engine}
-	if x, ok := inner.(dnsdriver.GCPExtras); ok {
-		return &chaosGCPDNS{chaosDNS: wrapped, GCPExtras: x}
-	}
 
-	return wrapped
+	switch x := inner.(type) {
+	case dnsdriver.GCPExtras:
+		return &chaosGCPDNS{chaosDNS: wrapped, GCPExtras: x}
+	case changeTracker:
+		return &chaosRoute53DNS{chaosDNS: wrapped, changeTracker: x}
+	default:
+		return wrapped
+	}
+}
+
+// changeTracker issues the change records of the Route 53 driver. Without it
+// the handler has no id or submit time for its replies.
+type changeTracker interface {
+	NewChange(ctx context.Context) dnsdriver.ChangeInfo
+	GetChange(ctx context.Context, id string) dnsdriver.ChangeInfo
+}
+
+// chaosRoute53DNS is chaosDNS over the Route 53 driver, whose change records
+// delegate through.
+type chaosRoute53DNS struct {
+	*chaosDNS
+	changeTracker
 }
 
 // chaosGCPDNS is chaosDNS over a driver with the GCP extras, which delegate
@@ -75,7 +95,49 @@ func (c *chaosDNS) ApplyRecordChanges(ctx context.Context, zoneID string, change
 		}
 	}
 
+	if c.updatesRecord(ctx, zoneID, changes) {
+		if err := applyChaos(ctx, c.engine, "dns", "UpdateRecord"); err != nil {
+			return err
+		}
+	}
+
 	return b.ApplyRecordChanges(ctx, zoneID, changes)
+}
+
+// updatesRecord reports whether an UPSERT of the batch changes a record set
+// that exists when its turn comes, in the zone or by an earlier change. A zone
+// that cannot be listed has none; the batch itself reports why.
+func (c *chaosDNS) updatesRecord(ctx context.Context, zoneID string, changes []dnsdriver.RecordChange) bool {
+	if !slices.ContainsFunc(changes, func(ch dnsdriver.RecordChange) bool { return ch.Action == dnsdriver.RecordUpsert }) {
+		return false
+	}
+
+	records, err := c.DNS.ListRecords(ctx, zoneID)
+	if err != nil {
+		return false
+	}
+
+	type recordSet struct{ name, rtype, setID string }
+
+	key := func(name, rtype, setID string) recordSet {
+		return recordSet{strings.ToLower(name), strings.ToUpper(rtype), setID}
+	}
+
+	exists := make(map[recordSet]bool, len(records))
+	for i := range records {
+		exists[key(records[i].Name, records[i].Type, records[i].SetID)] = true
+	}
+
+	for i := range changes {
+		k := key(changes[i].Record.Name, changes[i].Record.Type, changes[i].Record.SetID)
+		if changes[i].Action == dnsdriver.RecordUpsert && exists[k] {
+			return true
+		}
+
+		exists[k] = changes[i].Action != dnsdriver.RecordDelete
+	}
+
+	return false
 }
 
 func (c *chaosDNS) CreateZone(ctx context.Context, cfg dnsdriver.ZoneConfig) (*dnsdriver.ZoneInfo, error) {

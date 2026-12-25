@@ -118,8 +118,8 @@ func (m *Mock) checkChange(zoneID string, deletions []driver.RecordInfo, additio
 
 		key := recordKey(zoneID, deletions[i].Name, deletions[i].Type, "")
 		if _, err := m.getRecord(zoneID, deletions[i].Name, deletions[i].Type); err != nil || deleted[key] {
-			return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q",
-				deletions[i].Name, deletions[i].Type, zoneID)
+			return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found",
+				deletions[i].Name, deletions[i].Type)
 		}
 
 		deleted[key] = true
@@ -141,7 +141,7 @@ func (m *Mock) checkAdditions(zoneID string, deleted map[string]bool, additions 
 
 		key := recordKey(zoneID, a.Name, a.Type, a.SetID)
 		if added[key] || (m.records.Has(key) && !deleted[key]) {
-			return cerrors.Newf(cerrors.AlreadyExists, "resource record set %q already exists in zone %q", a.Name, zoneID)
+			return cerrors.Newf(cerrors.AlreadyExists, "resource record set %q of type %q already exists", a.Name, a.Type)
 		}
 
 		added[key] = true

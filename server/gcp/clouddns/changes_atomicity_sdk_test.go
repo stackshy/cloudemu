@@ -2,9 +2,12 @@ package clouddns_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
 	dns "google.golang.org/api/dns/v1"
+	"google.golang.org/api/googleapi"
 )
 
 // TestSDKChangesCreateDuplicateDeletionRejectedAtomically guards a real-user
@@ -60,5 +63,36 @@ func TestSDKChangesCreateDuplicateAdditionRejectedAtomically(t *testing.T) {
 	rec := findRecord(t, svc, ctx, "dupadd-zone", "www.dupadd.example.com.")
 	if rec != nil {
 		t.Fatalf("record was created despite the batch being rejected — non-atomic partial apply: %+v", rec)
+	}
+}
+
+// TestSDKDuplicateRecordSetErrorNamesTheRecordSet: creating a record set twice
+// is a 409 that names the record set and its type, not the emulator's own zone
+// id, which the user cannot look up.
+func TestSDKDuplicateRecordSetErrorNamesTheRecordSet(t *testing.T) {
+	svc := newDNSService(t)
+
+	createZone(t, svc, &dns.ManagedZone{Name: "dup-zone", DnsName: "dup.example.com."})
+
+	rr := &dns.ResourceRecordSet{Name: "a.dup.example.com.", Type: "A", Ttl: 60, Rrdatas: []string{"192.0.2.1"}}
+	if err := addRecord(t, svc, "dup-zone", rr); err != nil {
+		t.Fatalf("addRecord: %v", err)
+	}
+
+	_, createErr := svc.ResourceRecordSets.Create(testProject, "dup-zone", rr).Do()
+
+	for name, err := range map[string]error{
+		"changes.create":            addRecord(t, svc, "dup-zone", rr),
+		"resourceRecordSets.create": createErr,
+	} {
+		var api *googleapi.Error
+		if !errors.As(err, &api) || api.Code != http.StatusConflict {
+			t.Errorf("%s twice = %v, want 409", name, err)
+			continue
+		}
+
+		if want := `resource record set "a.dup.example.com." of type "A" already exists`; api.Message != want {
+			t.Errorf("%s twice: message %q, want %q", name, api.Message, want)
+		}
 	}
 }

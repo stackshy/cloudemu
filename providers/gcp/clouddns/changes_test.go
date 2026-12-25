@@ -201,3 +201,40 @@ func TestDeleteZoneConcurrentWithChange(t *testing.T) {
 		}
 	}
 }
+
+// TestRecordSetErrorsNameNoZoneID: the zone id is the emulator's own key. An
+// error about a record set names the record set and its type instead.
+func TestRecordSetErrorsNameNoZoneID(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	zoneID := changeZone(t, m)
+
+	www, gone := rrset("www.ex.com.", "A", "192.0.2.1"), rrset("gone.ex.com.", "A", "192.0.2.1")
+	www.ZoneID, gone.ZoneID = zoneID, zoneID
+
+	const (
+		exists   = `resource record set "www.ex.com." of type "A" already exists`
+		notFound = `resource record set "gone.ex.com." of type "A" not found`
+	)
+
+	_, createErr := m.CreateRecord(ctx, www)
+	_, updateErr := m.UpdateRecord(ctx, gone)
+	_, getErr := m.GetRecord(ctx, zoneID, "gone.ex.com.", "A")
+
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"addition": {m.ApplyRecordChanges(ctx, zoneID, []driver.RecordChange{add(www)}), exists},
+		"create":   {createErr, exists},
+		"deletion": {m.ApplyRecordChanges(ctx, zoneID, []driver.RecordChange{del(gone)}), notFound},
+		"change":   {m.ApplyChange(ctx, zoneID, []driver.RecordInfo{{Name: "gone.ex.com.", Type: "A"}}, nil), notFound},
+		"update":   {updateErr, notFound},
+		"get":      {getErr, notFound},
+		"delete":   {m.DeleteRecord(ctx, zoneID, "gone.ex.com.", "A"), notFound},
+	} {
+		if got := cerrors.Message(tc.err); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
