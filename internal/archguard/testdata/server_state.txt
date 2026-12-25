@@ -198,19 +198,9 @@ server/oci/workrequest.Store.order	debt	C1	WS2-14
 server/oci/workrequest.Store.requests	debt	C1	WS2-14
 server/oci/workrequest/workrequest.go:New:memstore.New	debt	C1	WS2-14
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.awsMux	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.closeEngines	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.discovery	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.engineSet	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.gcpBigtable	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.k8s	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.netEngine	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.providers	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.providerSet	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.rebuildMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.snapTargets	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.targets	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.App.tickables	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.vcr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.engineSet.closed	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.engineSet.drained	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
@@ -222,9 +212,7 @@ server/serverkit.flusher.signalCh	process	-	serve process: listeners, persistenc
 server/serverkit.flusher.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.flusher.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.cancel	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.scheduler.ctx	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/serverkit.scheduler.stopCh	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

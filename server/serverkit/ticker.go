@@ -32,9 +32,7 @@ type scheduler struct {
 
 	entries []tickEntry
 
-	stopCh chan struct{}
-	ctx    context.Context
-	cancel context.CancelFunc
+	cancel context.CancelFunc // ends the loops and their Ticks; nil when not running
 	wg     sync.WaitGroup
 }
 
@@ -54,21 +52,21 @@ func (s *scheduler) add(interval time.Duration, source tickSource) {
 
 // start launches one goroutine per entry. It is a no-op when already running.
 func (s *scheduler) start() {
-	if s.stopCh != nil {
+	if s.cancel != nil {
 		return
 	}
 
-	s.stopCh = make(chan struct{})
-	s.ctx, s.cancel = context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
 
 	for _, e := range s.entries {
 		s.wg.Add(1)
 
-		go s.loop(e)
+		go s.loop(ctx, e)
 	}
 }
 
-func (s *scheduler) loop(e tickEntry) {
+func (s *scheduler) loop(ctx context.Context, e tickEntry) {
 	defer s.wg.Done()
 
 	t := time.NewTicker(e.interval)
@@ -76,10 +74,10 @@ func (s *scheduler) loop(e tickEntry) {
 
 	for {
 		select {
-		case <-s.stopCh:
+		case <-ctx.Done():
 			return
 		case <-t.C:
-			if s.runOnce(s.ctx, e.source) && s.onChange != nil {
+			if s.runOnce(ctx, e.source) && s.onChange != nil {
 				s.onChange()
 			}
 		}
@@ -126,14 +124,13 @@ func safeTick(ctx context.Context, t config.Tickable, now time.Time) (changed bo
 // stop halts every entry and waits for its goroutine to exit. It is safe to
 // call more than once and when start never ran.
 func (s *scheduler) stop() {
-	if s.stopCh == nil {
+	if s.cancel == nil {
 		return
 	}
 
 	s.cancel()
-	close(s.stopCh)
 	s.wg.Wait()
-	s.stopCh = nil
+	s.cancel = nil
 }
 
 // tickFunc adapts a plain function to config.Tickable.

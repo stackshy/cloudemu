@@ -10,4 +10,4 @@ server/gcp/pubsub/eventarc.go:Handler.scheduleRetryLocked	debt	I1	WS2-52
 server/gcp/pubsub/eventarc.go:Handler.startTriggerWorkersLocked	debt	I1	WS2-52
 server/serverkit/flusher.go:flusher.Start	allow	-	serve's persist save loop: joined by a WaitGroup and stopped at shutdown before the final save	2
 server/serverkit/serverkit.go:serveAll	allow	-	one goroutine per listener of the serve process; shutdown closes each listener
-server/serverkit/ticker.go:scheduler.start	allow	-	serve's tick loops: joined by a WaitGroup and stopped through stopCh at shutdown
+server/serverkit/ticker.go:scheduler.start	allow	-	serve's tick loops: joined by a WaitGroup and stopped through their context at shutdown

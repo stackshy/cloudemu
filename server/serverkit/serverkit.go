@@ -192,20 +192,15 @@ type App struct {
 	// adminToken gates the control plane under EnforceAuth ("" leaves it open).
 	adminToken string
 
-	// engines are the raw engines from Config.Engines; engineSet is the view
-	// the current provider set uses (guarded by rebuildMu).
-	engines      Engines
-	engineSet    *engineSet
-	closeEngines sync.Once
+	// engines are the raw engines from Config.Engines. Each provider set uses
+	// them through its own view, providerSet.engineSet.
+	engines Engines
 
 	// gate holds the write scope of every request, gRPC call, seed and tick.
 	// It runs on the options clock and is in baseOpts, so background work in
 	// the providers enters the same Gate.
 	gate *snapshot.Gate
 
-	// k8s is the current Kubernetes data-plane server (rebuilt on reset, guarded
-	// by rebuildMu). The progression ticker reads it each tick.
-	k8s *kubernetes.APIServer
 	// ticker runs the background ticks: the opt-in Kubernetes progression and
 	// the services' Tick. Built in New, started in Serve, stopped in shutdown.
 	ticker *scheduler
@@ -230,24 +225,9 @@ type App struct {
 
 	// rebuildMu serializes resets so two concurrent /_cloudemu/reset calls can't
 	// interleave and leave providers wired to different Kubernetes instances. It
-	// also guards the current-state fields below and the live provider set.
-	rebuildMu   sync.Mutex
-	targets     map[string]seed.Target
-	snapTargets map[string]persist.Services // NON-AWS providers; AWS is expanded per region from awsMux
-	netEngine   *topology.Engine
-	discovery   map[string]*resourcediscovery.Engine // NON-AWS providers; AWS cost fans out over awsMux regions
-	// awsMux is the current AWS region-dispatch mux (rebuilt on reset). AWS state
-	// is per region, so snapshot/restore/seed/cost/reset enumerate live regions
-	// through it rather than through the single-value maps above. Nil when AWS is
-	// not selected.
-	awsMux    *awsserver.RegionMux
-	tickables []config.Tickable // NON-AWS providers; AWS regions are enumerated from awsMux
-	providers []closer          // current live providers, Close()d when swapped out
-	// gcpBigtable is the current GCP bigtable Admin store (rebuilt on reset). The
-	// gRPC BigtableAdmin servers resolve it per-RPC through currentBigtableAdmin so
-	// they always target the live store, exactly as the REST handler reads the
-	// current handler from its admin.Backend. Nil when GCP is not selected.
-	gcpBigtable btdriver.Admin
+	// also guards which provider set is current.
+	rebuildMu sync.Mutex
+	*providerSet
 
 	// exportMu guards an in-flight state export (flusher save or admin snapshot)
 	// against provider teardown: every export holds it for read across the whole
@@ -257,6 +237,33 @@ type App struct {
 	// rebuildMu (held only for the export duration, never while swapping), so the
 	// two never form a cycle.
 	exportMu sync.RWMutex
+}
+
+// providerSet is one generation of the emulated clouds: the providers of one
+// rebuild and everything read through them. swapFresh fills it, then makes it
+// the App's current set in one assignment; no field changes after that, so a
+// reader that takes several fields under rebuildMu gets them from one set.
+type providerSet struct {
+	// k8s is the shared Kubernetes data plane, nil when it is off. The
+	// progression ticker reads it each tick.
+	k8s         *kubernetes.APIServer
+	targets     map[string]seed.Target
+	snapTargets map[string]persist.Services // NON-AWS providers; AWS is expanded per region from awsMux
+	netEngine   *topology.Engine
+	discovery   map[string]*resourcediscovery.Engine // NON-AWS providers; AWS cost fans out over awsMux regions
+	// awsMux is the AWS region-dispatch mux. AWS state is per region, so
+	// snapshot/restore/seed/cost/reset enumerate live regions through it rather
+	// than through the single-value maps above. Nil when AWS is not selected.
+	awsMux    *awsserver.RegionMux
+	tickables []config.Tickable // NON-AWS providers; AWS regions are enumerated from awsMux
+	providers []closer          // Close()d when the set is swapped out
+	// engineSet is the set's view of the engines, closed with the set.
+	engineSet *engineSet
+	// gcpBigtable is the GCP bigtable Admin store. The gRPC BigtableAdmin servers
+	// resolve it per-RPC through currentBigtableAdmin so they always target the
+	// live store, exactly as the REST handler reads the current handler from its
+	// admin.Backend. Nil when GCP is not selected.
+	gcpBigtable btdriver.Admin
 }
 
 // New builds every selected provider behind its admin backend, restores any
@@ -296,6 +303,7 @@ func New(cfg *Config) (*App, error) {
 		advertiseHost: advertiseHostFor(cfg.AdvertiseHost, cfg.Host),
 		k8sPort:       k8sPort,
 		backends:      make(map[string]*admin.Backend, len(cfg.Providers)),
+		providerSet:   &providerSet{},
 	}
 	for _, p := range cfg.Providers {
 		a.backends[p] = admin.NewBackend(nil)
@@ -516,20 +524,13 @@ func (a *App) applyBootState() error {
 // it keeps the running set, stops the fresh providers, closes the fresh
 // engine view without emptying the engines, and returns the error.
 func (a *App) Rebuild() error {
-	outgoing, oldSet, err := a.swapFresh()
-	a.closeProviders(outgoing)
+	old, err := a.swapFresh()
+	a.closeProviders(old.providers)
+	// On an error old is the discarded fresh set; the running set still uses the
+	// engines' data.
+	a.retireEngineSet(old.engineSet, err == nil)
 
-	if err != nil {
-		// outgoing and oldSet are the discarded fresh set here; the running set
-		// still uses the engines' data.
-		a.retireEngineSet(oldSet, false)
-
-		return err
-	}
-
-	a.retireEngineSet(oldSet, true)
-
-	return nil
+	return err
 }
 
 // retireEngineSet closes the engine view of a provider set that no longer
@@ -570,24 +571,17 @@ func (a *App) shutdownTimeout() time.Duration {
 	return defaultShutdownTimeout
 }
 
-// closeEnginesOnce closes the current engine view, waits for its calls until
-// ctx ends, and closes every engine once. It runs after the final save.
-func (a *App) closeEnginesOnce(ctx context.Context) {
-	a.closeEngines.Do(func() {
-		a.rebuildMu.Lock()
-		set := a.engineSet
-		a.rebuildMu.Unlock()
+// closeEngines closes set, the engine view of the last provider set, waits for
+// its calls until ctx ends, and closes every engine. Only shutdown calls it,
+// after the final save, and Serve shuts down once.
+func (a *App) closeEngines(ctx context.Context, set *engineSet) {
+	if err := set.close(ctx); err != nil {
+		fmt.Fprintf(a.out, "warning: closing engines: %v\n", err)
+	}
 
-		if set != nil {
-			if err := set.close(ctx); err != nil {
-				fmt.Fprintf(a.out, "warning: closing engines: %v\n", err)
-			}
-		}
-
-		if err := a.engines.closeEngines(); err != nil {
-			fmt.Fprintf(a.out, "warning: closing engines: %v\n", err)
-		}
-	})
+	if err := a.engines.closeEngines(); err != nil {
+		fmt.Fprintf(a.out, "warning: closing engines: %v\n", err)
+	}
 }
 
 // newDataPlane builds a fresh shared Kubernetes data-plane API server for a
@@ -620,71 +614,63 @@ func (a *App) newDataPlane() *kubernetes.APIServer {
 	return k8s
 }
 
-// swapFresh builds every fresh handler, swaps them into the backends under the
-// rebuild lock, and returns the providers and the engine view it displaced
-// (for the caller to close outside the lock). Building first means a
-// construction panic or error leaves the running set untouched (on error it
-// returns the fresh providers and engine view to close instead), and all
-// providers in one reset share the single new Kubernetes data-plane and
-// engine view.
-func (a *App) swapFresh() ([]closer, *engineSet, error) {
+// swapFresh builds a fresh provider set and its handlers, swaps them in under
+// the rebuild lock, and returns the set it displaced (for the caller to close
+// outside the lock). Building first means a construction panic or error leaves
+// the running set untouched (on error it returns the fresh set to close
+// instead), and all providers in one reset share the single new Kubernetes
+// data-plane and engine view.
+func (a *App) swapFresh() (*providerSet, error) {
 	a.rebuildMu.Lock()
 	defer a.rebuildMu.Unlock()
 
-	k8s := a.newDataPlane()
+	fresh := &providerSet{
+		k8s:         a.newDataPlane(),
+		targets:     make(map[string]seed.Target, len(a.sel)),
+		snapTargets: make(map[string]persist.Services, len(a.sel)),
+		discovery:   make(map[string]*resourcediscovery.Engine, len(a.sel)),
+		engineSet:   newEngineSet(&a.engines),
+	}
+
+	opts := append(slices.Clone(a.baseOpts), fresh.engineSet.options()...)
+	handlers := make(map[string]http.Handler, len(a.sel))
 	// Each cloud registers how it verifies the Kubernetes tokens it issues.
 	k8sVerifiers := &kubeserver.Verifiers{}
 
-	set := newEngineSet(&a.engines)
-	opts := append(slices.Clone(a.baseOpts), set.options()...)
-
-	fresh := make(map[string]http.Handler, len(a.sel))
-	freshTargets := make(map[string]seed.Target, len(a.sel))
-	freshSnapTargets := make(map[string]persist.Services, len(a.sel))
-	freshDiscovery := make(map[string]*resourcediscovery.Engine, len(a.sel))
-
-	var (
-		freshEngine    *topology.Engine
-		freshProviders []closer
-		freshBigtable  btdriver.Admin
-		freshAWSMux    *awsserver.RegionMux
-		freshTickables []config.Tickable
-	)
-
 	for _, p := range a.sel {
-		b, err := a.buildProvider(p, k8s, k8sVerifiers, opts)
-		freshProviders = append(freshProviders, b.closers()...)
+		b, err := a.buildProvider(p, fresh.k8s, k8sVerifiers, opts)
+		fresh.providers = append(fresh.providers, b.closers()...)
 
 		if err != nil {
-			return freshProviders, set, fmt.Errorf("build %s provider: %w", p, err)
+			return fresh, fmt.Errorf("build %s provider: %w", p, err)
 		}
 
-		fresh[p] = b.handler
-		freshTargets[p] = b.target
+		handlers[p] = b.handler
+		fresh.targets[p] = b.target
 
 		// AWS state is per region, captured under "aws"/"aws@<region>" keys from
 		// the mux at snapshot time, never as a single "aws" entry here.
 		if b.snap != nil {
-			freshSnapTargets[p] = b.snap
+			fresh.snapTargets[p] = b.snap
 		}
 
 		if b.discovery != nil {
-			freshDiscovery[p] = b.discovery
+			fresh.discovery[p] = b.discovery
 		}
 
 		if b.engine != nil {
-			freshEngine = b.engine
+			fresh.netEngine = b.engine
 		}
 
 		if b.mux != nil {
-			freshAWSMux = b.mux
+			fresh.awsMux = b.mux
 		}
 
 		if b.bigtable != nil {
-			freshBigtable = b.bigtable
+			fresh.gcpBigtable = b.bigtable
 		}
 
-		freshTickables = append(freshTickables, b.tickables...)
+		fresh.tickables = append(fresh.tickables, b.tickables...)
 	}
 
 	if a.k8sBackend != nil {
@@ -696,26 +682,17 @@ func (a *App) swapFresh() ([]closer, *engineSet, error) {
 		// Wrapping here (not in buildServers) keeps admin/health probes (which
 		// Control answers before reaching this backend) from dirtying an idle
 		// emulator.
-		a.k8sBackend.Swap(a.wrapListener(a.k8sHandler(k8s, k8sVerifiers), "kubernetes"))
+		a.k8sBackend.Swap(a.wrapListener(a.k8sHandler(fresh.k8s, k8sVerifiers), "kubernetes"))
 	}
 
-	for p, h := range fresh {
+	for p, h := range handlers {
 		a.backends[p].Swap(h)
 	}
 
-	a.k8s = k8s
-	a.targets = freshTargets
-	a.snapTargets = freshSnapTargets
-	a.netEngine = freshEngine
-	a.discovery = freshDiscovery
-	a.gcpBigtable = freshBigtable
-	a.awsMux = freshAWSMux
-	a.tickables = freshTickables
+	old := a.providerSet
+	a.providerSet = fresh
 
-	outgoing, oldSet := a.providers, a.engineSet
-	a.providers, a.engineSet = freshProviders, set
-
-	return outgoing, oldSet, nil
+	return old, nil
 }
 
 // builtProvider is one freshly-constructed provider: its wire handler plus the
@@ -1495,10 +1472,10 @@ func (a *App) shutdown(servers []listenerServer) error {
 	}
 
 	a.rebuildMu.Lock()
-	cur := a.providers
+	cur := a.providerSet
 	a.rebuildMu.Unlock()
-	a.closeProviders(cur)
-	a.closeEnginesOnce(ctx)
+	a.closeProviders(cur.providers)
+	a.closeEngines(ctx, cur.engineSet)
 
 	return shutErr
 }
