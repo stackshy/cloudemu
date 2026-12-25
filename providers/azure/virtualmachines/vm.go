@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -512,10 +513,13 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			return nil, err
 		}
 
-		m.instances.Set(id, inst)
+		// Settle to running before publishing the record: once it is in the
+		// store, only Update and Mutate may change it.
 		m.sm.SetState(id, compute.StatePending)
 		_ = m.sm.Transition(id, compute.StateRunning)
 		inst.State = compute.StateRunning
+
+		m.instances.Set(id, inst)
 		results = append(results, toInstance(inst))
 		created = append(created, inst)
 		m.emitInstanceMetrics(ctx, inst)
@@ -559,7 +563,8 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 // detachNICs clears the virtualMachine back-reference of every NIC inst was
 // attached to at launch, best-effort: every ref is attempted and failures are
 // aggregated rather than stopping partway, so a Terminate always releases
-// every NIC it can. It is a no-op when no NICAttacher is wired.
+// every NIC it can. It is a no-op when no NICAttacher is wired. It only reads
+// inst; the caller drops inst.NICRefs through the store.
 func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 	if m.nicAttacher == nil || len(inst.NICRefs) == 0 {
 		return nil
@@ -575,8 +580,6 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 		}
 	}
 
-	inst.NICRefs = nil
-
 	return errors.Join(errs...)
 }
 
@@ -589,13 +592,10 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 // (attach is idempotent on the same VM). New NICs are attached first, with
 // rollback of just those on failure, before any detach runs, so a failed
 // attach (e.g. a NIC already attached to another VM) leaves the VM's existing
-// attachments untouched. inst.NICRefs is then set to the desired set, whose
-// first entry stays the primary NIC. A no-op when no NICAttacher is wired.
+// attachments untouched. It only reads inst; the caller stores the desired
+// set as inst.NICRefs, whose first entry stays the primary NIC. A no-op when
+// no NICAttacher is wired.
 func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []driver.AzureNICRef) error {
-	if m.nicAttacher == nil {
-		return nil
-	}
-
 	vmID := m.armResourceID(inst)
 	desiredSet := nicRefSet(desired)
 
@@ -603,13 +603,7 @@ func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []
 		return err
 	}
 
-	if err := m.detachRemovedNICs(ctx, vmID, inst.NICRefs, desiredSet); err != nil {
-		return err
-	}
-
-	inst.NICRefs = append([]driver.AzureNICRef(nil), desired...)
-
-	return nil
+	return m.detachRemovedNICs(ctx, vmID, inst.NICRefs, desiredSet)
 }
 
 // nicRefSet indexes a slice of NIC references as a set, for membership tests
@@ -700,44 +694,71 @@ func (m *Mock) rollbackInstances(ctx context.Context, created []*instanceData) {
 	}
 }
 
+// transitionInstances walks each VM through t. The state machine step and the
+// record edit happen together under the store lock, so a concurrent writer
+// (a tag PATCH, another power action) never stores a copy taken in between.
+// Metrics are sent after the lock is released.
 func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t *lifecycleTransition) error {
 	for _, id := range instanceIDs {
-		inst, ok := m.instances.Get(id)
-		if !ok {
+		var (
+			after *instanceData
+			emit  bool
+		)
+
+		found, err := m.instances.Mutate(id, func(p **instanceData) error {
+			var err error
+
+			emit, err = m.applyTransition(*p, t)
+			after = *p
+
+			return err
+		})
+		if !found {
 			return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 		}
 
-		// The lifecycle state machine is already settled at this action's
-		// target state (e.g. Start on an already-running VM, or PowerOff
-		// after Deallocate, both settle at compute.StateStopped). Walking
-		// the FSM again would hit an illegal same-state edge, but real Azure
-		// treats the action as idempotent, so short-circuit instead of
-		// erroring.
-		if inst.State == t.finalState && isIdempotentPowerState(t) {
-			if !isIdempotent(inst.PowerState, t.idempotentPowerStates) && t.powerState != "" {
-				inst.PowerState = t.powerState
-				m.emitLifecycleMetrics(ctx, inst, t.metricValues)
-			}
-
-			continue
+		if err != nil {
+			return err
 		}
 
-		if err := m.sm.Transition(id, t.intermediateState); err != nil {
-			return cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, err)
+		if emit {
+			m.emitLifecycleMetrics(ctx, after, t.metricValues)
 		}
-
-		inst.State = t.intermediateState
-		_ = m.sm.Transition(id, t.finalState)
-		inst.State = t.finalState
-
-		if t.powerState != "" {
-			inst.PowerState = t.powerState
-		}
-
-		m.emitLifecycleMetrics(ctx, inst, t.metricValues)
 	}
 
 	return nil
+}
+
+// applyTransition moves inst (a private copy) and its state machine entry
+// through t and says whether the step changed anything worth a metric.
+func (m *Mock) applyTransition(inst *instanceData, t *lifecycleTransition) (bool, error) {
+	// The lifecycle state machine is already settled at this action's target
+	// state (e.g. Start on an already-running VM, or PowerOff after
+	// Deallocate, both settle at compute.StateStopped). Walking the FSM again
+	// would hit an illegal same-state edge, but real Azure treats the action
+	// as idempotent, so short-circuit instead of erroring.
+	if inst.State == t.finalState && isIdempotentPowerState(t) {
+		if isIdempotent(inst.PowerState, t.idempotentPowerStates) || t.powerState == "" {
+			return false, nil
+		}
+
+		inst.PowerState = t.powerState
+
+		return true, nil
+	}
+
+	if err := m.sm.Transition(inst.ID, t.intermediateState); err != nil {
+		return false, cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, inst.ID, err)
+	}
+
+	_ = m.sm.Transition(inst.ID, t.finalState)
+	inst.State = t.finalState
+
+	if t.powerState != "" {
+		inst.PowerState = t.powerState
+	}
+
+	return true, nil
 }
 
 // isIdempotentPowerState reports whether t is one of the power actions
@@ -797,16 +818,21 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// supplied a networkProfile (>=1 NIC): an omitted/empty set on a PUT leaves
 	// the existing NICs untouched (no wipe), mirroring applyDataDisks'
 	// present-vs-omitted discriminator for data disks.
-	if len(cfg.NetworkInterfaces) > 0 {
+	setNICs := len(cfg.NetworkInterfaces) > 0 && m.nicAttacher != nil
+	if setNICs {
 		if err := m.reconcileNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
 			return err
 		}
 	}
 
-	if ok := m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
-		applyMutableConfig(inst, cfg, instanceID)
+	if ok := m.instances.Update(instanceID, func(cur *instanceData) *instanceData {
+		applyMutableConfig(cur, cfg, instanceID)
 
-		return inst
+		if setNICs {
+			cur.NICRefs = slices.Clone(cfg.NetworkInterfaces)
+		}
+
+		return cur
 	}); !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
@@ -913,19 +939,21 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 // is rejected. It is otherwise idempotent: generalizing an already-generalized
 // (and still stopped/deallocated) VM succeeds.
 func (m *Mock) GeneralizeInstance(_ context.Context, instanceID string) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
+	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
+		if (*p).PowerState == powerStateRunning {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"instance %q must be stopped or deallocated before it can be generalized", instanceID)
+		}
+
+		(*p).Generalized = true
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	if inst.PowerState == powerStateRunning {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"instance %q must be stopped or deallocated before it can be generalized", instanceID)
-	}
-
-	inst.Generalized = true
-
-	return nil
+	return err
 }
 
 // RebootInstances reboots the specified running virtual machine instances.
@@ -949,35 +977,53 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 	// Terminated (transitionInstances verified they exist), so this is best-effort:
 	// continue through the whole batch and aggregate errors, otherwise one
 	// instance's Deprovision failure would strand the rest with a live backing and
-	// no API path to clean it up. The cleared flag is persisted back into the store.
-	engine := m.opts.ComputeEngine
-
+	// no API path to clean it up.
 	var errs []error
 
 	for _, id := range instanceIDs {
-		inst, ok := m.instances.Get(id)
-		if !ok {
-			continue
-		}
-
-		if err := m.detachNICs(ctx, inst); err != nil {
+		if err := m.releaseBacking(ctx, id); err != nil {
 			errs = append(errs, err)
 		}
-
-		if !inst.engineBacked {
-			continue
-		}
-
-		di := driver.Instance{ID: inst.ID}
-		if err := computeengine.Deprovision(ctx, engine, &di); err != nil {
-			errs = append(errs, err)
-
-			continue
-		}
-
-		inst.engineBacked = false
-		m.instances.Set(id, inst)
 	}
+
+	return errors.Join(errs...)
+}
+
+// releaseBacking detaches the NICs of a terminated VM and deprovisions its
+// engine backing, then records both through the store. The NIC and engine
+// calls run without the store lock.
+func (m *Mock) releaseBacking(ctx context.Context, id string) error {
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return nil
+	}
+
+	var errs []error
+
+	if err := m.detachNICs(ctx, inst); err != nil {
+		errs = append(errs, err)
+	}
+
+	deprovisioned := false
+
+	if inst.engineBacked {
+		di := driver.Instance{ID: inst.ID}
+		if err := computeengine.Deprovision(ctx, m.opts.ComputeEngine, &di); err != nil {
+			errs = append(errs, err)
+		} else {
+			deprovisioned = true
+		}
+	}
+
+	_, _ = m.instances.Mutate(id, func(p **instanceData) error {
+		(*p).NICRefs = nil
+
+		if deprovisioned {
+			(*p).engineBacked = false
+		}
+
+		return nil
+	})
 
 	return errors.Join(errs...)
 }
@@ -1099,12 +1145,13 @@ func modifyStopped(inst *instanceData, instanceID string, input driver.ModifyIns
 // SetInstanceVPC sets the VPC ID on an existing instance. This is a test
 // helper since RunInstances does not automatically resolve VPC from subnet.
 func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
+	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
+		inst.VPCID = vpcID
+
+		return inst
+	}) {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
-
-	inst.VPCID = vpcID
 
 	return nil
 }

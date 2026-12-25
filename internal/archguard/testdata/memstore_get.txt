@@ -281,12 +281,8 @@ providers/azure/servicebus/servicebus.go:Mock.moveToDLQ	debt	A10	WS4-24
 providers/azure/virtualmachines/asg.go:Mock.UpdateAutoScalingGroup	debt	A10	WS4-24
 providers/azure/virtualmachines/snapshot_ops.go:Mock.UpdateSnapshot	debt	A10	WS4-24
 providers/azure/virtualmachines/spot.go:Mock.CancelSpotRequests	debt	A10	WS4-24
-providers/azure/virtualmachines/vm.go:Mock.GeneralizeInstance	debt	A10	WS4-24
-providers/azure/virtualmachines/vm.go:Mock.SetInstanceVPC	debt	A10	WS4-24
-providers/azure/virtualmachines/vm.go:Mock.TerminateInstances	debt	A10	WS4-24
 providers/azure/virtualmachines/vm.go:Mock.UpdateVolume	debt	A10	WS4-24
 providers/azure/virtualmachines/vm.go:Mock.generateKeyPairAt	debt	A10	WS4-24
-providers/azure/virtualmachines/vm.go:Mock.transitionInstances	debt	A10	WS4-24
 providers/azure/virtualmachines/vm.go:Mock.updateKeyPairAt	debt	A10	WS4-24
 providers/gcp/artifactregistry/artifactregistry.go:Mock.CreateTag	debt	A10	WS4-25
 providers/gcp/artifactregistry/artifactregistry.go:Mock.DeleteImage	debt	A10	WS4-25
@@ -312,9 +308,6 @@ providers/gcp/cloudtasks/cloudtasks.go:Mock.setState	debt	A10	WS4-25
 providers/gcp/cloudtasks/iam.go:Mock.SetIamPolicy	debt	A10	WS4-25
 providers/gcp/cloudtasks/tasks.go:Mock.RunTask	debt	A10	WS4-25
 providers/gcp/compute/asg.go:Mock.UpdateAutoScalingGroup	debt	A10	WS4-25
-providers/gcp/compute/gce.go:Mock.SetInstanceVPC	debt	A10	WS4-25
-providers/gcp/compute/gce.go:Mock.deprovisionBacking	debt	A10	WS4-25
-providers/gcp/compute/gce.go:Mock.transitionInstances	debt	A10	WS4-25
 providers/gcp/compute/spot.go:Mock.CancelSpotRequests	debt	A10	WS4-25
 providers/gcp/eventarc/eventarc.go:Mock.UpdateEventBus	debt	A10	WS4-25
 providers/gcp/fcm/fcm.go:Mock.Publish	debt	A10	WS4-25

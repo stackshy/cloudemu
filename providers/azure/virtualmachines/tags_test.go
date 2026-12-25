@@ -153,3 +153,121 @@ func TestModifyInstanceTags(t *testing.T) {
 		}
 	})
 }
+
+// both runs a and b at the same time and returns their errors.
+func both(a, b func() error) (errA, errB error) {
+	var wg sync.WaitGroup
+
+	wg.Add(2)
+
+	go func() { defer wg.Done(); errA = a() }()
+	go func() { defer wg.Done(); errB = b() }()
+
+	wg.Wait()
+
+	return errA, errB
+}
+
+// describeOne returns the one VM with id.
+func describeOne(t *testing.T, ctx context.Context, m *Mock, id string) driver.Instance {
+	t.Helper()
+
+	got, err := m.DescribeInstances(ctx, []string{id}, nil)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("DescribeInstances(%s): %v, %d results", id, err, len(got))
+	}
+
+	return got[0]
+}
+
+// patchTag returns a PatchInstance call that sets tag r=v.
+func patchTag(ctx context.Context, m *Mock, id, v string) func() error {
+	return func() error { return m.PatchInstance(ctx, id, driver.AzureVMPatch{Tags: map[string]string{"r": v}}) }
+}
+
+// TestLifecycleNextToTagPatch runs every VM writer next to a PatchInstance
+// tag edit. PatchInstance stores a clone, so a writer that changed the
+// stored VM outside the store lock lost its change whenever the clone was
+// taken first: the VM read stopped while the state machine said running, and
+// every later Start failed.
+func TestLifecycleNextToTagPatch(t *testing.T) {
+	const rounds = 400
+
+	ctx := context.Background()
+
+	t.Run("start and stop", func(t *testing.T) {
+		m := newTestMock()
+		id := stoppedVM(t, ctx, m, nil)
+
+		for i := range rounds {
+			v := fmt.Sprint(i)
+
+			steps := []struct {
+				name string
+				do   func([]string) error
+				want string
+			}{
+				{"start", func(ids []string) error { return m.StartInstances(ctx, ids) }, "running"},
+				{"stop", func(ids []string) error { return m.StopInstances(ctx, ids) }, "stopped"},
+			}
+
+			for _, s := range steps {
+				errA, errB := both(func() error { return s.do([]string{id}) }, patchTag(ctx, m, id, v))
+				if errA != nil || errB != nil {
+					t.Fatalf("round %d: %s: %v, patch: %v", i, s.name, errA, errB)
+				}
+
+				if got := describeOne(t, ctx, m, id); got.State != s.want || got.Tags["r"] != v {
+					t.Fatalf("round %d: after a concurrent %s and patch: state %q tags %v, want %q r=%s",
+						i, s.name, got.State, got.Tags, s.want, v)
+				}
+
+				if err := s.do([]string{id}); err != nil {
+					t.Fatalf("round %d: a second %s: %v", i, s.name, err)
+				}
+			}
+		}
+	})
+
+	t.Run("generalize and vpc", func(t *testing.T) {
+		for i := range rounds {
+			m := newTestMock()
+			id := stoppedVM(t, ctx, m, nil)
+			v := fmt.Sprint(i)
+
+			if _, err := both(func() error { return m.GeneralizeInstance(ctx, id) }, patchTag(ctx, m, id, v)); err != nil {
+				t.Fatalf("round %d: GeneralizeInstance: %v", i, err)
+			}
+
+			if _, err := both(func() error { return m.SetInstanceVPC(id, "vnet-"+v) }, patchTag(ctx, m, id, v)); err != nil {
+				t.Fatalf("round %d: SetInstanceVPC: %v", i, err)
+			}
+
+			if got := describeOne(t, ctx, m, id); !got.Generalized || got.VPCID != "vnet-"+v || got.Tags["r"] != v {
+				t.Fatalf("round %d: generalized %v vpc %q tags %v, want true vnet-%s r=%s", i, got.Generalized, got.VPCID, got.Tags, v, v)
+			}
+		}
+	})
+
+	t.Run("terminate engine backed", func(t *testing.T) {
+		for i := range rounds {
+			m, _ := newVMMockWithVNet(&failOnNthProvision{})
+			insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img", InstanceType: "Standard_B1s"}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			id, v := insts[0].ID, fmt.Sprint(i)
+
+			errA, errB := both(func() error { return m.TerminateInstances(ctx, []string{id}) }, patchTag(ctx, m, id, v))
+			if errA != nil || errB != nil {
+				t.Fatalf("round %d: terminate: %v, patch: %v", i, errA, errB)
+			}
+
+			if got := describeOne(t, ctx, m, id); got.State != "terminated" || got.Tags["r"] != v {
+				t.Fatalf("round %d: after a concurrent terminate and patch: state %q tags %v, want terminated r=%s",
+					i, got.State, got.Tags, v)
+			}
+		}
+	})
+}

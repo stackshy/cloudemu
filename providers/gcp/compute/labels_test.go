@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -147,6 +149,137 @@ func TestModifyInstanceLabels(t *testing.T) {
 		err := newTestMock().ModifyInstance(ctx, "nope", driver.ModifyInstanceInput{Tags: map[string]string{"a": "b"}})
 		if !cerrors.IsNotFound(err) {
 			t.Fatalf("ModifyInstance on a missing instance: %v, want NotFound", err)
+		}
+	})
+}
+
+// both runs a and b at the same time and returns their errors.
+func both(a, b func() error) (errA, errB error) {
+	var wg sync.WaitGroup
+
+	wg.Add(2)
+
+	go func() { defer wg.Done(); errA = a() }()
+	go func() { defer wg.Done(); errB = b() }()
+
+	wg.Wait()
+
+	return errA, errB
+}
+
+// describeOne returns the one instance with id.
+func describeOne(t *testing.T, ctx context.Context, m *Mock, id string) driver.Instance {
+	t.Helper()
+
+	got, err := m.DescribeInstances(ctx, []string{id}, nil)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("DescribeInstances(%s): %v, %d results", id, err, len(got))
+	}
+
+	return got[0]
+}
+
+// setLabel returns a MutateInstanceGCP call (the setLabels path) that sets
+// label r=v.
+func setLabel(m *Mock, id, v string) func() error {
+	return func() error { return m.MutateInstanceGCP(id, map[string]string{"r": v}, nil, "") }
+}
+
+// okEngine is a compute engine that always provisions, so instances are
+// engine backed and Terminate deprovisions them.
+type okEngine struct{}
+
+func (okEngine) Provision(context.Context, config.ComputeProvisionRequest) (config.ComputeProvisionResult, error) {
+	return config.ComputeProvisionResult{IP: "10.0.0.5"}, nil
+}
+
+func (okEngine) ConsoleOutput(context.Context, string) ([]byte, error) { return nil, nil }
+func (okEngine) Deprovision(context.Context, string) error             { return nil }
+
+// TestLifecycleNextToSetLabels runs every instance writer next to a
+// setLabels edit. MutateInstanceGCP stores a clone, so a writer that changed
+// the stored instance outside the store lock lost its change whenever the
+// clone was taken first: the instance read stopped while the state machine
+// said running, and a second Start failed.
+func TestLifecycleNextToSetLabels(t *testing.T) {
+	const rounds = 400
+
+	ctx := context.Background()
+
+	t.Run("start and stop", func(t *testing.T) {
+		m := newTestMock()
+		id := stoppedInstance(t, ctx, m, nil)
+
+		for i := range rounds {
+			v := fmt.Sprint(i)
+
+			steps := []struct {
+				name string
+				do   func([]string) error
+				want string
+			}{
+				{"start", func(ids []string) error { return m.StartInstances(ctx, ids) }, "running"},
+				{"stop", func(ids []string) error { return m.StopInstances(ctx, ids) }, "stopped"},
+			}
+
+			for _, s := range steps {
+				errA, errB := both(func() error { return s.do([]string{id}) }, setLabel(m, id, v))
+				if errA != nil || errB != nil {
+					t.Fatalf("round %d: %s: %v, setLabels: %v", i, s.name, errA, errB)
+				}
+
+				if got := describeOne(t, ctx, m, id); got.State != s.want || got.Tags["r"] != v {
+					t.Fatalf("round %d: after a concurrent %s and setLabels: state %q labels %v, want %q r=%s",
+						i, s.name, got.State, got.Tags, s.want, v)
+				}
+
+				if err := s.do([]string{id}); err != nil {
+					t.Fatalf("round %d: a second %s: %v", i, s.name, err)
+				}
+			}
+		}
+	})
+
+	t.Run("vpc", func(t *testing.T) {
+		m := newTestMock()
+		id := stoppedInstance(t, ctx, m, nil)
+
+		for i := range rounds {
+			v := fmt.Sprint(i)
+
+			if _, err := both(func() error { return m.SetInstanceVPC(id, "net-"+v) }, setLabel(m, id, v)); err != nil {
+				t.Fatalf("round %d: SetInstanceVPC: %v", i, err)
+			}
+
+			if got := describeOne(t, ctx, m, id); got.VPCID != "net-"+v || got.Tags["r"] != v {
+				t.Fatalf("round %d: vpc %q labels %v, want net-%s r=%s", i, got.VPCID, got.Tags, v, v)
+			}
+		}
+	})
+
+	t.Run("terminate engine backed", func(t *testing.T) {
+		clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+
+		for i := range rounds {
+			m := New(config.NewOptions(config.WithClock(clk), config.WithRegion("us-central1"),
+				config.WithProjectID("test-project"), config.WithComputeEngine(okEngine{})))
+
+			insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-small"}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			id, v := insts[0].ID, fmt.Sprint(i)
+
+			errA, errB := both(func() error { return m.TerminateInstances(ctx, []string{id}) }, setLabel(m, id, v))
+			if errA != nil || errB != nil {
+				t.Fatalf("round %d: terminate: %v, setLabels: %v", i, errA, errB)
+			}
+
+			if got := describeOne(t, ctx, m, id); got.State != "terminated" || got.Tags["r"] != v {
+				t.Fatalf("round %d: after a concurrent terminate and setLabels: state %q labels %v, want terminated r=%s",
+					i, got.State, got.Tags, v)
+			}
 		}
 	})
 }

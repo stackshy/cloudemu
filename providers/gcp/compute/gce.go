@@ -419,29 +419,47 @@ func (m *Mock) rollbackInstances(ctx context.Context, created []*instanceData) {
 	}
 }
 
+// transitionInstances walks each instance through t. The state machine step
+// and the record edit happen together under the store lock, so a concurrent
+// writer (setLabels, another power action) never stores a copy taken in
+// between. Metrics are sent after the lock is released.
 func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t *lifecycleTransition) error {
 	for _, id := range instanceIDs {
-		inst, ok := m.instances.Get(id)
-		if !ok {
+		var (
+			labels map[string]string
+			moved  bool
+		)
+
+		found, err := m.instances.Mutate(id, func(p **instanceData) error {
+			inst := *p
+
+			// Real GCE documents start/stop as idempotent on the target
+			// state: success without a state change when already there.
+			if isIdempotent(inst.State, t.idempotentStates) {
+				return nil
+			}
+
+			if err := m.sm.Transition(id, t.intermediateState); err != nil {
+				return cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, err)
+			}
+
+			_ = m.sm.Transition(id, t.finalState)
+			inst.State = t.finalState
+			labels, moved = inst.Tags, true
+
+			return nil
+		})
+		if !found {
 			return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 		}
 
-		// Real GCE documents start/stop as idempotent on the target state.
-		// Skip the state machine and return success without changing state
-		// when we're already there.
-		if isIdempotent(inst.State, t.idempotentStates) {
-			continue
+		if err != nil {
+			return err
 		}
 
-		if err := m.sm.Transition(id, t.intermediateState); err != nil {
-			return cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, err)
+		if moved {
+			m.emitLifecycleMetrics(ctx, id, labels, t.metricValues)
 		}
-
-		inst.State = t.intermediateState
-		_ = m.sm.Transition(id, t.finalState)
-		inst.State = t.finalState
-
-		m.emitLifecycleMetrics(ctx, id, inst.Tags, t.metricValues)
 	}
 
 	return nil
@@ -528,8 +546,9 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 }
 
 // deprovisionBacking tears down the real compute-engine backing for an
-// engine-backed instance and clears its engineBacked flag. It is a no-op for an
-// unknown or non-engine-backed instance, so callers can invoke it for every id.
+// engine-backed instance and clears its engineBacked flag through the store.
+// It is a no-op for an unknown or non-engine-backed instance, so callers can
+// invoke it for every id. The engine call runs without the store lock.
 func (m *Mock) deprovisionBacking(ctx context.Context, id string) error {
 	inst, ok := m.instances.Get(id)
 	if !ok || !inst.engineBacked {
@@ -541,8 +560,11 @@ func (m *Mock) deprovisionBacking(ctx context.Context, id string) error {
 		return err
 	}
 
-	inst.engineBacked = false
-	m.instances.Set(id, inst)
+	m.instances.Update(id, func(cur *instanceData) *instanceData {
+		cur.engineBacked = false
+
+		return cur
+	})
 
 	return nil
 }
@@ -748,12 +770,13 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 // SetInstanceVPC sets the VPC ID on an existing instance. This is a test
 // helper since RunInstances does not automatically resolve VPC from subnet.
 func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
+	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
+		inst.VPCID = vpcID
+
+		return inst
+	}) {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
-
-	inst.VPCID = vpcID
 
 	return nil
 }

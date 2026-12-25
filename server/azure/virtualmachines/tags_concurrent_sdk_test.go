@@ -108,3 +108,80 @@ func patchTags(ctx context.Context, client *armcompute.VirtualMachinesClient, ta
 
 	return nil
 }
+
+// TestPowerNextToTagPatchSDK sends armcompute BeginPowerOff and BeginStart
+// each next to a BeginUpdate tag PATCH, then reads the instance view. The
+// PATCH stores a clone of the VM; a power action that wrote the stored VM
+// outside the store lock was lost whenever the clone was taken first, so the
+// VM read stopped after a successful start and the next start was refused.
+func TestPowerNextToTagPatchSDK(t *testing.T) {
+	const rounds = 200
+
+	cloudP := cloudemu.NewAzure()
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines}))
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, "sub-1", "rg-1")
+
+	client := newSDKClient(t, ts)
+	ctx := context.Background()
+
+	createConcurrentVM(t, ctx, client)
+
+	steps := []struct {
+		name string
+		do   func() error
+		want string
+	}{
+		{"power off", func() error { return powerAction(ctx, client.BeginPowerOff) }, "stopped"},
+		{"start", func() error { return powerAction(ctx, client.BeginStart) }, "running"},
+	}
+
+	for i := range rounds {
+		for _, s := range steps {
+			v := fmt.Sprint(i)
+
+			var actErr, patchErr error
+
+			var wg sync.WaitGroup
+
+			wg.Add(2)
+
+			go func() { defer wg.Done(); actErr = s.do() }()
+			go func() { defer wg.Done(); patchErr = patchTags(ctx, client, map[string]*string{"round": to.Ptr(v)}) }()
+
+			wg.Wait()
+
+			if actErr != nil || patchErr != nil {
+				t.Fatalf("round %d: %s: %v, tag PATCH: %v", i, s.name, actErr, patchErr)
+			}
+
+			if got := powerStateFromInstanceView(t, ts, "vm-tags"); got != s.want {
+				t.Fatalf("round %d: power state after a concurrent %s and tag PATCH = %q, want %q", i, s.name, got, s.want)
+			}
+
+			got, err := client.Get(ctx, "rg-1", "vm-tags", nil)
+			if err != nil || tagVal(got.Tags, "round") != v {
+				t.Fatalf("round %d: Get: %v, tags %v, want round=%s", i, err, got.Tags, v)
+			}
+
+			if err := s.do(); err != nil {
+				t.Fatalf("round %d: a second %s: %v", i, s.name, err)
+			}
+		}
+	}
+}
+
+// powerAction runs one armcompute power poller (Begin*) on vm-tags to the end.
+func powerAction[O any, R any](
+	ctx context.Context, begin func(context.Context, string, string, *O) (*runtime.Poller[R], error),
+) error {
+	poller, err := begin(ctx, "rg-1", "vm-tags", nil)
+	if err != nil {
+		return err
+	}
+
+	_, err = poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: time.Millisecond})
+
+	return err
+}

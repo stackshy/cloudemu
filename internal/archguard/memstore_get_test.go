@@ -2,8 +2,11 @@ package archguard
 
 import (
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -36,15 +39,115 @@ func TestNoWriteThroughGetFixtures(t *testing.T) {
 	})
 }
 
-// pointerStores returns, per struct type, the fields that are a
-// memstore.Store of pointers, and the union of those field names.
-func pointerStores(p *goPkg) (map[string]map[string]bool, map[string]bool) {
+// TestGuardCloneStoresNoWriteThroughGet has no ratchet. A store of a type
+// listed in internal/clonegen/types.txt hands Update, UpdateOrDelete and
+// Mutate a clone, so a write on the value Get returned lands on a record the
+// next clone writer replaces: the write is lost (a started VM reads stopped).
+// Every write to such a store goes through Update or Mutate.
+func TestGuardCloneStoresNoWriteThroughGet(t *testing.T) {
+	s := repo(t)
+	cloners := clonerTypes(t, s)
+	pkgs := s.packages(t, prodFiles(s.files, []string{"providers/", "services/"}))
+
+	for _, p := range pkgs {
+		for _, st := range cloneStoreWriteSites(p, cloners[p.dir]) {
+			t.Errorf("%s: %s writes a value from Get of a clone-on-write store: write through Update or Mutate", st.pos, st.key)
+		}
+	}
+}
+
+// TestCloneStoresWriteThroughGetFixture proves the strict rule flags a write
+// through Get only for the store of a listed type.
+func TestCloneStoresWriteThroughGetFixture(t *testing.T) {
+	const src = `package p
+
+import "github.com/stackshy/cloudemu/v2/internal/memstore"
+
+type vm struct{ state string }
+type disk struct{ size int }
+
+type Mock struct {
+	vms   *memstore.Store[*vm]
+	disks *memstore.Store[*disk]
+}
+
+func (m *Mock) Start(id string) {
+	v, _ := m.vms.Get(id)
+	v.state = "running"
+
+	d, _ := m.disks.Get(id)
+	d.size = 2
+
+	m.vms.Update(id, func(cur *vm) *vm { cur.state = "stopped"; return cur })
+}
+`
+
+	fset := token.NewFileSet()
+
+	f, err := parser.ParseFile(fset, "p/p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := cloneStoreWriteSites(newGoPkg(fset, "p", map[string]*ast.File{"p/p.go": f}), map[string]bool{"vm": true})
+	if len(got) != 1 || got[0].pos != "p/p.go:15" {
+		t.Fatalf("sites = %v, want only the vm write at p/p.go:15", got)
+	}
+}
+
+// clonerTypes maps each package dir to the type names internal/clonegen
+// lists for it.
+func clonerTypes(t *testing.T, s *source) map[string]map[string]bool {
+	t.Helper()
+
+	b, err := s.read(cloneAllowlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[string]map[string]bool{}
+
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		dot := strings.LastIndex(line, ".")
+		if dot < 0 {
+			continue
+		}
+
+		dir := strings.TrimPrefix(line[:dot], modulePath+"/")
+		if out[dir] == nil {
+			out[dir] = map[string]bool{}
+		}
+
+		out[dir][strings.TrimPrefix(line[dot+1:], "*")] = true
+	}
+
+	return out
+}
+
+// cloneStoreWriteSites returns the writes through Get on the pointer stores
+// of p whose element type is in cloners.
+func cloneStoreWriteSites(p *goPkg, cloners map[string]bool) []site {
+	if len(cloners) == 0 {
+		return nil
+	}
+
+	return writeThroughGetSitesWhere(p, func(elem ast.Expr) bool {
+		id, ok := elem.(*ast.StarExpr).X.(*ast.Ident)
+
+		return ok && cloners[id.Name]
+	})
+}
+
+// pointerStoresWhere returns, per struct type, the fields that are a
+// memstore.Store of pointers whose element type (a *ast.StarExpr) keep
+// accepts, and the union of those field names.
+func pointerStoresWhere(p *goPkg, keep func(elem ast.Expr) bool) (map[string]map[string]bool, map[string]bool) {
 	byType, anyType := map[string]map[string]bool{}, map[string]bool{}
 
 	for name := range p.types {
 		for _, f := range fields(p.structType(name)) {
 			elem, ok := isMemstore(p.file(name), f.typ)
-			if _, isPtr := elem.(*ast.StarExpr); !ok || !isPtr {
+			if _, isPtr := elem.(*ast.StarExpr); !ok || !isPtr || !keep(elem) {
 				continue
 			}
 
@@ -60,7 +163,11 @@ func pointerStores(p *goPkg) (map[string]map[string]bool, map[string]bool) {
 }
 
 func writeThroughGetSites(p *goPkg) []site {
-	byType, anyType := pointerStores(p)
+	return writeThroughGetSitesWhere(p, func(ast.Expr) bool { return true })
+}
+
+func writeThroughGetSitesWhere(p *goPkg, keep func(elem ast.Expr) bool) []site {
+	byType, anyType := pointerStoresWhere(p, keep)
 	if len(anyType) == 0 {
 		return nil
 	}
