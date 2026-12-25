@@ -23,7 +23,10 @@ import (
 	"cloud.google.com/go/storage"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	astypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -80,6 +83,7 @@ func TestServeRouter(t *testing.T) {
 		{Name: "aws/router/iam-query", Run: awsIAMQuery},
 		{Name: "aws/router/sts-query", Run: awsSTSQuery},
 		{Name: "aws/router/ec2-query", Run: awsEC2Query},
+		{Name: "aws/router/autoscaling-tags", Run: awsAutoScalingTags},
 	})
 }
 
@@ -1508,4 +1512,52 @@ func awsEC2Query(t *testing.T, inst *servetest.Instance) error {
 	_, err = c.DescribeKeyPairs(ctx, &ec2.DescribeKeyPairsInput{KeyNames: []string{"r-ec2-query"}})
 
 	return wantAPIError("DescribeKeyPairs after DeleteKeyPair", err, http.StatusBadRequest, "InvalidKeyPair.NotFound")
+}
+
+// awsAutoScalingTags: Auto Scaling DescribeTags and DeleteTags share their
+// names with EC2 actions and reach the same handler. They answer the Auto
+// Scaling InvalidAction error, not the EC2 tag set (which the SDK and CLI
+// cannot parse), and an Auto Scaling DeleteTags leaves the EC2 tags alone.
+func awsAutoScalingTags(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	ec := awsEC2(inst)
+	as := autoscaling.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+
+	vpc, err := ec.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.42.0.0/16")})
+	if err != nil {
+		return fmt.Errorf("CreateVpc: %w", err)
+	}
+
+	id := aws.ToString(vpc.Vpc.VpcId)
+
+	if _, err := ec.CreateTags(ctx, &ec2.CreateTagsInput{
+		Resources: []string{id}, Tags: []ec2types.Tag{{Key: aws.String("k"), Value: aws.String("v")}},
+	}); err != nil {
+		return fmt.Errorf("CreateTags: %w", err)
+	}
+
+	_, err = as.DescribeTags(ctx, &autoscaling.DescribeTagsInput{})
+	if err := wantAPIError("autoscaling DescribeTags", err, http.StatusBadRequest, "InvalidAction"); err != nil {
+		return err
+	}
+
+	_, err = as.DeleteTags(ctx, &autoscaling.DeleteTagsInput{Tags: []astypes.Tag{{
+		ResourceId: aws.String(id), ResourceType: aws.String("auto-scaling-group"), Key: aws.String("k"),
+	}}})
+	if err := wantAPIError("autoscaling DeleteTags", err, http.StatusBadRequest, "InvalidAction"); err != nil {
+		return err
+	}
+
+	out, err := ec.DescribeTags(ctx, &ec2.DescribeTagsInput{
+		Filters: []ec2types.Filter{{Name: aws.String("resource-id"), Values: []string{id}}},
+	})
+	if err != nil {
+		return fmt.Errorf("ec2 DescribeTags: %w", err)
+	}
+
+	if len(out.Tags) != 1 {
+		return fmt.Errorf("%w: ec2 DescribeTags after autoscaling DeleteTags = %d tags, want 1", errUnexpected, len(out.Tags))
+	}
+
+	return nil
 }

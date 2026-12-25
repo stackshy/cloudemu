@@ -117,6 +117,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	action := r.Form.Get("Action")
 
+	// The EC2 and Auto Scaling APIs both reach this handler and share action
+	// names (DescribeTags, DeleteTags). An Auto Scaling request carries its
+	// own Version, so it reaches only the Auto Scaling actions.
+	if r.Form.Get("Version") == autoScalingVersion {
+		if !h.routeAutoScaling(w, r, action) {
+			awsquery.WriteErrorResponse(w, http.StatusBadRequest, asgNamespace, awsquery.FaultSender,
+				"InvalidAction", "unknown action: "+action)
+		}
+
+		return
+	}
+
 	routes := []routeFunc{
 		h.routeInstances,
 		h.routeVolumes,
