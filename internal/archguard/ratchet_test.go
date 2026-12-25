@@ -579,11 +579,12 @@ func gitShow(t *testing.T, root, rev, path string) (string, bool) {
 	return string(out), true
 }
 
-// TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new debt,
-// lock or drift line, a raised site count, an allow line turned into debt and
-// a site moved to another issue, and passes a removed line, a lowered count,
-// a renamed or moved site of the same issue, a changed owner note and a new
-// allow line, in the ratchet format and the site-issue formats.
+// TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new line of
+// any class (debt, lock, drift, allow or a guard's own class), a raised site
+// count, an allow line turned into debt, a debt line turned into an allow
+// line and a site moved to another issue, and passes a removed line, a
+// lowered count, a renamed or moved site of the same class and issue and a
+// changed note, in the ratchet format and the site-issue formats.
 func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 	const base = "a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nm.go\tdrift\t-\treason\n" +
 		"n.go:N\tdebt\tA2\tWS-2\t3\n"
@@ -597,7 +598,11 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 		"renamed-func":  {strings.Replace(base, "b.go:G", "b.go:H", 1), nil},
 		"moved-file":    {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1\n", "", 1) + "d/b.go:G\tdebt\tA1\tWS-1\n", nil},
 		"note-changed":  {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tdebt\tA1\tWS-2", 1), nil},
-		"new-allow":     {base + "d.go\tallow\t-\treason\n", nil},
+		"new-allow":     {base + "d.go\tallow\t-\treason\n", []string{"d.go"}},
+		"new-transient": {base + "e.go\ttransient\t-\treason\n", []string{"e.go"}},
+		"moved-allow":   {strings.Replace(base, "c.go\tallow", "d/c.go\tallow", 1), nil},
+		"reason-edited": {strings.Replace(base, "c.go\tallow\t-\treason", "c.go\tallow\t-\tother reason", 1), nil},
+		"debt-to-allow": {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tallow\t-\treason", 1), []string{"b.go:G"}},
 		"lower-count":   {strings.Replace(base, "WS-2\t3", "WS-2\t2", 1), nil},
 		"count-to-one":  {strings.Replace(base, "WS-2\t3", "WS-2", 1), nil},
 		"new-debt":      {base + "d.go:H\tdebt\tA1\tWS-1\n", []string{"d.go:H"}},
