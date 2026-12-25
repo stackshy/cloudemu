@@ -8,8 +8,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -466,7 +466,7 @@ func writeAccessDenied(w http.ResponseWriter, r *http.Request, h server.Handler,
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusForbidden, "AccessDeniedException", msg)
+	awsjson.WriteError(w, http.StatusForbidden, "AccessDeniedException", msg)
 }
 
 // isQueryShaped reports whether r is an AWS query-protocol request: no

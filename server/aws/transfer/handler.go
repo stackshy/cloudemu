@@ -17,6 +17,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	transferdriver "github.com/stackshy/cloudemu/v2/services/transfer/driver"
 )
 
@@ -79,7 +80,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Transfer operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -113,22 +114,22 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *transferdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExResourceNotFound, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExResourceNotFound, msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExResourceExists, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExResourceExists, msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExInvalidRequest, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExInvalidRequest, msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExThrottling, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExThrottling, msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, transferdriver.ExInternalService, msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, transferdriver.ExInternalService, msg)
 	}
 }
 

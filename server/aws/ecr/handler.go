@@ -17,6 +17,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -71,7 +72,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException", "unknown ECR operation: "+op)
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException", "unknown ECR operation: "+op)
 }
 
 // routeRepositories dispatches repository-management operations.
@@ -180,7 +181,7 @@ func (h *Handler) routeScanning(w http.ResponseWriter, r *http.Request, op strin
 func (h *Handler) getAuthorizationToken(w http.ResponseWriter, r *http.Request) {
 	auth, ok := h.registry.(authTokenProvider)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"ServerException", "authorization token not supported")
 		return
 	}
@@ -205,7 +206,7 @@ func (h *Handler) getAuthorizationToken(w http.ResponseWriter, r *http.Request) 
 // returns ImageTagAlreadyExistsException (not RepositoryNotEmptyException).
 func writePutImageErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ImageTagAlreadyExistsException", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ImageTagAlreadyExistsException", cerrors.Message(err))
 		return
 	}
 
@@ -224,23 +225,23 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var ex interface{ ECRException() string }
 	if stderrors.As(err, &ex) {
-		wire.WriteJSONError(w, http.StatusBadRequest, ex.ECRException(), msg)
+		awsjson.WriteError(w, http.StatusBadRequest, ex.ECRException(), msg)
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "RepositoryNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "RepositoryNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "RepositoryAlreadyExistsException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "RepositoryAlreadyExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "RepositoryNotEmptyException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "RepositoryNotEmptyException", msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "ServerException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "ServerException", msg)
 	}
 }
 

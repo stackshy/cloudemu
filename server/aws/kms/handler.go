@@ -15,6 +15,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -108,7 +109,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported KMS operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -173,28 +174,28 @@ func writeErr(w http.ResponseWriter, err error) {
 			status = http.StatusInternalServerError
 		}
 
-		wire.WriteJSONError(w, status, apiErr.Exception, msg)
+		awsjson.WriteError(w, status, apiErr.Exception, msg)
 
 		return
 	}
 
 	if exc := sentinelException(err); exc != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, exc, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, exc, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "NotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "NotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "AlreadyExistsException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "AlreadyExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "KMSInvalidStateException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "KMSInvalidStateException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "KMSInternalException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "KMSInternalException", msg)
 	}
 }
 

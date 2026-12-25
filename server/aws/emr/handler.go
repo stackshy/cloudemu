@@ -18,6 +18,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -89,7 +90,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported EMR operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -122,11 +123,11 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case errors.As(err, &verr):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", verr.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", verr.Error())
 	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
 }
 

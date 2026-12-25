@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -65,7 +66,7 @@ func (h *Handler) putMetricFilter(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.MetricTransformations) != 1 {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'metricTransformations' failed to satisfy constraint: "+
 				"Member must have length less than or equal to 1 and greater than or equal to 1")
 
@@ -110,7 +111,7 @@ func (h *Handler) describeMetricFilters(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.Limit < 0 || req.Limit > maxDescribeMetricFiltersLimit {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'limit' failed to satisfy constraint: "+
 				"Member must have value between 1 and 50")
 

@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // ecsExceptioner is implemented by driver errors that carry a precise ECS
@@ -18,7 +18,7 @@ type ecsExceptioner interface {
 
 // writeErr maps a canonical cloudemu error to the closest ECS exception. ECS
 // uses AWS JSON 1.1, so the SDK keys off the "__type" body written by
-// wire.WriteJSONError to select the typed error.
+// awsjson.WriteError to select the typed error.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := wireMessage(err)
 
@@ -29,22 +29,22 @@ func writeErr(w http.ResponseWriter, err error) {
 			status = http.StatusInternalServerError
 		}
 
-		wire.WriteJSONError(w, status, ex.ECSException(), msg)
+		awsjson.WriteError(w, status, ex.ECSException(), msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ClientException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ClientException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "ServerException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "ServerException", msg)
 	}
 }
 

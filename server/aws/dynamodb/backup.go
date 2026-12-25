@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -45,7 +46,7 @@ func (h *Handler) routeBackups(w http.ResponseWriter, r *http.Request, op string
 func (h *Handler) backuper(w http.ResponseWriter) (dbdriver.Backuper, bool) {
 	b, ok := h.db.(dbdriver.Backuper)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "backups are not supported by this driver")
 
 		return nil, false
@@ -278,11 +279,11 @@ func (h *Handler) pitrRecoveryDescription(ctx context.Context, table string, ena
 func writeBackupErr(w http.ResponseWriter, err error, notFoundEx string) {
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, notFoundEx, errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, notFoundEx, errMessage(err))
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "TableAlreadyExistsException", errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "TableAlreadyExistsException", errMessage(err))
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "PointInTimeRecoveryUnavailableException", errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "PointInTimeRecoveryUnavailableException", errMessage(err))
 	default:
 		writeErr(w, err)
 	}

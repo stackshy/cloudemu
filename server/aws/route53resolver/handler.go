@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
@@ -41,7 +41,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	fn, ok := h.routes()[op]
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
 
 		return
 	}

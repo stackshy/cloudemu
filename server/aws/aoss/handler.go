@@ -18,6 +18,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	aossdriver "github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
 
@@ -61,7 +62,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported OpenSearch Serverless operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -96,20 +97,20 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *aossdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
+		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, aossdriver.ExResourceNotFound, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, aossdriver.ExResourceNotFound, msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, aossdriver.ExConflict, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, aossdriver.ExConflict, msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, aossdriver.ExValidation, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, aossdriver.ExValidation, msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, aossdriver.ExInternalServer, msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, aossdriver.ExInternalServer, msg)
 	}
 }
 

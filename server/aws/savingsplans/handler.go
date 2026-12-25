@@ -20,6 +20,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // Handler serves Savings Plans REST-JSON requests over the account's plans.
@@ -68,7 +69,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "unsupported operation: "+r.URL.Path)
+	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "unsupported operation: "+r.URL.Path)
 }
 
 func (h *Handler) createSavingsPlan(w http.ResponseWriter, r *http.Request) {
@@ -355,11 +356,11 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
 	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", msg)
 	}
 }
 

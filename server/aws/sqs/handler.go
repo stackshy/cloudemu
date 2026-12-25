@@ -20,6 +20,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -161,7 +162,7 @@ func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request) {
 	case "ListMessageMoveTasks":
 		h.listMessageMoveTasks(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown operation: "+op)
 	}
 }
@@ -233,7 +234,7 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
+	awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest,
 		errNonExistentQueue, errQueryCodeNonExistentQueue, "queue not found: "+req.QueueName)
 }
 
@@ -331,7 +332,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reason := validateSystemAttributes(req.SystemAttributes); reason != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
 		return
 	}
 
@@ -487,7 +488,7 @@ func (h *Handler) changeMessageVisibility(w http.ResponseWriter, r *http.Request
 // missing queue keeps the standard QueueDoesNotExist mapping.
 func writeReceiptErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ReceiptHandleIsInvalid", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ReceiptHandleIsInvalid", cerrors.Message(err))
 		return
 	}
 
@@ -606,7 +607,7 @@ func (h *Handler) sendMessageBatch(w http.ResponseWriter, r *http.Request) {
 
 	for i := range req.Entries {
 		if reason := validateSystemAttributes(req.Entries[i].SystemAttributes); reason != "" {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
 			return
 		}
 	}
@@ -983,14 +984,14 @@ func moveTaskResult(t *mqdriver.MessageMoveTask) map[string]any {
 func writeMoveTaskErr(w http.ResponseWriter, err error) {
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
+		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest,
 			"UnsupportedOperation", errQueryCodeUnsupportedOperation, cerrors.Message(err))
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
 	}
 }
 
@@ -1244,17 +1245,17 @@ func derefInt(p *int) int {
 func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, mqdriver.ErrMissingParameter), errors.Is(err, mqdriver.ErrMissingMessageGroupID):
-		wire.WriteJSONError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
 	case errors.Is(err, mqdriver.ErrInvalidMessageContents):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, errNonExistentQueue, errQueryCodeNonExistentQueue, cerrors.Message(err))
+		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, errNonExistentQueue, errQueryCodeNonExistentQueue, cerrors.Message(err))
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "QueueNameExists", errQueryCodeQueueAlreadyExists, cerrors.Message(err))
+		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, "QueueNameExists", errQueryCodeQueueAlreadyExists, cerrors.Message(err))
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
 	}
 }
 

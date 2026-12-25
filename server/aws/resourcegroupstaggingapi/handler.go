@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -64,7 +65,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "UntagResources":
 		h.untagResources(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown operation: "+op)
 	}
 }
@@ -151,7 +152,7 @@ func (h *Handler) getTagValues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Key == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "Key is required")
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "Key is required")
 		return
 	}
 
@@ -230,10 +231,10 @@ const maxTagARNs = 20
 func validARNList(w http.ResponseWriter, arns []string) bool {
 	switch {
 	case len(arns) == 0:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			"1 validation error detected: ResourceARNList must have at least 1 element")
 	case len(arns) > maxTagARNs:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			fmt.Sprintf("1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
 				"constraint: Member must have length less than or equal to %d", maxTagARNs))
 	default:
@@ -370,9 +371,9 @@ func awsErrorCode(err error) string {
 func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, errInvalidParameter, err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, errInvalidParameter, err.Error())
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServiceException", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServiceException", err.Error())
 	}
 }
 

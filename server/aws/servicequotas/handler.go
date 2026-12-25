@@ -21,6 +21,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/quota"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 const targetPrefix = "ServiceQuotasV20190624."
@@ -66,7 +67,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Service Quotas operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -98,11 +99,11 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "NoSuchResourceException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "NoSuchResourceException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "IllegalArgumentException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "IllegalArgumentException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "ServiceException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "ServiceException", msg)
 	}
 }
 

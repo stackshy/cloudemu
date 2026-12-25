@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces/types"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -21,13 +22,13 @@ import (
 func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time, []byte, bool) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
 		return time.Time{}, nil, false
 	}
 
 	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &fields); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
 		return time.Time{}, nil, false
 	}
 
@@ -36,7 +37,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 	if tok, present := fields["restoreTimestamp"]; present {
 		var epoch float64
 		if err = json.Unmarshal(tok, &epoch); err != nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid restoreTimestamp")
+			awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid restoreTimestamp")
 			return time.Time{}, nil, false
 		}
 
@@ -47,7 +48,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 
 	rest, err := json.Marshal(fields)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
 		return time.Time{}, nil, false
 	}
 
@@ -257,7 +258,7 @@ func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 
 	var in keyspaces.RestoreTableInput
 	if err := json.Unmarshal(body, &in); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
 		return
 	}
 

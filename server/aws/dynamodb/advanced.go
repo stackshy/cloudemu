@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -254,7 +255,7 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if total > maxBatchWriteItems {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			"1 validation error detected: Value at 'requestItems' failed to satisfy constraint: "+
 				"Member must have length less than or equal to 25")
 
@@ -406,7 +407,7 @@ func (h *Handler) batchGetItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if total > maxBatchGetItems {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			"Too many items requested for the BatchGetItem call")
 
 		return
@@ -600,7 +601,7 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 
 	var mismatch *dbdriver.IdempotentParameterMismatch
 	if errors.As(err, &mismatch) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "IdempotentParameterMismatchException", mismatch.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "IdempotentParameterMismatchException", mismatch.Error())
 		return
 	}
 
@@ -621,7 +622,7 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 // writeTransactItemsTooLong rejects a transaction whose TransactItems array
 // exceeds the 100-operation limit, matching real DynamoDB's ValidationException.
 func writeTransactItemsTooLong(w http.ResponseWriter) {
-	wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 		"1 validation error detected: Value at 'transactItems' failed to satisfy constraint: "+
 			"Member must have length less than or equal to 100")
 }

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -63,9 +63,9 @@ func writeListErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, secretsdriver.ErrInvalidListInput):
 		// The provider wraps the modeled constraint text after the sentinel.
 		msg := strings.TrimPrefix(err.Error(), secretsdriver.ErrInvalidListInput.Error()+": ")
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	case errors.Is(err, secretsdriver.ErrInvalidNextToken):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidNextTokenException", msgInvalidNextToken)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidNextTokenException", msgInvalidNextToken)
 	default:
 		writeErr(w, err)
 	}

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
 
@@ -90,7 +91,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
 }
 
 // decodeName1 decodes a request body and returns the string value of the

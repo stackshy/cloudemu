@@ -15,6 +15,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -213,7 +214,7 @@ func writeConditionalCheckFailed(w http.ResponseWriter, conflict map[string]any,
 		extra = map[string]any{"Item": toWireItem(conflict)}
 	}
 
-	wire.WriteJSONErrorFields(w, http.StatusBadRequest,
+	awsjson.WriteErrorFields(w, http.StatusBadRequest,
 		"ConditionalCheckFailedException", "The conditional request failed", extra)
 }
 
@@ -264,7 +265,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
+	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown operation: "+op)
 }
 
@@ -937,13 +938,13 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	if req.Limit != nil {
 		switch {
 		case *req.Limit < 1:
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
 					"Member must have value greater than or equal to 1", *req.Limit))
 
 			return
 		case *req.Limit > listTablesMaxPageSize:
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
 					"Member must have value less than or equal to 100", *req.Limit))
 
@@ -1241,13 +1242,13 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceInUseException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerError", msg)
 	}
 }
 
@@ -1258,7 +1259,7 @@ func writeErr(w http.ResponseWriter, err error) {
 func (h *Handler) writeIndexedReadErr(ctx context.Context, w http.ResponseWriter, err error, table, index string) {
 	if index != "" && cerrors.IsNotFound(err) {
 		if cfg, derr := h.db.DescribeTable(ctx, table); derr == nil && !hasIndex(cfg, index) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 				"The table does not have the specified index: "+index)
 
 			return

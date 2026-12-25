@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -74,7 +75,7 @@ func (h *StreamsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GetRecords":
 		h.getRecords(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown operation: "+op)
 	}
 }
@@ -302,7 +303,7 @@ func (h *StreamsHandler) getRecords(w http.ResponseWriter, r *http.Request) {
 
 	cur, err := decodeIterator(req.ShardIterator)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"ExpiredIteratorException", "invalid shard iterator")
 
 		return
@@ -464,13 +465,13 @@ func writeStreamsErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerError", msg)
 	}
 }
 

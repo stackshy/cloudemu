@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -109,7 +109,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "unknown MemoryDB operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "unknown MemoryDB operation: "+op)
 	}
 }
 
@@ -122,25 +122,25 @@ func writeErr(w http.ResponseWriter, resource string, err error) {
 	// to the specific <Kind>NotFoundFault rather than the operation's resource.
 	var nf *mdbdriver.NotFoundError
 	if stderrors.As(err, &nf) {
-		wire.WriteJSONError(w, http.StatusBadRequest, nf.Kind+"NotFoundFault", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, nf.Kind+"NotFoundFault", msg)
 		return
 	}
 
 	var api *mdbdriver.APIError
 	if stderrors.As(err, &api) {
-		wire.WriteJSONError(w, http.StatusBadRequest, api.Fault, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, api.Fault, msg)
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, resource+"NotFoundFault", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, resource+"NotFoundFault", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, resource+"AlreadyExistsFault", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, resource+"AlreadyExistsFault", msg)
 	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerErrorException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerErrorException", msg)
 	}
 }
 

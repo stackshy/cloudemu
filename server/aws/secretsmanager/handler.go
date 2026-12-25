@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -130,7 +130,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
+	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown Secrets Manager operation: "+op)
 }
 
@@ -156,21 +156,21 @@ func writeErr(w http.ResponseWriter, err error) {
 		// A secret whose KMS key is disabled/pending deletion can't be read;
 		// real Secrets Manager answers the dedicated DecryptionFailure
 		// exception, not the generic FailedPrecondition mapping below.
-		wire.WriteJSONError(w, http.StatusBadRequest, "DecryptionFailure", msgDecryptionFailure)
+		awsjson.WriteError(w, http.StatusBadRequest, "DecryptionFailure", msgDecryptionFailure)
 	case errors.Is(err, secretsdriver.ErrEncryptionFailure):
-		wire.WriteJSONError(w, http.StatusBadRequest, "EncryptionFailure", msgEncryptionFailure)
+		awsjson.WriteError(w, http.StatusBadRequest, "EncryptionFailure", msgEncryptionFailure)
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceExistsException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServiceError", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServiceError", msg)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -72,7 +73,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Config operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -104,20 +105,20 @@ func dispatch[Req any](
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *cfgdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, err.Error())
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", err.Error())
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceInUseException", err.Error())
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
 	}
 }
 

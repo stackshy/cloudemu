@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
@@ -66,7 +67,7 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 	var req subscribeToShardRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidArgumentException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidArgumentException", err.Error())
 
 		return
 	}

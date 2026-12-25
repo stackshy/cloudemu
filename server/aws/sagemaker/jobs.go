@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
 
@@ -23,7 +24,7 @@ func decodeJobRequest(w http.ResponseWriter, r *http.Request, typed any) (map[st
 	}
 
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", err.Error())
 
 		return nil, false
 	}

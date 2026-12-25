@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -34,7 +35,7 @@ func (h *Handler) routeKinesis(w http.ResponseWriter, r *http.Request, op string
 func (h *Handler) kinesisStreamer(w http.ResponseWriter) (dbdriver.KinesisStreamer, bool) {
 	k, ok := h.db.(dbdriver.KinesisStreamer)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "kinesis streaming destinations are not supported by this driver")
 
 		return nil, false
@@ -181,7 +182,7 @@ func kinesisDestinationBlock(dest *dbdriver.KinesisDestination) map[string]any {
 // becomes ResourceNotFoundException.
 func writeKinesisErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", errMessage(err))
 		return
 	}
 

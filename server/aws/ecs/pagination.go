@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // paginateARNs applies ECS maxResults/nextToken to an already stably-ordered
@@ -16,7 +16,7 @@ func paginateARNs(
 ) (items []string, next string, ok bool) {
 	page, err := pagination.Paginate(arns, nextToken, maxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", "invalid nextToken: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", "invalid nextToken: "+err.Error())
 
 		return nil, "", false
 	}

@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -121,7 +122,7 @@ func (h *Handler) listRuleNamesByTarget(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.TargetArn == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			"Parameter TargetArn must be specified.")
 		return
 	}

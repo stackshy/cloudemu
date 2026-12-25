@@ -26,6 +26,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	tsdriver "github.com/stackshy/cloudemu/v2/services/timestreamwrite/driver"
 )
 
@@ -70,7 +71,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Timestream Write operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -105,7 +106,7 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var rejected *tsdriver.RejectedRecordsError
 	if errors.As(err, &rejected) {
-		wire.WriteJSONErrorFields(w, http.StatusBadRequest, tsdriver.ExRejectedRecords,
+		awsjson.WriteErrorFields(w, http.StatusBadRequest, tsdriver.ExRejectedRecords,
 			"One or more records have been rejected. See RejectedRecords for details.",
 			map[string]any{"RejectedRecords": rejectedToWire(rejected.Records)})
 
@@ -114,20 +115,20 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *tsdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
+		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, tsdriver.ExResourceNotFound, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, tsdriver.ExResourceNotFound, msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, tsdriver.ExConflict, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, tsdriver.ExConflict, msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, tsdriver.ExValidation, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, tsdriver.ExValidation, msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, tsdriver.ExInternalServer, msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, tsdriver.ExInternalServer, msg)
 	}
 }
 

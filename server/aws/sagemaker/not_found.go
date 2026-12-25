@@ -5,7 +5,7 @@ import (
 	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // validationNotFoundOps are the operations whose SDK output does not model a
@@ -63,5 +63,5 @@ func notFoundValidation(err error) string {
 }
 
 func writeNotFoundAsValidation(w http.ResponseWriter, err error) {
-	wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", notFoundValidation(err))
+	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", notFoundValidation(err))
 }

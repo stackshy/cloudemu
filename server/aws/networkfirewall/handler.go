@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
 
@@ -42,7 +42,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	route, ok := h.routes[op]
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", "unknown operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", "unknown operation: "+op)
 		return
 	}
 

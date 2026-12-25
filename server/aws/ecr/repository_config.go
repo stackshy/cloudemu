@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -37,7 +38,7 @@ func (h *Handler) putImageTagMutability(w http.ResponseWriter, r *http.Request) 
 
 	setter, ok := h.registry.(imageTagMutabilitySetter)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ServerException", "image tag mutability not supported")
+		awsjson.WriteError(w, http.StatusBadRequest, "ServerException", "image tag mutability not supported")
 		return
 	}
 
@@ -68,7 +69,7 @@ func (h *Handler) putImageScanningConfiguration(w http.ResponseWriter, r *http.R
 
 	setter, ok := h.registry.(imageScanningConfigSetter)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ServerException", "image scanning configuration not supported")
+		awsjson.WriteError(w, http.StatusBadRequest, "ServerException", "image scanning configuration not supported")
 		return
 	}
 

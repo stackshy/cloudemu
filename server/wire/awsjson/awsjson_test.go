@@ -1,4 +1,4 @@
-package wire
+package awsjson
 
 import (
 	"encoding/json"
@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-// TestWriteJSONErrorSetsErrortypeHeader guards that the shared awsJson error
+// TestWriteErrorSetsErrortypeHeader guards that the shared awsJson error
 // writers stamp the X-Amzn-Errortype header (not just the __type body). botocore
 // and the AWS CLI read this header to resolve the modeled exception type, so the
 // awsJson1.x services that use these helpers (DynamoDB, SQS, Step Functions,
 // etc.) must emit it or those clients cannot recognize the error.
-func TestWriteJSONErrorSetsErrortypeHeader(t *testing.T) {
+func TestWriteErrorSetsErrortypeHeader(t *testing.T) {
 	const errType = "ResourceNotFoundException"
 
-	t.Run("WriteJSONError", func(t *testing.T) {
+	t.Run("WriteError", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteJSONError(rec, 400, errType, "no such thing")
+		WriteError(rec, 400, errType, "no such thing")
 
 		if got := rec.Header().Get("X-Amzn-Errortype"); got != errType {
 			t.Fatalf("X-Amzn-Errortype = %q, want %q", got, errType)
@@ -25,9 +25,9 @@ func TestWriteJSONErrorSetsErrortypeHeader(t *testing.T) {
 		assertTypeInBody(t, rec.Body.Bytes(), errType)
 	})
 
-	t.Run("WriteJSONErrorQueryCompat", func(t *testing.T) {
+	t.Run("WriteErrorQueryCompat", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteJSONErrorQueryCompat(rec, 400, errType, "QueueDoesNotExist;Sender", "gone")
+		WriteErrorQueryCompat(rec, 400, errType, "QueueDoesNotExist;Sender", "gone")
 
 		if got := rec.Header().Get("X-Amzn-Errortype"); got != errType {
 			t.Fatalf("X-Amzn-Errortype = %q, want %q", got, errType)
@@ -38,9 +38,9 @@ func TestWriteJSONErrorSetsErrortypeHeader(t *testing.T) {
 		}
 	})
 
-	t.Run("WriteJSONErrorFields", func(t *testing.T) {
+	t.Run("WriteErrorFields", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteJSONErrorFields(rec, 400, errType, "conflict", map[string]any{"Item": map[string]any{}})
+		WriteErrorFields(rec, 400, errType, "conflict", map[string]any{"Item": map[string]any{}})
 
 		if got := rec.Header().Get("X-Amzn-Errortype"); got != errType {
 			t.Fatalf("X-Amzn-Errortype = %q, want %q", got, errType)

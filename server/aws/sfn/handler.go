@@ -16,6 +16,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sfndriver "github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
@@ -89,7 +90,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Step Functions operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -123,22 +124,22 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *sfndriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFound", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFound", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ConflictException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ConflictException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ConflictException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ConflictException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalError", msg)
 	}
 }
 

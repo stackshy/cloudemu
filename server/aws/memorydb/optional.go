@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -35,7 +36,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 		opDescribeMRPGs, opDescribeMRParams:
 		mr, ok := h.db.(mdbdriver.MultiRegion)
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "multi-region not supported")
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "multi-region not supported")
 			return true
 		}
 
@@ -45,7 +46,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 	case opDescribeRNs, opDescribeRNOffers, opPurchaseRNOffer:
 		rn, ok := h.db.(mdbdriver.ReservedNodes)
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "reserved nodes not supported")
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "reserved nodes not supported")
 			return true
 		}
 
@@ -55,7 +56,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 	case opDescribeSvcUpd, opBatchUpdate:
 		su, ok := h.db.(mdbdriver.ServiceUpdates)
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "service updates not supported")
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "service updates not supported")
 			return true
 		}
 

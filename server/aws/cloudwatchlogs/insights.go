@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -63,7 +64,7 @@ func writeQueryErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	wire.WriteJSONErrorFields(w, http.StatusBadRequest, "MalformedQueryException", mq.Message, map[string]any{
+	awsjson.WriteErrorFields(w, http.StatusBadRequest, "MalformedQueryException", mq.Message, map[string]any{
 		"queryCompileError": map[string]any{
 			"location": map[string]int{"startCharOffset": mq.Start, "endCharOffset": mq.End},
 			"message":  mq.Message,
@@ -109,7 +110,7 @@ func (h *Handler) getQueryResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.MaxItems < 0 || req.MaxItems > maxQueryResultsPage {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'maxItems' failed to satisfy constraint: "+
 				"Member must have value between 0 and 10000")
 
@@ -206,7 +207,7 @@ func (h *Handler) describeQueries(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.MaxResults < 0 || req.MaxResults > maxDescribeQueries {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'maxResults' failed to satisfy constraint: "+
 				"Member must have value between 1 and 1000")
 
@@ -294,7 +295,7 @@ func (h *Handler) getLogGroupFields(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if (req.LogGroupName == "") == (req.LogGroupIdentifier == "") {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"exactly one of logGroupName or logGroupIdentifier must be specified")
 
 		return

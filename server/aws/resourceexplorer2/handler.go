@@ -26,6 +26,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -169,7 +170,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case pathUpdateView:
 		h.updateView(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "unknown path: "+r.URL.Path)
+		awsjson.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", "unknown path: "+r.URL.Path)
 	}
 }
 
@@ -462,13 +463,13 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusConflict, "ConflictException", msg)
+		awsjson.WriteError(w, http.StatusConflict, "ConflictException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", msg)
 	}
 }
 

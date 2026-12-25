@@ -15,6 +15,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
@@ -141,7 +142,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported CloudTrail operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -174,22 +175,22 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *ctdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ConflictException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ConflictException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailureException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailureException", msg)
 	}
 }
 

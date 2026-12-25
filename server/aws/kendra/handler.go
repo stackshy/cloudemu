@@ -16,6 +16,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	kendradriver "github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
 
@@ -99,7 +100,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Kendra operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -140,25 +141,25 @@ func writeErr(w http.ResponseWriter, err error) {
 				items[i] = map[string]string{"QueryText": c.QueryText, "SetName": c.SetName, "SetId": c.SetID}
 			}
 
-			wire.WriteJSONErrorFields(w, statusFor(apiErr.Exception), apiErr.Exception, msg, map[string]any{"ConflictingItems": items})
+			awsjson.WriteErrorFields(w, statusFor(apiErr.Exception), apiErr.Exception, msg, map[string]any{"ConflictingItems": items})
 
 			return
 		}
 
-		wire.WriteJSONError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
+		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, kendradriver.ExResourceNotFound, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, kendradriver.ExResourceNotFound, msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, kendradriver.ExResourceAlreadyExist, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, kendradriver.ExResourceAlreadyExist, msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, kendradriver.ExValidation, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, kendradriver.ExValidation, msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, kendradriver.ExInternalServer, msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, kendradriver.ExInternalServer, msg)
 	}
 }
 

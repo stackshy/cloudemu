@@ -36,7 +36,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -174,7 +174,7 @@ func (h *Handler) dispatchTags(w http.ResponseWriter, r *http.Request, op string
 }
 
 func writeUnknownOperation(w http.ResponseWriter, op string) {
-	wire.WriteJSONError(w, http.StatusBadRequest,
+	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown CloudWatch Logs operation: "+op)
 }
 
@@ -198,17 +198,17 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidOperationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidOperationException", msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "ServiceUnavailableException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "ServiceUnavailableException", msg)
 	}
 }
 

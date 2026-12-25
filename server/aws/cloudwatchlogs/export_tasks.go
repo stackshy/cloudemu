@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -54,7 +55,7 @@ func (h *Handler) createExportTask(w http.ResponseWriter, r *http.Request) {
 		v    *int64
 	}{{"from", req.From}, {"to", req.To}} {
 		if f.v == nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 				"1 validation error detected: Value null at '"+f.name+"' failed to satisfy constraint: Member must not be null")
 
 			return
@@ -114,7 +115,7 @@ func (h *Handler) describeExportTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Limit < 0 || req.Limit > maxDescribeExportTasks {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'limit' failed to satisfy constraint: "+
 				"Member must have value between 1 and 50")
 

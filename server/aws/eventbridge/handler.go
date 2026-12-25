@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -102,7 +102,7 @@ func (h *Handler) serveExtendedOp(w http.ResponseWriter, r *http.Request, op str
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
+	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown EventBridge operation: "+op)
 }
 
@@ -117,21 +117,21 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case errors.Is(err, ebdriver.ErrInvalidEventPattern):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidEventPatternException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidEventPatternException", msg)
 	case errors.Is(err, ebdriver.ErrIllegalStatus):
-		wire.WriteJSONError(w, http.StatusBadRequest, "IllegalStatusException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "IllegalStatusException", msg)
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidStateException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidStateException", msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalException", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalException", msg)
 	}
 }
 

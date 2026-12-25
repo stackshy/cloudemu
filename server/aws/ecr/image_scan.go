@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -120,7 +121,7 @@ func (h *Handler) describeImageScanFindings(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := h.pageFindings(findings, res, req.MaxResults, req.NextToken, resp); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
 		return
 	}
 

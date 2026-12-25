@@ -11,8 +11,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -242,7 +242,7 @@ func writeGateAuthError(w http.ResponseWriter, r *http.Request, h server.Handler
 // the query and S3 protocols.
 func writeAuthError(w http.ResponseWriter, r *http.Request, aerr *sigv4.AuthError) {
 	if isJSONProtocol(r) {
-		wire.WriteJSONError(w, aerr.HTTPStatus, aerr.Code, aerr.Message)
+		awsjson.WriteError(w, aerr.HTTPStatus, aerr.Code, aerr.Message)
 		return
 	}
 

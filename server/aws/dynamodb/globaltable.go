@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -33,7 +34,7 @@ func (h *Handler) routeGlobalTables(w http.ResponseWriter, r *http.Request, op s
 func (h *Handler) globalTabler(w http.ResponseWriter) (dbdriver.GlobalTabler, bool) {
 	g, ok := h.db.(dbdriver.GlobalTabler)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "global tables are not supported by this driver")
 
 		return nil, false
@@ -206,11 +207,11 @@ func regionNames(replicas []replicaJSON) []string {
 func writeGlobalTableErr(w http.ResponseWriter, err error, notFoundEx string) {
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, notFoundEx, errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, notFoundEx, errMessage(err))
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, alreadyExistsEx(notFoundEx), errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, alreadyExistsEx(notFoundEx), errMessage(err))
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ReplicaNotFoundException", errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ReplicaNotFoundException", errMessage(err))
 	default:
 		writeErr(w, err)
 	}

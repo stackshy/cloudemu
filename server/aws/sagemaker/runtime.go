@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
 
@@ -19,7 +19,7 @@ const maxInvokeBytes = 6 << 20 // 6 MiB, SageMaker's real-time payload limit
 // /endpoints/{name}/async-invocations (sagemaker-runtime restJson1).
 func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		wire.WriteJSONError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		awsjson.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 
 		return
 	}
@@ -32,7 +32,7 @@ func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(trimmed, "/invocations"):
 		h.invoke(w, r, decodeName(strings.TrimSuffix(trimmed, "/invocations")))
 	default:
-		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFound", "unsupported runtime path")
+		awsjson.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unsupported runtime path")
 	}
 }
 
@@ -49,13 +49,13 @@ func (h *Handler) invoke(w http.ResponseWriter, r *http.Request, endpointName st
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationError",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationError",
 				"Payload exceeds the 6291456 byte limit for real-time inference")
 
 			return
 		}
 
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationError", "failed to read request body")
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationError", "failed to read request body")
 
 		return
 	}
@@ -136,17 +136,17 @@ func (h *Handler) invokeAsync(w http.ResponseWriter, r *http.Request, endpointNa
 func writeRuntimeError(w http.ResponseWriter, err error) {
 	var modelErr *driver.ModelError
 	if errors.As(err, &modelErr) {
-		wire.WriteJSONError(w, http.StatusFailedDependency, driver.ExModelError, modelErr.Message)
+		awsjson.WriteError(w, http.StatusFailedDependency, driver.ExModelError, modelErr.Message)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationError", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationError", cerrors.Message(err))
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationError", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationError", cerrors.Message(err))
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
 	}
 }

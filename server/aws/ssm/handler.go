@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -77,7 +77,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	fn, ok := h.ops[op]
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown SSM operation: "+op)
 
 		return
@@ -100,22 +100,22 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	if stderrors.As(err, &ex) {
 		name, status := ex.SSMException()
-		wire.WriteJSONError(w, status, name, msg)
+		awsjson.WriteError(w, status, name, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ParameterNotFound", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ParameterNotFound", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ParameterAlreadyExists", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ParameterAlreadyExists", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ParameterLimitExceeded", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ParameterLimitExceeded", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerError", msg)
 	}
 }
 

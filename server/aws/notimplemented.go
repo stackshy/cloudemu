@@ -8,7 +8,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -45,7 +45,7 @@ const (
 func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Header.Get("X-Amz-Target") != "":
-		wire.WriteJSONError(w, http.StatusBadRequest, codeUnknownOperation,
+		awsjson.WriteError(w, http.StatusBadRequest, codeUnknownOperation,
 			"cloudemu does not implement operation "+r.Header.Get("X-Amz-Target")+".")
 	case r.Header.Get(smithyProtocolHeader) == smithyProtocolCBOR:
 		writeUnknownOperationCBOR(w)
@@ -53,7 +53,7 @@ func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidAction,
 			"The action "+r.FormValue("Action")+" is not valid for this web service.")
 	case wantsJSON(r):
-		wire.WriteJSONError(w, http.StatusNotFound, codeUnknownOperation,
+		awsjson.WriteError(w, http.StatusNotFound, codeUnknownOperation,
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	default:
 		writeRestXMLNotImplemented(w, r)
