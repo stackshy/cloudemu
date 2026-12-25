@@ -187,6 +187,9 @@ type JobConfig struct {
 	Annotations          map[string]string
 	// AllowMissing turns an update of a missing job into a create.
 	AllowMissing bool
+	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
+	// use the system namespaces the v2 API rejects.
+	KnativeAPI bool
 	// ValidateOnly validates the request and returns the defaulted job
 	// without persisting anything.
 	ValidateOnly bool
@@ -398,6 +401,9 @@ type ServiceConfig struct {
 	ClientVersion      string
 	// MinInstances is the service-level scaling.minInstanceCount.
 	MinInstances int
+	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
+	// use the system namespaces the v2 API rejects.
+	KnativeAPI bool
 	// ValidateOnly validates the request and returns the defaulted service
 	// without persisting anything (create/patch validateOnly=true).
 	ValidateOnly bool

@@ -107,6 +107,10 @@ func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.
 		return nil, err
 	}
 
+	if err := validateJobMetadata(cfg, &driver.Job{}); err != nil {
+		return nil, err
+	}
+
 	taskCount := cfg.TaskCount
 	if taskCount <= 0 {
 		taskCount = defaultTaskCount
@@ -190,6 +194,10 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 	applyJobDefaults(&cfg)
 
 	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
+	if err := validateJobMetadata(&cfg, job); err != nil {
 		return nil, err
 	}
 

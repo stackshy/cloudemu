@@ -28,6 +28,7 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 		Name: body.Metadata.Name, Location: location, Project: k.project, Labels: labels, Annotations: ann,
 		TaskCount: spec.TaskCount, Parallelism: spec.Parallelism,
 		ServiceAccount: task.ServiceAccountName, Containers: containersFromV1(task.Containers),
+		KnativeAPI: true,
 	}
 
 	execAnn := maps.Clone(body.Spec.Template.Metadata.Annotations)

@@ -26,8 +26,11 @@ const (
 // resourceIDPattern is the RFC1035 label shape Cloud Run requires of service
 // and job ids: lowercase letters, digits and hyphens, starting with a letter
 // and not ending with a hyphen.
+var resourceIDPattern = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
+
+// Labels follow Google Cloud's label rules; annotation keys are Kubernetes
+// qualified names, an optional DNS prefix and a name.
 var (
-	resourceIDPattern       = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
 	labelKeyPattern         = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
 	labelValuePattern       = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 	annotationPrefixPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
@@ -52,7 +55,7 @@ func checkReservedNamespace(field, key string) error {
 	}
 
 	for _, ns := range reservedNamespaces() {
-		if prefix == ns || strings.HasSuffix(prefix, "."+ns) {
+		if prefix == ns {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"%s: key %q uses reserved namespace %q, which is not supported in Cloud Run API v2.",
 				field, key, ns)
@@ -62,13 +65,19 @@ func checkReservedNamespace(field, key string) error {
 	return nil
 }
 
-func validateLabels(field string, labels map[string]string) error {
+// validateLabels checks the labels a caller sets. An entry unchanged from stored
+// passes, so a v2 patch keeps metadata the v1 API wrote.
+func validateLabels(field string, labels, stored map[string]string) error {
 	if len(labels) > maxLabels {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"%s: at most %d labels are allowed, got %d.", field, maxLabels, len(labels))
 	}
 
 	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if isUnchanged(labels, stored, k) {
+			continue
+		}
+
 		if err := checkReservedNamespace(field, k); err != nil {
 			return err
 		}
@@ -92,8 +101,13 @@ func validateLabels(field string, labels map[string]string) error {
 	return nil
 }
 
-func validateAnnotations(field string, annotations map[string]string) error {
+// validateAnnotations is validateLabels for annotations.
+func validateAnnotations(field string, annotations, stored map[string]string) error {
 	for _, k := range slices.Sorted(maps.Keys(annotations)) {
+		if isUnchanged(annotations, stored, k) {
+			continue
+		}
+
 		if err := checkReservedNamespace(field, k); err != nil {
 			return err
 		}
@@ -108,6 +122,12 @@ func validateAnnotations(field string, annotations map[string]string) error {
 	}
 
 	return nil
+}
+
+func isUnchanged(m, stored map[string]string, key string) bool {
+	old, ok := stored[key]
+
+	return ok && old == m[key]
 }
 
 func isValidAnnotationKey(key string) bool {
@@ -132,24 +152,45 @@ func validateServiceDescription(desc string) error {
 	return nil
 }
 
-func validateServiceMetadata(svc *driver.Service) error {
+// validateServiceMetadata checks the description, labels and annotations of svc
+// against stored, the service being updated (empty on create). The v1 API is
+// exempt from the v2 label and annotation rules.
+func validateServiceMetadata(svc, stored *driver.Service, knative bool) error {
 	if err := validateServiceDescription(svc.Description); err != nil {
 		return err
 	}
 
-	if err := validateLabels(fieldLabels, svc.Labels); err != nil {
+	if knative {
+		return nil
+	}
+
+	if err := validateLabels(fieldLabels, svc.Labels, stored.Labels); err != nil {
 		return err
 	}
 
-	if err := validateAnnotations(fieldAnnotations, svc.Annotations); err != nil {
+	if err := validateAnnotations(fieldAnnotations, svc.Annotations, stored.Annotations); err != nil {
 		return err
 	}
 
-	if err := validateLabels("template.labels", svc.TemplateLabels); err != nil {
+	if err := validateLabels("template.labels", svc.TemplateLabels, stored.TemplateLabels); err != nil {
 		return err
 	}
 
-	return validateAnnotations("template.annotations", svc.TemplateAnnotations)
+	return validateAnnotations("template.annotations", svc.TemplateAnnotations, stored.TemplateAnnotations)
+}
+
+// validateJobMetadata is validateServiceMetadata for the labels and annotations
+// of a job.
+func validateJobMetadata(cfg *driver.JobConfig, stored *driver.Job) error {
+	if cfg.KnativeAPI {
+		return nil
+	}
+
+	if err := validateLabels(fieldLabels, cfg.Labels, stored.Labels); err != nil {
+		return err
+	}
+
+	return validateAnnotations(fieldAnnotations, cfg.Annotations, stored.Annotations)
 }
 
 func validateResourceID(kind, field, id string, maxLen int) error {
@@ -233,14 +274,6 @@ func validateJobConfig(cfg *driver.JobConfig) error {
 	if totalCPUMilli(cfg.Containers) < millisPerCPU {
 		return cerrors.New(cerrors.InvalidArgument,
 			"template.template.containers.resources.limits.cpu: a job requires at least 1 CPU.")
-	}
-
-	if err := validateLabels(fieldLabels, cfg.Labels); err != nil {
-		return err
-	}
-
-	if err := validateAnnotations(fieldAnnotations, cfg.Annotations); err != nil {
-		return err
 	}
 
 	return validateRuntime("template.template.containers", cfg.Containers, cfg.ExecutionEnvironment, jobReservedEnv())

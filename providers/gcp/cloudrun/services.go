@@ -65,7 +65,7 @@ func (m *Mock) createServiceLocked(ref resourceRef, cfg *driver.ServiceConfig) (
 	}
 	applyServiceConfig(svc, cfg)
 
-	if err := validateServiceMetadata(svc); err != nil {
+	if err := validateServiceMetadata(svc, &driver.Service{}, cfg.KnativeAPI); err != nil {
 		return nil, err
 	}
 
@@ -171,7 +171,7 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 
 	keepFunctionAnnotation(svc, stored)
 
-	if err := validateServiceMetadata(svc); err != nil {
+	if err := validateServiceMetadata(svc, stored, cfg.KnativeAPI); err != nil {
 		return nil, err
 	}
 
