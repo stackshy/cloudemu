@@ -234,6 +234,7 @@ func New(opts ...config.Option) *Provider {
 		EnforceAuth:          o.EnforceAuth,
 	}
 	p.ResourceManager.SetClock(o.Clock)
+	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring)
 	p.GCS.SetMonitoring(p.CloudMonitoring)
 	p.Firestore.SetMonitoring(p.CloudMonitoring)

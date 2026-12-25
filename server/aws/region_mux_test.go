@@ -2,13 +2,19 @@ package aws_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	awsapigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
+	apigwtypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
+	awsapigwv2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
+	apigwv2types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 	awsdynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	awsec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -239,5 +245,120 @@ func TestWireS3GlobalNameUniqueness(t *testing.T) {
 
 	if _, err := west.CreateBucket(ctx, &awss3.CreateBucketInput{Bucket: aws.String("dup-name")}); err == nil {
 		t.Fatal("west CreateBucket(dup-name) succeeded, want BucketAlreadyExists (global namespace)")
+	}
+}
+
+// getWithHost sends an unsigned GET to url with the given Host header, as a
+// client invoking an API does.
+func getWithHost(t *testing.T, url, host string) (status int, body string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	req.Host = host
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", host, err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s: %v", host, err)
+	}
+
+	return resp.StatusCode, string(raw)
+}
+
+// TestWireUnsignedHTTPAPIInvokeReachesItsRegion proves an unsigned execute-api
+// request reaches a quick-created HTTP API, and its Lambda, outside the default
+// region, with and without the region in the Host.
+func TestWireUnsignedHTTPAPIInvokeReachesItsRegion(t *testing.T) {
+	ts := newMuxServer(t)
+	ctx := context.Background()
+	cfg := regionCfg(t, ts.URL, regionWest)
+
+	fn, err := awslambda.NewFromConfig(cfg).CreateFunction(ctx, &awslambda.CreateFunctionInput{
+		FunctionName: aws.String("hello"),
+		Runtime:      lambdatypes.RuntimePython312,
+		Handler:      aws.String("app.handler"),
+		Role:         aws.String("arn:aws:iam::000000000000:role/r"),
+		Code:         &lambdatypes.FunctionCode{ZipFile: []byte("zip")},
+	})
+	if err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
+
+	api, err := awsapigwv2.NewFromConfig(cfg).CreateApi(ctx, &awsapigwv2.CreateApiInput{
+		Name:         aws.String("a"),
+		ProtocolType: apigwv2types.ProtocolTypeHttp,
+		Target:       fn.FunctionArn,
+	})
+	if err != nil {
+		t.Fatalf("CreateApi: %v", err)
+	}
+
+	for _, suffix := range []string{"localhost", regionWest + ".amazonaws.com"} {
+		host := aws.ToString(api.ApiId) + ".execute-api." + suffix
+
+		// The emulated function echoes the event it was invoked with.
+		status, body := getWithHost(t, ts.URL+"/hello", host)
+		if status != http.StatusOK || !strings.Contains(body, `"rawPath":"/hello"`) {
+			t.Errorf("GET %s/hello = %d %s, want 200 with the Lambda event", host, status, body)
+		}
+	}
+}
+
+// TestWireUnsignedRESTAPIInvokeReachesItsRegion proves the same for a REST API:
+// the default region would answer 404 or 403 for an API it does not have.
+func TestWireUnsignedRESTAPIInvokeReachesItsRegion(t *testing.T) {
+	ts := newMuxServer(t)
+	ctx := context.Background()
+	client := awsapigw.NewFromConfig(regionCfg(t, ts.URL, regionWest))
+
+	api, err := client.CreateRestApi(ctx, &awsapigw.CreateRestApiInput{Name: aws.String("a")})
+	if err != nil {
+		t.Fatalf("CreateRestApi: %v", err)
+	}
+
+	if _, err := client.PutMethod(ctx, &awsapigw.PutMethodInput{
+		RestApiId: api.Id, ResourceId: api.RootResourceId,
+		HttpMethod: aws.String(http.MethodGet), AuthorizationType: aws.String("NONE"),
+	}); err != nil {
+		t.Fatalf("PutMethod: %v", err)
+	}
+
+	if _, err := client.PutIntegration(ctx, &awsapigw.PutIntegrationInput{
+		RestApiId: api.Id, ResourceId: api.RootResourceId, HttpMethod: aws.String(http.MethodGet),
+		Type: apigwtypes.IntegrationTypeMock, RequestTemplates: map[string]string{"application/json": `{"statusCode": 200}`},
+	}); err != nil {
+		t.Fatalf("PutIntegration: %v", err)
+	}
+
+	if _, err := client.PutMethodResponse(ctx, &awsapigw.PutMethodResponseInput{
+		RestApiId: api.Id, ResourceId: api.RootResourceId, HttpMethod: aws.String(http.MethodGet), StatusCode: aws.String("200"),
+	}); err != nil {
+		t.Fatalf("PutMethodResponse: %v", err)
+	}
+
+	if _, err := client.PutIntegrationResponse(ctx, &awsapigw.PutIntegrationResponseInput{
+		RestApiId: api.Id, ResourceId: api.RootResourceId, HttpMethod: aws.String(http.MethodGet), StatusCode: aws.String("200"),
+	}); err != nil {
+		t.Fatalf("PutIntegrationResponse: %v", err)
+	}
+
+	if _, err := client.CreateDeployment(ctx, &awsapigw.CreateDeploymentInput{
+		RestApiId: api.Id, StageName: aws.String("prod"),
+	}); err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	host := aws.ToString(api.Id) + ".execute-api." + regionWest + ".amazonaws.com"
+	if status, body := getWithHost(t, ts.URL+"/prod", host); status != http.StatusOK {
+		t.Fatalf("GET %s/prod = %d %s, want 200", host, status, body)
 	}
 }

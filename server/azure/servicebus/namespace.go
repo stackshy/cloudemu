@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -30,6 +31,11 @@ func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, sp sbPa
 }
 
 func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbPath) {
+	if !validNamespaceName(sp.namespace) {
+		azurearm.WriteError(w, http.StatusBadRequest, tierErrorCode, invalidNamespaceMsg)
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	var req createNamespaceRequest
@@ -43,6 +49,15 @@ func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 		location = "eastus"
 	}
 
+	settings := namespaceSettings{}
+	settings.merge(req.Properties)
+
+	sku, settings, err := resolveNamespace(req.SKU, settings)
+	if err != nil {
+		writeRequestError(w, err)
+		return
+	}
+
 	now := time.Now().UTC()
 
 	h.mu.Lock()
@@ -53,6 +68,15 @@ func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 		writeNamespaceNameTaken(w, sp.namespace)
 
 		return
+	}
+
+	if existed {
+		if err := checkSKUChange(ns.SKU.Name, sku.Name); err != nil {
+			h.mu.Unlock()
+			writeRequestError(w, err)
+
+			return
+		}
 	}
 
 	if !existed {
@@ -70,7 +94,8 @@ func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 
 	ns.Location = location
 	ns.Tags = maps.Clone(req.Tags)
-	ns.SKU = normalizeSKU(req.SKU)
+	ns.SKU = sku
+	ns.Settings = settings
 	ns.UpdatedAt = now
 	h.namespaces.Set(nsKey(sp.namespace), ns)
 
@@ -84,7 +109,46 @@ func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 		status = http.StatusOK
 	}
 
+	setAsyncOperation(w, r, sp.sub, location)
 	azurearm.WriteJSON(w, status, resource)
+}
+
+// opStatusSegments is the locations/{loc}/operationStatuses/{id} tail of an
+// operation-status URL.
+const opStatusSegments = 4
+
+// setAsyncOperation adds the Azure-AsyncOperation header a namespace
+// createOrUpdate answers with. The namespace is ready as soon as the PUT
+// returns, so the operation reports Succeeded on its first poll.
+// https://learn.microsoft.com/rest/api/servicebus/controlplane-stable/namespaces/create-or-update
+func setAsyncOperation(w http.ResponseWriter, r *http.Request, subscription, location string) {
+	loc := strings.ToLower(strings.ReplaceAll(location, " ", ""))
+	w.Header()["Azure-AsyncOperation"] = []string{
+		azurearm.OperationStatusURL(r, subscription, providerName, loc, idgen.UUID()),
+	}
+	w.Header().Set("Retry-After", "0")
+}
+
+// isOpStatusPath reports whether the segments after the provider name are
+// locations/{loc}/operationStatuses/{id}.
+func isOpStatusPath(rest []string) bool {
+	return len(rest) == opStatusSegments && strings.EqualFold(rest[0], "locations") &&
+		strings.EqualFold(rest[2], "operationStatuses")
+}
+
+// serveOpStatus answers an operation-status poll. Every Service Bus operation
+// finishes before its reply is sent, so a known operation has Succeeded.
+func serveOpStatus(w http.ResponseWriter, r *http.Request, sp sbPath) {
+	if r.Method != http.MethodGet {
+		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
+		"id":     r.URL.Path,
+		"name":   sp.segs[3],
+		"status": provisioningSucceeded,
+	})
 }
 
 func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, sp sbPath) {
@@ -106,6 +170,28 @@ func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 		return
 	}
 
+	oldTier := ns.SKU.Name
+
+	skuIn := &ns.SKU
+	if req.SKU != nil {
+		skuIn = req.SKU
+	}
+
+	settings := ns.Settings
+	settings.merge(req.Properties)
+
+	sku, settings, err := resolveNamespace(skuIn, settings)
+	if err == nil {
+		err = checkSKUChange(oldTier, sku.Name)
+	}
+
+	if err != nil {
+		h.mu.Unlock()
+		writeRequestError(w, err)
+
+		return
+	}
+
 	if req.Location != "" {
 		ns.Location = req.Location
 	}
@@ -114,9 +200,8 @@ func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 		ns.Tags = maps.Clone(req.Tags)
 	}
 
-	if req.SKU != nil {
-		ns.SKU = normalizeSKU(req.SKU)
-	}
+	ns.SKU = sku
+	ns.Settings = settings
 
 	ns.UpdatedAt = time.Now().UTC()
 	resource := toNamespaceResource(ns)
@@ -254,7 +339,13 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 	h.mu.RUnlock()
 
 	result := checkNameResult{NameAvailable: true, Reason: "None"}
-	if taken {
+
+	switch {
+	case !validNamespaceName(req.Name):
+		result.NameAvailable = false
+		result.Reason = "InvalidName"
+		result.Message = invalidNamespaceMsg
+	case taken:
 		result.NameAvailable = false
 		result.Reason = "NameInUse"
 		result.Message = "The specified name is already in use."
@@ -270,19 +361,6 @@ func newRootAuthRule() *authRuleRecord {
 		PrimaryKey:   generateKey(),
 		SecondaryKey: generateKey(),
 	}
-}
-
-func normalizeSKU(in *sbSKU) sbSKU {
-	if in == nil || in.Name == "" {
-		return sbSKU{Name: "Standard", Tier: "Standard"}
-	}
-
-	out := *in
-	if out.Tier == "" {
-		out.Tier = out.Name
-	}
-
-	return out
 }
 
 func toNamespaceResource(ns *namespaceState) namespaceResource {
@@ -304,14 +382,30 @@ func toNamespaceResource(ns *namespaceState) namespaceResource {
 			LastModifiedAt: &updated,
 		},
 		Properties: namespaceProperties{
-			ProvisioningState:  "Succeeded",
+			ProvisioningState:  provisioningSucceeded,
 			Status:             "Active",
 			ServiceBusEndpoint: "https://" + ns.Name + sbHost + ":443/",
 			MetricID:           ns.Subscription + ":" + ns.Name,
 			CreatedAt:          &created,
 			UpdatedAt:          &updated,
+			MinimumTLSVersion:  ns.Settings.MinimumTLSVersion,
+
+			PublicNetworkAccess:        ns.Settings.PublicNetworkAccess,
+			DisableLocalAuth:           derefOr(ns.Settings.DisableLocalAuth, false),
+			ZoneRedundant:              derefOr(ns.Settings.ZoneRedundant, false),
+			PremiumMessagingPartitions: derefOr(ns.Settings.PremiumMessagingPartitions, 0),
 		},
 	}
+}
+
+// derefOr returns *p, or def when p is nil (a namespace restored from a
+// snapshot taken before the setting existed).
+func derefOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+
+	return *p
 }
 
 func writeNSNotFound(w http.ResponseWriter, name string) {
@@ -328,18 +422,19 @@ func writeNamespaceNameTaken(w http.ResponseWriter, name string) {
 		"Namespace name '"+name+"' is not available. The specified name is already in use.")
 }
 
-// paginate returns the listPageSize-sized window of resources that starts at the
-// request's $skip offset. When more items remain it emits a nextLink (an
-// absolute URL that repeats the request with $skip advanced) that armservicebus
-// pagers follow until the collection is exhausted. A collection that fits a
-// single page (skip 0, len <= listPageSize) returns no nextLink.
+// paginate returns the page of resources that starts at the request's $skip
+// offset and holds at most $top entries (listPageSize when $top is absent).
+// When more items remain it emits a nextLink (an absolute URL that repeats the
+// request with $skip advanced and $top kept) that armservicebus pagers follow
+// until the collection is exhausted.
+// https://learn.microsoft.com/rest/api/servicebus/controlplane-stable/queues/list-by-namespace
 func paginate(r *http.Request, resources []any) listResponse {
-	skip := paginationSkip(r)
+	skip := queryInt(r, skipParam, 0)
 	if skip >= len(resources) {
 		return listResponse{Value: []any{}}
 	}
 
-	end := skip + listPageSize
+	end := skip + min(queryInt(r, topParam, listPageSize), maxTop)
 	if end >= len(resources) {
 		return listResponse{Value: resources[skip:]}
 	}
@@ -347,12 +442,12 @@ func paginate(r *http.Request, resources []any) listResponse {
 	return listResponse{Value: resources[skip:end], NextLink: nextPageLink(r, end)}
 }
 
-// paginationSkip reads the $skip offset a follow-up page request carries. A
-// missing or malformed value pages from the start.
-func paginationSkip(r *http.Request) int {
-	n, err := strconv.Atoi(r.URL.Query().Get(skipParam))
-	if err != nil || n < 0 {
-		return 0
+// queryInt reads a non-negative integer query parameter ($skip) or a positive
+// one ($top), falling back to def when it is missing or malformed.
+func queryInt(r *http.Request, name string, def int) int {
+	n, err := strconv.Atoi(r.URL.Query().Get(name))
+	if err != nil || n < 0 || (n == 0 && name == topParam) {
+		return def
 	}
 
 	return n
@@ -366,10 +461,7 @@ func nextPageLink(r *http.Request, skip int) string {
 	next := *r.URL
 	next.Host = r.Host
 
-	next.Scheme = "http"
-	if r.TLS != nil {
-		next.Scheme = "https"
-	}
+	next.Scheme = requestScheme(r)
 
 	q := next.Query()
 	q.Set(skipParam, strconv.Itoa(skip))

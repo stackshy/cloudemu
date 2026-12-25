@@ -31,6 +31,10 @@ const (
 	// skipParam is the query parameter a paged list request carries to resume at
 	// an offset, mirroring the $skip nextLink real Azure returns.
 	skipParam = "$skip"
+	// topParam caps the number of entities a list page returns.
+	topParam = "$top"
+	// maxTop is the largest $top a list accepts.
+	maxTop = 1000
 )
 
 const (
@@ -70,6 +74,7 @@ type namespaceState struct {
 	ResourceGroup string
 	Tags          map[string]string
 	SKU           sbSKU
+	Settings      namespaceSettings
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	Queues        map[string]*queueRecord
