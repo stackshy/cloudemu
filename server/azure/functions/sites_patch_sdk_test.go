@@ -1,10 +1,16 @@
 package functions_test
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v3"
+	"github.com/stackshy/cloudemu/v2"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 // TestSDKSitePatchPartialUpdate drives WebApps_Update (PATCH) through the real
@@ -172,4 +178,42 @@ func stateOf(s armappservice.Site) string {
 	}
 
 	return *s.Properties.State
+}
+
+// TestSitePatchClearsAppSettings checks what the function itself runs with: a
+// PATCH that sends appSettings empty clears its environment, and one that
+// leaves the block out keeps it.
+func TestSitePatchClearsAppSettings(t *testing.T) {
+	cloud := cloudemu.NewAzure()
+	srv := httptest.NewServer(azureserver.New(azureserver.Drivers{Functions: cloud.Functions}))
+	t.Cleanup(srv.Close)
+
+	ensureRG(t, srv.Client(), srv.URL, subID, rgName)
+
+	environment := func() map[string]string {
+		info, err := cloud.Functions.GetFunction(context.Background(), "app1")
+		if err != nil {
+			t.Fatalf("GetFunction: %v", err)
+		}
+
+		return info.Environment
+	}
+
+	patch := func(body string) {
+		doReq(t, srv.URL, http.MethodPatch, sitesURL("app1"), strings.NewReader(body), http.StatusOK)
+	}
+
+	doReq(t, srv.URL, http.MethodPut, sitesURL("app1"), strings.NewReader(siteBodyWithHandler), http.StatusOK)
+
+	patch(`{"properties":{"siteConfig":{"linuxFxVersion":"Python|3.11"}}}`)
+
+	if env := environment(); env["FOO"] != "bar" {
+		t.Fatalf("environment after a PATCH without appSettings = %v, want FOO=bar", env)
+	}
+
+	patch(`{"properties":{"siteConfig":{"appSettings":[]}}}`)
+
+	if env := environment(); len(env) != 0 {
+		t.Fatalf("environment after a PATCH with empty appSettings = %v, want none", env)
+	}
 }

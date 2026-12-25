@@ -442,7 +442,8 @@ func extractPatchSettings(req patchSiteRequest) (handler string, settings []name
 // patchFunctionConfig builds the partial FunctionConfig a PATCH applies to the
 // portable function. Only fields the body supplied are set; UpdateFunction's
 // applyConfigUpdates then preserves every zero field, so an omitted runtime,
-// handler, tags or app-settings block is left untouched.
+// handler, tags or app-settings block is left untouched. An app-settings block
+// sent empty clears the environment.
 //
 //nolint:gocritic // rp/req travel the dispatch chain once per request.
 func patchFunctionConfig(
@@ -456,6 +457,12 @@ func patchFunctionConfig(
 
 	if hasSettings {
 		cfg.Environment = appSettingsToMap(settings)
+
+		// UpdateFunction keeps the stored environment for a nil map, so a block
+		// that was sent empty has to say so with an empty one.
+		if cfg.Environment == nil {
+			cfg.Environment = map[string]string{}
+		}
 	}
 
 	return cfg

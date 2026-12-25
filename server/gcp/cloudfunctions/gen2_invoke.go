@@ -50,12 +50,10 @@ func gen2DriverConfig(name string, fn *gen2Function) sdrv.FunctionConfig {
 
 // mergeGen2Env overlays the serviceConfig runtime env on the buildConfig env so
 // the driver-backed function sees the same environment a real gen2 runtime does.
-// It returns nil when neither is set so UpdateFunction leaves a stored env alone.
+// It is never nil: fn is always the whole function, patches already merged in,
+// so with neither set the function has no environment and UpdateFunction must
+// clear the stored one instead of keeping it.
 func mergeGen2Env(build, service map[string]string) map[string]string {
-	if len(build) == 0 && len(service) == 0 {
-		return nil
-	}
-
 	out := make(map[string]string, len(build)+len(service))
 	for k, v := range build {
 		out[k] = v
