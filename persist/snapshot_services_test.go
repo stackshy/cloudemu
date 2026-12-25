@@ -3,6 +3,7 @@ package persist_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -168,29 +169,32 @@ func TestSnapshotServicesOCIDiscovered(t *testing.T) {
 	}
 }
 
-// TestReadFileRejectsIncompatibleSchema is the load-compat guard: a v2 (or any
-// non-current) snapshot, whose bespoke per-kind layout this build no longer
-// reads, is rejected with a clear error, not silently mis-restored.
+// TestReadFileRejectsIncompatibleSchema is the load-compat guard: a document
+// that is not a snapshot of FormatVersion is rejected with a clear error, not
+// silently mis-restored. One from before format 6 says it is from an older
+// build.
 func TestReadFileRejectsIncompatibleSchema(t *testing.T) {
 	dir := t.TempDir()
 
-	for _, body := range []string{
-		`{"schemaVersion":2,"providers":{"aws":{"buckets":[{"name":"b"}]}}}`,
-		`{"schemaVersion":1}`,
-		`{"schemaVersion":999}`,
+	for _, tc := range []struct {
+		body string
+		want error
+		msg  string
+	}{
+		{`{"schemaVersion":2,"providers":{"aws":{"buckets":[{"name":"b"}]}}}`, persist.ErrOlderBuild, "written by an older build (schema 2)"},
+		{`{"schemaVersion":1}`, persist.ErrOlderBuild, "written by an older build (schema 1)"},
+		{`{"format":"cloudemu-snapshot","formatVersion":999}`, persist.ErrFormat, "this build reads"},
+		{`{"format":"other","formatVersion":6}`, persist.ErrFormat, "this build reads"},
+		{`{}`, persist.ErrFormat, "this build reads"},
 	} {
 		path := filepath.Join(dir, "snap.json")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
 		_, err := persist.ReadFile(path)
-		if err == nil {
-			t.Fatalf("ReadFile(%s) = nil error, want compat rejection", body)
-		}
-
-		if !strings.Contains(err.Error(), "not compatible with this build") {
-			t.Fatalf("ReadFile error = %q, want a clear compatibility message", err)
+		if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.msg) {
+			t.Fatalf("ReadFile(%s) = %v, want %v naming %q", tc.body, err, tc.want, tc.msg)
 		}
 	}
 }

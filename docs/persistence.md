@@ -16,7 +16,8 @@ Two things to know about it:
   ID.
 
 The snapshot is one readable JSON file that covers every provider plus the shared
-Kubernetes data plane, and it diffs cleanly in version control (schema version 5).
+Kubernetes data plane, and it diffs cleanly in version control. It starts with
+`"format": "cloudemu-snapshot", "formatVersion": 6`.
 
 ## Which surface should I use?
 
@@ -114,12 +115,12 @@ Details:
 ### A state file serve cannot read or write
 
 serve never replaces a state file it cannot read. If the file is not valid JSON,
-is cut short, has another schema version, is a directory or cannot be opened,
+is cut short, has another format version, is a directory or cannot be opened,
 `serve --persist` (and `cloudemu start --persist`) stops at start with an error
 that names the file and leaves the file as it is:
 
 ```text
-cloudemu: restore persisted state: state file ./state.json: parse snapshot "./state.json": ...; the file was not changed: move or delete it to start empty
+cloudemu: restore persisted state: state file ./state.json: parse snapshot: ...; the file was not changed: move or delete it to start empty
 ```
 
 Move or delete the file to start empty. A missing file or an empty one is a
@@ -281,15 +282,25 @@ saves those once under `aws` and every region's other services under
 `aws@<region>`.
 
 `persist.Options{IncludeAssets: false}` (the default) gives a metadata-only
-snapshot. `ReadFile` returns a clear error for an incompatible schema version
-instead of restoring an old layout incorrectly. Restore into freshly built (empty)
+snapshot. `ReadFile` reads only format 6. Any other file fails with an error that
+names it, and the file is not changed. Restore into freshly built (empty)
 providers.
 
 ## Notes
 
-- Persistence is meant for development. The on-disk schema can change between
-  CloudEmu versions, and an incompatible snapshot is rejected with an error, so
-  re-create snapshots after upgrading instead of porting old ones.
+- A build reads one format and never converts an older one. A state file written
+  by an older build (schema 5 or earlier) stops `serve --persist` at start:
+  `state file <path>: written by an older build (schema 5); this build reads
+  format 6; the file was not changed`. Keep the file for the build that wrote it,
+  or move it away and start empty. A file of a newer format stops start the same
+  way, and an admin restore or `cloudemu snapshot load` of another format answers
+  with the same error.
+- The golden state `cmd/cloudemu/testdata/state_golden.json` holds every state
+  row's resources in format 6, and `TestGoldenStateRestores` restores it on every
+  run, with its times moved from `meta.createdAt` to now so nothing in it has
+  expired. A change to the layout runs the golden tool (in
+  `cmd/cloudemu/golden_state_test.go`); removing or retyping a key path needs a
+  `FormatVersion` bump (`TestGuardFormatBump`).
 - Seed fixtures ([`/_cloudemu/seed`](standalone-server.md#resetting-state-between-tests-_cloudemu)
   and the [`seed`](https://pkg.go.dev/github.com/stackshy/cloudemu/v2/seed)
   package) are the other option: they build a known baseline from a declarative

@@ -406,11 +406,11 @@ func TestRoundTripFlagValue(t *testing.T) {
 }
 
 func TestRoundTripSnapshotSegments(t *testing.T) {
-	before := `{"schemaVersion":3,"meta":{"name":"a"},"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
+	before := `{"format":"cloudemu-snapshot","formatVersion":6,"meta":{"name":"a"},"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
 		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":4},` +
 		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
 		`"gcp":{"services":{"gcs":{}}}}}`
-	after := `{"schemaVersion":3,"meta":{"name":"b"},"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
+	after := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"b"},"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
 		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":9},` +
 		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +
 		`"gcp":{"services":{"gcs":{"buckets":["b"]}}}}}`

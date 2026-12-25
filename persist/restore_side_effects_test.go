@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/seed"
@@ -23,11 +25,16 @@ import (
 )
 
 // TestGuardRestoreHasNoSideEffects keeps Restore a pure state load: restoring
-// resources that are backed by engines calls no engine and starts no
-// goroutine. serve restores into a provider set before it serves anything;
-// an engine call or a goroutine from Restore would act on that set while the
-// old one still runs.
+// resources that are backed by engines, and the golden state of every cloud,
+// calls no engine and starts no goroutine. serve restores into a provider set
+// before it serves anything; an engine call or a goroutine from Restore would
+// act on that set while the old one still runs.
 func TestGuardRestoreHasNoSideEffects(t *testing.T) {
+	t.Run("engine-backed", restoreEngineBackedHasNoSideEffects)
+	t.Run("golden", restoreGoldenHasNoSideEffects)
+}
+
+func restoreEngineBackedHasNoSideEffects(t *testing.T) {
 	ctx := t.Context()
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
@@ -85,6 +92,75 @@ func TestGuardRestoreHasNoSideEffects(t *testing.T) {
 	if calls := dstRec.Calls(); len(calls) != 0 {
 		t.Errorf("Restore called the engines: %v", calls)
 	}
+
+	checkNoNewGoroutines(t, before)
+}
+
+// restoreGoldenHasNoSideEffects restores the golden state
+// (cmd/cloudemu/testdata/state_golden.json) into fresh AWS, Azure, GCP and
+// OCI providers built with recording engines, keyed as serve keys them. The
+// shared Kubernetes data plane is not a provider and is left out.
+func restoreGoldenHasNoSideEffects(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "cmd", "cloudemu", "testdata", "state_golden.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persist.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var rec enginetest.Recorder
+
+	opts := append(rec.Options(), config.WithClock(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))))
+
+	aws := cloudemu.NewAWS(opts...)
+	defer aws.Close()
+
+	azure := cloudemu.NewAzure(opts...)
+	defer azure.Close()
+
+	gcp := cloudemu.NewGCP(opts...)
+	defer gcp.Close()
+
+	oci := cloudemu.NewOCI(opts...)
+	defer oci.Close()
+
+	global, regional, err := snapshot.Discover(aws)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets := map[string]persist.Services{
+		"aws":           global,
+		"aws@us-east-1": regional,
+		"azure":         snapServices(t, azure),
+		"gcp":           snapServices(t, gcp),
+		"oci":           snapServices(t, oci),
+	}
+
+	for key := range snap.Providers {
+		if targets[key] == nil {
+			t.Fatalf("golden provider %q has no target here: add it", key)
+		}
+	}
+
+	before := moduleGoroutines()
+
+	if err := persist.RestoreAll(t.Context(), &snap, targets); err != nil {
+		t.Fatalf("restore the golden state: %v", err)
+	}
+
+	if calls := rec.Calls(); len(calls) != 0 {
+		t.Errorf("Restore called the engines: %v", calls)
+	}
+
+	checkNoNewGoroutines(t, before)
+}
+
+func checkNoNewGoroutines(t *testing.T, before map[string]int) {
+	t.Helper()
 
 	for key, n := range moduleGoroutines() {
 		if n > before[key] {

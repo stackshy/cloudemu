@@ -38,9 +38,8 @@ type idCase[P any] struct {
 // checkNoIDReuse creates a resource, snapshots the provider, resets the shared
 // id counter (a fresh process), restores into a fresh provider and creates
 // another one. The second id must differ from the first, and both resources
-// must be in the restored provider's state. legacy drops the recorded counter,
-// as in a snapshot written before it was recorded.
-func checkNoIDReuse[P any](t *testing.T, key string, newP func() P, svcs func(P) persist.Services, tc idCase[P], legacy bool) {
+// must be in the restored provider's state.
+func checkNoIDReuse[P any](t *testing.T, key string, newP func() P, svcs func(P) persist.Services, tc idCase[P]) {
 	t.Helper()
 
 	ctx := t.Context()
@@ -60,11 +59,7 @@ func checkNoIDReuse[P any](t *testing.T, key string, newP func() P, svcs func(P)
 		t.Fatalf("ExportAll: %v", err)
 	}
 
-	if legacy {
-		ps := snap.Providers[key]
-		ps.IDCounter = 0
-		snap.Providers[key] = ps
-	} else if got, want := snap.Providers[key].IDCounter, idgen.Counter(); got != want {
+	if got, want := snap.Providers[key].IDCounter, idgen.Counter(); got != want {
 		t.Fatalf("snapshot recorded id counter %d, want %d", got, want)
 	}
 
@@ -111,11 +106,9 @@ func runIDCases[P any](t *testing.T, key string, newP func() P, svcs func(P) per
 	t.Helper()
 
 	for _, tc := range cases {
-		for _, legacy := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/legacy=%v", tc.name, legacy), func(t *testing.T) {
-				checkNoIDReuse(t, key, newP, svcs, tc, legacy)
-			})
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			checkNoIDReuse(t, key, newP, svcs, tc)
+		})
 	}
 }
 

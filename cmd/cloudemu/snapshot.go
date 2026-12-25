@@ -123,9 +123,9 @@ func snapshotSave(dir, name string, force bool) error {
 		return err
 	}
 
-	var snap persist.Snapshot
-	if err := json.Unmarshal(body, &snap); err != nil {
-		return fmt.Errorf("parse snapshot from server: %w", err)
+	snap, err := persist.Decode(body)
+	if err != nil {
+		return fmt.Errorf("snapshot from server: %w", err)
 	}
 
 	providers := make([]string, 0, len(snap.Providers))

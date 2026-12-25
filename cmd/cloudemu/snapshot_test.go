@@ -23,6 +23,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 func TestValidSnapshotName(t *testing.T) {
@@ -58,7 +59,7 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"schemaVersion":1,"providers":{"aws":{}}}`))
+			_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":6,"providers":{"aws":{}}}`))
 
 			return
 		}
@@ -91,8 +92,12 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 	if err := snapshotLoad(dir, "s1"); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !strings.Contains(posted, `"schemaVersion"`) || !strings.Contains(posted, `"name": "s1"`) {
-		t.Fatalf("posted snapshot missing schema/meta: %s", posted)
+	var got persist.Snapshot
+	if err := json.Unmarshal([]byte(posted), &got); err != nil {
+		t.Fatalf("posted snapshot is not JSON: %v", err)
+	}
+	if got.Format != persist.Format || got.FormatVersion != persist.FormatVersion || got.Meta == nil || got.Meta.Name != "s1" {
+		t.Fatalf("posted snapshot missing format/meta: %s", posted)
 	}
 
 	// loading a missing snapshot is a clear error

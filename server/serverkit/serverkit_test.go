@@ -57,7 +57,7 @@ func TestEnginesKeptOnResetAndRestore(t *testing.T) {
 	}
 
 	// A snapshot restore also rebuilds to empty, so it resets too.
-	snap := persist.Snapshot{SchemaVersion: persist.SchemaVersion}
+	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
 	body, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestRestoreIsDestructive(t *testing.T) {
 
 	// Restore an empty (but schema-valid) snapshot: the wipe must remove the
 	// pre-existing bucket.
-	snap := persist.Snapshot{SchemaVersion: persist.SchemaVersion}
+	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
 	body, _ := json.Marshal(snap)
 	if err := app.restore(body); err != nil {
 		t.Fatalf("restore: %v", err)

@@ -128,9 +128,9 @@ cloudemu delete                   # also removes the snapshot + assets
 ```
 
 `start` manages the snapshot path for you (in the run directory). If that file
-can't be read (corrupt, cut short, another schema version), `start --persist`
-exits non-zero, prints serve's error naming the file, and leaves the file alone;
-move or delete it to start empty. While the
+can't be read (corrupt, cut short, written by an older build or of another
+format version), `start --persist` exits non-zero, prints serve's error naming
+the file, and leaves the file alone; move or delete it to start empty. While the
 server runs, `--persist` saves in the background, so a `kill -9`, panic or power
 loss loses at most the changes since the last save. `--persist-strategy`
 (`scheduled`, the default, every `--persist-interval` of 15s / `on-request` /

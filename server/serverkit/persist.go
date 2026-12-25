@@ -28,7 +28,7 @@ func restoreState(
 			return nil // first run, nothing to restore
 		}
 
-		return fmt.Errorf("state file %s: %w; the file was not changed: move or delete it to start empty", path, err)
+		return fmt.Errorf("%w: move or delete it to start empty", err)
 	}
 
 	// ensure materializes an AWS region ("aws@<region>") captured in the snapshot

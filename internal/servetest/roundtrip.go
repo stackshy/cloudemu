@@ -895,6 +895,62 @@ func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 	return changed
 }
 
+// CreateExport starts one instance with every listener the rows need, runs
+// each row's Create in order and returns the admin export: WS1's golden state.
+// Rows that need their own serve flags or certificate (Flags, DefaultTLS)
+// cannot share the instance and are left out. Case.Modes is ignored.
+func CreateExport(t *testing.T, cases []Case) []byte {
+	t.Helper()
+
+	if err := validateCases(cases); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, clouds := sharedRows(cases)
+
+	inst := Start(t, WithLeg(LegOther), WithProviders(clouds...))
+	env := &Env{Inst: inst, Mode: ModeAdminRestore}
+
+	for i := range rows {
+		if _, err := rows[i].Create(t.Context(), env); err != nil {
+			t.Fatalf("%s: create: %v", rows[i].Name, err)
+		}
+	}
+
+	b, err := inst.Admin().Export(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return b
+}
+
+// sharedRows returns the rows that can share one instance (no Flags, no
+// DefaultTLS) and every listener they need.
+func sharedRows(cases []Case) (rows []Case, clouds []Cloud) {
+	for i := range cases {
+		c := cases[i]
+		if len(c.Flags) > 0 || c.DefaultTLS {
+			continue
+		}
+
+		_, need, _ := rowLeg(c.Name)
+		if len(c.Clouds) > 0 {
+			need = c.Clouds
+		}
+
+		for _, cl := range need {
+			if !slices.Contains(clouds, cl) {
+				clouds = append(clouds, cl)
+			}
+		}
+
+		rows = append(rows, c)
+	}
+
+	return rows, clouds
+}
+
 func (r *runner) groupChanges(t *testing.T, g *group) map[string]bool {
 	t.Helper()
 
@@ -957,7 +1013,7 @@ func snapshotSegments(b []byte) (map[string]string, error) {
 
 	for top, raw := range snap {
 		switch top {
-		case "schemaVersion", "meta": // the header, not state
+		case "format", "formatVersion", "meta": // the header, not state
 		case "providers":
 			if err := providerSegments(raw, out); err != nil {
 				return nil, err

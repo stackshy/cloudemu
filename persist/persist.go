@@ -28,26 +28,25 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-// SchemaVersion is the on-disk snapshot format version. Bumped to 5 for AWS
-// multi-region isolation: AWS regional state is now captured per region under
-// keys "aws@<region>" (the shared global services stay under "aws"), so a v4
-// snapshot's single "aws" provider state no longer matches this layout.
-//
-// It was bumped to 4 for the
-// shared Kubernetes data-plane (#868): a top-level "kubernetes" field now sits
-// alongside the per-provider state, so a v3 snapshot (which lacks it) can no
-// longer be read into a build that expects it. It was bumped to 3 for the
-// full-surface generic layout: every service captures itself under
-// ProviderState.Services and the bespoke per-kind arrays of the v2 layout are
-// gone. Snapshots are a dev-only convenience, so a clean break with a clear
-// error is acceptable.
-const SchemaVersion = 5
+// Format names a snapshot document; FormatVersion is the one layout this build
+// reads and writes. A file with any other version is refused, never converted:
+// there is one reader, for the current layout. Change the layout and bump the
+// version (TestGuardFormatBump).
+const (
+	Format        = "cloudemu-snapshot"
+	FormatVersion = 6
+)
 
 const dirPerm = 0o755
 
-// errSchema is returned when a snapshot's schema version is not the one this
-// build reads. Static so callers (and err113) get a wrappable failure.
-var errSchema = errors.New("unsupported snapshot schema version")
+var (
+	// ErrOlderBuild means the document was written by a build before format 6
+	// (it carries schemaVersion instead of format). Start fails on it, so the
+	// file is kept for the build that wrote it.
+	ErrOlderBuild = errors.New("written by an older build")
+	// ErrFormat means the document is not a cloudemu snapshot of FormatVersion.
+	ErrFormat = errors.New("unsupported snapshot format")
+)
 
 // Services maps a stable service name to the mock that snapshots itself. It is
 // what a provider factory's SnapshotServices() returns and what Export/Restore
@@ -57,7 +56,8 @@ type Services = map[string]snapshot.Snapshottable
 // Snapshot is a multi-cloud, point-in-time capture of provider state, written
 // as one JSON document.
 type Snapshot struct {
-	SchemaVersion int                      `json:"schemaVersion"`
+	Format        string                   `json:"format"`
+	FormatVersion int                      `json:"formatVersion"`
 	Meta          *Meta                    `json:"meta,omitempty"`
 	Providers     map[string]ProviderState `json:"providers,omitempty"`
 
@@ -90,8 +90,7 @@ type ProviderState struct {
 	// IDCounter is the shared id counter (internal/idgen) read after the
 	// services were captured, so it is at least the suffix of every
 	// counter-minted id in Services. Restore moves the counter past it, so a
-	// resource created after the restore never reuses a restored id. Zero in
-	// a snapshot written before the field existed (see legacyIDFloor).
+	// resource created after the restore never reuses a restored id.
 	IDCounter uint64 `json:"idCounter,omitempty"`
 }
 
@@ -108,7 +107,7 @@ type Options struct {
 // It is the whole-emulator core shared by the persist-on-stop path and the
 // snapshot admin endpoint. Each provider's value is its SnapshotServices() map.
 func ExportAll(ctx context.Context, targets map[string]Services, opts Options) (Snapshot, error) {
-	snap := Snapshot{SchemaVersion: SchemaVersion, Providers: make(map[string]ProviderState, len(targets))}
+	snap := Snapshot{Format: Format, FormatVersion: FormatVersion, Providers: make(map[string]ProviderState, len(targets))}
 
 	for name := range targets {
 		ps, err := Export(ctx, targets[name], opts)
@@ -140,11 +139,9 @@ func RestoreAllWithFactory(
 	ctx context.Context, snap *Snapshot, targets map[string]Services, ensure func(providerKey string) (Services, bool, error),
 ) error {
 	// Move the shared id counter past every provider's ids before restoring any
-	// of them, so an id minted while one provider restores (a RestoreMissing
-	// hook) cannot land on an id another provider is about to bring back.
+	// of them.
 	for name := range snap.Providers {
-		ps := snap.Providers[name]
-		idgen.AdvanceTo(idFloor(&ps))
+		idgen.AdvanceTo(snap.Providers[name].IDCounter)
 	}
 
 	for name := range snap.Providers {
@@ -214,7 +211,7 @@ func Export(ctx context.Context, services Services, opts Options) (ProviderState
 // first moved past the snapshot's ids, so later creates do not collide with
 // restored resources.
 func Restore(ctx context.Context, services Services, ps *ProviderState) error {
-	idgen.AdvanceTo(idFloor(ps))
+	idgen.AdvanceTo(ps.IDCounter)
 
 	return restoreServices(ctx, services, ps)
 }
@@ -247,33 +244,6 @@ func restoreServices(ctx context.Context, services Services, ps *ProviderState) 
 
 		if err := s.Restore(ctx, ps.Services[name]); err != nil {
 			return fmt.Errorf("restore %s: %w", name, err)
-		}
-	}
-
-	return restoreMissing(ctx, services, ps)
-}
-
-// restoreMissing gives each target service the snapshot has no entry for (one
-// added after the snapshot was written) the chance to rebuild its state from
-// the services just restored. A snapshot with no services at all is a fresh
-// provider, so there is nothing to rebuild from.
-func restoreMissing(ctx context.Context, services Services, ps *ProviderState) error {
-	if len(ps.Services) == 0 {
-		return nil
-	}
-
-	for _, name := range sortedKeys(services) {
-		if _, present := ps.Services[name]; present {
-			continue
-		}
-
-		m, ok := services[name].(snapshot.MissingRestorer)
-		if !ok {
-			continue
-		}
-
-		if err := m.RestoreMissing(ctx); err != nil {
-			return fmt.Errorf("restore missing %s: %w", name, err)
 		}
 	}
 
@@ -390,24 +360,48 @@ func fsyncDir(dir string) error {
 	return syncErr
 }
 
-// ReadFile loads a snapshot from disk, rejecting an incompatible schema version
-// with a clear error rather than silently mis-restoring a stale layout. Every
-// error names the file.
+// ReadFile loads a snapshot from disk. Every error names the file and says it
+// was not changed; a file of another format fails with ErrOlderBuild or
+// ErrFormat.
 func ReadFile(path string) (Snapshot, error) {
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return Snapshot{}, err
+	if err == nil {
+		var s Snapshot
+		if s, err = Decode(b); err == nil {
+			return s, nil
+		}
+	}
+
+	return Snapshot{}, fmt.Errorf("state file %s: %w; the file was not changed", path, err)
+}
+
+// header is the part of a document Decode reads before the body, to tell a
+// file of an older build from one of this format.
+type header struct {
+	Format        string `json:"format"`
+	FormatVersion int    `json:"formatVersion"`
+	SchemaVersion int    `json:"schemaVersion"`
+}
+
+// Decode parses a snapshot document of FormatVersion. A document from before
+// format 6 fails with ErrOlderBuild, any other mismatch with ErrFormat.
+func Decode(b []byte) (Snapshot, error) {
+	var h header
+	if err := json.Unmarshal(b, &h); err != nil {
+		return Snapshot{}, fmt.Errorf("parse snapshot: %w", err)
+	}
+
+	switch {
+	case h.Format == "" && h.SchemaVersion != 0:
+		return Snapshot{}, fmt.Errorf("%w (schema %d); this build reads format %d", ErrOlderBuild, h.SchemaVersion, FormatVersion)
+	case h.Format != Format || h.FormatVersion != FormatVersion:
+		return Snapshot{}, fmt.Errorf("%w: format %q version %d; this build reads %q version %d",
+			ErrFormat, h.Format, h.FormatVersion, Format, FormatVersion)
 	}
 
 	var s Snapshot
 	if err := json.Unmarshal(b, &s); err != nil {
-		return Snapshot{}, fmt.Errorf("parse snapshot %q: %w", path, err)
-	}
-
-	if s.SchemaVersion != SchemaVersion {
-		return Snapshot{}, fmt.Errorf(
-			"%w: snapshot %q has schema v%d, which is not compatible with this build (expected v%d); re-create the snapshot",
-			errSchema, path, s.SchemaVersion, SchemaVersion)
+		return Snapshot{}, fmt.Errorf("parse snapshot: %w", err)
 	}
 
 	return s, nil

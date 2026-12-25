@@ -144,7 +144,7 @@ func TestDirtySeamAdminMutationsMarkDirty(t *testing.T) {
 
 	// restore
 	app.flusher.dirty.Store(false)
-	snap := persist.Snapshot{SchemaVersion: persist.SchemaVersion}
+	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
 	body, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)

@@ -24,11 +24,3 @@ type Snapshottable interface {
 	Snapshot(ctx context.Context, includeAssets bool) (json.RawMessage, error)
 	Restore(ctx context.Context, data json.RawMessage) error
 }
-
-// MissingRestorer is an optional Snapshottable extension for a service added
-// after older snapshots were written. When a restored snapshot has no entry for
-// the service, RestoreMissing runs once every present service is restored, so
-// the service can rebuild its state from what the others restored.
-type MissingRestorer interface {
-	RestoreMissing(ctx context.Context) error
-}

@@ -97,7 +97,7 @@ func snapshotKeys(t *testing.T) []string {
 	st := reflect.TypeFor[persist.Snapshot]()
 	for i := range st.NumField() {
 		name, _, _ := strings.Cut(st.Field(i).Tag.Get("json"), ",")
-		if name != "schemaVersion" && name != "meta" && name != "providers" {
+		if !slices.Contains([]string{"format", "formatVersion", "meta", "providers"}, name) {
 			out = append(out, name)
 		}
 	}

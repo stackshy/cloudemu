@@ -2,8 +2,12 @@ package serverkit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +33,9 @@ func persistConfig(path string) *Config {
 // the start with an error naming it, and the file keeps its bytes. Starting
 // empty instead would save over the user's state at the next save.
 func TestStartRefusesUnreadableStateFile(t *testing.T) {
-	valid, err := json.Marshal(persist.Snapshot{SchemaVersion: persist.SchemaVersion, Meta: &persist.Meta{Name: "truncated"}})
+	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion, Meta: &persist.Meta{Name: "truncated"}}
+
+	valid, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,5 +117,58 @@ func TestStartWithMissingOrEmptyStateFile(t *testing.T) {
 		if _, err := New(persistConfig(path)); err != nil {
 			t.Fatalf("New(%s) = %v, want an empty start", filepath.Base(path), err)
 		}
+	}
+}
+
+// schema5Body is the start of a state file the last schema 5 build saved.
+const schema5Body = `{"schemaVersion":5,"providers":{"aws":{"services":{}}}}`
+
+// TestNewFailsOnOlderBuildStateFile: --persist with a state file of an older
+// build fails New with an error that names the file, and leaves it unchanged.
+func TestNewFailsOnOlderBuildStateFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, []byte(schema5Body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := New(persistConfig(path))
+	if !errors.Is(err, persist.ErrOlderBuild) || !strings.Contains(err.Error(), "state file "+path+": written by an older build") {
+		t.Fatalf("New = %v, want the older-build error naming %s", err, path)
+	}
+
+	if got, _ := os.ReadFile(path); string(got) != schema5Body {
+		t.Fatal("New changed the state file")
+	}
+}
+
+// TestAdminRestoreRefusesOlderBuild: POST /_cloudemu/snapshot with a document
+// of an older build answers 400 naming the older build, and the live state is
+// kept: the format is checked before the wipe.
+func TestAdminRestoreRefusesOlderBuild(t *testing.T) {
+	app := newTestApp(t, Config{
+		Providers: []string{"aws"}, Host: "127.0.0.1", Ports: map[string]string{"aws": "0"}, Admin: true,
+	})
+
+	ctx := context.Background()
+	if err := app.targets["aws"].Storage.CreateBucket(ctx, "kept"); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(app.handlerFor(app.backends["aws"], nil))
+	defer srv.Close()
+
+	resp, err := http.Post(srv.URL+"/_cloudemu/snapshot", "application/json", strings.NewReader(schema5Body)) //nolint:noctx // test server
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "written by an older build (schema 5)") {
+		t.Fatalf("restore = %d %s, want 400 naming the older build", resp.StatusCode, body)
+	}
+
+	if b, _ := app.targets["aws"].Storage.ListBuckets(ctx); len(b) != 1 {
+		t.Fatalf("buckets after a refused restore = %d, want the 1 live bucket", len(b))
 	}
 }

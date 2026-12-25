@@ -1,8 +1,10 @@
 package persist_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,7 +130,7 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportAll: %v", err)
 	}
-	if snap.SchemaVersion != persist.SchemaVersion || len(snap.Providers) != 2 {
+	if snap.FormatVersion != persist.FormatVersion || len(snap.Providers) != 2 {
 		t.Fatalf("ExportAll snapshot = %+v", snap)
 	}
 
@@ -273,13 +275,14 @@ func TestExportRestorePreservesGSIs(t *testing.T) {
 }
 
 // TestSnapshotFileRoundTrip covers the on-disk layer: WriteFile then ReadFile
-// preserves content, and an unknown schema version is rejected rather than
+// preserves content, and an unknown format version is rejected rather than
 // silently mis-restored.
 func TestSnapshotFileRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "snapshot.json")
 
 	snap := persist.Snapshot{
-		SchemaVersion: persist.SchemaVersion,
+		Format:        persist.Format,
+		FormatVersion: persist.FormatVersion,
 		Providers: map[string]persist.ProviderState{
 			"aws": {Services: map[string]json.RawMessage{"secretsmanager": json.RawMessage(`{"k":"v"}`)}},
 		},
@@ -292,17 +295,45 @@ func TestSnapshotFileRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	if got.SchemaVersion != persist.SchemaVersion || len(got.Providers["aws"].Services) != 1 {
+	if got.FormatVersion != persist.FormatVersion || len(got.Providers["aws"].Services) != 1 {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
 
-	// A snapshot from a future/unknown schema must be rejected, not mis-parsed.
+	// A snapshot of a future/unknown format version must be rejected, not mis-parsed.
 	bad := filepath.Join(t.TempDir(), "bad.json")
-	if err := os.WriteFile(bad, []byte(`{"schemaVersion":999}`), 0o600); err != nil {
+	if err := os.WriteFile(bad, []byte(`{"format":"cloudemu-snapshot","formatVersion":999}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := persist.ReadFile(bad); err == nil {
-		t.Fatal("ReadFile(unknown schema) = nil error, want rejection")
+	if _, err := persist.ReadFile(bad); !errors.Is(err, persist.ErrFormat) {
+		t.Fatalf("ReadFile(unknown format version) = %v, want ErrFormat", err)
+	}
+}
+
+// TestReadRejectsSchema5: a file the last schema 5 build saved fails to read
+// with an error that names the file, and the file is not changed.
+func TestReadRejectsSchema5(t *testing.T) {
+	fixture, err := os.ReadFile(filepath.Join("..", "cmd", "cloudemu", "testdata", "state_schema5.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = persist.ReadFile(path)
+	if !errors.Is(err, persist.ErrOlderBuild) {
+		t.Fatalf("ReadFile(schema 5) = %v, want ErrOlderBuild", err)
+	}
+
+	want := "state file " + path + ": written by an older build (schema 5); this build reads format 6; the file was not changed"
+	if err.Error() != want {
+		t.Fatalf("ReadFile(schema 5) error = %q, want %q", err, want)
+	}
+
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, fixture) {
+		t.Fatal("ReadFile changed the file")
 	}
 }
 
@@ -314,7 +345,8 @@ func TestWriteFileFreshNestedDirAndOverwrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a", "b", "c", "snapshot.json")
 
 	snap := persist.Snapshot{
-		SchemaVersion: persist.SchemaVersion,
+		Format:        persist.Format,
+		FormatVersion: persist.FormatVersion,
 		Providers: map[string]persist.ProviderState{
 			"aws": {Services: map[string]json.RawMessage{"s3": json.RawMessage(`{"one":1}`)}},
 		},
@@ -333,7 +365,8 @@ func TestWriteFileFreshNestedDirAndOverwrite(t *testing.T) {
 
 	// Overwrite the existing target: the rename must replace it atomically.
 	snap2 := persist.Snapshot{
-		SchemaVersion: persist.SchemaVersion,
+		Format:        persist.Format,
+		FormatVersion: persist.FormatVersion,
 		Providers: map[string]persist.ProviderState{
 			"aws": {Services: map[string]json.RawMessage{"s3": json.RawMessage(`{"one":1}`), "ec2": json.RawMessage(`{"two":2}`)}},
 		},

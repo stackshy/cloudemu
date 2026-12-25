@@ -117,7 +117,7 @@ func TestAdminEndpointOnEveryListener(t *testing.T) {
 		case r.URL.Path != "/_cloudemu/snapshot":
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"schemaVersion":1,"providers":{}}`))
+			_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":6,"providers":{}}`))
 		default:
 			_, _ = w.Write([]byte(`{"status":"restored"}`))
 		}

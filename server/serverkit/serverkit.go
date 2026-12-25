@@ -61,10 +61,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
-// errUnsupportedSnapshot is returned when a posted snapshot has an unknown
-// schema version.
-var errUnsupportedSnapshot = errors.New("unsupported snapshot schema version")
-
 // errEnginesInBaseOptions is returned when Config.BaseOptions carries an
 // engine: engines go in Config.Engines, so the App owns and closes them.
 var errEnginesInBaseOptions = errors.New("engines go in Config.Engines, not Config.BaseOptions")
@@ -150,7 +146,8 @@ type Config struct {
 	TLSKey   string   // PEM key matching TLSCert
 	TLSHosts []string // extra SAN hosts for the generated self-signed cert
 	// AzureCertFile, when set, receives the certificate the Azure listener
-	// serves (PEM), so local tools can trust it. Written before EndpointsFile.
+	// serves (PEM), so local tools can trust it. It is written ahead of
+	// EndpointsFile.
 	AzureCertFile string
 
 	Latency     time.Duration // artificial latency added to every emulated call
@@ -1166,13 +1163,9 @@ func (a *App) snapshot() ([]byte, error) {
 // local emulator. The rebuild also Close()es the about-to-be-wiped providers,
 // reaping their engines.
 func (a *App) restore(body []byte) error {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(body, &snap); err != nil {
-		return fmt.Errorf("parse snapshot: %w", err)
-	}
-
-	if snap.SchemaVersion != persist.SchemaVersion {
-		return fmt.Errorf("%w: got %d, want %d", errUnsupportedSnapshot, snap.SchemaVersion, persist.SchemaVersion)
+	snap, err := persist.Decode(body)
+	if err != nil {
+		return err
 	}
 
 	// Wipe to empty before loading.

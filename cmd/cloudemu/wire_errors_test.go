@@ -44,7 +44,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-var updateErrorGoldens = flag.Bool("update", false, "rewrite the testdata/errors goldens of wire error rows without a gap")
+// updateGoldens rewrites the goldens of the test run: testdata/errors for wire
+// error rows without a gap, and testdata/state_golden.json.
+var updateGoldens = flag.Bool("update", false, "rewrite the goldens under testdata of the tests run")
 
 // wireErrorRow is one row of TestServeWireErrors: an SDK call that fails, the
 // code the SDK parses and the status, and the golden of the normalised
@@ -392,7 +394,7 @@ func normaliseJSON(v any) any {
 func compareGolden(label string, gap *servetest.Gap, got string) error {
 	path := filepath.Join("testdata", "errors", label+".golden")
 
-	if *updateErrorGoldens && gap == nil {
+	if *updateGoldens && gap == nil {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}

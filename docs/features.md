@@ -576,7 +576,7 @@ Services are found by their `snapshot:"<key>"` struct tags
 returns an error for an untagged service field), and each service backend saves
 and restores itself via the `internal/snapshot.Snapshottable` interface. The file on disk is a single
 readable JSON document covering every provider, which diffs cleanly in version
-control (schema version 5).
+control (format 6; a file from an older build fails start and is not changed).
 
 ```go
 import (

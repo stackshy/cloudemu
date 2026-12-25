@@ -151,7 +151,7 @@ func TestServeExitsOnDevelopmentStateFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B1"}, Symptom: "exit 0"}, "older state file stops start", func() error {
+	servetest.Expect(t, nil, "older state file stops start", func() error {
 		return olderStateFileStopsStart(t, state, sha256.Sum256(fixture))
 	})
 }
@@ -212,8 +212,8 @@ func persistRefusesCorruptFile(t *testing.T, on servetest.Option) error {
 	return refuseStateFile(t, on, []byte("{ not json"))
 }
 
-// persistRefusesOtherSchemas is P02: a state file of an older (4) and of a far
-// newer (99) schema version.
+// persistRefusesOtherSchemas is P02: a state file of an older build (schema
+// 4 and 99, the layout before format 6) and one of a newer format version.
 func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 	for _, v := range []int{4, 99} {
 		if err := refuseStateFile(t, on, fmt.Appendf(nil, `{"schemaVersion": %d, "providers": {}}`, v)); err != nil {
@@ -221,12 +221,19 @@ func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 		}
 	}
 
+	newer := fmt.Appendf(nil, `{"format": %q, "formatVersion": %d, "providers": {}}`, persist.Format, persist.FormatVersion+1)
+	if err := refuseStateFile(t, on, newer); err != nil {
+		return fmt.Errorf("format %d: %w", persist.FormatVersion+1, err)
+	}
+
 	return nil
 }
 
 // persistRefusesTruncatedFile is P03: the first half of a valid state file.
 func persistRefusesTruncatedFile(t *testing.T, on servetest.Option) error {
-	valid, err := json.MarshalIndent(persist.Snapshot{SchemaVersion: persist.SchemaVersion, Meta: &persist.Meta{Name: "p03"}}, "", "  ")
+	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion, Meta: &persist.Meta{Name: "p03"}}
+
+	valid, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
 		return err
 	}
