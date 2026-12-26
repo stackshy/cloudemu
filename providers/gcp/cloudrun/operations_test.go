@@ -88,8 +88,7 @@ func TestDeleteRevisionWithOptions(t *testing.T) {
 
 	old := first.LatestReadyRevision
 
-	if _, err := m.DeleteRevisionWithOptions(t.Context(), old, driver.DeleteOptions{Etag: "stale"}); !cerrors.IsFailedPrecondition(err) &&
-		!cerrors.IsAlreadyExists(err) && err == nil {
+	if _, err := m.DeleteRevisionWithOptions(t.Context(), old, driver.DeleteOptions{Etag: "stale"}); err == nil {
 		t.Error("a stale etag deleted the revision")
 	}
 
