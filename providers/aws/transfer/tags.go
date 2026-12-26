@@ -8,6 +8,10 @@ func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string
 		return invalidRequest("Arn is required")
 	}
 
+	if !m.resourceExists(arn) {
+		return notFound("resource %s does not exist", arn)
+	}
+
 	m.storeTags(arn, tags)
 
 	return nil
@@ -17,6 +21,10 @@ func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string
 func (m *Mock) UntagResource(_ context.Context, arn string, tagKeys []string) error {
 	if arn == "" {
 		return invalidRequest("Arn is required")
+	}
+
+	if !m.resourceExists(arn) {
+		return notFound("resource %s does not exist", arn)
 	}
 
 	m.tagsMu.Lock()
@@ -42,6 +50,10 @@ func (m *Mock) UntagResource(_ context.Context, arn string, tagKeys []string) er
 func (m *Mock) ListTagsForResource(_ context.Context, arn string) (map[string]string, error) {
 	if arn == "" {
 		return nil, invalidRequest("Arn is required")
+	}
+
+	if !m.resourceExists(arn) {
+		return nil, notFound("resource %s does not exist", arn)
 	}
 
 	m.tagsMu.RLock()
@@ -76,4 +88,30 @@ func (m *Mock) deleteTags(arn string) {
 	defer m.tagsMu.Unlock()
 
 	delete(m.tags, arn)
+}
+
+// resourceExists reports whether arn names a live server, user, or workflow.
+func (m *Mock) resourceExists(arn string) bool {
+	servers := m.servers.All()
+	for id := range servers {
+		if servers[id].Arn == arn {
+			return true
+		}
+	}
+
+	users := m.users.All()
+	for key := range users {
+		if users[key].Arn == arn {
+			return true
+		}
+	}
+
+	workflows := m.workflows.All()
+	for id := range workflows {
+		if workflows[id].Arn == arn {
+			return true
+		}
+	}
+
+	return false
 }
