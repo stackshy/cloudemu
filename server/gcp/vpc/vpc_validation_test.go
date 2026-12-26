@@ -596,3 +596,35 @@ func TestSubnetRoleNeedsProxyPurpose(t *testing.T) {
 		t.Errorf("proxy role = %v, want BACKUP", b["role"])
 	}
 }
+
+// TestNetworkFirewallPolicyOrderInsertValidation (GCP-106): networks.insert
+// takes the two documented enforcement orders and nothing else.
+func TestNetworkFirewallPolicyOrderInsertValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	const field = "networkFirewallPolicyEnforcementOrder"
+
+	insert := func(name, order string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", "global/networks",
+			`{"name":"`+name+`","autoCreateSubnetworks":false,"`+field+`":"`+order+`"}`)
+	}
+
+	st, b := insert("bad", "BOGUS")
+	wantCode(t, "unknown order", st, 400, b)
+
+	if want := "'resource." + field + "': 'BOGUS'"; !strings.Contains(errMessage(b), want) {
+		t.Errorf("message %q does not contain %q", errMessage(b), want)
+	}
+
+	st, b = rawCall(t, ts, "GET", "global/networks/bad", "")
+	wantCode(t, "get a rejected network", st, 404, b)
+
+	for name, order := range map[string]string{"before": "BEFORE_CLASSIC_FIREWALL", "after": "AFTER_CLASSIC_FIREWALL"} {
+		st, b = insert(name, order)
+		wantCode(t, order, st, 200, b)
+
+		if _, b = rawCall(t, ts, "GET", "global/networks/"+name, ""); b[field] != order {
+			t.Errorf("%s = %v, want %s", field, b[field], order)
+		}
+	}
+}
