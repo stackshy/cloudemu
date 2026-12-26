@@ -124,6 +124,10 @@ type Handler struct {
 	// object patch, versioned listing, and bucket location/IAM/metageneration.
 	ext storagedriver.GCSExtensions
 
+	// checks is the part of ext that only checks requests. A wrapped backend can
+	// have it without ext; nil when the backing driver has neither.
+	checks storagedriver.GCSRequestChecks
+
 	// lifecycle is the optional capability that persists a bucket's lifecycle
 	// configuration verbatim (every rule condition), nil when the backing driver
 	// only supports the age-only portable driver.LifecycleConfig.
@@ -200,6 +204,7 @@ type resumableSession struct {
 // New returns a GCS handler backed by b.
 func New(b storagedriver.Bucket) *Handler {
 	ext, _ := b.(storagedriver.GCSExtensions)
+	checks, _ := b.(storagedriver.GCSRequestChecks)
 	lifecycle, _ := b.(lifecycleRawStore)
 	iamCfg, _ := b.(iamConfigStore)
 	hmac, _ := b.(hmacKeyStore)
@@ -222,6 +227,7 @@ func New(b storagedriver.Bucket) *Handler {
 
 		bucket:    b,
 		ext:       ext,
+		checks:    checks,
 		lifecycle: lifecycle,
 		iamCfg:    iamCfg,
 		hmac:      hmac,
@@ -918,11 +924,20 @@ func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name st
 		return err
 	}
 
-	if h.ext == nil {
-		return nil
+	return h.checkBucket(r.Context(), name, pre)
+}
+
+// checkBucket has the driver check that a bucket exists and meets pre. A driver
+// without GCSRequestChecks records no metageneration, so there the lookup of the
+// bucket is the whole check.
+func (h *Handler) checkBucket(ctx context.Context, name string, pre storagedriver.GCSPrecondition) error {
+	if h.checks != nil {
+		return h.checks.CheckBucketGCS(ctx, name, pre)
 	}
 
-	return h.ext.CheckBucketGCS(r.Context(), name, pre)
+	_, err := h.bucket.ListObjects(ctx, name, storagedriver.ListOptions{MaxKeys: 1})
+
+	return err
 }
 
 // bucketMetageneration returns name's current metageneration, defaulting to 1
@@ -1101,7 +1116,7 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 	}
 
 	if h.ext == nil {
-		writeRawJSON(w, prepared)
+		h.answerUnstoredIAM(w, r, prepared)
 		return
 	}
 
@@ -1116,6 +1131,23 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 	}
 
 	writeRawJSON(w, out)
+}
+
+// answerUnstoredIAM answers a setIamPolicy on a driver that does not store
+// policies: with the document as the driver would store it when it can check one,
+// else as sent.
+func (h *Handler) answerUnstoredIAM(w http.ResponseWriter, r *http.Request, policy []byte) {
+	if h.checks != nil {
+		checked, err := h.checks.PrepareBucketIAMPolicyGCS(r.Context(), policy)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		policy = checked
+	}
+
+	writeRawJSON(w, policy)
 }
 
 // stampIAMPolicy overwrites kind/resourceId/etag on the client-supplied
@@ -1264,11 +1296,9 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 		return
 	}
 
-	if h.ext != nil {
-		if err := h.ext.CheckBucketGCS(r.Context(), bucket, storagedriver.GCSPrecondition{}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if err := h.checkBucket(r.Context(), bucket, storagedriver.GCSPrecondition{}); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	h.resumableMu.Lock()
@@ -1342,7 +1372,7 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
-	buffered, contiguous, err := sess.appendChunk(r.Context(), h.ext, data, &storagedriver.GCSUploadChunk{
+	buffered, contiguous, err := sess.appendChunk(r.Context(), h.checks, data, &storagedriver.GCSUploadChunk{
 		ContentRange: contentRange, Start: start, End: end, Total: total, Size: int64(len(data)),
 	})
 	if err != nil {
@@ -1367,15 +1397,15 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 // length (a gap). Nothing is appended in that case. A status-probe (no bytes) or
 // an already-buffered replay no-ops but stays contiguous.
 func (s *resumableSession) appendChunk(
-	ctx context.Context, ext storagedriver.GCSExtensions, data []byte, chunk *storagedriver.GCSUploadChunk,
+	ctx context.Context, checks storagedriver.GCSRequestChecks, data []byte, chunk *storagedriver.GCSUploadChunk,
 ) (buffered int64, contiguous bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	chunk.Held = int64(len(s.buf))
 
-	if ext != nil {
-		err = ext.CheckUploadChunkGCS(ctx, chunk)
+	if checks != nil {
+		err = checks.CheckUploadChunkGCS(ctx, chunk)
 		if err != nil {
 			return chunk.Held, false, err
 		}

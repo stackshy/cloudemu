@@ -1476,6 +1476,28 @@ type GCSBucketMeta struct {
 	VersioningSet bool
 }
 
+// GCSRequestChecks is the OPTIONAL part of GCSExtensions that checks a request
+// and stores nothing. It is an interface of its own so that a wrapper of a Bucket
+// can pass these checks through without exposing the GCS reads and writes, which
+// would go around the wrapper.
+type GCSRequestChecks interface {
+	// CheckBucketGCS reports whether a request with the metageneration conditions
+	// of pre can go ahead on the bucket. A bucket that does not exist is a
+	// NotFound error whatever the condition, and a failed condition a
+	// *GCSPreconditionError. A zero pre only checks that the bucket exists.
+	CheckBucketGCS(ctx context.Context, bucket string, pre GCSPrecondition) error
+	// CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes
+	// are kept: the body must be as long as its Content-Range says, and the
+	// upload must not already hold more than the declared total. A bad chunk is
+	// an InvalidArgument error.
+	CheckUploadChunkGCS(ctx context.Context, chunk *GCSUploadChunk) error
+	// PrepareBucketIAMPolicyGCS checks a new bucket IAM policy document and
+	// returns it as it would be stored: a document without a version gets version
+	// 1. One with conditions but a version below 3, or with a malformed role or
+	// member, is an InvalidArgument error.
+	PrepareBucketIAMPolicyGCS(ctx context.Context, policyJSON []byte) ([]byte, error)
+}
+
 // GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 // assertion (like VersionedBucket). It persists GCS bucket/object behaviors the
 // shared Bucket interface can't express: preconditioned writes with generation
@@ -1483,6 +1505,8 @@ type GCSBucketMeta struct {
 // generation) listing, and bucket location/storageClass/IAM + metageneration.
 // S3/Azure don't implement it and keep their own semantics.
 type GCSExtensions interface {
+	GCSRequestChecks
+
 	// PutObjectGCS writes an object honoring pre (a failed condition returns a
 	// *GCSPreconditionError) and returns the stored object's info with the newly
 	// minted generation. A non-nil attrs persists the insert-time system
@@ -1491,11 +1515,6 @@ type GCSExtensions interface {
 		ctx context.Context, bucket, key string, data []byte, contentType string,
 		metadata map[string]string, attrs *GCSObjectAttrs, pre GCSPrecondition,
 	) (*ObjectInfo, error)
-	// CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes
-	// are kept: the body must be as long as its Content-Range says, and the
-	// upload must not already hold more than the declared total. A bad chunk is
-	// an InvalidArgument error.
-	CheckUploadChunkGCS(ctx context.Context, chunk *GCSUploadChunk) error
 	// GetObjectGCS returns an object's bytes+info, selecting a specific
 	// generation when generation is non-nil (else the live object).
 	GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*Object, error)
@@ -1527,11 +1546,6 @@ type GCSExtensions interface {
 	SetBucketAttrsGCS(ctx context.Context, bucket, location, storageClass string) error
 	// BucketAttrsGCS returns the bucket's GCS-specific attributes.
 	BucketAttrsGCS(ctx context.Context, bucket string) (GCSBucketMeta, error)
-	// CheckBucketGCS reports whether a request with the metageneration conditions
-	// of pre can go ahead on the bucket. A bucket that does not exist is a
-	// NotFound error whatever the condition, and a failed condition a
-	// *GCSPreconditionError. A zero pre only checks that the bucket exists.
-	CheckBucketGCS(ctx context.Context, bucket string, pre GCSPrecondition) error
 	// TouchBucket bumps the bucket's metageneration and updated timestamp,
 	// called after any bucket configuration change.
 	TouchBucket(ctx context.Context, bucket string) error

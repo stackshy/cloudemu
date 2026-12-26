@@ -175,3 +175,28 @@ func TestBucketIAMPolicyVersion(t *testing.T) {
 	_, err = m.BucketIAMPolicyAtVersionGCS(ctx, "missing", &three)
 	requireCode(t, err, cerrors.NotFound)
 }
+
+func TestPrepareBucketIAMPolicyGCS(t *testing.T) {
+	const binding = `{"role":"roles/storage.objectViewer","members":["user:a@example.com"],` +
+		`"condition":{"title":"t","expression":"true"}}`
+
+	ctx := context.Background()
+	m := newTestMock()
+
+	out, err := m.PrepareBucketIAMPolicyGCS(ctx, []byte(`{"etag":"CAE=","bindings":[]}`))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"etag":"CAE=","version":1,"bindings":[]}`, string(out))
+
+	out, err = m.PrepareBucketIAMPolicyGCS(ctx, []byte(`{"version":3,"bindings":[`+binding+`]}`))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"version":3,"bindings":[`+binding+`]}`, string(out))
+
+	for _, bad := range []string{
+		`{"bindings":[` + binding + `]}`,
+		`{"bindings":[{"role":"roles/storage.objectViewer","members":["nobody"]}]}`,
+		`not json`,
+	} {
+		_, err = m.PrepareBucketIAMPolicyGCS(ctx, []byte(bad))
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+}

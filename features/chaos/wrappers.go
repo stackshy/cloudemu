@@ -45,7 +45,32 @@ type chaosBucket struct {
 // versioning, CORS, encryption, policies, presigned URLs) delegate through
 // without chaos for now; Phase 2 can broaden coverage.
 func WrapBucket(inner storagedriver.Bucket, engine *Engine) storagedriver.Bucket {
-	return &chaosBucket{Bucket: inner, engine: engine}
+	wrapped := &chaosBucket{Bucket: inner, engine: engine}
+
+	if checks, ok := inner.(storagedriver.GCSRequestChecks); ok {
+		return &chaosGCSBucket{chaosBucket: wrapped, GCSRequestChecks: checks}
+	}
+
+	return wrapped
+}
+
+// chaosGCSBucket is a chaosBucket over a GCS backend. It passes the request
+// checks of the backend through, so a bad request is refused with and without
+// chaos. The rest of storagedriver.GCSExtensions stays hidden: its reads and
+// writes would skip the faults injected on PutObject, GetObject and the like.
+type chaosGCSBucket struct {
+	*chaosBucket
+	storagedriver.GCSRequestChecks
+}
+
+// CheckBucketGCS looks a bucket up, so it takes the faults of ListBuckets, the
+// plain driver's bucket lookup.
+func (c *chaosGCSBucket) CheckBucketGCS(ctx context.Context, bucket string, pre storagedriver.GCSPrecondition) error {
+	if err := applyChaos(ctx, c.engine, "storage", "ListBuckets"); err != nil {
+		return err
+	}
+
+	return c.GCSRequestChecks.CheckBucketGCS(ctx, bucket, pre)
 }
 
 func (c *chaosBucket) CreateBucket(ctx context.Context, name string) error {

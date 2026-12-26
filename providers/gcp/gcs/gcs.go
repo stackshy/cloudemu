@@ -1970,7 +1970,7 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, err
 	}
 
-	stamped, err := stampStoredIAMPolicy(policyJSON, nextIAMEtag(currentEtag), version)
+	stamped, err := withPolicyFields(policyJSON, map[string]any{"etag": nextIAMEtag(currentEtag), "version": version})
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
 	}
@@ -2021,6 +2021,22 @@ func (m *Mock) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, r
 	}
 
 	return raw, nil
+}
+
+// PrepareBucketIAMPolicyGCS checks a new IAM policy document and fills in its
+// version, keeping every other field.
+func (*Mock) PrepareBucketIAMPolicyGCS(_ context.Context, policyJSON []byte) ([]byte, error) {
+	version, err := validateIAMPolicy(policyJSON)
+	if err != nil {
+		return nil, err
+	}
+
+	prepared, err := withPolicyFields(policyJSON, map[string]any{"version": version})
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	return prepared, nil
 }
 
 // CreateNotificationConfig registers a Pub/Sub notification config on the

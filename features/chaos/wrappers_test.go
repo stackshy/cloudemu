@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	awsdynamo "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
 	awsec2 "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	awss3 "github.com/stackshy/cloudemu/v2/providers/aws/s3"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -64,6 +66,48 @@ func TestWrapBucketListBucketsChaos(t *testing.T) {
 
 	if _, err := b.ListBuckets(ctx); err == nil {
 		t.Error("expected chaos error on ListBuckets")
+	}
+}
+
+// TestWrapBucketGCSRequestChecks pins what the wrapper shows of a backend: the
+// request checks of GCS, never its reads and writes, and nothing on S3.
+func TestWrapBucketGCSRequestChecks(t *testing.T) {
+	ctx := context.Background()
+
+	e := chaos.New(config.RealClock{})
+	t.Cleanup(e.Stop)
+
+	b := chaos.WrapBucket(gcs.New(config.NewOptions()), e)
+	if err := b.CreateBucket(ctx, "bkt"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := b.(storagedriver.GCSExtensions); ok {
+		t.Error("the wrapper exposes GCSExtensions, whose writes skip the injected faults")
+	}
+
+	checks, ok := b.(storagedriver.GCSRequestChecks)
+	if !ok {
+		t.Fatal("the wrapper hides the request checks of GCS")
+	}
+
+	if err := checks.CheckBucketGCS(ctx, "bkt", storagedriver.GCSPrecondition{}); err != nil {
+		t.Errorf("existing bucket: %v", err)
+	}
+
+	if err := checks.CheckBucketGCS(ctx, "nope", storagedriver.GCSPrecondition{}); !cerrors.IsNotFound(err) {
+		t.Errorf("missing bucket: got %v, want NotFound", err)
+	}
+
+	e.Apply(chaos.ServiceOutage("storage", time.Hour))
+
+	if err := checks.CheckBucketGCS(ctx, "bkt", storagedriver.GCSPrecondition{}); cerrors.GetCode(err) != cerrors.Unavailable {
+		t.Errorf("during the outage: got %v, want Unavailable", err)
+	}
+
+	s3, _ := newChaosBucket(t)
+	if _, ok := s3.(storagedriver.GCSRequestChecks); ok {
+		t.Error("a wrapped S3 backend claims the request checks of GCS")
 	}
 }
 
