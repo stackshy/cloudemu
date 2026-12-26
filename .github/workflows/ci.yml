@@ -1341,8 +1341,8 @@ jobs:
               go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
             done
           fi
-          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, Azure VMs, GCP compute, background workers, interceptor chain)"
-          go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
+          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, metric store and CloudWatch, Azure VMs, GCP compute, background workers, interceptor chain)"
+          go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./internal/monitoring/metricstore ./providers/aws/cloudwatch ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
           go test -race -count=1 ./features/intercept
           echo "PR: concurrent writers on the migrated AWS stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn

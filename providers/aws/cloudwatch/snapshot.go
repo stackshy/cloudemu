@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -15,15 +13,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // cwSnapshot is the full serialized state of the CloudWatch mock. The alarm,
 // composite-alarm, dashboard, metric-stream, notification-channel and
-// anomaly-detector stores
-// hold value types whose fields are all exported, so they round-trip through
-// the generic memstore helper. The metric buffer is keyed by a struct
-// (metricKey), which json cannot serialize as a map key, so it is promoted
-// to a deterministically-ordered slice. The alarm-history slice is captured
-// in order. The mutexes, the wired SNS and EventBridge
-// publishers, and *config.Options are intentionally not captured.
+// anomaly-detector stores hold value types whose fields are all exported, so
+// they round-trip through the generic memstore helper. The metric store saves
+// its own series, and the alarm-history slice is captured in order. The mutexes,
+// the wired SNS and EventBridge publishers, and *config.Options are not
+// captured, and Restore tells the metric store which metrics the alarms read.
 type cwSnapshot struct {
-	Metrics          []metricEntrySnapshot      `json:"metrics,omitempty"`
+	Metrics          json.RawMessage            `json:"metrics,omitempty"`
 	Alarms           json.RawMessage            `json:"alarms,omitempty"`
 	CompositeAlarms  json.RawMessage            `json:"compositeAlarms,omitempty"`
 	Dashboards       json.RawMessage            `json:"dashboards,omitempty"`
@@ -31,17 +27,6 @@ type cwSnapshot struct {
 	Channels         json.RawMessage            `json:"channels,omitempty"`
 	AnomalyDetectors json.RawMessage            `json:"anomalyDetectors,omitempty"`
 	History          []driver.AlarmHistoryEntry `json:"history,omitempty"`
-	// LastReceived is when each series last had data put, keyed by its
-	// namespace, name and canonical dimensions.
-	LastReceived map[string]time.Time `json:"lastReceived,omitempty"`
-}
-
-// metricEntrySnapshot promotes one (metricKey -> datapoints) entry to an
-// exported form. metricKey's fields are already exported, so it serializes as a
-// value here even though it cannot serve as a JSON map key.
-type metricEntrySnapshot struct {
-	Key  metricKey            `json:"key"`
-	Data []driver.MetricDatum `json:"data,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. CloudWatch holds no
@@ -50,15 +35,6 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	var snap cwSnapshot
 
 	m.mu.RLock()
-	snap.Metrics = snapshotMetrics(m.metrics)
-
-	if len(m.lastReceived) > 0 {
-		snap.LastReceived = make(map[string]time.Time, len(m.lastReceived))
-		for k, v := range m.lastReceived {
-			snap.LastReceived[k] = v
-		}
-	}
-
 	if len(m.history) > 0 {
 		snap.History = make([]driver.AlarmHistoryEntry, len(m.history))
 		copy(snap.History, m.history)
@@ -73,34 +49,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, err
 	}
 
+	if snap.Metrics, err = m.metrics.Snapshot(); err != nil {
+		return nil, fmt.Errorf("cloudwatch: snapshot metrics: %w", err)
+	}
+
 	return snapshot.Encoded(snap)
-}
-
-// snapshotMetrics promotes the struct-keyed metric buffer to a slice sorted by
-// (namespace, metricName) so a snapshot->restore->snapshot round-trip is
-// byte-stable despite Go's random map iteration order.
-func snapshotMetrics(metrics map[metricKey][]driver.MetricDatum) []metricEntrySnapshot {
-	if len(metrics) == 0 {
-		return nil
-	}
-
-	out := make([]metricEntrySnapshot, 0, len(metrics))
-
-	for k, data := range metrics {
-		cp := make([]driver.MetricDatum, len(data))
-		copy(cp, data)
-		out = append(out, metricEntrySnapshot{Key: k, Data: cp})
-	}
-
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Key.Namespace != out[j].Key.Namespace {
-			return out[i].Key.Namespace < out[j].Key.Namespace
-		}
-
-		return out[i].Key.MetricName < out[j].Key.MetricName
-	})
-
-	return out
 }
 
 func (m *Mock) snapshotStores(snap *cwSnapshot) error {
@@ -130,43 +83,35 @@ func (m *Mock) snapshotStores(snap *cwSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: alarms,
 // composite alarms, dashboards, and channels come back under their names, and
-// the metric buffer is reindexed under its original (namespace, metricName)
-// keys.
+// metric series under their namespace, name and dimensions.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cwSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudwatch: parse snapshot: %w", err)
 	}
 
-	now := m.opts.Clock.Now()
-
-	m.mu.Lock()
-	for k, v := range snap.LastReceived {
-		m.lastReceived[k] = v
-	}
-
-	// A snapshot from before receipt times were kept restores its series as
-	// received now, so ListMetrics still shows them.
-	for _, e := range snap.Metrics {
-		m.metrics[e.Key] = e.Data
-
-		for i := range e.Data {
-			sig := seriesSig(e.Key, e.Data[i].Dimensions)
-			if _, ok := m.lastReceived[sig]; !ok {
-				m.lastReceived[sig] = now
-			}
+	if len(snap.Metrics) > 0 {
+		if err := m.metrics.Restore(snap.Metrics); err != nil {
+			return fmt.Errorf("cloudwatch: %w", err)
 		}
 	}
 
-	if len(snap.History) > 0 {
-		m.history = append(m.history, snap.History...)
-	}
+	m.mu.Lock()
+	m.history = append(m.history, snap.History...)
 	m.mu.Unlock()
 
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 
-	return m.restoreStores(&snap)
+	if err := m.restoreStores(&snap); err != nil {
+		return err
+	}
+
+	for name, a := range m.alarms.All() {
+		m.metrics.Watch(name, alarmMetrics(a))
+	}
+
+	return nil
 }
 
 func (m *Mock) restoreStores(snap *cwSnapshot) error {

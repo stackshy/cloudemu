@@ -36,10 +36,7 @@ const alertWait = 10 * time.Second
 // alerts that fire on the write that crosses their threshold.
 func TestServeMetrics(t *testing.T) {
 	runServeRows(t, []serveRow{
-		{
-			Name: "serve/cloudwatch-putmetricdata-quota", Leg: servetest.LegAWS, Run: cloudWatchPutQuota,
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "accepted 1001"},
-		},
+		{Name: "serve/cloudwatch-putmetricdata-quota", Leg: servetest.LegAWS, Run: cloudWatchPutQuota},
 		{Name: "serve/cloudwatch-alarm-action", Leg: servetest.LegAWS, Run: cloudWatchAlarmAction},
 		{Name: "serve/azure-metric-alert-fires", Leg: servetest.LegAzure, Run: azureMetricAlertFires},
 		{

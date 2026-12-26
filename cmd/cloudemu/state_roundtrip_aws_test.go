@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
+	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -51,6 +53,7 @@ func awsRows() []servetest.Case {
 			Want: transactTokenWant(),
 		},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
+		{Name: "aws/cloudwatch/metrics", Create: metricsCreate, Read: metricsRead, Check: metricsCheck, Want: metricsWant()},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
@@ -651,6 +654,149 @@ func sqsQueueCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error
 }
 
 const ocmClustersPath = "/api/clusters_mgmt/v1/clusters"
+
+const (
+	cwRowNamespace = "RoundTrip"
+	cwRowMetric    = "Latency"
+	cwRowAlarm     = "rt-latency"
+)
+
+// metricsCreate puts a metric with values, a statistic set and a unit, and an
+// alarm on it.
+func metricsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsCloudWatch(e.Inst)
+	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	dims := []cwtypes.Dimension{{Name: aws.String("Shop"), Value: aws.String("a")}}
+
+	if _, err := c.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
+		Namespace: aws.String(cwRowNamespace),
+		MetricData: []cwtypes.MetricDatum{
+			{
+				MetricName: aws.String(cwRowMetric), Dimensions: dims, Unit: cwtypes.StandardUnitMilliseconds, Timestamp: &at,
+				Values: []float64{10, 20, 40}, Counts: []float64{2, 1, 1},
+			},
+			{
+				MetricName: aws.String(cwRowMetric), Unit: cwtypes.StandardUnitMilliseconds, Timestamp: &at,
+				StatisticValues: &cwtypes.StatisticSet{
+					SampleCount: aws.Float64(4), Sum: aws.Float64(100), Minimum: aws.Float64(5), Maximum: aws.Float64(50),
+				},
+			},
+		},
+	}); err != nil {
+		return nil, err
+	}
+
+	_, err := c.PutMetricAlarm(ctx, &cloudwatch.PutMetricAlarmInput{
+		AlarmName: aws.String(cwRowAlarm), Namespace: aws.String(cwRowNamespace), MetricName: aws.String(cwRowMetric), Dimensions: dims,
+		ComparisonOperator: cwtypes.ComparisonOperatorGreaterThanThreshold, Threshold: aws.Float64(1_000), EvaluationPeriods: aws.Int32(1),
+		Period: aws.Int32(3_600), Statistic: cwtypes.StatisticMaximum, TreatMissingData: aws.String("notBreaching"),
+	})
+
+	return servetest.Ref{"alarm": cwRowAlarm}, err
+}
+
+// metricsWant is what metricsCreate put, as metricsRead reports it.
+func metricsWant() servetest.Observed {
+	return servetest.Observed{
+		"series.0": "SampleCount=4 Sum=80 Minimum=10 Maximum=40 p50=10 Milliseconds",
+		"series.1": "SampleCount=4 Sum=100 Minimum=5 Maximum=50 p50=none Milliseconds",
+	}
+}
+
+func metricsRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	c := awsCloudWatch(e.Inst)
+
+	list, err := c.ListMetrics(ctx, &cloudwatch.ListMetricsInput{Namespace: aws.String(cwRowNamespace)})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list.Metrics) == 0 {
+		return nil, servetest.ErrNotFound
+	}
+
+	obs := servetest.Observed{}
+
+	for _, m := range list.Metrics {
+		s, err := metricStatistics(ctx, c, m.Dimensions)
+		if err != nil {
+			return nil, err
+		}
+
+		// The series with the dimension is 0.
+		obs["series."+strconv.Itoa(1-len(m.Dimensions))] = s
+	}
+
+	return obs, nil
+}
+
+// metricStatistics renders the last day of one series as a single datapoint.
+func metricStatistics(ctx context.Context, c *cloudwatch.Client, dims []cwtypes.Dimension) (string, error) {
+	const day = 24 * time.Hour
+
+	now := time.Now().UTC()
+	in := &cloudwatch.GetMetricStatisticsInput{
+		Namespace: aws.String(cwRowNamespace), MetricName: aws.String(cwRowMetric), Dimensions: dims,
+		StartTime: aws.Time(now.Add(-day)), EndTime: aws.Time(now.Add(day)), Period: aws.Int32(int32(2 * day / time.Second)),
+		Statistics: cwtypes.Statistic("").Values(),
+	}
+
+	plain, err := c.GetMetricStatistics(ctx, in)
+	if err != nil {
+		return "", err
+	}
+
+	in.Statistics, in.ExtendedStatistics = nil, []string{"p50"}
+
+	extended, err := c.GetMetricStatistics(ctx, in)
+	if err != nil {
+		return "", err
+	}
+
+	if len(plain.Datapoints) != 1 {
+		return "", fmt.Errorf("%w: %d datapoints, want 1", errMismatch, len(plain.Datapoints))
+	}
+
+	p50 := "none"
+
+	for _, dp := range extended.Datapoints {
+		if v, ok := dp.ExtendedStatistics["p50"]; ok {
+			p50 = fmt.Sprint(v)
+		}
+	}
+
+	dp := plain.Datapoints[0]
+
+	return fmt.Sprintf("SampleCount=%v Sum=%v Minimum=%v Maximum=%v p50=%s %s", aws.ToFloat64(dp.SampleCount), aws.ToFloat64(dp.Sum),
+		aws.ToFloat64(dp.Minimum), aws.ToFloat64(dp.Maximum), p50, dp.Unit), nil
+}
+
+// metricsCheck puts a value over the threshold: the restored alarm still
+// follows its metric.
+func metricsCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c := awsCloudWatch(e.Inst)
+
+	if _, err := c.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
+		Namespace: aws.String(cwRowNamespace),
+		MetricData: []cwtypes.MetricDatum{{
+			MetricName: aws.String(cwRowMetric), Dimensions: []cwtypes.Dimension{{Name: aws.String("Shop"), Value: aws.String("a")}},
+			Value: aws.Float64(2_000), Unit: cwtypes.StandardUnitMilliseconds,
+		}},
+	}); err != nil {
+		return err
+	}
+
+	out, err := c.DescribeAlarms(ctx, &cloudwatch.DescribeAlarmsInput{AlarmNames: []string{r["alarm"]}})
+	if err != nil {
+		return err
+	}
+
+	if len(out.MetricAlarms) != 1 || out.MetricAlarms[0].StateValue != cwtypes.StateValueAlarm {
+		return fmt.Errorf("%w: alarm after a breaching put = %+v", errMismatch, out.MetricAlarms)
+	}
+
+	return nil
+}
 
 // ocmClusterCreate drives the OCM REST API the rosa CLI uses, on the AWS
 // listener.
