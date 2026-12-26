@@ -2,6 +2,7 @@ package serverkit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,8 +13,13 @@ import (
 // non-secret local convenience, readable by other tooling run as the same user.
 const endpointsFileMode = 0o644
 
+// errUnlistedListener is returned when the servers serve is about to bind and
+// the endpoints it advertises are not the same set.
+var errUnlistedListener = errors.New("listeners and endpoints differ")
+
 // endpointSet is the machine-readable bundle of URLs a client points at. Empty
-// fields (a provider that wasn't started) are omitted from the JSON.
+// fields (a provider that wasn't started) are omitted from the JSON. Each key
+// is the name of the listener behind it (matchServers).
 type endpointSet struct {
 	AWS        string `json:"aws,omitempty"`
 	Azure      string `json:"azure,omitempty"`
@@ -21,6 +27,37 @@ type endpointSet struct {
 	GCPGRPC    string `json:"gcp_grpc,omitempty"`
 	OCI        string `json:"oci,omitempty"`
 	Kubernetes string `json:"kubernetes,omitempty"`
+}
+
+// matchServers fails unless every server has its own endpoint, under its name,
+// and every endpoint a server. The guards that probe the listeners
+// (TestGuardEveryListenerEnforcesAuth) read them from the endpoints file, so a
+// listener missing there would run unchecked.
+func (e *endpointSet) matchServers(servers []listenerServer) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+
+	var unserved map[string]string
+	if err := json.Unmarshal(b, &unserved); err != nil {
+		return err
+	}
+
+	for _, s := range servers {
+		if _, ok := unserved[s.name()]; !ok {
+			return fmt.Errorf("%w: listener %q on %s has no endpoint of its own: add one to endpointSet",
+				errUnlistedListener, s.name(), s.addr())
+		}
+
+		delete(unserved, s.name())
+	}
+
+	for name := range unserved {
+		return fmt.Errorf("%w: endpoint %q has no listener", errUnlistedListener, name)
+	}
+
+	return nil
 }
 
 func (e *endpointSet) writeFile(path string) error {

@@ -1261,6 +1261,10 @@ func (a *App) Serve(ctx context.Context) error {
 		return err
 	}
 
+	if err := eps.matchServers(servers); err != nil {
+		return err
+	}
+
 	listeners, err := bindListeners(servers)
 	if err != nil {
 		return err
@@ -1409,7 +1413,7 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 		addr := net.JoinHostPort(a.cfg.Host, a.cfg.GCPGRPCPort)
 		gs := cgrpc.New(grpc.ChainUnaryInterceptor(a.scopeUnary), grpc.ChainStreamInterceptor(a.scopeStream))
 		a.registerGRPCServices(gs)
-		servers = append(servers, &grpcServer{label: "gcp-grpc", bind: addr, srv: gs})
+		servers = append(servers, &grpcServer{label: "gcp_grpc", bind: addr, srv: gs})
 		eps.GCPGRPC = addr
 	}
 
@@ -1553,7 +1557,7 @@ func (a *App) serviceTickables() []config.Tickable {
 // reported by serve() as nil (or, for HTTP, http.ErrServerClosed) so the serve
 // loop never treats an ordinary stop as a fatal error.
 type listenerServer interface {
-	name() string // endpoint label, used in bind/serve error messages
+	name() string // key of its endpoint in endpointSet, also used in bind/serve error messages
 	addr() string // host:port to bind
 	serve(net.Listener) error
 	shutdown(context.Context) error
