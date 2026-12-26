@@ -3,6 +3,7 @@ package lambda_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -45,7 +46,7 @@ func TestSDKCreateFunctionRuntimeValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client, _ := newSDKClient(t)
 			ctx := context.Background()
-			fnName := "rt-" + string(tc.runtime)
+			fnName := "rt-" + strings.ReplaceAll(string(tc.runtime), ".", "-")
 
 			_, err := client.CreateFunction(ctx, &awslambda.CreateFunctionInput{
 				FunctionName: aws.String(fnName),

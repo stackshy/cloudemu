@@ -1103,6 +1103,10 @@ func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *cr
 		return false
 	}
 
+	if !h.checkFunctionName(w, req.FunctionName) {
+		return false
+	}
+
 	if err := h.checkCreateRequest(req); err != nil {
 		writeErr(w, err)
 		return false
@@ -1177,6 +1181,25 @@ func (h *Handler) attachCreateCodeSigningConfig(w http.ResponseWriter, r *http.R
 	if h.checkCodeSigningConfigExists(w, r, arn) {
 		writeErr(w, err)
 	}
+
+	return false
+}
+
+// checkFunctionName writes a ValidationException and returns false when the bare
+// name a CreateFunction ref resolves to breaks the function-name constraints. A
+// ref that does not resolve is left to checkCreateRequest.
+func (h *Handler) checkFunctionName(w http.ResponseWriter, ref string) bool {
+	name, invalid := createFunctionName(ref, h.accountID, h.region)
+	if invalid != "" {
+		return true
+	}
+
+	msg := functionNameMessage(name)
+	if msg == "" {
+		return true
+	}
+
+	writeError(w, http.StatusBadRequest, "ValidationException", msg)
 
 	return false
 }
