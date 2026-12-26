@@ -90,8 +90,8 @@ func NewARM(h *Handler) *ARMHandler {
 // claims accepts only the sqlDatabases sub-tree of a database account
 // (.../databaseAccounts/{acct}/sqlDatabases/...). It never claims the
 // account-level path (create/get/delete/listKeys), which the cosmosaccount
-// handler serves, nor the /dbs data plane. Registered before cosmosaccount so it
-// wins the first-match over the shared databaseAccounts path.
+// handler serves, nor the /dbs data plane. Registered before cosmosaccount so
+// it wins the first-match over the shared databaseAccounts path.
 func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

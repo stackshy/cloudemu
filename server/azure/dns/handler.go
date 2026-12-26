@@ -5,11 +5,9 @@
 // management.azure.com, driving the shared dns driver.
 //
 // Azure DNS shares the Microsoft.Network ARM provider with the VNet handler
-// (server/azure/network), but on a disjoint resource type: this handler
-// claims dnsZones while the network handler claims virtualNetworks /
-// networkSecurityGroups / locations, so registration order between the two is
-// unconstrained. Both must register before the permissive BlobStorage
-// fallback.
+// (server/azure/network), but on a disjoint resource type: this handler claims
+// dnsZones while the network handler claims virtualNetworks /
+// networkSecurityGroups / locations.
 //
 // Azure addresses zones by their user-assigned name in the URL
 // (…/dnsZones/{zoneName}), while the dns driver keys zones on a generated
@@ -116,8 +114,7 @@ func isZonesType(resourceType string) bool {
 
 // claims accepts ARM URLs targeting Microsoft.Network/dnsZones. Disjoint from
 // the network handler (virtualNetworks / networkSecurityGroups / locations) on
-// the same provider, so registration order between them is unconstrained.
-// Registered before the BlobStorage fallback.
+// the same provider.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

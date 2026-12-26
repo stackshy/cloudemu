@@ -12,9 +12,8 @@
 // generic property-echo overlay cannot reach, so it is modeled explicitly here.
 //
 // Component state lives in the provider store (providers/azure/appinsights) so
-// it is persisted; the handler has no driver interface and is always registered. It shares the microsoft.insights provider with the Azure
-// Monitor handler but claims the disjoint "components" resource type, so their
-// registration order is unconstrained.
+// it is persisted; the handler has no driver interface and is always
+// registered.
 package appinsights
 
 import (

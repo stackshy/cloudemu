@@ -9,8 +9,7 @@
 // driver.
 //
 // Microsoft.Cdn is a new ARM provider namespace, disjoint from every existing
-// handler, so registration order is unconstrained; it registers before the
-// permissive BlobStorage fallback.
+// handler.
 //
 // Coverage:
 //
@@ -61,9 +60,9 @@ func isProfilesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeProfiles)
 }
 
-// claims accepts ARM URLs targeting Microsoft.Cdn/profiles (and its afdEndpoints /
-// originGroups children). Microsoft.Cdn is a new provider namespace, so
-// registration order is unconstrained; registered before the BlobStorage fallback.
+// claims accepts ARM URLs targeting Microsoft.Cdn/profiles (and its
+// afdEndpoints / originGroups children). Microsoft.Cdn is a new provider
+// namespace.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

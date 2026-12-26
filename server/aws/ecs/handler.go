@@ -6,9 +6,6 @@
 //
 // ECS uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on the
 // X-Amz-Target header with the prefix "AmazonEC2ContainerServiceV20141113.").
-// Its route is scoped to that prefix so it never shadows the
-// catch-all S3 handler; registration order relative to other X-Amz-Target
-// services is unconstrained.
 package ecs
 
 import (

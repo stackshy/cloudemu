@@ -116,10 +116,8 @@ func classifyResource(rt route, parts []string) (route, bool) {
 	}
 }
 
-// claims accepts only /v1/projects/{p}/policy and /v1/projects/{p}/attestors[/…]
-// paths. It never claims operations or any sibling grammar, so registration
-// order is unconstrained relative to other resource-type-guarded handlers (but
-// it must register before Firestore's permissive /v1/projects/ prefix).
+// claims accepts only /v1/projects/{p}/policy and
+// /v1/projects/{p}/attestors[/…] paths.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok

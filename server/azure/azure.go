@@ -619,10 +619,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// and denyAssignments at any scope, including the extension form under an
 	// individual resource (.../virtualNetworks/vn/providers/Microsoft.
 	// Authorization/roleAssignments/{id}). Like locks it must register before
-	// every per-resource-type handler, whose ParsePath match would otherwise
-	// claim the leading /providers/{ns}/{type} pair and apply the write to the
-	// parent resource. Its route is a substring test no resource handler
-	// produces, so registering it early shadows nothing.
+	// every per-resource-type handler, whose ParsePath match would otherwise claim
+	// the leading /providers/{ns}/{type} pair and apply the write to the parent
+	// resource. Its route is a substring test no resource handler produces, so
+	// registering it early shadows nothing.
 	//
 	// The Drivers.IAM field stays typed as the shared iamdriver.IAM (rather
 	// than iam.Driver) so the docs/coverage generator's registration check
@@ -991,9 +991,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		}
 	}
 
-	// Register more-specific compute resource handlers first so their
-	// resourceType match wins over virtualMachines (which also accepts the
-	// locations sub-path used for async-operation polling).
 	if d.Disks != nil {
 		hs = append(hs, disks.New(d.Disks))
 	}

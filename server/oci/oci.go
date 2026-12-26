@@ -172,8 +172,7 @@ func handlers(d Drivers) []server.Handler {
 		hs = append(hs, vcnHandler)
 	}
 
-	// Compute shares VCN's /20160918 prefix; the two claim disjoint
-	// collections, so registration order between them does not matter.
+	// Compute shares VCN's /20160918 prefix; the two claim disjoint collections.
 	if d.Compute != nil {
 		computeHandler := compute.New(d.Compute, d.WorkRequests)
 		computeHandler.SetCompartmentChecker(checker)

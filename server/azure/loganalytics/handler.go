@@ -14,8 +14,7 @@
 // Log Analytics provider's persisted ARM state.
 //
 // Microsoft.OperationalInsights is a distinct ARM provider name from every
-// other Azure handler (compute, network, DNS, sql, …), so registration order is
-// unconstrained. It must register before the permissive BlobStorage fallback.
+// other Azure handler (compute, network, DNS, sql, …).
 //
 // Coverage:
 //
@@ -94,8 +93,7 @@ func isWorkspacesType(resourceType string) bool {
 }
 
 // claims accepts ARM URLs targeting Microsoft.OperationalInsights/workspaces.
-// Its provider name is disjoint from every other Azure handler, so registration
-// order is unconstrained. Registered before the BlobStorage fallback.
+// Its provider name is disjoint from every other Azure handler.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

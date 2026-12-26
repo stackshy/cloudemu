@@ -1,18 +1,12 @@
 package aws
 
 import (
-	"context"
-	"fmt"
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	"github.com/stackshy/cloudemu/v2/server"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
-	apigatewayv2driver "github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
 // servedGolden is the routing golden of the AWS port, which server/serverkit
@@ -38,4 +32,3 @@ func TestRoutingGoldenReachesEveryHandler(t *testing.T) {
 	hs, _ := handlers(d)
 	servetest.CheckRoutingCoverage(t, rows, hs)
 }
-

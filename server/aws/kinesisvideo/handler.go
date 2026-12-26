@@ -7,9 +7,9 @@
 //
 // Kinesis Video routes by POST to a per-operation action path (POST
 // /createStream, POST /describeStream, POST /createSignalingChannel, …); there
-// is no X-Amz-Target header. The route claims those action paths, which run before
-// the S3 catch-all. The stream-specific and channel-specific paths are unique to
-// Kinesis Video, but the resource-level tagging paths (/TagResource,
+// is no X-Amz-Target header. The route claims those action paths, which run
+// before the S3 catch-all. The stream-specific and channel-specific paths are
+// unique to Kinesis Video, but the resource-level tagging paths (/TagResource,
 // /UntagResource, /ListTagsForResource) are also claimed by Savings Plans, so
 // this handler scopes those three to a request body carrying a Kinesis Video
 // (:kinesisvideo:) ARN and must register before the Savings Plans handler; a

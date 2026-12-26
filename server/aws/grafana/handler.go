@@ -171,8 +171,8 @@ func (h *Handler) claimsRequest(r *http.Request) bool {
 	switch segs[0] {
 	case rootWorkspaces:
 		// The /workspaces tree is shared with APS. When the request is SigV4-signed
-		// for the amp (aps) service it belongs to APS, so Grafana yields; an
-		// unsigned or grafana-signed request stays with Grafana (registered first).
+		// for the amp (aps) service it belongs to APS, so Grafana yields; an unsigned
+		// or grafana-signed request stays with Grafana.
 		if sigv4.Service(r) == sigV4ServiceAPS {
 			return false
 		}

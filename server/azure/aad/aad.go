@@ -12,10 +12,6 @@
 //     layer accepts any credentials (the signature is never verified), so the
 //     only requirement is that the client SUCCESSFULLY OBTAINS a token whose
 //     claims it can decode.
-//
-// Neither endpoint lives under /subscriptions/, so both are registered on the
-// Azure server ahead of the permissive blob-storage fallback; their exact-path
-// and path-suffix matches are disjoint from every ARM and data-plane handler.
 package aad
 
 import (

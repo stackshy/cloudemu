@@ -62,8 +62,8 @@ const (
 // Handler serves API Gateway requests against a driver.
 type Handler struct {
 	ag driver.APIGateway
-	// dataPlaneOnly restricts the route to API invocations. The server registers one
-	// such handler ahead of the query-protocol handlers.
+	// dataPlaneOnly restricts the route to API invocations. The server registers
+	// one such handler ahead of the query-protocol handlers.
 	dataPlaneOnly bool
 }
 
@@ -72,11 +72,11 @@ func New(d driver.APIGateway) *Handler {
 	return &Handler{ag: d}
 }
 
-// NewDataPlane returns a handler that claims only API invocations (an execute-api
-// Host, a /_user_request_/ path or a registered custom domain). Registered ahead
-// of the query-protocol handlers it keeps form-encoded invocations from being
-// mistaken for their requests; the full handler registered later serves the
-// control plane.
+// NewDataPlane returns a handler that claims only API invocations (an
+// execute-api Host, a /_user_request_/ path or a registered custom domain).
+// Registered ahead of the query-protocol handlers it keeps form-encoded
+// invocations from being mistaken for their requests; the full handler
+// registered later serves the control plane.
 func NewDataPlane(d driver.APIGateway) *Handler {
 	return &Handler{ag: d, dataPlaneOnly: true}
 }

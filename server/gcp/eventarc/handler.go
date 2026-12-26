@@ -160,11 +160,10 @@ func parseRoute(urlPath string) (route, bool) {
 const serviceLabel = "eventarc"
 
 // claims accepts Eventarc v1 paths. Their collection names are disjoint from
-// the other /v1/projects/ GCP handlers, so registration order is unconstrained.
+// the other /v1/projects/ GCP handlers.
 //
-// An operations path is claimed only without a shared LRO registry (a
-// standalone package server, which must answer its own polls): an assembled
-// server registers the shared poller ahead of this handler.
+// An operations path is claimed only without a shared LRO registry: a standalone
+// package server answers its own polls.
 func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 

@@ -2,12 +2,12 @@ package providers
 
 import "github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 
-// defaultProviders returns the seed catalog of resource providers the
-// emulator serves. The resourceTypes lists are representative (the types
-// cloudemu actually backs for each namespace), not the full Azure surface.
-// Initial registrationState mirrors the real defaults: the always-on control
-// namespaces are Registered, the rest start NotRegistered and are registered
-// by a Register call or on first use.
+// defaultProviders returns the seed catalog of resource providers the emulator
+// serves. The resourceTypes lists are representative (the types cloudemu
+// actually backs for each namespace), not the full Azure surface. Initial
+// registrationState mirrors the real defaults: the always-on control namespaces
+// are Registered, the rest start NotRegistered and are registered by a Register
+// call or on first use.
 func defaultProviders() []providerEntry {
 	regional := []string{"eastus", "westus", "westeurope"}
 	global := []string{"global"}

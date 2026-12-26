@@ -4,10 +4,10 @@
 // in-memory relationaldb driver.
 //
 // RDS shares the AWS query wire shape with EC2 (POST + form-encoded body, XML
-// response). To keep dispatch unambiguous, this handler's route
-// parses the form body once and only claims requests whose Action is one of
-// the known RDS operations. The EC2 handler is the catch-all for all other
-// query-protocol actions and so this handler MUST register first.
+// response). To keep dispatch unambiguous, this handler's route parses the form
+// body once and only claims requests whose Action is one of the known RDS
+// operations. The EC2 handler is the catch-all for all other query-protocol
+// actions.
 package rds
 
 import (
@@ -145,11 +145,9 @@ func claimsQuery(r *http.Request) bool {
 		return false
 	}
 
-	// AddTagsToResource/RemoveTagsFromResource/ListTagsForResource are generic
-	// tag verbs RDS shares with other query-protocol services (e.g. ElastiCache
-	// on the same wire). RDS registers before them, so claim these only when
-	// the SigV4 credential scope names "rds"; otherwise let them fall through
-	// to the owning handler.
+	// AddTagsToResource/RemoveTagsFromResource/ListTagsForResource are generic tag
+	// verbs RDS shares with other query-protocol services (e.g. ElastiCache on the
+	// same wire).
 	if _, ambiguous := rdsAmbiguousTagActions[action]; ambiguous {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "rds"
 	}

@@ -70,9 +70,9 @@ func New(engine *resourcediscovery.Engine, assets driver.CloudAsset, projectID s
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "cloudasset"
 
-// claims accepts paths that are unambiguously Cloud Asset. We match
-// narrowly to avoid shadowing other GCP REST handlers (firestore claims
-// /v1/projects/ broadly), so registration order is forgiving.
+// claims accepts paths that are unambiguously Cloud Asset. We match narrowly to
+// avoid shadowing other GCP REST handlers (firestore claims /v1/projects/
+// broadly).
 func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 	if !strings.HasPrefix(p, apiPrefix) {

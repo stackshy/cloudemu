@@ -3,6 +3,7 @@ package oci_test
 import (
 	"flag"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"

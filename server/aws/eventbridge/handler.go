@@ -6,7 +6,7 @@
 // EventBridge uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on
 // the X-Amz-Target header), the same family as DynamoDB, SQS, and Secrets
 // Manager. Its target prefix ("AWSEvents.") is disjoint from every other JSON
-// handler, so registration order among them is unconstrained.
+// handler.
 package eventbridge
 
 import (

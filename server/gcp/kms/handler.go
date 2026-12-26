@@ -222,8 +222,8 @@ const serviceLabel = "cloudkms"
 // keyRings resource-type guard is disjoint from every other /v1/projects/
 // handler (memorystore's instances, GKE's clusters, cloudfunctions' functions,
 // eventarc's triggers, scheduler's jobs, vertexai, artifactregistry's
-// repositories), so registration order among them is unconstrained, but it
-// must precede Firestore's permissive /v1/projects/ prefix.
+// repositories), but it must precede Firestore's permissive /v1/projects/
+// prefix.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""

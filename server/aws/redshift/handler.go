@@ -3,13 +3,13 @@
 // handler and Cluster/ClusterSnapshot operations work against an in-memory
 // relationaldb driver.
 //
-// Redshift shares the AWS query wire shape with EC2 and RDS (POST + form-encoded
-// body, XML response). To keep dispatch unambiguous, this handler's route
-// predicate parses the form body once and only claims requests whose Action is
-// one of the known Redshift operations. Register order matters: RDS first
-// (DBInstance/DBCluster verbs), then Redshift (Cluster verbs), then EC2 as the
-// catch-all. Verbs shared with other services (tags, DescribeEvents) are
-// claimed only when the request is meant for Redshift.
+// Redshift shares the AWS query wire shape with EC2 and RDS (POST +
+// form-encoded body, XML response). To keep dispatch unambiguous, this
+// handler's route predicate parses the form body once and only claims requests
+// whose Action is one of the known Redshift operations. Register order matters:
+// RDS first (DBInstance/DBCluster verbs), then Redshift (Cluster verbs), then
+// EC2 as the catch-all. Verbs shared with other services (tags, DescribeEvents)
+// are claimed only when the request is meant for Redshift.
 package redshift
 
 import (
@@ -145,10 +145,10 @@ func claimsQuery(r *http.Request) bool {
 		return false
 	}
 
-	// CreateTags/DeleteTags/DescribeTags are generic tag verbs shared with EC2
-	// and ELBv2 on the same query protocol. Redshift registers before both, so
-	// claim these only when the SigV4 credential scope names "redshift";
-	// otherwise let them fall through to the owning handler.
+	// CreateTags/DeleteTags/DescribeTags are generic tag verbs shared with EC2 and
+	// ELBv2 on the same query protocol. Redshift registers before both, so claim
+	// these only when the SigV4 credential scope names "redshift"; otherwise let
+	// them fall through to the owning handler.
 	if _, ambiguous := ambiguousTagActions[action]; ambiguous {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == scopeRedshift
 	}

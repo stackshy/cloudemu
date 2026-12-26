@@ -12,8 +12,7 @@ import (
 // Fallback claims any /compute/v1/ request that no real compute-space handler
 // (instances, networks, load balancing, …) matched, and answers with a proper
 // GCP JSON error envelope instead of the dispatcher's bare-text 501 with the
-// wrong Content-Type. Register it LAST among the /compute/v1 handlers so
-// first-match-wins keeps every implemented path on its real handler.
+// wrong Content-Type.
 type Fallback struct{}
 
 // NewFallback returns the compute-space catch-all handler.

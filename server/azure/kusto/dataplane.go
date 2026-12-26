@@ -10,10 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
-// Kusto query data-plane wire paths. Real clients POST to the cluster host
-// (<cluster>.<region>.kusto.windows.net); these paths are globally unique and
-// claimed by no other handler, so the data-plane handler slots into the
-// dispatcher in any registration order.
+// Kusto query data-plane wire paths.
 const (
 	pathMgmt    = "/v1/rest/mgmt"
 	pathQueryV1 = "/v1/rest/query"

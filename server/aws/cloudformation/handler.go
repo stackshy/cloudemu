@@ -7,9 +7,7 @@
 // CloudFormation shares the AWS query wire shape (POST + form-encoded body, XML
 // response) with EC2, RDS, IAM, SNS, and ElastiCache. To keep dispatch
 // unambiguous, the route parses the form once and claims only requests whose
-// Action is one of the known CloudFormation operations. The EC2 handler is the
-// catch-all for other query-protocol actions, so this handler MUST register
-// before EC2.
+// Action is one of the known CloudFormation operations.
 //
 // Coverage (query protocol):
 //

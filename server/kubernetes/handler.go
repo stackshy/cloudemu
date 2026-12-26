@@ -9,7 +9,6 @@ package kubernetes
 
 import (
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"

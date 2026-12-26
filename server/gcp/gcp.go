@@ -8,7 +8,6 @@ package gcp
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
@@ -158,10 +157,7 @@ type Drivers struct {
 	// DriversFrom and injected by callers that want it instead of GKE.
 	AlloyDB rdbdriver.RelationalDB
 	// Spanner serves the spanner.googleapis.com v1 admin REST API (instance +
-	// database control plane) against the spanner driver. It shares the
-	// /v1/projects/{p}/instances URL space with Cloud SQL; the Spanner handler's
-	// The route disambiguates by content and instance ownership, and it registers
-	// ahead of Cloud SQL (see New).
+	// database control plane) against the spanner driver.
 	Spanner spannerdriver.Spanner
 	// Operations holds the long-running operation records of the provider. The
 	// shared location-operations poller reads them.
@@ -196,12 +192,7 @@ type Drivers struct {
 	CertificateManager certmanagerdriver.CertificateManager
 	// AccessContextManager serves the accesscontextmanager.googleapis.com v1 VPC
 	// Service Controls control plane (access policies + access levels + service
-	// perimeters) against the accesscontextmanager driver. Unlike every
-	// /v1/projects/ handler its resources are organization-scoped, rooted at
-	// /v1/accessPolicies, and its long-running operations live at the service
-	// root /v1/operations/{id}; the handler is registered ahead of Cloud
-	// Functions (which also mints root operations) and claims a root operation
-	// path only when it minted that operation.
+	// perimeters) against the accesscontextmanager driver.
 	AccessContextManager acmdriver.AccessContextManager
 	// PrivateCA serves the privateca.googleapis.com v1 Certificate Authority
 	// Service control plane (CA pools, certificate authorities, certificate
@@ -268,10 +259,6 @@ type Drivers struct {
 	CloudIDS cloudidsdriver.CloudIDs
 	// ManagedKafka serves the managedkafka.googleapis.com v1 Managed Service for
 	// Apache Kafka cluster + topic control plane against the managedkafka driver.
-	// Its /v1/projects/{p}/locations/{l}/clusters[/…] paths are identical to
-	// GKE's and AlloyDB's, so the handler registers ahead of both and claims only
-	// genuinely-Kafka traffic (content+ownership); its location-scoped operation
-	// polls are owned by the shared LRO poller.
 	ManagedKafka mkdriver.ManagedKafka
 	// BackupDR serves the backupdr.googleapis.com v1 Backup and DR backup vault
 	// control plane against the backupdr driver. Its paths live under
@@ -912,7 +899,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 
 		hs = append(hs, alloyH)
 	}
-
 
 	// Vertex AI matches /v1/projects/{p}/locations/{l}/{models|endpoints|datasets|
 	// customJobs|batchPredictionJobs}/... and /v1/publishers/...:generateContent.

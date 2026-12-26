@@ -5,9 +5,8 @@
 // against an in-memory driver.
 //
 // GuardDuty uses path + HTTP-method routing with NO API-version path prefix, so
-// its route gates on the first path segment being a known GuardDuty
-// collection root. It MUST register before the S3 catch-all (see the doc on
-// the route). ServeHTTP dispatches on the path shape below the root.
+// its route gates on the first path segment being a known GuardDuty collection
+// root. ServeHTTP dispatches on the path shape below the root.
 package guardduty
 
 import (

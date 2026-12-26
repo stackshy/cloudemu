@@ -385,18 +385,17 @@ func (h *Handler) claims(r *http.Request) bool {
 
 	account, rest := h.splitAccount(r.Host, r.URL.Path)
 
-	// A bare "/{account}" carrying a query string is more likely a blob
-	// container/root operation than a Cosmos account probe (which carries none),
-	// so decline it and let the blob handler, registered after this one, serve it.
+	// A bare "/{account}" with a query string is a blob container request; a Cosmos
+	// account probe carries none.
 	if account != "" && rest == "/" && r.URL.RawQuery != "" {
 		return false
 	}
 
 	// A root request carrying comp= or restype= is a Storage account-level call
-	// (list queues or containers, service properties, account information,
-	// find blobs by tags), not a Cosmos account probe (which carries no query).
-	// Decline it so the Queue, Table and Blob handlers, registered after this
-	// one, serve it.
+	// (list queues or containers, service properties, account information, find
+	// blobs by tags), not a Cosmos account probe (which carries no query). Decline
+	// it so the Queue, Table and Blob handlers, registered after this one, serve
+	// it.
 	if q := r.URL.Query(); rest == "/" && (q.Has("comp") || q.Has("restype")) {
 		return false
 	}

@@ -139,8 +139,7 @@ func parseRoute(urlPath string) (route, bool) {
 
 // claims accepts /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
 // resource-type guard keeps it disjoint from Cloud Run (jobs|services on the
-// same /v2/ prefix) and every other handler, so registration order is
-// unconstrained.
+// same /v2/ prefix) and every other handler.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""

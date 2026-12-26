@@ -72,9 +72,9 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// claims accepts ARM URLs targeting Microsoft.ContainerInstance/containerGroups.
-// The provider name is unique among Azure handlers, so registration order is
-// unconstrained; registered before the BlobStorage fallback.
+// claims accepts ARM URLs targeting
+// Microsoft.ContainerInstance/containerGroups. The provider name is unique
+// among Azure handlers.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

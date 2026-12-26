@@ -15,8 +15,8 @@ const executeAPIMarker = ".execute-api."
 
 // DataPlane serves requests to the execute-api endpoint of HTTP APIs. It claims
 // a "{apiId}.execute-api.<...>" request only when apiId is an API of this
-// service, so REST (v1) invocations and unknown ids fall through to the v1
-// data plane. It must register before that handler.
+// service, so REST (v1) invocations and unknown ids fall through to the v1 data
+// plane.
 type DataPlane struct {
 	ag  driver.APIGatewayV2
 	res driver.DomainResolver // custom domain routing; nil when the backend has none

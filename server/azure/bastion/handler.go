@@ -6,9 +6,8 @@
 // management.azure.com, driving the shared bastion driver.
 //
 // Azure Bastion shares the Microsoft.Network ARM provider with the VNet, DNS,
-// Load Balancer, Application Gateway and Firewall handlers, but claims a disjoint
-// resource type (bastionHosts), so registration order relative to them is
-// unconstrained. It must register before the permissive BlobStorage fallback.
+// Load Balancer, Application Gateway and Firewall handlers, but claims a
+// disjoint resource type (bastionHosts).
 //
 // Coverage:
 //
@@ -48,10 +47,9 @@ func New(hosts bastiondriver.BastionHosts) *Handler {
 	return &Handler{hosts: hosts}
 }
 
-// claims accepts ARM URLs targeting Microsoft.Network/bastionHosts. Disjoint from
-// the network / dns / load-balancer / app-gateway / firewall handlers on the same
-// provider, so registration order relative to them is unconstrained. Registered
-// before the BlobStorage fallback.
+// claims accepts ARM URLs targeting Microsoft.Network/bastionHosts. Disjoint
+// from the network / dns / load-balancer / app-gateway / firewall handlers on
+// the same provider.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

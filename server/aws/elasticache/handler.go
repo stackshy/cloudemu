@@ -6,12 +6,10 @@
 //
 // ElastiCache shares the AWS query wire shape with EC2, RDS, Redshift, and IAM
 // (POST + form-encoded body, XML response). To keep dispatch unambiguous, this
-// handler's route parses the form body once and only claims
-// requests whose Action is one of the known ElastiCache operations. The EC2
-// handler is the catch-all for all other query-protocol actions, so this
-// handler MUST register before EC2. Verbs shared with other services (tags,
-// snapshots, DescribeEvents) are claimed only when the request is meant for
-// ElastiCache.
+// handler's route parses the form body once and only claims requests whose
+// Action is one of the known ElastiCache operations. Verbs shared with other
+// services (tags, snapshots, DescribeEvents) are claimed only when the request
+// is meant for ElastiCache.
 //
 // Only the cluster/instance control plane is mapped here. The real ElastiCache
 // SDK manages cache clusters, not the Redis data plane. The driver's Redis
@@ -78,10 +76,8 @@ var sharedTagActions = map[string]struct{}{ //nolint:gochecknoglobals // static 
 
 // sharedSnapshotActions are the snapshot verbs whose Action names collide with
 // EC2's EBS snapshots (CreateSnapshot / DescribeSnapshots) on the same query
-// wire. ElastiCache registers before EC2 (first-match-wins), so without a scope
-// gate this handler would steal every EBS snapshot call. The route claims them
-// only when the SigV4 credential scope names "elasticache"; otherwise they fall
-// through to the EC2 EBS handler.
+// wire. The route claims them only when the SigV4 credential scope names
+// "elasticache"; otherwise they fall through to the EC2 EBS handler.
 var sharedSnapshotActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateSnapshot":    {},
 	"DescribeSnapshots": {},

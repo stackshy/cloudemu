@@ -60,12 +60,9 @@ const (
 	// sql_custom_endpoint (http://host:port/) is pointed at the emulator, the
 	// Terraform google provider's handwritten instance/user client prepends
 	// sql/v1beta4/ (→ pathPrefixBeta) while its generated google_sql_database /
-	// google_sql_user resources append projects/... straight onto the endpoint
-	// (→ this bare prefix). Accepting it lets one endpoint drive the full
-	// instance + database + user lifecycle. It is narrowed to the Cloud SQL
-	// resource segments (instances/operations/tiers), and cloudsql registers
-	// ahead of the greedy /v1/projects/ Firestore handler, so it never steals
-	// another service's traffic.
+	// google_sql_user resources append projects/... straight onto the endpoint (→
+	// this bare prefix). Accepting it lets one endpoint drive the full instance +
+	// database + user lifecycle.
 	pathPrefixBare = "/projects/"
 
 	resourceInstances  = "instances"

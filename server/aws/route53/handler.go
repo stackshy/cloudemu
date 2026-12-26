@@ -5,8 +5,7 @@
 //
 // Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone (unlike the
 // JSON-RPC and query-protocol AWS services). Its own path space is disjoint
-// from every other AWS handler, but it must register before the permissive S3
-// REST fallback so its URLs aren't swallowed.
+// from every other AWS handler.
 //
 // Coverage (2013-04-01 REST):
 //

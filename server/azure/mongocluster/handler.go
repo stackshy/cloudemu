@@ -4,9 +4,9 @@
 // same way they hit management.azure.com.
 //
 // This is distinct from the Cosmos DB core service
-// (Microsoft.DocumentDB/databaseAccounts) served by the cosmosdb handler: the two
-// share the Microsoft.DocumentDB namespace but claim different resource types, so
-// registration order is unconstrained.
+// (Microsoft.DocumentDB/databaseAccounts) served by the cosmosdb handler: the
+// two share the Microsoft.DocumentDB namespace but claim different resource
+// types.
 //
 // Real Azure runs cluster CreateOrUpdate/Delete as long-running operations; the
 // emulator completes them synchronously (sync-200/201) with

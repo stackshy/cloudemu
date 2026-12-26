@@ -5,9 +5,7 @@
 // against the cloudfront driver.
 //
 // CloudFront is a REST/XML service rooted at /2020-05-31/distribution and
-// /2020-05-31/tagging. Its path space is disjoint from every other AWS handler,
-// but it must register before the permissive S3 REST fallback so its URLs aren't
-// swallowed.
+// /2020-05-31/tagging. Its path space is disjoint from every other AWS handler.
 //
 // Coverage (2020-05-31 REST):
 //

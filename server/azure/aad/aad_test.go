@@ -481,7 +481,7 @@ func TestOpenIDConfigurationV2(t *testing.T) {
 
 	tok, _ := doc["token_endpoint"].(string)
 	u, _ := url.Parse(tok)
-	if !newTestToken(testTenant, config.NewFakeClock(time.Now())).Matches(httptest.NewRequest(http.MethodPost, u.Path, nil)) {
+	if !servetest.Claims(newTestToken(testTenant, config.NewFakeClock(time.Now())), httptest.NewRequest(http.MethodPost, u.Path, nil)) {
 		t.Fatalf("token_endpoint %s is not served by the TokenHandler", tok)
 	}
 

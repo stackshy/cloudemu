@@ -67,8 +67,7 @@ func New(sp Store) *Handler {
 const signingName = "savingsplans"
 
 // Routes declares the Savings Plans REST API, one POST route per operation
-// path. The tag paths are shared with Kinesis Video, which registers first,
-// so a tag call is a predicate the router tries in declared order.
+// path.
 func (h *Handler) Routes() []server.Route {
 	paths := slices.Sorted(maps.Keys(h.routes))
 	routes := make([]server.Route, 0, len(paths))

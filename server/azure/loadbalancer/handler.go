@@ -8,9 +8,8 @@
 // Azure Load Balancer shares the Microsoft.Network ARM provider with the VNet
 // handler (server/azure/network) and the DNS handler (server/azure/dns), but on
 // a disjoint resource type: this handler claims loadBalancers while the network
-// handler claims virtualNetworks / networkSecurityGroups / locations and the DNS
-// handler claims dnsZones, so registration order between them is unconstrained.
-// All must register before the permissive BlobStorage fallback.
+// handler claims virtualNetworks / networkSecurityGroups / locations and the
+// DNS handler claims dnsZones.
 //
 // Driver-abstraction mapping (Azure → loadbalancer driver):
 //
@@ -138,9 +137,7 @@ func isLBsType(resourceType string) bool {
 
 // claims accepts ARM URLs targeting Microsoft.Network/loadBalancers. Disjoint
 // from the network handler (virtualNetworks / networkSecurityGroups /
-// locations) and the dns handler (dnsZones) on the same provider, so
-// registration order between them is unconstrained. Registered before the
-// BlobStorage fallback.
+// locations) and the dns handler (dnsZones) on the same provider.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

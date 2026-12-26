@@ -7,8 +7,7 @@
 // SSM uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on the
 // X-Amz-Target header "AmazonSSM.<Operation>"), the same family as DynamoDB,
 // SQS, EventBridge, CloudWatch Logs, ECR, SageMaker, and Secrets Manager. The
-// "AmazonSSM." target prefix is disjoint from all of those, so registration
-// order relative to them is unconstrained.
+// "AmazonSSM." target prefix is disjoint from all of those.
 package ssm
 
 import (

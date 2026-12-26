@@ -27,11 +27,10 @@
 // Context Manager's resources are rooted at /v1/accessPolicies and its
 // operations at the service root /v1/operations/{id}, not under
 // projects/locations. The shared GCP LRO poller owns only /v1/projects/.../
-// operations, so it never sees these root operations. Cloud Functions gen1
-// also mints root /v1/operations/{id} names, so this handler claims a root
-// operation path only when it minted that operation (HasOperation), yielding
-// every other root operation to its sibling; it must be registered ahead of
-// Cloud Functions for that first-look to hold.
+// operations, so it never sees these root operations. Cloud Functions gen1 also
+// mints root /v1/operations/{id} names, so this handler claims a root operation
+// path only when it minted that operation (HasOperation), yielding every other
+// root operation to its sibling.
 package accesscontextmanager
 
 import (

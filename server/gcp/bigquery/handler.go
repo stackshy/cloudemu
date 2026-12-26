@@ -40,8 +40,7 @@ import (
 )
 
 // pathPrefix is the URL prefix that identifies a BigQuery v2 REST request. It
-// is disjoint from the /v1/projects/ family, /compute/v1/, and /dns/v1/, so
-// registration order relative to every other GCP handler is unconstrained.
+// is disjoint from the /v1/projects/ family, /compute/v1/, and /dns/v1/.
 const pathPrefix = "/bigquery/v2/projects/"
 
 const (

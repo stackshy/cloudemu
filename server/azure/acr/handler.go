@@ -74,10 +74,7 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 
 // claims accepts /acr/v1/ data-plane requests, the OCI-distribution
 // /v2/{name}/manifests/{reference} manifest-content path, and the two
-// challenge-auth token endpoints. Disjoint from ARM (/subscriptions/…) and
-// registered before the blob storage REST fallback (whose broad
-// {container}/{blob}-shaped matching would otherwise silently swallow an
-// unclaimed /v2/… path and answer it with a nonsensical blob-storage error).
+// challenge-auth token endpoints.
 func (*Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, pathPrefix) || r.URL.Path == oauthExchangePath || r.URL.Path == oauthTokenPath {
 		return true

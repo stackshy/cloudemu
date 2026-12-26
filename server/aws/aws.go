@@ -312,7 +312,7 @@ type Drivers struct {
 	// DescribeStacks, …) against the stack orchestrator.
 	CloudFormation cfnsvc.API
 	// CloudFront serves the CloudFront REST/XML protocol (2020-05-31) against the
-	// cloudfront driver. It must register before the S3 catch-all.
+	// cloudfront driver.
 	CloudFront cloudfrontdriver.CloudFront
 	// CloudTrail serves the CloudTrail JSON 1.1 protocol (X-Amz-Target prefix
 	// "CloudTrail_20131101.") against the cloudtrail driver.
@@ -350,20 +350,17 @@ type Drivers struct {
 	// Config serves the AWS Config JSON 1.1 protocol (X-Amz-Target prefix
 	// "StarlingDoveService.") against the configservice driver.
 	Config configservicedriver.Config
-	// APIGateway serves the Amazon API Gateway REST API v1 protocol: the
-	// restJson1 control plane under /restapis (RestApi/Resource/Method/
+	// APIGateway serves the Amazon API Gateway REST API v1 protocol: the restJson1
+	// control plane under /restapis (RestApi/Resource/Method/
 	// Integration/Deployment/Stage) plus the execute-api data plane, which routes
 	// a request to a deployed API by method+path to its Lambda proxy integration.
-	// It must register before the S3 catch-all.
 	APIGateway apigatewaydriver.APIGateway
 	// APIGatewayV2 serves the Amazon API Gateway v2 (HTTP/WebSocket APIs)
 	// REST/JSON control plane rooted at /v2/apis (Api/Route/Integration/Stage).
-	// Disjoint from API Gateway REST v1 (/restapis); must register before the S3
-	// catch-all.
+	// Disjoint from API Gateway REST v1 (/restapis).
 	APIGatewayV2 apigatewayv2driver.APIGatewayV2
 	// GuardDuty serves the Amazon GuardDuty REST-JSON API (path + method routing,
-	// no version prefix) against the guardduty driver. It must register before
-	// the S3 catch-all (see the GuardDuty handler's routes).
+	// no version prefix) against the guardduty driver.
 	GuardDuty guarddutydriver.GuardDuty
 	// SSM serves the Systems Manager Parameter Store JSON 1.1 protocol against
 	// the parameterstore driver.

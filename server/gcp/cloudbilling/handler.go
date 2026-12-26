@@ -184,10 +184,7 @@ func parseServicesRoute(parts []string) (route, bool) {
 	}
 }
 
-// claims accepts the Cloud Billing / Budget paths. The /v1/projects/{p}/
-// billingInfo shape overlaps the /v1/projects/ family (Firestore, IAM, …), so
-// this handler must register before them; its billingInfo-suffix guard keeps it
-// disjoint from their paths.
+// claims accepts the Cloud Billing / Budget paths.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok

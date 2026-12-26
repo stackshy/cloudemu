@@ -51,9 +51,8 @@ func (h *VaultARMHandler) PurgeResourceGroup(ctx context.Context, subscription, 
 	return azurearm.PurgeVia(ctx, h.vaults, subscription, resourceGroup)
 }
 
-// claims accepts ARM URLs targeting Microsoft.KeyVault/vaults. The provider name
-// is unique among Azure handlers, so registration order is unconstrained; it
-// registers before the permissive BlobStorage fallback.
+// claims accepts ARM URLs targeting Microsoft.KeyVault/vaults. The provider
+// name is unique among Azure handlers.
 func (*VaultARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

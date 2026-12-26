@@ -4,14 +4,13 @@
 // registered with this handler and the operations work end-to-end against an
 // in-memory driver.
 //
-// MSK uses path + HTTP-method routing under three version-path prefixes:
-// /v1/, /api/v2/, and /replication/v1/. The route claims a request only when its
-// path starts with one of those prefixes AND the next segment is a known MSK
+// MSK uses path + HTTP-method routing under three version-path prefixes: /v1/,
+// /api/v2/, and /replication/v1/. The route claims a request only when its path
+// starts with one of those prefixes AND the next segment is a known MSK
 // collection root, so it is disjoint from every other handler and from the S3
 // catch-all. (A hypothetical S3 bucket literally named "v1", "api", or
 // "replication" whose first key segment collided with an MSK root would be
-// shadowed. This is an accepted, documented limitation: such bucket names are
-// not used by real workloads and MSK must register before S3.)
+// shadowed.
 package kafka
 
 import (

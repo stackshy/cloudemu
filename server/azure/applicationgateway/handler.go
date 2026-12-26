@@ -8,9 +8,7 @@
 // Application Gateway shares the Microsoft.Network ARM provider with the VNet
 // handler (server/azure/vnet), the DNS handler and the Load Balancer handler,
 // but on a disjoint resource type: this handler claims applicationGateways
-// while those claim virtualNetworks / dnsZones / loadBalancers, so registration
-// order between them is unconstrained. All must register before the permissive
-// BlobStorage fallback.
+// while those claim virtualNetworks / dnsZones / loadBalancers.
 //
 // Coverage:
 //
@@ -68,9 +66,8 @@ func isAppGwsType(resourceType string) bool {
 }
 
 // claims accepts ARM URLs targeting Microsoft.Network/applicationGateways.
-// Disjoint from the network / dns / load-balancer handlers on the same provider,
-// so registration order between them is unconstrained. Registered before the
-// BlobStorage fallback.
+// Disjoint from the network / dns / load-balancer handlers on the same
+// provider.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

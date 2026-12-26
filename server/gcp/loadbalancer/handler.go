@@ -4,8 +4,8 @@
 // GlobalForwardingRules clients configured with a custom endpoint hit this
 // handler the same way they hit compute.googleapis.com.
 //
-// Registration / shadowing: this handler shares the /compute/v1/projects/…
-// URL space with the existing compute (server/gcp/compute) and networks
+// Registration / shadowing: this handler shares the /compute/v1/projects/… URL
+// space with the existing compute (server/gcp/compute) and networks
 // (server/gcp/networks) handlers, but claims a disjoint set of resource types
 // (backendServices / forwardingRules), whereas compute claims instances /
 // operations / disks / snapshots / images and networks claims networks /
@@ -83,12 +83,12 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 }
 
 // claims returns true for the load-balancing resource types: backendServices,
-// backendBuckets (Cloud CDN),
-// forwardingRules, healthChecks, targetPools, urlMaps, the L7 front-end chain
-// (targetHttpProxies, targetHttpsProxies, sslCertificates) and instanceGroups /
-// regionInstanceGroups. Disjoint from the compute (instances/operations/disks/…)
-// and networks (networks/subnetworks/firewalls) handlers, so registration order
-// is unconstrained.
+// backendBuckets (Cloud CDN), forwardingRules, healthChecks, targetPools,
+// urlMaps, the L7 front-end chain (targetHttpProxies, targetHttpsProxies,
+// sslCertificates) and instanceGroups / regionInstanceGroups. Disjoint from the
+// compute (instances/operations/disks/…) and networks
+// (networks/subnetworks/firewalls) handlers, so registration order is
+// unconstrained.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := parseLBPath(r.URL.Path)
 	if !ok {

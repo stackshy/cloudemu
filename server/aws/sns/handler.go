@@ -5,10 +5,8 @@
 //
 // SNS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and
 // ElastiCache (POST + form-encoded body, XML response). To keep dispatch
-// unambiguous, this handler's route parses the form body once and
-// only claims requests whose Action is one of the known SNS operations. The
-// EC2 handler is the catch-all for all other query-protocol actions, so this
-// handler MUST register before EC2.
+// unambiguous, this handler's route parses the form body once and only claims
+// requests whose Action is one of the known SNS operations.
 //
 // Coverage (query protocol):
 //
@@ -94,9 +92,8 @@ const actionListTagsForResource = "ListTagsForResource"
 // portable Notification driver (Azure Notification Hubs and GCP FCM also
 // implement it), so the handler type-asserts for it.
 //
-// ListTagsForResource collides with RDS in the shared query protocol (RDS
-// registers first), so both handlers claim it only for their own SigV4
-// credential scope; see the route.
+// ListTagsForResource collides with RDS in the shared query protocol, so both
+// handlers claim it only for their own SigV4 credential scope; see the route.
 type topicTagger interface {
 	TagTopic(ctx context.Context, topicName string, tags map[string]string) error
 	UntagTopic(ctx context.Context, topicName string, keys []string) error
@@ -167,8 +164,8 @@ func claimsQuery(r *http.Request) bool {
 	}
 
 	// ListTagsForResource is a generic tag verb SNS shares with RDS on the same
-	// query wire (RDS registers first). Claim it only when the SigV4 credential
-	// scope names "sns"; otherwise let it fall through.
+	// query wire. Claim it only when the SigV4 credential scope names "sns";
+	// otherwise let it fall through.
 	if action == actionListTagsForResource {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "sns"
 	}

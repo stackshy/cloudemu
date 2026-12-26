@@ -5,9 +5,8 @@
 //
 // IAM shares the AWS query wire shape with EC2, RDS, and Redshift (POST +
 // form-encoded body, XML response). To keep dispatch unambiguous, this
-// handler's route parses the form body once and only claims
-// requests whose Action is one of the known IAM operations. It MUST register
-// before the EC2 catch-all so iam-specific actions aren't swallowed first.
+// handler's route parses the form body once and only claims requests whose
+// Action is one of the known IAM operations.
 package iam
 
 import (

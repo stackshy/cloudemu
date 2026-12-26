@@ -34,12 +34,12 @@
 // # Path collisions on /instances AND /repositories
 //
 // BOTH collections share their path grammar with other GCP services on the same
-// /v1/ base path. CloudEmu collapses every GCP service onto one HTTP server, and
-// a client pointed at it via a custom endpoint sends the emulator's own host,
-// not the API host, so the services CANNOT be told apart by URL or Host alone.
-// They are disambiguated by content and ownership, the pattern Filestore already
-// uses to coexist with Memorystore: the greedy fall-through service claims
-// everything not claimed by a selective handler registered ahead of it:
+// /v1/ base path. CloudEmu collapses every GCP service onto one HTTP server,
+// and a client pointed at it via a custom endpoint sends the emulator's own
+// host, not the API host, so the services CANNOT be told apart by URL or Host
+// alone. They are disambiguated by content and ownership, the pattern Filestore
+// already uses to coexist with Memorystore: the greedy fall-through service
+// claims everything not claimed by a selective handler registered ahead of it:
 //
 //   - /instances collides with Filestore (file.googleapis.com) and Memorystore
 //     for Redis (redis.googleapis.com), the greedy fall-through. A create is

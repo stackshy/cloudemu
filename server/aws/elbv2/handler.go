@@ -7,10 +7,8 @@
 // ELBv2 shares the AWS query wire shape with EC2 and RDS (POST + form-encoded
 // body, XML response). To keep dispatch unambiguous, this handler's route
 // predicate parses the form body once and only claims requests whose Action is
-// one of the known ELBv2 operations. The EC2 handler is the catch-all for all
-// other query-protocol actions, so this handler MUST register before EC2. Its
-// action set is disjoint from RDS/IAM/Redshift, so ordering relative to those
-// is unconstrained.
+// one of the known ELBv2 operations. Its action set is disjoint from
+// RDS/IAM/Redshift, so ordering relative to those is unconstrained.
 package elbv2
 
 import (

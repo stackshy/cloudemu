@@ -86,7 +86,7 @@ func TestJSONProtocolMatches(t *testing.T) {
 		return r
 	}
 
-	if !servetest.Claims(h, mk(jsonTarget + "DescribeAlarms")) {
+	if !servetest.Claims(h, mk(jsonTarget+"DescribeAlarms")) {
 		t.Fatal("Matches must claim a GraniteServiceVersion20100801 target")
 	}
 

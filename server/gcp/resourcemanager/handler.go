@@ -139,10 +139,9 @@ const serviceLabel = "cloudresourcemanager"
 
 // claims accepts the project lifecycle, project number lookups, the operation
 // names this handler mints, and the IAM verbs on a single project or
-// organization segment. The no-'/' guard keeps it disjoint from the iam
-// handler (serviceAccounts, roles, organization roles), Monitoring, Firestore
-// and every other /v1/projects/ handler, but it must register ahead of the
-// handlers that claim /v1/operations/ by prefix and ahead of Firestore.
+// organization segment. The no-'/' guard keeps it disjoint from the iam handler
+// (serviceAccounts, roles, organization roles), Monitoring, Firestore and every
+// other /v1/projects/ handler.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parse(r.URL.Path)
 

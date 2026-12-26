@@ -9,12 +9,10 @@
 //
 // STS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and the
 // other query-protocol handlers (POST + form-encoded body, XML response). To
-// keep dispatch unambiguous, this handler's route parses the form
-// body once and only claims requests whose Action is one of the known STS
-// operations. The EC2 handler is the catch-all for all other query-protocol
-// actions, so this handler MUST register before EC2. Its action set (see
-// stsActions) is disjoint from RDS, Redshift, IAM, ELBv2, ElastiCache, SNS,
-// and EC2, so no shadowing occurs.
+// keep dispatch unambiguous, this handler's route parses the form body once and
+// only claims requests whose Action is one of the known STS operations. Its
+// action set (see stsActions) is disjoint from RDS, Redshift, IAM, ELBv2,
+// ElastiCache, SNS, and EC2, so no shadowing occurs.
 package sts
 
 import (

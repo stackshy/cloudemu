@@ -5,8 +5,7 @@
 //
 // This is a distinct service from API Gateway REST v1 (server/aws/apigateway,
 // rooted at /restapis): the two share no path prefix, so registering this
-// handler never shadows v1. Both must register before the S3 REST catch-all,
-// which would otherwise claim /v2/apis as a bucket path.
+// handler never shadows v1.
 package apigatewayv2
 
 import (
