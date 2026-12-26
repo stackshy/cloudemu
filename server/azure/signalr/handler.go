@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/signalr"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
 const (
@@ -23,24 +23,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal signalR backend the handler needs. *signalr.Mock
-// satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *signalr.Input) (signalr.SignalR, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (signalr.SignalR, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]signalr.SignalR, error)
-	ListBySubscription(ctx context.Context, sub string) ([]signalr.SignalR, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.SignalRService/signalR ARM requests.
 type Handler struct {
-	store Store
+	store driver.SignalRService
 }
 
 // New returns a signalR handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.SignalRService) *Handler {
 	return &Handler{store: store}
 }
 
@@ -222,7 +211,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []signalr.SignalR
+		items []driver.SignalR
 		err   error
 	)
 
@@ -246,8 +235,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a full create/update Input from a request body.
-func inputFromRequest(req *signalRRequest) signalr.Input {
-	in := signalr.Input{
+func inputFromRequest(req *signalRRequest) driver.Input {
+	in := driver.Input{
 		Location: req.Location,
 		Tags:     req.Tags,
 		Kind:     req.Kind,
@@ -261,7 +250,7 @@ func inputFromRequest(req *signalRRequest) signalr.Input {
 }
 
 // applyProperties overlays a properties block onto in.
-func applyProperties(in *signalr.Input, p *propertiesRequest) {
+func applyProperties(in *driver.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -286,7 +275,7 @@ func applyProperties(in *signalr.Input, p *propertiesRequest) {
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *signalr.SignalR, req *signalRRequest) signalr.Input {
+func mergePatch(existing *driver.SignalR, req *signalRRequest) driver.Input {
 	in := inputFromExisting(existing)
 
 	if req.Tags != nil {
@@ -311,7 +300,7 @@ func mergePatch(existing *signalr.SignalR, req *signalRRequest) signalr.Input {
 }
 
 // mergeProperties overlays the properties present in p onto in.
-func mergeProperties(in *signalr.Input, p *propertiesRequest) {
+func mergeProperties(in *driver.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -353,8 +342,8 @@ func mergeProperties(in *signalr.Input, p *propertiesRequest) {
 // inputFromExisting rebuilds a create/update input from a stored resource so a
 // PATCH that omits a field preserves it. The identity type and user-assigned id
 // keys are carried; the mock re-mints the ids deterministically.
-func inputFromExisting(s *signalr.SignalR) signalr.Input {
-	in := signalr.Input{
+func inputFromExisting(s *driver.SignalR) driver.Input {
+	in := driver.Input{
 		Location:             s.Location,
 		Tags:                 s.Tags,
 		Kind:                 s.Kind,
@@ -377,17 +366,17 @@ func inputFromExisting(s *signalr.SignalR) signalr.Input {
 
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity. Only the type and the user-assigned id keys are carried.
-func identityInputFrom(in *signalr.Identity) *signalr.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &signalr.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]signalr.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = signalr.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

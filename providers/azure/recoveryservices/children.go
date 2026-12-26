@@ -8,79 +8,12 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
-
-const (
-	// PolicySegment is the ARM backup-policies child-collection segment.
-	PolicySegment = "backuppolicies"
-	// ConfigSegment is the ARM backup vault-config child segment (the soft-delete
-	// / security config, a singleton per vault).
-	ConfigSegment = "backupconfig"
-	// StorageConfigSegment is the ARM backup storage-config child segment (the
-	// storage-redundancy config, a singleton per vault).
-	StorageConfigSegment = "backupstorageconfig"
-)
-
-// BackupPolicy is a stored .../vaults/backupPolicies child. Its Properties block
-// (backupManagementType, schedulePolicy, retentionPolicy, …) is held as raw JSON
-// and round-trips verbatim, so the caller reads back exactly the policy it sent.
-// Etag is minted once at create and stays stable.
-type BackupPolicy struct {
-	Subscription  string          `json:"subscription"`
-	ResourceGroup string          `json:"resourceGroup"`
-	VaultName     string          `json:"vaultName"`
-	Name          string          `json:"name"`
-	Properties    json.RawMessage `json:"properties,omitempty"`
-	Etag          string          `json:"etag"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the policy, nested under
-// its parent vault (.../vaults/{vault}/backupPolicies/{name}).
-func (p *BackupPolicy) ARMID() string {
-	return vaultResourceID(p.Subscription, p.ResourceGroup, p.VaultName) + "/backupPolicies/" + p.Name
-}
-
-// ARMType returns the policy's ARM resource type.
-func (*BackupPolicy) ARMType() string {
-	return providerNamespace + "/" + vaultType + "/backupPolicies"
-}
-
-// Config is a stored per-vault configuration singleton, either the
-// BackupResourceVaultConfig (soft-delete / security, Kind==ConfigSegment) or the
-// BackupResourceStorageConfig (storage redundancy, Kind==StorageConfigSegment).
-// The two share an identical shape, so one type and one store back both; Kind
-// selects the ARM id/name/type on the wire. Its Properties block round-trips
-// verbatim.
-type Config struct {
-	Subscription  string          `json:"subscription"`
-	ResourceGroup string          `json:"resourceGroup"`
-	VaultName     string          `json:"vaultName"`
-	Kind          string          `json:"kind"`
-	Properties    json.RawMessage `json:"properties,omitempty"`
-	Etag          string          `json:"etag"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the config singleton,
-// keyed off its Kind (.../backupconfig/vaultconfig or
-// .../backupstorageconfig/vaultstorageconfig).
-func (c *Config) ARMID() string {
-	base := vaultResourceID(c.Subscription, c.ResourceGroup, c.VaultName)
-	if c.Kind == StorageConfigSegment {
-		return base + "/backupstorageconfig/vaultstorageconfig"
-	}
-
-	return base + "/backupconfig/vaultconfig"
-}
-
-// vaultResourceID returns a vault's ARM resource id with the caller's casing
-// preserved (unlike vaultKey, which lower-cases for storage).
-func vaultResourceID(sub, rg, vault string) string {
-	return idgen.AzureID(sub, rg, providerNamespace, vaultType, vault)
-}
 
 // policyKey is the case-insensitive store key for a policy under a vault.
 func policyKey(sub, rg, vault, name string) string {
-	return vaultKey(sub, rg, vault) + "/" + PolicySegment + "/" + strings.ToLower(name)
+	return vaultKey(sub, rg, vault) + "/" + driver.PolicySegment + "/" + strings.ToLower(name)
 }
 
 // CreateOrUpdatePolicy creates or updates a backup policy under its parent vault.
@@ -90,16 +23,16 @@ func policyKey(sub, rg, vault, name string) string {
 // created.
 func (m *Mock) CreateOrUpdatePolicy(
 	_ context.Context, sub, rg, vault, name string, properties json.RawMessage,
-) (BackupPolicy, bool, error) {
+) (driver.BackupPolicy, bool, error) {
 	if err := validatePolicy(sub, rg, vault, name); err != nil {
-		return BackupPolicy{}, false, err
+		return driver.BackupPolicy{}, false, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.vaults.Has(vaultKey(sub, rg, vault)) {
-		return BackupPolicy{}, false, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", vault)
+		return driver.BackupPolicy{}, false, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", vault)
 	}
 
 	k := policyKey(sub, rg, vault, name)
@@ -107,7 +40,7 @@ func (m *Mock) CreateOrUpdatePolicy(
 	existing, existed := m.policies.Get(k)
 	created := !existed
 
-	p := BackupPolicy{Subscription: sub, ResourceGroup: rg, VaultName: vault, Name: name}
+	p := driver.BackupPolicy{Subscription: sub, ResourceGroup: rg, VaultName: vault, Name: name}
 	if existed {
 		p.Etag = existing.Etag
 	} else {
@@ -127,13 +60,13 @@ func (m *Mock) CreateOrUpdatePolicy(
 }
 
 // GetPolicy returns the named policy, or a NotFound error.
-func (m *Mock) GetPolicy(_ context.Context, sub, rg, vault, name string) (BackupPolicy, error) {
+func (m *Mock) GetPolicy(_ context.Context, sub, rg, vault, name string) (driver.BackupPolicy, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	p, ok := m.policies.Get(policyKey(sub, rg, vault, name))
 	if !ok {
-		return BackupPolicy{}, cerrors.Newf(cerrors.NotFound, "backup policy %q not found", name)
+		return driver.BackupPolicy{}, cerrors.Newf(cerrors.NotFound, "backup policy %q not found", name)
 	}
 
 	return clonePolicy(p), nil
@@ -151,13 +84,13 @@ func (m *Mock) DeletePolicy(_ context.Context, sub, rg, vault, name string) (boo
 }
 
 // ListPolicies returns every backup policy under a vault, sorted by name.
-func (m *Mock) ListPolicies(_ context.Context, sub, rg, vault string) ([]BackupPolicy, error) {
+func (m *Mock) ListPolicies(_ context.Context, sub, rg, vault string) ([]driver.BackupPolicy, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	prefix := vaultKey(sub, rg, vault) + "/" + PolicySegment + "/"
+	prefix := vaultKey(sub, rg, vault) + "/" + driver.PolicySegment + "/"
 
-	var out []BackupPolicy
+	var out []driver.BackupPolicy
 
 	for k, p := range m.policies.All() {
 		if strings.HasPrefix(k, prefix) {
@@ -172,39 +105,39 @@ func (m *Mock) ListPolicies(_ context.Context, sub, rg, vault string) ([]BackupP
 
 // GetVaultConfig returns the vault's backup config (soft-delete / security),
 // defaulting to soft-delete on / geo-redundant when none was ever written.
-func (m *Mock) GetVaultConfig(_ context.Context, sub, rg, vault string) (Config, error) {
-	return m.getConfig(sub, rg, vault, ConfigSegment, defaultVaultConfigProps)
+func (m *Mock) GetVaultConfig(_ context.Context, sub, rg, vault string) (driver.Config, error) {
+	return m.getConfig(sub, rg, vault, driver.ConfigSegment, defaultVaultConfigProps)
 }
 
 // UpdateVaultConfig merges the supplied properties onto the vault's backup config
 // (its defaults when unset). Both the ARM PUT and PATCH map here: real Azure
 // treats each as an update of the security config.
-func (m *Mock) UpdateVaultConfig(_ context.Context, sub, rg, vault string, props json.RawMessage) (Config, error) {
-	return m.updateConfig(sub, rg, vault, ConfigSegment, defaultVaultConfigProps, props)
+func (m *Mock) UpdateVaultConfig(_ context.Context, sub, rg, vault string, props json.RawMessage) (driver.Config, error) {
+	return m.updateConfig(sub, rg, vault, driver.ConfigSegment, defaultVaultConfigProps, props)
 }
 
 // GetStorageConfig returns the vault's backup storage config, defaulting to
 // geo-redundant with cross-region-restore off when none was ever written.
-func (m *Mock) GetStorageConfig(_ context.Context, sub, rg, vault string) (Config, error) {
-	return m.getConfig(sub, rg, vault, StorageConfigSegment, defaultStorageConfigProps)
+func (m *Mock) GetStorageConfig(_ context.Context, sub, rg, vault string) (driver.Config, error) {
+	return m.getConfig(sub, rg, vault, driver.StorageConfigSegment, defaultStorageConfigProps)
 }
 
 // UpdateStorageConfig merges the supplied properties onto the vault's storage
 // config. Real ARM locks the storage type once protected items exist; the
 // emulator models no protected items (data plane, deferred), so the storage type
 // is always changeable.
-func (m *Mock) UpdateStorageConfig(_ context.Context, sub, rg, vault string, props json.RawMessage) (Config, error) {
-	return m.updateConfig(sub, rg, vault, StorageConfigSegment, defaultStorageConfigProps, props)
+func (m *Mock) UpdateStorageConfig(_ context.Context, sub, rg, vault string, props json.RawMessage) (driver.Config, error) {
+	return m.updateConfig(sub, rg, vault, driver.StorageConfigSegment, defaultStorageConfigProps, props)
 }
 
 // getConfig returns the stored config singleton of the given kind, or the
 // deterministic defaults when none was written; the returned bytes are stable.
-func (m *Mock) getConfig(sub, rg, vault, kind string, def func() json.RawMessage) (Config, error) {
+func (m *Mock) getConfig(sub, rg, vault, kind string, def func() json.RawMessage) (driver.Config, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	if err := m.requireVault(sub, rg, vault); err != nil {
-		return Config{}, err
+		return driver.Config{}, err
 	}
 
 	if c, ok := m.configs.Get(configKey(kind, sub, rg, vault)); ok {
@@ -216,12 +149,12 @@ func (m *Mock) getConfig(sub, rg, vault, kind string, def func() json.RawMessage
 
 // updateConfig merges props onto the stored config singleton of the given kind
 // (its defaults when unset) and stores the result.
-func (m *Mock) updateConfig(sub, rg, vault, kind string, def func() json.RawMessage, props json.RawMessage) (Config, error) {
+func (m *Mock) updateConfig(sub, rg, vault, kind string, def func() json.RawMessage, props json.RawMessage) (driver.Config, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.requireVault(sub, rg, vault); err != nil {
-		return Config{}, err
+		return driver.Config{}, err
 	}
 
 	k := configKey(kind, sub, rg, vault)
@@ -239,8 +172,8 @@ func (m *Mock) updateConfig(sub, rg, vault, kind string, def func() json.RawMess
 
 // newConfig builds a config singleton of the given kind with a deterministic,
 // stable etag.
-func newConfig(sub, rg, vault, kind string, props json.RawMessage) Config {
-	return Config{
+func newConfig(sub, rg, vault, kind string, props json.RawMessage) driver.Config {
+	return driver.Config{
 		Subscription: sub, ResourceGroup: rg, VaultName: vault, Kind: kind,
 		Properties: props,
 		Etag:       idgen.SyntheticGUID("recoveryservices/" + kind + "/" + vaultKey(sub, rg, vault)),
@@ -294,7 +227,7 @@ func validatePolicy(sub, rg, vault, name string) error {
 }
 
 // clonePolicy deep-copies a stored policy so callers never alias the store.
-func clonePolicy(p *BackupPolicy) BackupPolicy {
+func clonePolicy(p *driver.BackupPolicy) driver.BackupPolicy {
 	out := *p
 	if p.Properties != nil {
 		out.Properties = append(json.RawMessage(nil), p.Properties...)
@@ -305,7 +238,7 @@ func clonePolicy(p *BackupPolicy) BackupPolicy {
 
 // cloneConfig deep-copies a stored config singleton so callers never alias the
 // store.
-func cloneConfig(c *Config) Config {
+func cloneConfig(c *driver.Config) driver.Config {
 	out := *c
 	if c.Properties != nil {
 		out.Properties = append(json.RawMessage(nil), c.Properties...)

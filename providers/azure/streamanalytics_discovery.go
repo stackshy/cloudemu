@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 // streamAnalyticsDiscovery projects Azure Stream Analytics jobs
@@ -24,7 +25,7 @@ func (d streamAnalyticsDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(j *streamanalytics.StreamingJob) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(j *driver.StreamingJob) resourcediscovery.DiscoveredResource {
 		props := map[string]any{}
 		if j.ProvisioningState != "" {
 			props["provisioningState"] = j.ProvisioningState
