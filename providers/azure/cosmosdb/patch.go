@@ -57,8 +57,8 @@ func (m *Mock) PatchDocument(
 			return nil, err
 		}
 
-		if err := checkPatchCondition(patch.Condition, current); err != nil {
-			return nil, err
+		if condErr := checkPatchCondition(patch.Condition, current); condErr != nil {
+			return nil, condErr
 		}
 
 		patched, err = patchedDocument(&td.config, current, patch.Operations)

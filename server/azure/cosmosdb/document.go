@@ -198,7 +198,7 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, coll str
 	}
 
 	writeJSON(w, http.StatusOK, documentsList{
-		RID:       "cloudemu",
+		RID:       listRID,
 		Documents: docs,
 		Count:     len(docs),
 	})
@@ -220,37 +220,7 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 	case http.MethodGet:
 		h.readDocument(w, r, coll, cfg, keyMap)
 	case http.MethodPut:
-		// Replace document.
-		item, ok := decodeDocument(w, r)
-		if !ok {
-			return
-		}
-
-		if _, exists := item[idAttr]; !exists {
-			item[idAttr] = id
-		}
-
-		// The partition key is immutable: a replace whose body carries a
-		// different partition-key value than the one addressed by the request
-		// would land the document under a new partition and orphan the
-		// original. Real Cosmos rejects the mutation with 400 rather than
-		// writing the duplicate.
-		if partitionKeyMutated(cfg, pk, item) {
-			writeErr(w, cerrors.New(cerrors.InvalidArgument,
-				"Partition key provided either doesn't correspond to definition in the collection "+
-					"or doesn't match partition key field values specified in the document."))
-
-			return
-		}
-
-		stored, _, err := h.db.WriteDocument(r.Context(), coll, item, dbdriver.CosmosReplace, ifMatch(r))
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		h.attrs.recordWrite(coll, cfg, stored)
-		writeDocument(w, http.StatusOK, stored, newDocLocation(coll, cfg))
+		h.replaceDocument(w, r, coll, cfg, pk, id)
 	case http.MethodPatch:
 		h.patchDocument(w, r, coll, cfg, keyMap)
 	case http.MethodDelete:
@@ -265,6 +235,40 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
+}
+
+// replaceDocument serves the PUT case of documentResource.
+func (h *Handler) replaceDocument(w http.ResponseWriter, r *http.Request, coll string, cfg *dbdriver.TableConfig, pk, id string) {
+	item, ok := decodeDocument(w, r)
+	if !ok {
+		return
+	}
+
+	if _, exists := item[idAttr]; !exists {
+		item[idAttr] = id
+	}
+
+	// The partition key is immutable: a replace whose body carries a
+	// different partition-key value than the one addressed by the request
+	// would land the document under a new partition and orphan the
+	// original. Real Cosmos rejects the mutation with 400 rather than
+	// writing the duplicate.
+	if partitionKeyMutated(cfg, pk, item) {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Partition key provided either doesn't correspond to definition in the collection "+
+				"or doesn't match partition key field values specified in the document."))
+
+		return
+	}
+
+	stored, _, err := h.db.WriteDocument(r.Context(), coll, item, dbdriver.CosmosReplace, ifMatch(r))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	h.attrs.recordWrite(coll, cfg, stored)
+	writeDocument(w, http.StatusOK, stored, newDocLocation(coll, cfg))
 }
 
 // patchDocument serves the PATCH case of documentResource.
@@ -400,7 +404,7 @@ func addSystemProps(item map[string]any, loc docLocation) {
 	item["_self"] = loc.selfLink(rid)
 
 	if _, ok := item["_attachments"]; !ok {
-		item["_attachments"] = "attachments/"
+		item["_attachments"] = attachmentsLink
 	}
 }
 

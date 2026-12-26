@@ -47,6 +47,10 @@ const (
 	// offersPath / offersPathPrefix address the /offers throughput resource.
 	offersPath       = "/offers"
 	offersPathPrefix = "/offers/"
+	// listRID is the _rid of the lists, whose real one names their parent.
+	listRID = "cloudemu"
+	// attachmentsLink is the _attachments link of every resource.
+	attachmentsLink = "attachments/"
 )
 
 // Backend is the Cosmos DB provider the handler serves.
@@ -567,7 +571,7 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 func (h *Handler) writeDatabaseList(w http.ResponseWriter, account string) {
 	names := databasesInAccount(h, account)
 
-	list := databasesList{RID: "cloudemu", Databases: make([]databaseResource, 0, len(names))}
+	list := databasesList{RID: listRID, Databases: make([]databaseResource, 0, len(names))}
 	for _, name := range names {
 		list.Databases = append(list.Databases, h.makeDatabaseResource(account, name))
 	}
@@ -742,7 +746,7 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 		return
 	}
 
-	out := containersList{RID: "cloudemu"}
+	out := containersList{RID: listRID}
 	prefix := dbNS(account, db) + "/"
 
 	for _, t := range tables {
@@ -842,7 +846,7 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 		w.Header().Set("X-Ms-Continuation", next)
 	}
 
-	writeJSON(w, http.StatusOK, documentsList{RID: "cloudemu", Documents: page, Count: len(page)})
+	writeJSON(w, http.StatusOK, documentsList{RID: listRID, Documents: page, Count: len(page)})
 }
 
 // isQuery returns true when the request is a Cosmos query (POST /docs with
@@ -917,7 +921,7 @@ func (h *Handler) makeDatabaseResource(account, id string) databaseResource {
 			Self:  "dbs/" + rid + "/",
 			ETag:  `"` + rid + `"`,
 			TS:    tsOf(h.meta.DatabaseUpdatedAt(key)),
-			Attac: "attachments/",
+			Attac: attachmentsLink,
 		},
 		Colls: "colls/",
 		Users: "users/",
@@ -944,7 +948,7 @@ func (h *Handler) makeContainerResource(
 			Self:  "dbs/" + resourceRID(dbNS(account, db)) + "/colls/" + rid + "/",
 			ETag:  `"` + rid + `"`,
 			TS:    tsOf(h.meta.ContainerUpdatedAt(table)),
-			Attac: "attachments/",
+			Attac: attachmentsLink,
 		},
 		Docs:            "docs/",
 		Sprocs:          "sprocs/",
