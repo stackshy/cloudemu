@@ -171,6 +171,8 @@ func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd Update) (*dr
 		return nil, backupNotFound(id)
 	}
 
+	var info driver.SnapshotInfo
+
 	m.backups.Update(id, func(b *backupData) *backupData {
 		if upd.DisplayName != nil {
 			b.Description = *upd.DisplayName
@@ -180,11 +182,10 @@ func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd Update) (*dr
 			b.Tags = replaceTags(b.Tags, upd.Tags)
 		}
 
+		info = toSnapshotInfo(b)
+
 		return b
 	})
-
-	updated, _ := m.backups.Get(id)
-	info := toSnapshotInfo(updated)
 
 	return &info, nil
 }

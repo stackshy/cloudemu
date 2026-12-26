@@ -13,10 +13,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// The stores hand back pointers, so an update mutates the very record a
-// concurrent Describe is projecting. These tests fail under -race if the
-// Mock's mutex is dropped from the read or write paths, and the 1:1 assignment
-// test fails outright: its check and its write are only atomic together.
+// An update edits a clone of the stored record, so a concurrent Describe never
+// sees it half written. The 1:1 assignment test fails if the Mock's mutex is
+// dropped: its check and its write are only atomic together.
 
 const raceGoroutines = 16
 

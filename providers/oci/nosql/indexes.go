@@ -3,6 +3,7 @@ package nosql
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -22,7 +23,7 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 		return nil, err
 	}
 
-	idx, err := m.addIndex(t, indexFromGSI(&cfg))
+	idx, err := m.createIndex(t, indexFromGSI(&cfg))
 	if err != nil {
 		return nil, err
 	}
@@ -30,8 +31,23 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 	return toIndexInfo(idx), nil
 }
 
-// addIndex records an index on a table. Callers must hold m.mu.
-func (m *Mock) addIndex(t *tableData, spec IndexSpec) (*Index, error) {
+// createIndex records an index on the stored table t came from. Callers must
+// hold m.mu.
+func (m *Mock) createIndex(t *tableData, spec IndexSpec) (*Index, error) {
+	var idx *Index
+
+	_, err := m.changeTable(t, func(t *tableData) (err error) {
+		idx, err = addIndex(t, spec)
+
+		return err
+	})
+
+	return idx, err
+}
+
+// addIndex adds an index and its view to t, a table not stored yet or the
+// clone a store edit hands out.
+func addIndex(t *tableData, spec IndexSpec) (*Index, error) {
 	if spec.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "index name is required")
 	}
@@ -57,7 +73,6 @@ func (m *Mock) addIndex(t *tableData, spec IndexSpec) (*Index, error) {
 
 	t.Indexes = append(t.Indexes, idx)
 	itemindex.Add(t.items, indexView(t, idx))
-	t.TimeUpdated = m.now()
 
 	return idx, nil
 }
@@ -75,21 +90,22 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 	return m.dropIndex(t, indexName)
 }
 
-// dropIndex removes an index from a table. Callers must hold m.mu.
+// dropIndex removes an index from the stored table t came from. Callers must
+// hold m.mu.
 func (m *Mock) dropIndex(t *tableData, name string) error {
-	for i, idx := range t.Indexes {
-		if !strings.EqualFold(idx.Name, name) {
-			continue
+	_, err := m.changeTable(t, func(t *tableData) error {
+		idx, err := findIndex(t, name)
+		if err != nil {
+			return err
 		}
 
-		t.Indexes = append(t.Indexes[:i], t.Indexes[i+1:]...)
+		t.Indexes = slices.DeleteFunc(t.Indexes, func(other *Index) bool { return other == idx })
 		t.items.DropView(idx.Name)
-		t.TimeUpdated = m.now()
 
 		return nil
-	}
+	})
 
-	return cerrors.Newf(cerrors.NotFound, "index %q not found on table %q", name, t.Name)
+	return err
 }
 
 // DescribeIndex returns one secondary index.
@@ -171,7 +187,11 @@ func (m *Mock) UpdateTTL(_ context.Context, table string, cfg driver.TTLConfig) 
 		return cerrors.Newf(cerrors.InvalidArgument, "%q is reserved for the table-level TTL", ttlExpiryColumn)
 	}
 
-	t.ttl = cfg
+	m.tables.Update(tableKey(t.Scope.Compartment, t.Name), func(t *tableData) *tableData {
+		t.ttl = cfg
+
+		return t
+	})
 
 	return nil
 }
@@ -229,14 +249,17 @@ func (m *Mock) TagResource(_ context.Context, table string, tags map[string]stri
 		return err
 	}
 
-	if t.Tags == nil {
-		t.Tags = make(map[string]string, len(tags))
-	}
+	_, err = m.changeTable(t, func(t *tableData) error {
+		if t.Tags == nil {
+			t.Tags = make(map[string]string, len(tags))
+		}
 
-	maps.Copy(t.Tags, tags)
-	t.TimeUpdated = m.now()
+		maps.Copy(t.Tags, tags)
 
-	return nil
+		return nil
+	})
+
+	return err
 }
 
 // UntagResource removes freeform tag keys from a table.
@@ -249,13 +272,15 @@ func (m *Mock) UntagResource(_ context.Context, table string, tagKeys []string) 
 		return err
 	}
 
-	for _, k := range tagKeys {
-		delete(t.Tags, k)
-	}
+	_, err = m.changeTable(t, func(t *tableData) error {
+		for _, k := range tagKeys {
+			delete(t.Tags, k)
+		}
 
-	t.TimeUpdated = m.now()
+		return nil
+	})
 
-	return nil
+	return err
 }
 
 // ListTagsOfResource returns a table's freeform tags.

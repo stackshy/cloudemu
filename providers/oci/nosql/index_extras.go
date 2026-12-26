@@ -22,18 +22,18 @@ func (m *Mock) CreateOCIIndex(
 
 	if existing, findErr := findIndex(t, spec.Name); findErr == nil {
 		if ifNotExists {
-			return cloneIndex(existing), nil
+			return existing.Clone(), nil
 		}
 
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "index %q already exists on table %q", spec.Name, t.Name)
 	}
 
-	idx, err := m.addIndex(t, spec)
+	idx, err := m.createIndex(t, spec)
 	if err != nil {
 		return nil, err
 	}
 
-	return cloneIndex(idx), nil
+	return idx.Clone(), nil
 }
 
 // GetOCIIndex returns one index on a table.
@@ -51,7 +51,7 @@ func (m *Mock) GetOCIIndex(_ context.Context, compartmentID, nameOrID, indexName
 		return nil, err
 	}
 
-	return cloneIndex(idx), nil
+	return idx.Clone(), nil
 }
 
 // ListOCIIndexes returns a table's indexes ordered by name. A non-empty
@@ -72,7 +72,7 @@ func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexN
 			continue
 		}
 
-		out = append(out, *cloneIndex(idx))
+		out = append(out, *idx.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -100,11 +100,4 @@ func (m *Mock) DeleteOCIIndex(_ context.Context, compartmentID, nameOrID, indexN
 	}
 
 	return nil
-}
-
-func cloneIndex(idx *Index) *Index {
-	out := *idx
-	out.Keys = append([]IndexKey(nil), idx.Keys...)
-
-	return &out
 }

@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ErrNoEtagMatch marks an if-match precondition that did not hold. It wraps a
@@ -67,19 +66,12 @@ func versionMatching(s *secretData, number int64, ifMatch string) (*versionData,
 	return v, checkEtag(v.Etag, ifMatch)
 }
 
-// moveCompartment points a resource's scope at another compartment and returns
-// its new etag. Callers hold mu.
-func moveCompartment(sc *scope.Scope, etag *string, compartmentID, ifMatch string) (string, error) {
+// checkMove validates a move of a resource carrying etag to another
+// compartment.
+func checkMove(compartmentID, etag, ifMatch string) error {
 	if compartmentID == "" {
-		return "", cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
-	if err := checkEtag(*etag, ifMatch); err != nil {
-		return "", err
-	}
-
-	*sc = scope.Scope{Compartment: compartmentID}
-	*etag = newEtag()
-
-	return *etag, nil
+	return checkEtag(etag, ifMatch)
 }

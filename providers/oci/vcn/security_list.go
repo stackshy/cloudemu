@@ -2,6 +2,7 @@ package vcn
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -146,12 +147,10 @@ func (m *Mock) AddNetworkACLRule(_ context.Context, aclID string, rule *driver.N
 			}
 		}
 
-		rules := appendItem(sl.Rules, added)
-		sort.SliceStable(rules, func(i, j int) bool {
-			return rules[i].RuleNumber < rules[j].RuleNumber
+		sl.Rules = append(sl.Rules, added)
+		sort.SliceStable(sl.Rules, func(i, j int) bool {
+			return sl.Rules[i].RuleNumber < sl.Rules[j].RuleNumber
 		})
-
-		sl.Rules = rules
 
 		return nil
 	})
@@ -165,7 +164,7 @@ func (m *Mock) RemoveNetworkACLRule(_ context.Context, aclID string, ruleNumber 
 	return mutate(m.securityLists, aclID, securityListNotFound(aclID), func(sl *securityListData) error {
 		for i, r := range sl.Rules {
 			if r.RuleNumber == ruleNumber && r.Egress == egress {
-				sl.Rules = removeAt(sl.Rules, i)
+				sl.Rules = slices.Delete(sl.Rules, i, i+1)
 
 				return nil
 			}

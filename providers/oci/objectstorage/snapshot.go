@@ -152,13 +152,13 @@ func snapshotBucket(bkt *bucketData, bodies *snapshot.Bodies) *bucketSnapshot {
 }
 
 func snapshotVersions(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bodies) {
-	if len(bkt.versions) == 0 {
+	if bkt.versions.Len() == 0 {
 		return
 	}
 
-	bs.Versions = make(map[string][]*versionSnapshot, len(bkt.versions))
+	bs.Versions = make(map[string][]*versionSnapshot, bkt.versions.Len())
 
-	for name, chain := range bkt.versions {
+	for name, chain := range bkt.versions.All() {
 		out := make([]*versionSnapshot, 0, len(chain))
 
 		for _, v := range chain {
@@ -267,6 +267,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string) (
 		multiparts: memstore.New[*multipartUpload](),
 		pars:       memstore.New[*parData](),
 		retention:  memstore.New[*retentionRuleData](),
+		versions:   memstore.New[[]*objectVersion](),
 		lifecycle:  bs.Lifecycle,
 	}
 
@@ -321,12 +322,6 @@ func restoreContent(seg snapshot.Segment, ref *snapshot.BodyRef, saved content) 
 }
 
 func restoreVersions(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) error {
-	if len(bs.Versions) == 0 {
-		return nil
-	}
-
-	bkt.versions = make(map[string][]*objectVersion, len(bs.Versions))
-
 	for name, chain := range bs.Versions {
 		out := make([]*objectVersion, 0, len(chain))
 
@@ -343,7 +338,7 @@ func restoreVersions(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) 
 			})
 		}
 
-		bkt.versions[name] = out
+		bkt.versions.Set(name, out)
 	}
 
 	return nil

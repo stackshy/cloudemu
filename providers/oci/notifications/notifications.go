@@ -94,9 +94,9 @@ type topicData struct {
 
 // Mock is an in-memory mock implementation of OCI Notifications.
 type Mock struct {
-	// mu guards the stored values and spans the reads and writes a single
-	// operation makes across stores: a publish walks the subscriptions of a
-	// topic it has just read, and deleting a topic drops both.
+	// mu spans the reads and writes a single operation makes across stores: a
+	// publish walks the subscriptions of a topic it has just read, and
+	// deleting a topic drops both.
 	mu sync.RWMutex
 
 	topics *memstore.Store[*topicData]
@@ -254,26 +254,31 @@ func (m *Mock) updateTopic(cfg *driver.TopicConfig, description *string, ifMatch
 		return nil, err
 	}
 
-	switch {
-	case description != nil:
-		td.Description = *description
-	case cfg.DisplayName != "":
-		td.Description = cfg.DisplayName
-	}
+	var out *driver.TopicInfo
 
-	if cfg.Tags != nil {
-		td.FreeformTags = maps.Clone(cfg.Tags)
-	}
+	m.topics.Update(td.ID, func(td *topicData) *topicData {
+		switch {
+		case description != nil:
+			td.Description = *description
+		case cfg.DisplayName != "":
+			td.Description = cfg.DisplayName
+		}
 
-	if !cfg.Scope.IsZero() {
-		td.Scope = cfg.Scope
-	}
+		if cfg.Tags != nil {
+			td.FreeformTags = maps.Clone(cfg.Tags)
+		}
 
-	td.Etag = idgen.GenerateID("etag-")
+		if !cfg.Scope.IsZero() {
+			td.Scope = cfg.Scope
+		}
 
-	m.topics.Set(td.ID, td)
+		td.Etag = idgen.GenerateID("etag-")
+		out = m.topicInfo(td)
 
-	return m.topicInfo(td), nil
+		return td
+	})
+
+	return out, nil
 }
 
 // DeleteTopic deletes a topic and every subscription on it, as ONS does.

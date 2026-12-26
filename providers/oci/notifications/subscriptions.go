@@ -173,7 +173,7 @@ func (m *Mock) CreateSubscription(_ context.Context, spec SubscriptionSpec) (*Su
 
 	m.subs.Set(sub.ID, sub)
 
-	return cloneSubscription(sub), nil
+	return sub.Clone(), nil
 }
 
 // GetSubscription returns a subscription by OCID.
@@ -186,7 +186,7 @@ func (m *Mock) GetSubscription(_ context.Context, id string) (*Subscription, err
 		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
 	}
 
-	return cloneSubscription(sub), nil
+	return sub.Clone(), nil
 }
 
 // ListSubscriptions lists the subscriptions on a topic, in the portable shape.
@@ -231,7 +231,7 @@ func (m *Mock) ListOCISubscriptions(_ context.Context, compartmentID, topicID st
 			continue
 		}
 
-		out = append(out, *cloneSubscription(sub))
+		out = append(out, *sub.Clone())
 	}
 
 	return out, nil
@@ -242,32 +242,47 @@ func (m *Mock) UpdateSubscription(_ context.Context, id string, patch Subscripti
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
+	return m.changeSubscription(id, func(sub *Subscription) error {
+		if err := checkEtag(sub.Etag, patch.IfMatch); err != nil {
+			return err
+		}
+
+		if err := validateDeliveryPolicy(patch.DeliveryPolicy); err != nil {
+			return err
+		}
+
+		if patch.DeliveryPolicy != nil {
+			sub.DeliveryPolicy = patch.DeliveryPolicy.Clone()
+		}
+
+		if patch.FreeformTags != nil {
+			sub.FreeformTags = maps.Clone(patch.FreeformTags)
+		}
+
+		return nil
+	})
+}
+
+// changeSubscription edits the subscription stored under id, gives it a new
+// etag and returns it. A failed fn changes nothing.
+func (m *Mock) changeSubscription(id string, fn func(*Subscription) error) (*Subscription, error) {
+	var out *Subscription
+
+	found, err := m.subs.Mutate(id, func(p **Subscription) error {
+		if err := fn(*p); err != nil {
+			return err
+		}
+
+		(*p).Etag = idgen.GenerateID("etag-")
+		out = (*p).Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
 	}
 
-	if err := checkEtag(sub.Etag, patch.IfMatch); err != nil {
-		return nil, err
-	}
-
-	if err := validateDeliveryPolicy(patch.DeliveryPolicy); err != nil {
-		return nil, err
-	}
-
-	if patch.DeliveryPolicy != nil {
-		sub.DeliveryPolicy = cloneDeliveryPolicy(patch.DeliveryPolicy)
-	}
-
-	if patch.FreeformTags != nil {
-		sub.FreeformTags = maps.Clone(patch.FreeformTags)
-	}
-
-	sub.Etag = idgen.GenerateID("etag-")
-
-	m.subs.Set(id, sub)
-
-	return cloneSubscription(sub), nil
+	return out, err
 }
 
 // Unsubscribe deletes a subscription by OCID.
@@ -315,19 +330,18 @@ func (m *Mock) ConfirmSubscription(_ context.Context, id, token, protocol string
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
-	}
+	sub, err := m.changeSubscription(id, func(sub *Subscription) error {
+		if err := checkToken(sub, token, protocol); err != nil {
+			return err
+		}
 
-	if err := checkToken(sub, token, protocol); err != nil {
+		sub.LifecycleState = StateActive
+
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	sub.LifecycleState = StateActive
-	sub.Etag = idgen.GenerateID("etag-")
-
-	m.subs.Set(id, sub)
 
 	name := ""
 	if td, found := m.topics.Get(sub.TopicID); found {
@@ -376,22 +390,16 @@ func (m *Mock) ResendSubscriptionConfirmation(_ context.Context, id string) (*Su
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
-	}
+	return m.changeSubscription(id, func(sub *Subscription) error {
+		if sub.LifecycleState != StatePending {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"subscription %q is %s, not %s", id, sub.LifecycleState, StatePending)
+		}
 
-	if sub.LifecycleState != StatePending {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"subscription %q is %s, not %s", id, sub.LifecycleState, StatePending)
-	}
+		sub.ConfirmationToken = idgen.GenerateID("token-")
 
-	sub.ConfirmationToken = idgen.GenerateID("token-")
-	sub.Etag = idgen.GenerateID("etag-")
-
-	m.subs.Set(id, sub)
-
-	return cloneSubscription(sub), nil
+		return nil
+	})
 }
 
 // ChangeSubscriptionCompartment moves a subscription to another compartment
@@ -404,21 +412,17 @@ func (m *Mock) ChangeSubscriptionCompartment(_ context.Context, id, compartmentI
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
-	}
+	_, err := m.changeSubscription(id, func(sub *Subscription) error {
+		if err := checkEtag(sub.Etag, ifMatch); err != nil {
+			return err
+		}
 
-	if err := checkEtag(sub.Etag, ifMatch); err != nil {
-		return err
-	}
+		sub.CompartmentID = compartmentID
 
-	sub.CompartmentID = compartmentID
-	sub.Etag = idgen.GenerateID("etag-")
+		return nil
+	})
 
-	m.subs.Set(id, sub)
-
-	return nil
+	return err
 }
 
 // checkToken rejects a confirmation token, or a protocol, that does not belong
@@ -575,27 +579,4 @@ func subscriptionInfo(sub *Subscription) *driver.SubscriptionInfo {
 		Endpoint: sub.Endpoint,
 		Status:   status,
 	}
-}
-
-func cloneSubscription(sub *Subscription) *Subscription {
-	out := *sub
-	out.FreeformTags = maps.Clone(sub.FreeformTags)
-	out.DeliveryPolicy = cloneDeliveryPolicy(sub.DeliveryPolicy)
-
-	return &out
-}
-
-func cloneDeliveryPolicy(p *DeliveryPolicy) *DeliveryPolicy {
-	if p == nil {
-		return nil
-	}
-
-	out := DeliveryPolicy{}
-
-	if p.BackoffRetryPolicy != nil {
-		retry := *p.BackoffRetryPolicy
-		out.BackoffRetryPolicy = &retry
-	}
-
-	return &out
 }

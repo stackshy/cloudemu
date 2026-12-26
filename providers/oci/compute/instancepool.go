@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -45,7 +46,8 @@ type poolData struct {
 	HealthCheckType string
 	HealthGrace     int
 	Launch          driver.InstanceConfig
-	policies        *memstore.Store[driver.ScalingPolicy]
+	// policies locks itself, so clones of the pool share it.
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // poolFields is poolData's field set without its JSON methods, so the two
@@ -137,7 +139,7 @@ func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
 		Tags:            copyTags(cfg.Tags),
 		HealthCheckType: cfg.HealthCheckType,
 		HealthGrace:     cfg.HealthCheckGrace,
-		Launch:          cfg.InstanceConfig,
+		Launch:          cfg.InstanceConfig.Clone(),
 		InstanceIDs:     []string{},
 		policies:        memstore.New[driver.ScalingPolicy](),
 	}
@@ -237,7 +239,7 @@ func (m *Mock) poolDelta(name string) (poolDelta, bool) {
 		return poolDelta{}, false
 	}
 
-	delta := poolDelta{PoolID: p.ID, Launch: p.Launch, Want: p.Size, Have: len(p.InstanceIDs)}
+	delta := poolDelta{PoolID: p.ID, Launch: p.Launch.Clone(), Want: p.Size, Have: len(p.InstanceIDs)}
 	if len(p.InstanceIDs) > 0 {
 		delta.Newest = p.InstanceIDs[len(p.InstanceIDs)-1]
 	}
@@ -250,7 +252,7 @@ func (m *Mock) addPoolMember(poolID, instanceID string) {
 	defer m.mu.Unlock()
 
 	m.pools.Update(poolID, func(p *poolData) *poolData {
-		p.InstanceIDs = appendItem(p.InstanceIDs, instanceID)
+		p.InstanceIDs = append(p.InstanceIDs, instanceID)
 
 		return p
 	})
@@ -267,15 +269,7 @@ func (m *Mock) removePoolMember(poolID, instanceID string) {
 	defer m.mu.Unlock()
 
 	m.pools.Update(poolID, func(p *poolData) *poolData {
-		out := make([]string, 0, len(p.InstanceIDs))
-
-		for _, id := range p.InstanceIDs {
-			if id != instanceID {
-				out = append(out, id)
-			}
-		}
-
-		p.InstanceIDs = out
+		p.InstanceIDs = slices.DeleteFunc(p.InstanceIDs, func(id string) bool { return id == instanceID })
 
 		return p
 	})
@@ -577,7 +571,11 @@ func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []
 
 	m.pools.Update(p.ID, func(p *poolData) *poolData {
 		p.ConfigurationID = configurationID
-		p.Placements = placements
+		p.Placements = slices.Clone(placements)
+
+		for i := range placements {
+			p.Placements[i] = placements[i].Clone()
+		}
 
 		return p
 	})
@@ -821,6 +819,8 @@ func toASG(p *poolData) driver.AutoScalingGroup {
 }
 
 func toInstancePool(p *poolData) InstancePool {
+	p = p.Clone()
+
 	return InstancePool{
 		ID:                      p.ID,
 		DisplayName:             p.Name,
@@ -829,7 +829,7 @@ func toInstancePool(p *poolData) InstancePool {
 		LifecycleState:          p.State,
 		Placements:              p.Placements,
 		LoadBalancers:           p.LoadBalancers,
-		InstanceIDs:             copyStrings(p.InstanceIDs),
+		InstanceIDs:             p.InstanceIDs,
 		TimeCreated:             p.CreatedAt,
 		Tags:                    copyTags(p.Tags),
 	}

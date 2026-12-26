@@ -2,6 +2,7 @@ package vcn
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -138,7 +139,7 @@ func (m *Mock) CreateRoute(_ context.Context, routeTableID, destinationCIDR, tar
 			}
 		}
 
-		rt.Routes = appendItem(rt.Routes, driver.Route{
+		rt.Routes = append(rt.Routes, driver.Route{
 			DestinationCIDR: destinationCIDR,
 			TargetID:        targetID,
 			TargetType:      targetType,
@@ -157,7 +158,7 @@ func (m *Mock) DeleteRoute(_ context.Context, routeTableID, destinationCIDR stri
 	return mutate(m.routeTables, routeTableID, routeTableNotFound(routeTableID), func(rt *routeTableData) error {
 		for i, r := range rt.Routes {
 			if r.DestinationCIDR == destinationCIDR {
-				rt.Routes = removeAt(rt.Routes, i)
+				rt.Routes = slices.Delete(rt.Routes, i, i+1)
 
 				return nil
 			}

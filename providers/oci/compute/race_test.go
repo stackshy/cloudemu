@@ -109,3 +109,54 @@ func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 
 	require.NoError(t, f.compute.TerminateInstancePool(f.ctx, pool.ID))
 }
+
+// TestReturnedValuesAreCopies changes what the reads returned: the stored
+// resource must read back as it was.
+func TestReturnedValuesAreCopies(t *testing.T) {
+	f := newFixture(t)
+	tags := map[string]string{"env": "prod"}
+
+	bv, err := f.compute.CreateBootVolume(f.ctx, ocicompute.BootVolume{DisplayName: "boot", Tags: tags})
+	require.NoError(t, err)
+
+	bv.Tags["env"] = "changed"
+
+	read, err := f.compute.GetBootVolume(f.ctx, bv.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tags, read.Tags)
+
+	read.Tags["env"] = "changed"
+
+	list, err := f.compute.ListBootVolumes(f.ctx, f.compartment)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, tags, list[0].Tags)
+
+	list[0].Tags["env"] = "changed"
+
+	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{VolumeIDs: []string{bv.ID}, Tags: tags})
+	require.NoError(t, err)
+
+	group.VolumeIDs[0], group.Tags["env"] = "changed", "changed"
+
+	group, err = f.compute.GetVolumeGroup(f.ctx, group.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{bv.ID}, group.VolumeIDs)
+	assert.Equal(t, tags, group.Tags)
+
+	inst := f.launch(t)
+
+	details, ok := f.compute.InstanceDetails(inst.ID)
+	require.True(t, ok)
+
+	details.Metadata = map[string]string{"ssh_authorized_keys": "key"}
+	details.ExtendedMetadata = map[string]any{"list": []any{"a"}}
+	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, details))
+
+	details.Metadata["ssh_authorized_keys"] = "changed"
+	details.ExtendedMetadata["list"].([]any)[0] = "changed" //nolint:errcheck // the test set it
+
+	details, _ = f.compute.InstanceDetails(inst.ID)
+	assert.Equal(t, map[string]string{"ssh_authorized_keys": "key"}, details.Metadata)
+	assert.Equal(t, map[string]any{"list": []any{"a"}}, details.ExtendedMetadata)
+}

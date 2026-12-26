@@ -35,9 +35,8 @@ func (m *Mock) PutLogs(ctx context.Context, logID string, batches []LogEntryBatc
 		return cerrors.Newf(cerrors.FailedPrecondition, "log %q is disabled and accepts no entries", logID)
 	}
 
-	count, bytes := m.ingest(rec, batches)
-
 	compartmentID, groupID := rec.Log.CompartmentID, rec.Log.LogGroupID
+	count, bytes := m.ingest(logID, batches)
 	mon := m.monitoring
 	m.mu.Unlock()
 
@@ -49,22 +48,29 @@ func (m *Mock) PutLogs(ctx context.Context, logID string, batches []LogEntryBatc
 }
 
 // ingest appends every batch's entries to a log, returning how many entries
-// and payload bytes landed. The caller holds mu.
-func (m *Mock) ingest(rec *logRecord, batches []LogEntryBatch) (count, bytes int) {
+// and payload bytes landed. The caller holds mu and has found the log.
+func (m *Mock) ingest(logID string, batches []LogEntryBatch) (count, bytes int) {
 	ingested := m.opts.Clock.Now().UTC()
+
+	var entries []LogEntry
 
 	for i := range batches {
 		batch := &batches[i]
 
 		for j := range batch.Entries {
-			entry := buildEntry(rec.Log.ID, batch, &batch.Entries[j], ingested)
-			rec.Entries = append(rec.Entries, entry)
-			count++
+			entry := buildEntry(logID, batch, &batch.Entries[j], ingested)
+			entries = append(entries, entry)
 			bytes += len(entry.Data)
 		}
 	}
 
-	return count, bytes
+	m.logs.Update(logID, func(rec *logRecord) *logRecord {
+		rec.Entries = append(rec.Entries, entries...)
+
+		return rec
+	})
+
+	return len(entries), bytes
 }
 
 // buildEntry stamps one ingested entry, filling in the batch defaults an
