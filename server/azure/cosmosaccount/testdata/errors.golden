@@ -38,12 +38,12 @@ Content-Type: application/json
 }
 
 ## writeRBACDelete PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -170,12 +170,12 @@ Content-Type: application/json
 }
 
 ## writeRBACErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
