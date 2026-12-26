@@ -152,3 +152,58 @@ func download(ctx context.Context, t *testing.T, client *azblob.Client, c, k str
 }
 
 func ptrStr(s string) *string { return &s }
+
+// TestAzureKeysKeepTheirBytes runs keysKeepTheirBytes with the real azblob SDK.
+func TestAzureKeysKeepTheirBytes(t *testing.T) {
+	ctx := t.Context()
+
+	cloud := cloudemu.NewAzure(config.WithStorageEngine(blobstore.New(t.TempDir())))
+	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{BlobStorage: cloud.BlobStorage}))
+	t.Cleanup(ts.Close)
+
+	client, err := azblob.NewClientWithNoCredential(ts.URL+"/", &azblob.ClientOptions{
+		ClientOptions: policy.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
+	})
+	if err != nil {
+		t.Fatalf("NewClientWithNoCredential: %v", err)
+	}
+
+	keysKeepTheirBytes(t, objectClient{
+		createBucket: func(container string) error {
+			_, err := client.CreateContainer(ctx, container, nil)
+			return err
+		},
+		put: func(container, key, body string) error {
+			_, err := client.UploadBuffer(ctx, container, key, []byte(body), nil)
+			return err
+		},
+		get: func(container, key string) (string, error) {
+			resp, err := client.DownloadStream(ctx, container, key, nil)
+			if err != nil {
+				return "", err
+			}
+
+			return readBody(resp.Body)
+		},
+		list: func(container string) ([]string, error) {
+			var keys []string
+
+			for pager := client.NewListBlobsFlatPager(container, nil); pager.More(); {
+				page, err := pager.NextPage(ctx)
+				if err != nil {
+					return nil, err
+				}
+
+				for _, item := range page.Segment.BlobItems {
+					keys = append(keys, *item.Name)
+				}
+			}
+
+			return keys, nil
+		},
+		remove: func(container, key string) error {
+			_, err := client.DeleteBlob(ctx, container, key, nil)
+			return err
+		},
+	})
+}

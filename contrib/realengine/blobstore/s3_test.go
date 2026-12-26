@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -152,7 +153,7 @@ func TestS3BlobstoreE2E(t *testing.T) {
 	}
 
 	// 6. The proof: read the real backing file directly off disk and compare.
-	onDisk := filepath.Join(eng.Root(), "ns", "aws%2Fs3%2F123456789012", "buckets", bucket, "current", key)
+	onDisk := filepath.Join(eng.Root(), "ns", "aws%2Fs3%2F123456789012", "buckets", bucket, "current", "reports%2Fq3.txt")
 
 	raw, err := os.ReadFile(onDisk)
 	if err != nil {
@@ -183,5 +184,61 @@ func TestS3BlobstoreE2E(t *testing.T) {
 
 	if _, statErr := os.Stat(onDisk); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("backing file still present after delete: %v", statErr)
+	}
+}
+
+// TestS3KeysKeepTheirBytes runs keysKeepTheirBytes with the real S3 SDK, on
+// buckets without and with versioning.
+func TestS3KeysKeepTheirBytes(t *testing.T) {
+	for name, versioned := range map[string]bool{"unversioned": false, "versioned": true} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			client := newS3Client(t, blobstore.New(t.TempDir()))
+
+			keysKeepTheirBytes(t, objectClient{
+				createBucket: func(bucket string) error {
+					_, err := client.CreateBucket(ctx, &awss3.CreateBucketInput{Bucket: &bucket})
+					if err != nil || !versioned {
+						return err
+					}
+
+					_, err = client.PutBucketVersioning(ctx, &awss3.PutBucketVersioningInput{
+						Bucket:                  &bucket,
+						VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
+					})
+
+					return err
+				},
+				put: func(bucket, key, body string) error {
+					_, err := client.PutObject(ctx, &awss3.PutObjectInput{Bucket: &bucket, Key: &key, Body: strings.NewReader(body)})
+					return err
+				},
+				get: func(bucket, key string) (string, error) {
+					out, err := client.GetObject(ctx, &awss3.GetObjectInput{Bucket: &bucket, Key: &key})
+					if err != nil {
+						return "", err
+					}
+
+					return readBody(out.Body)
+				},
+				list: func(bucket string) ([]string, error) {
+					out, err := client.ListObjectsV2(ctx, &awss3.ListObjectsV2Input{Bucket: &bucket})
+					if err != nil {
+						return nil, err
+					}
+
+					var keys []string
+					for i := range out.Contents {
+						keys = append(keys, aws.ToString(out.Contents[i].Key))
+					}
+
+					return keys, nil
+				},
+				remove: func(bucket, key string) error {
+					_, err := client.DeleteObject(ctx, &awss3.DeleteObjectInput{Bucket: &bucket, Key: &key})
+					return err
+				},
+			})
+		})
 	}
 }

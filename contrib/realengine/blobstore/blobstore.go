@@ -12,9 +12,9 @@ package blobstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,11 +30,17 @@ const (
 	filePerm = 0o644
 )
 
+const (
+	// plainBytes stay as they are in a file name; every other byte is escaped.
+	plainBytes = "abcdefghijklmnopqrstuvwxyz0123456789-_."
+	// maxFileName is the longest name, in bytes, that common file systems take.
+	maxFileName = 255
+)
+
 var (
 	// errNotFound reports a Get/Copy for an object the store never wrote.
 	errNotFound = errors.New("blobstore: object not found")
-	// errBadRef reports a reference with a part missing, or a bucket/key that
-	// would escape its namespace.
+	// errBadRef reports a reference with a part missing.
 	errBadRef = errors.New("blobstore: invalid object reference")
 )
 
@@ -155,33 +161,47 @@ func (s *Store) Close() error {
 // inspect the real files).
 func (s *Store) Root() string { return s.root }
 
-// pathFor maps a reference to a real path under ns/<escaped namespace>,
-// rejecting any reference whose cleaned path would leave that directory (S3
-// keys are arbitrary and may contain ".."), so no cloud or account can reach
-// the bytes of another.
+// pathFor maps a reference to a file no other reference has:
+//
+//	ns/<namespace>/buckets/<bucket>/current/<key>
+//	ns/<namespace>/buckets/<bucket>/versions/<key>/<version>
+//
+// Each part is a single fileName, so a key with "//" or ".." (both ordinary in
+// object storage) keeps its own bytes and never reaches another bucket.
 func (s *Store) pathFor(ref config.StorageRef) (string, error) {
 	if ref.Namespace == "" || ref.Bucket == "" || ref.Key == "" {
 		return "", errBadRef
 	}
 
-	buckets := filepath.Join(s.root, "ns", url.PathEscape(ref.Namespace), "buckets")
-
-	// Namespace current objects and versions separately so a key literally named
-	// like a version can never collide with a versioned object.
-	sub := "current"
-	parts := []string{buckets, ref.Bucket, sub, ref.Key}
-
-	if ref.Version != "" {
-		parts = []string{buckets, ref.Bucket, "versions", ref.Key, ref.Version}
+	bucket := filepath.Join(s.root, "ns", fileName(ref.Namespace), "buckets", fileName(ref.Bucket))
+	if ref.Version == "" {
+		return filepath.Join(bucket, "current", fileName(ref.Key)), nil
 	}
 
-	path := filepath.Join(parts...)
+	return filepath.Join(bucket, "versions", fileName(ref.Key), fileName(ref.Version)), nil
+}
 
-	if !strings.HasPrefix(path, buckets+string(os.PathSeparator)) {
-		return "", fmt.Errorf("%w: %s/%s", errBadRef, ref.Bucket, ref.Key)
+// fileName turns part into a file name that no other part gets, also on a file
+// system that ignores case or drops a trailing dot: every byte outside
+// plainBytes, and a dot at the end, becomes %XX. A name that gets too long is
+// "~" and the SHA-256 of part instead; an escaped name never holds "~".
+func fileName(part string) string {
+	var b strings.Builder
+
+	for i := range len(part) {
+		c := part[i]
+		if strings.IndexByte(plainBytes, c) < 0 || (c == '.' && i == len(part)-1) {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
 	}
 
-	return path, nil
+	if b.Len() > maxFileName {
+		return fmt.Sprintf("~%x", sha256.Sum256([]byte(part)))
+	}
+
+	return b.String()
 }
 
 var _ config.StorageEngine = (*Store)(nil)

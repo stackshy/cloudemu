@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -185,4 +186,54 @@ func assertEngineFileMatches(t *testing.T, eng *blobstore.Store, bucket, key str
 	if !matched {
 		t.Fatalf("no on-disk file under %s held the expected bytes for %s/%s", eng.Root(), bucket, key)
 	}
+}
+
+// TestGCSKeysKeepTheirBytes runs keysKeepTheirBytes with the real Cloud Storage
+// SDK.
+func TestGCSKeysKeepTheirBytes(t *testing.T) {
+	ctx := t.Context()
+
+	cloud := cloudemu.NewGCP(config.WithStorageEngine(blobstore.New(t.TempDir())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	client := newGCSClient(ctx, t, ts)
+	t.Cleanup(func() { _ = client.Close() })
+
+	keysKeepTheirBytes(t, objectClient{
+		createBucket: func(bucket string) error { return client.Bucket(bucket).Create(ctx, gcsProject, nil) },
+		put: func(bucket, key, body string) error {
+			w := client.Bucket(bucket).Object(key).NewWriter(ctx)
+			if _, err := io.WriteString(w, body); err != nil {
+				return err
+			}
+
+			return w.Close()
+		},
+		get: func(bucket, key string) (string, error) {
+			r, err := client.Bucket(bucket).Object(key).NewReader(ctx)
+			if err != nil {
+				return "", err
+			}
+
+			return readBody(r)
+		},
+		list: func(bucket string) ([]string, error) {
+			var keys []string
+
+			for it := client.Bucket(bucket).Objects(ctx, nil); ; {
+				attrs, err := it.Next()
+				if errors.Is(err, iterator.Done) {
+					return keys, nil
+				}
+
+				if err != nil {
+					return nil, err
+				}
+
+				keys = append(keys, attrs.Name)
+			}
+		},
+		remove: func(bucket, key string) error { return client.Bucket(bucket).Object(key).Delete(ctx) },
+	})
 }
