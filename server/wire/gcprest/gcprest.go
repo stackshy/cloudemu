@@ -414,7 +414,7 @@ func camelReasonToCode(reason string) string {
 		return codeAborted
 	case "forbidden":
 		return codePermissionDenied
-	case "rateLimitExceeded", reasonIPSpaceExhausted:
+	case reasonRateLimit, reasonIPSpaceExhausted:
 		return codeResourceExhausted
 	case "notImplemented":
 		return codeUnimplemented
@@ -452,6 +452,9 @@ func WriteError(w http.ResponseWriter, status int, reason, msg string) {
 	writeEntry(w, Entry{HTTP: status, Status: canonicalStatus(reason), Reason: reason}, msg)
 }
 
+// reasonRateLimit is the reason of a throttled call.
+const reasonRateLimit = "rateLimitExceeded"
+
 // reasonIPSpaceExhausted is the reason Compute gives, with HTTP 400, when a
 // subnetwork has no free IP left.
 const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
@@ -474,10 +477,10 @@ func errorTable() wire.Table[Entry] {
 			cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument, "invalid"},
 			cerrors.FailedPrecondition: {http.StatusConflict, codeFailedPrecondition, "conditionNotMet"},
 			cerrors.PermissionDenied:   {http.StatusForbidden, codePermissionDenied, "forbidden"},
-			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, "rateLimitExceeded"},
+			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
 			cerrors.Internal:           {http.StatusInternalServerError, codeInternal, "internalError"},
 			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
-			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, "rateLimitExceeded"},
+			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
 			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
 			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
 			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},

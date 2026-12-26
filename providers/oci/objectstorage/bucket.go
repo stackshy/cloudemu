@@ -325,7 +325,8 @@ func (m *Mock) changeBucket(
 		return nil, err
 	}
 
-	if err = m.moveBytes(ctx, moves); err != nil {
+	err = m.moveBytes(ctx, moves)
+	if err != nil {
 		return nil, err
 	}
 
