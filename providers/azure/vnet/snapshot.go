@@ -45,12 +45,21 @@ type vnetSnapshot struct {
 	AzurePrivateEndpoints    json.RawMessage `json:"azurePrivateEndpoints,omitempty"`
 	AzurePrivateLinkServices json.RawMessage `json:"azurePrivateLinkServices,omitempty"`
 	AzureNetResources        json.RawMessage `json:"azureNetworkResources,omitempty"`
+
+	// NextPrefixBlock is the block the next public IP prefix gets.
+	NextPrefixBlock uint32 `json:"nextPrefixBlock,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // VNet holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap vnetSnapshot
+
+	// prefixMu keeps the block index in step with the prefixes that used it.
+	m.prefixMu.Lock()
+	defer m.prefixMu.Unlock()
+
+	snap.NextPrefixBlock = m.nextPrefixBlock
 
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -111,6 +120,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vnet: parse snapshot: %w", err)
 	}
+
+	m.prefixMu.Lock()
+	defer m.prefixMu.Unlock()
+
+	m.nextPrefixBlock = max(m.nextPrefixBlock, snap.NextPrefixBlock)
 
 	return m.restoreStores(&snap)
 }

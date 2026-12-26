@@ -28,6 +28,8 @@ type blobSnapshot struct {
 	EncryptionScopes  json.RawMessage               `json:"encryptionScopes,omitempty"`
 	// Accounts is the storage-account store.
 	Accounts json.RawMessage `json:"accounts,omitempty"`
+	// EventSeq is the last sequencer given to a blob event.
+	EventSeq uint64 `json:"eventSeq,omitempty"`
 }
 
 type containerSnapshot struct {
@@ -96,6 +98,8 @@ type blobObjectSnapshot struct {
 // blob bytes are left out (metadata-only).
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := blobSnapshot{Containers: make(map[string]*containerSnapshot, m.containers.Len())}
+
+	snap.EventSeq = m.blobEventSeq.Load()
 
 	bodies := &snapshot.Bodies{Options: o}
 
@@ -219,6 +223,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 
 		m.containers.Set(name, c)
+	}
+
+	// The sequence only moves forward, so a restore never repeats a sequencer.
+	if snap.EventSeq > m.blobEventSeq.Load() {
+		m.blobEventSeq.Store(snap.EventSeq)
 	}
 
 	return m.restoreAccountStores(&snap)

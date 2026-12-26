@@ -86,7 +86,6 @@ func TestCLIRestart(t *testing.T) {
 				"--query", "[?ends_with(resourceId, 'cli-activity-vnet')].operationName.value", "-o", "tsv",
 			}},
 			want: `(?m)^Microsoft\.Network/virtualNetworks/write$`,
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: `printed "(\\n)*"`},
 		},
 		{
 			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
@@ -105,7 +104,6 @@ func TestCLIRestart(t *testing.T) {
 				},
 			},
 			want: `(?m)^1$`,
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: `printed "2`},
 		},
 	})
 }

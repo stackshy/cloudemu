@@ -119,9 +119,6 @@ type Mock struct {
 	// the same address.
 	pipMu sync.Mutex
 	// nextPrefixBlock is the monotonic /24 block index the CIDR allocator hands out.
-	// It is intentionally not serialized: each prefix persists its own synthesized
-	// IPPrefix, so a restore preserves every allocation, and the counter only needs
-	// to be unique within a running process.
 	nextPrefixBlock uint32
 	opts            *config.Options
 }

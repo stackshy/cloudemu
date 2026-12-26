@@ -36,6 +36,8 @@ type computeSnapshot struct {
 	Scopes      json.RawMessage `json:"scopes,omitempty"`
 	Created     json.RawMessage `json:"created,omitempty"`
 	IPCounter   int64           `json:"ipCounter,omitempty"`
+	// ISCSICounter is the number of the last iSCSI portal handed out.
+	ISCSICounter int64 `json:"iscsiCounter,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
@@ -44,7 +46,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snap := computeSnapshot{IPCounter: m.ipCounter.Load()}
+	snap := computeSnapshot{IPCounter: m.ipCounter.Load(), ISCSICounter: m.iscsiCounter.Load()}
 
 	for _, d := range m.snapshotDumps(&snap) {
 		b, err := d.fn()
@@ -79,10 +81,14 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	// The counter only ever moves forward, so a restore onto a mock that has
+	// The counters only ever move forward, so a restore onto a mock that has
 	// already handed addresses out keeps the higher of the two.
 	if cur := m.ipCounter.Load(); snap.IPCounter > cur {
 		m.ipCounter.Store(snap.IPCounter)
+	}
+
+	if cur := m.iscsiCounter.Load(); snap.ISCSICounter > cur {
+		m.iscsiCounter.Store(snap.ISCSICounter)
 	}
 
 	return nil

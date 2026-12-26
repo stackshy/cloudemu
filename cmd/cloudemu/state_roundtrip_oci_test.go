@@ -31,7 +31,6 @@ func ociRows() []servetest.Case {
 		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
 		{
 			Name: "oci/compute/iscsi-attachment", Create: iscsiCreate, Read: iscsiRead, Check: iscsiCheck, Want: iscsiWant(),
-			Gap: &servetest.Gap{Issues: []string{"A3"}, Symptom: "same portal"},
 		},
 	}
 }

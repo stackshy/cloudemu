@@ -78,7 +78,6 @@ func azureRows() []servetest.Case {
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
 		{
 			Name: "azure/monitor/activity-log", Create: azActivityCreate, Read: azActivityRead, Want: azActivityWant(),
-			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "not found"},
 		},
 		{Name: "azure/monitor/notification-ids", Create: azNotifyCreate, Read: azNotifyRead, Check: azNotifyCheck, Want: azNotifyWant()},
 		{

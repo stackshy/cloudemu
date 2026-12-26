@@ -189,3 +189,20 @@ func TestSnapshotEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(data.State), string(data2.State))
 }
+
+// TestPublicIPPrefixBlockSnapshot allocates a prefix before and after a
+// restore: the address blocks differ, even once the first prefix is gone.
+func TestPublicIPPrefixBlockSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+	first := src.PutAzurePublicIPPrefix(ctx, driver.AzurePublicIPPrefix{Name: "first", ResourceGroup: "rg1"})
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	second := dst.PutAzurePublicIPPrefix(ctx, driver.AzurePublicIPPrefix{Name: "second", ResourceGroup: "rg1"})
+	assert.NotEqual(t, first.IPPrefix, second.IPPrefix)
+}

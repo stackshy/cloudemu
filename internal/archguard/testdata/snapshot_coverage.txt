@@ -31,14 +31,11 @@ providers/aws/cognito.Mock.sessions	transient	-	auth challenge sessions, minutes
 providers/aws/dynamodb.Mock.gsiSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/dynamodb.Mock.pendingStream	transient	-	stream records queued until the lock is released
 providers/aws/dynamodb.Mock.tableSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/dynamodb.Mock.txIdempotency	debt	A2	WS2-02
 providers/aws/dynamodb.tableData.order	derived	-	Restore rebuilds it from the saved items through setItem
 providers/aws/ec2.Mock.clientTokenInflight	transient	-	launches in flight
 providers/aws/ec2.Mock.sm	derived	-	restoreInstances sets each state
 providers/aws/ec2.Mock.volSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/ec2.instanceData.disableAPIStop	debt	A2	WS2-02
 providers/aws/ec2.instanceData.settle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/ec2.instanceData.shutdownBehavior	debt	A2	WS2-02
 providers/aws/ecr.Mock.previewWindows	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecr.Mock.scanWindows	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ecr.uploadSession.buf	debt	A6	WS2-42
@@ -150,7 +147,6 @@ providers/aws/ssm.policy.offset	derived	-	restorePolicies parses the saved text
 providers/aws/ssm.policy.period	derived	-	restorePolicies parses the saved text
 providers/aws/vpclattice.Mock.statusSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/appconfiguration.Mock.tenantID	static	-	set from options at construction
-providers/azure/blobstorage.Mock.blobEventSeq	debt	A3	WS2-02
 providers/azure/blobstorage.blobObject.committedBlockData	debt	A6	WS2-42
 providers/azure/blobstorage.containerMeta.deleting	transient	-	container delete in flight
 providers/azure/blobstorage.containerMeta.multiparts	debt	A6	WS2-42
@@ -167,7 +163,6 @@ providers/azure/loadtesting.Mock.tenantID	static	-	set from options at construct
 providers/azure/logic.Mock.tenantID	static	-	set from options at construction
 providers/azure/managedgrafana.Mock.tenantID	static	-	set from options at construction
 providers/azure/managedlustre.Mock.tenantID	static	-	set from options at construction
-providers/azure/monitor.Mock.activityLog	debt	A2	WS2-02
 providers/azure/mysqlflex.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/postgresflex.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/purview.Mock.tenantID	static	-	set from options at construction
@@ -179,7 +174,6 @@ providers/azure/signalr.Mock.tenantID	static	-	set from options at construction
 providers/azure/sql.Mock.dbSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/sql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/azure/virtualmachines.Mock.sm	derived	-	restoreInstances sets each state
-providers/azure/vnet.Mock.nextPrefixBlock	debt	A3	WS2-02
 providers/azure/webpubsub.Mock.tenantID	static	-	set from options at construction
 providers/gcp/cloudlogging.Mock.filters	transient	-	compiled filter cache
 providers/gcp/cloudsql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
@@ -220,7 +214,6 @@ providers/kubernetes.ClusterState.wServices	transient	-	watch fan-out
 providers/kubernetes.ClusterState.watchFloor	derived	-	restoreClusterLocked starts watch history at the saved rv
 providers/kubernetes.registryStore.def	derived	-	restoreRegistryStores rebuilds defs from the restored CRDs
 providers/kubernetes.registryStore.watch	transient	-	watch fan-out
-providers/oci/compute.Mock.iscsiCounter	debt	A3	WS2-02
 providers/oci/identity.policy.parsed	derived	-	restorePolicies parses the saved statements
 providers/oci/objectstorage.bucketData.multiparts	debt	A6	WS2-42
 providers/oci/vault.Mock.keySettle	transient	-	settle window; a restored resource reports its settled state

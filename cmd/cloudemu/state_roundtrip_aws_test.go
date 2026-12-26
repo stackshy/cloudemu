@@ -46,7 +46,7 @@ func awsRows() []servetest.Case {
 		{Name: "aws/dynamodb/table", Create: dynamoTableCreate, Read: dynamoTableRead, Want: dynamoTableWant()},
 		{
 			Name: "aws/dynamodb/transact-token", Create: transactTokenCreate, Read: transactTokenRead, Check: transactTokenCheck,
-			Want: transactTokenWant(), Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "second write"},
+			Want: transactTokenWant(),
 		},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},

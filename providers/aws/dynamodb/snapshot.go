@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -22,6 +23,15 @@ type dynamoSnapshot struct {
 	Tables       map[string]*tableSnapshot          `json:"tables,omitempty"`
 	Backups      map[string]*backupSnapshot         `json:"backups,omitempty"`
 	GlobalTables map[string]*driver.GlobalTableInfo `json:"globalTables,omitempty"`
+	// TransactTokens are the ClientRequestTokens still remembered.
+	TransactTokens map[string]transactTokenSnapshot `json:"transactTokens,omitempty"`
+}
+
+// transactTokenSnapshot is one remembered ClientRequestToken's serialized
+// state.
+type transactTokenSnapshot struct {
+	Fingerprint string    `json:"fingerprint"`
+	StoredAt    time.Time `json:"storedAt"`
 }
 
 // backupSnapshot is one on-demand backup's serialized state: its description
@@ -70,6 +80,13 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 			PITREnabled:   td.pitrEnabled,
 			KinesisDests:  td.kinesisDests,
 			CI:            ciToSnapshot(td.ci),
+		}
+	}
+
+	if len(m.txIdempotency) > 0 {
+		snap.TransactTokens = make(map[string]transactTokenSnapshot, len(m.txIdempotency))
+		for token, rec := range m.txIdempotency {
+			snap.TransactTokens[token] = transactTokenSnapshot{Fingerprint: rec.fingerprint, StoredAt: rec.storedAt}
 		}
 	}
 
@@ -132,6 +149,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 
 		m.backups[arn] = &backupData{info: bs.Info, items: items}
+	}
+
+	for token, rec := range snap.TransactTokens {
+		m.txIdempotency[token] = txIdempotencyRecord{fingerprint: rec.Fingerprint, storedAt: rec.StoredAt}
 	}
 
 	for name, info := range snap.GlobalTables {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -16,8 +17,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // alarm, channel, and action-group stores hold value types whose fields are all
 // exported, so they round-trip through the generic memstore helper. The metric
 // buffer is keyed by a struct (metricKey), which json cannot serialize as a map
-// key, so it is promoted to a deterministically-ordered slice. The alarm-history
-// and action-group-delivery logs are captured in order. The mutex, the wired
+// key, so it is promoted to a deterministically-ordered slice. The alarm-history,
+// action-group-delivery and activity logs are captured in order. The mutex, the wired
 // webhook deliverer, and *config.Options are intentionally not captured.
 type monitorSnapshot struct {
 	Metrics      []metricEntrySnapshot      `json:"metrics,omitempty"`
@@ -26,6 +27,7 @@ type monitorSnapshot struct {
 	ActionGroups json.RawMessage            `json:"actionGroups,omitempty"`
 	Deliveries   []ActionGroupDelivery      `json:"deliveries,omitempty"`
 	History      []driver.AlarmHistoryEntry `json:"history,omitempty"`
+	ActivityLog  []driver.ActivityLogEvent  `json:"activityLog,omitempty"`
 }
 
 // metricEntrySnapshot promotes one (metricKey -> datapoints) entry to an
@@ -54,6 +56,10 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		copy(snap.Deliveries, m.deliveries)
 	}
 	m.mu.RUnlock()
+
+	m.activityMu.Lock()
+	snap.ActivityLog = slices.Clone(m.activityLog)
+	m.activityMu.Unlock()
 
 	m.alarmMu.Lock()
 	err := m.snapshotStores(&snap)
@@ -137,6 +143,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		m.deliveries = append(m.deliveries, snap.Deliveries...)
 	}
 	m.mu.Unlock()
+
+	m.activityMu.Lock()
+	m.activityLog = append(m.activityLog, snap.ActivityLog...)
+	m.activityMu.Unlock()
 
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()

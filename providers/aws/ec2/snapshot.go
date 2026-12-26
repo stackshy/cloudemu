@@ -64,6 +64,8 @@ type instanceSnapshot struct {
 	Operator              *operatorData              `json:"operator,omitempty"`
 	EngineBacked          bool                       `json:"engineBacked,omitempty"`
 	DisableAPITermination bool                       `json:"disableApiTermination,omitempty"`
+	DisableAPIStop        bool                       `json:"disableApiStop,omitempty"`
+	ShutdownBehavior      string                     `json:"shutdownBehavior,omitempty"`
 	SourceDestCheck       bool                       `json:"sourceDestCheck,omitempty"`
 	UserData              string                     `json:"userData,omitempty"`
 	EBSOptimized          bool                       `json:"ebsOptimized,omitempty"`
@@ -129,6 +131,7 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
 			SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime, Operator: d.Operator,
 			EngineBacked: d.engineBacked, DisableAPITermination: d.disableAPITermination,
+			DisableAPIStop: d.disableAPIStop, ShutdownBehavior: d.shutdownBehavior,
 			SourceDestCheck: d.sourceDestCheck, UserData: d.userData, EBSOptimized: d.ebsOptimized,
 			ReservationID: d.reservationID, KeyName: d.keyName, Monitoring: d.monitoring,
 			MetadataOptions: d.metadataOptions, IamInstanceProfile: d.iamInstanceProfile,
@@ -251,6 +254,7 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 			PrivateIP: s.PrivateIP, PublicIP: s.PublicIP, SubnetID: s.SubnetID, VPCID: s.VPCID,
 			SecurityGroups: s.SecurityGroups, Tags: s.Tags, LaunchTime: s.LaunchTime, Operator: s.Operator,
 			engineBacked: s.EngineBacked, disableAPITermination: s.DisableAPITermination,
+			disableAPIStop: s.DisableAPIStop, shutdownBehavior: s.ShutdownBehavior,
 			sourceDestCheck: s.SourceDestCheck, userData: s.UserData, ebsOptimized: s.EBSOptimized,
 			reservationID: s.ReservationID, keyName: s.KeyName, monitoring: s.Monitoring,
 			metadataOptions: s.MetadataOptions, iamInstanceProfile: s.IamInstanceProfile,

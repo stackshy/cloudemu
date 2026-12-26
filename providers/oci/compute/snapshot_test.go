@@ -214,3 +214,34 @@ func idsOfBootVolumes(vols []ocicompute.BootVolume) []string {
 
 	return out
 }
+
+// TestISCSICounterSnapshot attaches a volume before and after a restore: each
+// attachment has a portal address of its own.
+func TestISCSICounterSnapshot(t *testing.T) {
+	src := newFixture(t)
+
+	inst, err := src.compute.RunInstances(src.ctx, driver.InstanceConfig{
+		ImageID: src.image, InstanceType: "VM.Standard.E4.Flex", SubnetID: src.subnet,
+	}, 1)
+	require.NoError(t, err)
+
+	attach := func(m *ocicompute.Mock) string {
+		vol, err := m.CreateVolume(src.ctx, driver.VolumeConfig{Size: 50})
+		require.NoError(t, err)
+
+		att, err := m.AttachVolumeToInstance(src.ctx, ocicompute.VolumeAttachment{
+			InstanceID: inst[0].ID, VolumeID: vol.ID, AttachmentType: ocicompute.AttachmentISCSI,
+		})
+		require.NoError(t, err)
+
+		return att.IPv4
+	}
+	first := attach(src.compute)
+
+	seg, err := snapshottest.Take(src.ctx, src.compute, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newFixture(t)
+	require.NoError(t, dst.compute.Restore(src.ctx, seg))
+	assert.NotEqual(t, first, attach(dst.compute))
+}

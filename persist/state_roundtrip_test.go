@@ -584,17 +584,14 @@ func libraryRows() []libraryRow {
 		{
 			name: "azure/monitor/activity-log",
 			run:  azureLeg(activityLogWrite),
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "not found"},
 		},
 		{
 			name: "oci/compute/iscsi-attachment",
 			run:  ociLeg(iscsiWrite),
-			gap:  &servetest.Gap{Issues: []string{"A3"}, Symptom: "same portal"},
 		},
 		{
 			name: "aws/dynamodb/transact-token",
 			run:  awsLeg(transactTokenWrite),
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "second write"},
 		},
 		{
 			name: "aws/s3/multipart-upload",
