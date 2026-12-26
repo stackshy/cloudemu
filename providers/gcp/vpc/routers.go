@@ -31,20 +31,20 @@ type routerBody struct {
 
 // CheckGCPRouterInsert checks the name and fields of a new Cloud Router.
 func (*Mock) CheckGCPRouterInsert(_ context.Context, name string, body json.RawMessage) error {
-	b, err := decodeRouterBody(body)
-	if err != nil {
+	b, decodeErr := decodeRouterBody(body)
+	if decodeErr != nil {
+		return decodeErr
+	}
+
+	if err := checkName(name); err != nil {
 		return err
 	}
 
-	if err = checkName(name); err != nil {
+	if err := checkRouterFields(b); err != nil {
 		return err
 	}
 
-	if err = checkRouterFields(b); err != nil {
-		return err
-	}
-
-	_, err = requiredNetwork(body)
+	_, err := requiredNetwork(body)
 
 	return err
 }
@@ -53,12 +53,12 @@ func (*Mock) CheckGCPRouterInsert(_ context.Context, name string, body json.RawM
 // Router. next is the router as the request leaves it, which must stay on the
 // network of prior.
 func (*Mock) CheckGCPRouterChange(_ context.Context, project string, prior, body, next json.RawMessage) error {
-	b, err := decodeRouterBody(body)
-	if err != nil {
-		return err
+	b, decodeErr := decodeRouterBody(body)
+	if decodeErr != nil {
+		return decodeErr
 	}
 
-	if err = checkRouterFields(b); err != nil {
+	if err := checkRouterFields(b); err != nil {
 		return err
 	}
 
