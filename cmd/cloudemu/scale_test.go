@@ -66,10 +66,7 @@ func TestServeScale(t *testing.T) {
 		},
 		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 		{Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState},
-		{
-			Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage,
-			Gap: &servetest.Gap{Issues: []string{"J2"}, Symptom: "over budget: .* ratio"},
-		},
+		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
 	})
 }
 
