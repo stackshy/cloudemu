@@ -137,6 +137,7 @@ providers/aws/sfn.execData.running	transient	-	running execution goroutines
 providers/aws/sfn.execData.settle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/sns.httpState.disp	callback	-	delivery dispatcher wired by the factory
 providers/aws/sns.httpState.signer	transient	-	per-process signing key; the cert URL serves the current one
+providers/aws/sqs.Mock.active	derived	-	Restore marks each saved queue
 providers/aws/sqs.Mock.policyEval	callback	-	policy evaluator wired by the factory
 providers/aws/ssm.Mock.catalog	static	-	AWS-owned documents embedded in the binary
 providers/aws/ssm.docVersion.meta	derived	-	restoreDocuments parses the saved content
