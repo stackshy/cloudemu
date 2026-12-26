@@ -19,7 +19,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
+	stsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sts"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -40,6 +40,11 @@ func signTemp(t *testing.T, r *http.Request, akid, secret, token string, signing
 	}
 }
 
+// enforcedSTS is an STS that issues verifiable credentials on clock.
+func enforcedSTS(clock config.Clock) *stsprovider.Mock {
+	return stsprovider.New(config.NewOptions(config.WithClock(clock), config.WithEnforceAuth()))
+}
+
 // TestVerifyTempCredential exercises the STS temporary-credential branch of the
 // gate directly: a signature made with the STS-issued secret verifies, a forged
 // secret is rejected, an unknown key is rejected, and an expired session is
@@ -47,11 +52,11 @@ func signTemp(t *testing.T, r *http.Request, akid, secret, token string, signing
 func TestVerifyTempCredential(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	clock := config.NewFakeClock(now)
-	store := stssrv.NewSessionStore(clock)
+	store := enforcedSTS(clock)
 
-	issued, err := store.Mint(time.Hour, stssrv.SessionOwner{}) // Expiration = now + 1h
+	issued, err := store.IssueSession(t.Context(), time.Hour, iamdriver.SessionOwner{}) // Expiration = now + 1h
 	if err != nil {
-		t.Fatalf("Mint: %v", err)
+		t.Fatalf("IssueSession: %v", err)
 	}
 
 	newReq := func() *http.Request {
@@ -109,10 +114,10 @@ func TestVerifyTempCredential(t *testing.T) {
 
 	t.Run("expired-session", func(t *testing.T) {
 		shortClock := config.NewFakeClock(now)
-		shortStore := stssrv.NewSessionStore(shortClock)
-		short, err := shortStore.Mint(15*time.Minute, stssrv.SessionOwner{}) // Expiration = now + 15m
+		shortStore := enforcedSTS(shortClock)
+		short, err := shortStore.IssueSession(t.Context(), 15*time.Minute, iamdriver.SessionOwner{}) // Expiration = now + 15m
 		if err != nil {
-			t.Fatalf("Mint: %v", err)
+			t.Fatalf("IssueSession: %v", err)
 		}
 
 		r := newReq()
@@ -129,10 +134,10 @@ func TestVerifyTempCredential(t *testing.T) {
 // TestAuthGateVerifiesAssumedRoleCredential is the real-user end-to-end flow: a
 // registered AKIA key assumes a role over the SDK, then the returned ASIA
 // credential is used to make an authenticated request against the same server,
-// proving STS and the gate share the session store. A tampered secret is
+// proving STS and the gate share the sessions. A tampered secret is
 // rejected. Uses the real clock so the SDK's own signing time is fresh.
 func TestAuthGateVerifiesAssumedRoleCredential(t *testing.T) {
-	cloud := cloudemu.NewAWS()
+	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	ctx := context.Background()
 
 	if _, err := cloud.IAM.CreateUser(ctx, iamdriver.UserConfig{Name: "dave"}); err != nil {
@@ -154,7 +159,7 @@ func TestAuthGateVerifiesAssumedRoleCredential(t *testing.T) {
 		t.Fatalf("CreateRole: %v", err)
 	}
 
-	srv := newProbeServer(Drivers{IAM: cloud.IAM, STS: true, AccountID: tempTestAccount, EnforceAuth: true})
+	srv := newProbeServer(Drivers{IAM: cloud.IAM, STS: cloud.STS, AccountID: tempTestAccount, EnforceAuth: true})
 
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
@@ -224,12 +229,12 @@ func TestAuthGateVerifiesAssumedRoleCredential(t *testing.T) {
 	}
 }
 
-// TestSTSCredentialsGatedByEnforceAuth proves the session store, and thus the
-// unique/verifiable credentials, appear only under EnforceAuth. With it off,
+// TestSTSCredentialsGatedByEnforceAuth proves that unique, verifiable
+// credentials are issued only under EnforceAuth. With it off,
 // AssumeRole returns the fixed synthetic credential the emulator always has, so
 // the default behavior is unchanged.
 func TestSTSCredentialsGatedByEnforceAuth(t *testing.T) {
-	srv := New(Drivers{STS: true, AccountID: tempTestAccount})
+	srv := New(Drivers{STS: cloudemu.NewAWS().STS, AccountID: tempTestAccount})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 

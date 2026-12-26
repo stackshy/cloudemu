@@ -4,6 +4,7 @@ aws/iam
 aws/ocm
 aws/route53
 aws/savingsplans
+aws/sts
 aws@<region>/acm
 aws@<region>/aoss
 aws@<region>/apigateway

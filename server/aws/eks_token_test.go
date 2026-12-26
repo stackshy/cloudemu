@@ -17,7 +17,6 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -76,7 +75,7 @@ func TestEKSTokenVerifier(t *testing.T) {
 
 	signedAt := time.Now().UTC().Truncate(time.Second)
 	clock := config.NewFakeClock(signedAt)
-	sessions := stssrv.NewSessionStore(clock)
+	sessions := enforcedSTS(clock)
 	verify := EKSTokenVerifier(cloud.IAM, sessions, tempTestAccount, clock)
 	cluster := k8s.ClusterCredentials{Distribution: k8s.DistributionEKS, Name: "prod"}
 	creds := aws.Credentials{AccessKeyID: ak.AccessKeyID, SecretAccessKey: ak.SecretAccessKey}
@@ -124,11 +123,11 @@ func TestEKSTokenVerifier(t *testing.T) {
 func TestEKSTokenVerifierSTSSession(t *testing.T) {
 	signedAt := time.Now().UTC().Truncate(time.Second)
 	clock := config.NewFakeClock(signedAt)
-	sessions := stssrv.NewSessionStore(clock)
+	sessions := enforcedSTS(clock)
 
-	issued, err := sessions.Mint(time.Hour, stssrv.SessionOwner{})
+	issued, err := sessions.IssueSession(t.Context(), time.Hour, iamdriver.SessionOwner{})
 	if err != nil {
-		t.Fatalf("Mint: %v", err)
+		t.Fatalf("IssueSession: %v", err)
 	}
 
 	verify := EKSTokenVerifier(cloudemu.NewAWS().IAM, sessions, tempTestAccount, clock)
