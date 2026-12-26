@@ -5,7 +5,7 @@ service has the same name in every layer, files are where you expect them, and n
 code has an obvious place. Read it before adding a service, a resource or a
 sub-surface.
 
-For the reasons behind the three-layer design, see [architecture.md](architecture.md).
+For the interceptors that run around every driver call, and the reasons behind the three-layer design, see [architecture.md](architecture.md).
 This page only covers naming and placement.
 
 ---
@@ -15,7 +15,7 @@ This page only covers naming and placement.
 Every service spans up to three layers, in three parallel trees:
 
 ```
-services/<capability>/           # portable API + driver interface (cross-cloud abstraction)
+services/<capability>/driver/    # driver interface (cross-cloud abstraction)
 providers/<cloud>/<service>/     # in-memory mock for one cloud
 server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
 ```
@@ -189,9 +189,9 @@ Code that several providers share but that is not a driver contract lives in
 code of the monitoring providers is `internal/monitoring/{alarmeval,alarmrule,metricmath}`.
 
 Cross-cutting behaviors (not capabilities) live under `features/` instead:
-`recorder`, `metrics`, `ratelimit`, `inject`, `chaos`, `topology`, plus `vcr`
-(wire record/replay) and `timetravel` (named state save/rewind/fork). These have
-no `driver/` either.
+`intercept` (the chain around every driver call), its interceptors `recorder`, `metrics`,
+`ratelimit`, `inject` and `chaos`, and `topology`, `vcr` (wire record/replay) and
+`timetravel` (named state save/rewind/fork). These have no `driver/` either.
 
 ---
 
@@ -230,12 +230,11 @@ navigate. For these services, keep one package with one `<feature>.go` per sub-s
 ## 6. Where new code goes
 
 A new resource on an existing service: add `<feature>.go` (same filename) to the
-provider mock and the wire handler, and, if it is part of the portable API, to the
-`driver/` interface and the `services/<capability>` wrapper. Add `<feature>_test.go`
+provider mock and the wire handler, and add its methods to the `driver/` interface.
+`go generate ./...` then rewrites `intercept_gen.go` and `clone_gen.go`; never edit those by hand. Add `<feature>_test.go`
 next to each.
 
-A new service: create `services/<capability>/driver/driver.go` +
-`services/<capability>/<capability>.go`, then `providers/<cloud>/<service>/` and
+A new service: create `services/<capability>/driver/driver.go`, then `providers/<cloud>/<service>/` and
 `server/<cloud>/<service>/` for each cloud you implement, all following §2 to §4. Wire it
 into the provider factory (`providers/<cloud>/<cloud>.go`) and `SetMonitoring()` if it
 emits metrics.

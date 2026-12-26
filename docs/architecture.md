@@ -2,7 +2,7 @@
 
 ## Overview
 
-CloudEmu keeps what a service does separate from which cloud provides it. There are three layers: a provider-agnostic portable API, a small driver interface per service, and an in-memory provider mock per cloud. Every provider implements the same driver interface, so the cross-cutting behaviors (recording, metrics, rate limiting, error injection, latency) and the wire servers work the same way for every cloud.
+CloudEmu keeps what a service does separate from which cloud provides it. There are three layers: a small driver interface per service, the interceptors around every driver call, and an in-memory provider mock per cloud. Every provider implements the same driver interface, so the cross-cutting behaviors (recording, metrics, rate limiting, error injection, chaos) and the wire servers work the same way for every cloud.
 
 AWS, Azure and GCP are fully implemented. OCI is a fourth provider that is still being built (see [below](#fourth-provider-oci-in-progress)). The generated [capability coverage](coverage/README.md) is the source of truth for which services exist.
 
@@ -10,19 +10,30 @@ AWS, Azure and GCP are fully implemented. OCI is a fourth provider that is still
 
 ```mermaid
 flowchart TB
-    L1["<b>Layer 1 · Portable API</b> · services/&lt;svc&gt;<br/>optional wrapper: recording · metrics · rate limiting · error injection · latency<br/>provider-agnostic (the same wrapper works over S3, Blob, or GCS)"]
-    L2{{"<b>Layer 2 · Driver interface</b> · services/&lt;svc&gt;/driver<br/>a minimal Go contract per service · no cloud SDK types"}}
+    L1{{"<b>Layer 1 · Driver interface</b> · services/&lt;svc&gt;/driver<br/>a minimal Go contract per service · no cloud SDK types"}}
+    L2["<b>Layer 2 · Interceptors</b> · features/intercept + intercept_gen.go<br/>recording · metrics · rate limiting · chaos · error injection<br/>one chain per provider, around every driver call"]
     L3["<b>Layer 3 · Provider mock</b> · providers/&lt;cloud&gt;/&lt;service&gt;<br/>an in-memory backend, one per cloud (aws · azure · gcp · oci)"]
     S[("State: internal/memstore Store&lt;V&gt;<br/>or an opt-in real engine")]
 
-    L1 -->|delegates to| L2
-    L3 -. implements .-> L2
+    L2 -. implements .-> L1
+    L2 -->|calls| L3
+    L3 -. implements .-> L1
     L3 -->|reads / writes| S
 ```
 
-- Layer 1, portable API (`services/storage`, `services/compute`, `services/database`, …). Each portable type wraps a driver and adds the cross-cutting behaviors above to every call. It doesn't depend on a provider, and it is optional: wrap a driver with it when you want those behaviors. For example, `storage.Bucket` wraps any `driver.Bucket`, whether that is S3, Blob or GCS.
-- Layer 2, driver interface (`services/<svc>/driver/driver.go`). This is the core of the design: a small Go interface listing the operations every provider must implement (`CreateBucket`, `PutObject`, …), using plain Go types. Everything that touches state goes through a driver.
+- Layer 1, driver interface (`services/<svc>/driver/driver.go`). This is the core of the design: a small Go interface listing the operations every provider must implement (`CreateBucket`, `PutObject`, …), using plain Go types. Everything that touches state goes through a driver.
+- Layer 2, interceptors (`features/intercept`). Each field of a `Provider` is an `API`, generated into `intercept_gen.go` next to the mock, that passes every driver method through the provider's chain and then to the mock. Pass what you want with `config.WithInterceptors`; with nothing configured the call goes straight to the mock. See [Interceptors](#interceptors).
 - Layer 3, provider mock (`providers/{aws,azure,gcp,oci}/<service>`). The implementation for one cloud. It implements the driver interface and keeps state in `internal/memstore.Store[V]`, a generic thread-safe in-memory store, or in a [real engine](#real-data-plane-engines) if you opt in.
+
+## Interceptors
+
+`features/intercept` runs one chain per provider. The factory (`providers/<cloud>/<cloud>.go`) builds it from `config.Options.Interceptors` and hands it to the generated `NewAPI` of every service, so the Go library and the wire server meet the same chain and no method can be left out.
+
+- `config.Interceptor` has one method, `Intercept(ctx, call, next)`. `call` names the cloud, service, native service and operation; the result and error are set once `next` returns.
+- The order comes from the stage an interceptor names, not from its place in the list: observe (recorder, metrics), latency, limit (rate limit), fault (chaos, then inject). An interceptor without a stage observes.
+- The recorder and the metrics collector see the result the caller gets, injected errors included. The rate limiter counts a wire request once, however many driver calls it makes.
+- Calls one service makes on another inside a provider use the mock directly and do not pass the chain (`def-chaos-propagate`).
+- `intercept_gen.go` is written by `internal/interceptgen` and `clone_gen.go` by `internal/clonegen`. Never edit them by hand: change the driver or the mock and run `go generate ./...`.
 
 ## How a call reaches state
 
@@ -31,19 +42,18 @@ There are two entry points, and both end at the driver interface:
 ```mermaid
 flowchart LR
     SDK["Real SDK / CLI / IaC<br/>(any language)"] -->|"HTTP · native protocol"| WH["Wire handler<br/>server/&lt;cloud&gt;/&lt;service&gt;"]
-    Go["Go code / tests"] -->|typed call| PW["Portable wrapper<br/>services/&lt;svc&gt; · optional"]
-    Go -.->|or straight to the mock| DRV
+    Go["Go code / tests"] -->|typed call| DRV
     WH --> DRV{{"Driver<br/>interface"}}
-    PW --> DRV
-    DRV -. implemented by .-> MOCK["Provider mock<br/>providers/&lt;cloud&gt;/…"]
+    DRV --> INT["Interceptors<br/>features/intercept"]
+    INT --> MOCK["Provider mock<br/>providers/&lt;cloud&gt;/…"]
     MOCK -->|default| MEM[("memstore")]
     MOCK -.->|"opt-in With&lt;X&gt;Engine"| ENG[("real engine")]
 ```
 
 - Standalone / SDK path. A real `aws-sdk-go-v2`, `azure-sdk-for-go` or `cloud.google.com/go` client (or a CLI, or an IaC tool) sends an HTTP request in the cloud's native wire format. The matching wire handler decodes it and calls the driver. You only change the client's endpoint. See [sdk-server.md](sdk-server.md) and [standalone-server.md](standalone-server.md).
-- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls the service's API, which runs the provider's interceptors and then the mock (the driver implementation). Set recording, metrics, rate limiting, injection and chaos with `config.WithInterceptors`; for latency, wrap the service in the portable API (`storage.NewBucket(cloud.S3, storage.WithLatency(d))`).
+- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls the service's API, which runs the provider's interceptors and then the mock (the driver implementation). Set recording, metrics, rate limiting, injection and chaos with `config.WithInterceptors`.
 
-In both cases the request reaches the driver interface, the provider mock handles it, and state lives in `memstore` unless a real engine is wired in.
+In both cases the request reaches the driver interface, passes the interceptors, the provider mock handles it, and state lives in `memstore` unless a real engine is wired in.
 
 ## Long-running operations
 
@@ -77,11 +87,11 @@ Normally the provider mock's data path is `memstore`. Passing a `config.With<X>E
 
 ## Cross-service engines
 
-Some features need to read several drivers at once. They sit next to the portable API and use the Layer 2 interfaces directly (never concrete provider types), which is why they work the same across clouds:
+Some features need to read several drivers at once. They use the driver interfaces directly (never concrete provider types), which is why they work the same across clouds:
 
 ```mermaid
 flowchart LR
-    subgraph drivers["Driver interfaces (Layer 2)"]
+    subgraph drivers["Driver interfaces (Layer 1)"]
         C["compute"]
         N["networking"]
         D["dns"]
@@ -141,7 +151,7 @@ On every provider, Compute, Storage, Database, Serverless, Message Queue, Cache,
 | `features/{recorder,metrics,ratelimit,inject,chaos,topology,vcr,timetravel}` | The cross-cutting behaviors and cross-service engines, including `vcr` (record/replay the wire protocol) and `timetravel` (named state save/rewind/fork) |
 | `services/cost`, `services/pricing` | Cost modeling: a per-operation `cost.Tracker`, a resource-inventory `cost.Estimate`/commitment model, and the `services/pricing` rate tables that feed it |
 
-The source tree follows the layers: `services/<svc>/` (portable API + `driver/`), `providers/<cloud>/<service>/` (mocks), `server/<cloud>/<service>/` (wire handlers), plus the `contrib/*` sibling modules. See [STRUCTURE.md](STRUCTURE.md) for the full layout, naming rules, and where new code goes.
+The source tree follows the layers: `services/<svc>/driver/` (driver interfaces), `providers/<cloud>/<service>/` (mocks), `server/<cloud>/<service>/` (wire handlers), plus the `contrib/*` sibling modules. See [STRUCTURE.md](STRUCTURE.md) for the full layout, naming rules, and where new code goes.
 
 ## Concurrency and thread safety
 
@@ -275,6 +285,7 @@ Gaps left on purpose, each with the place in the code where it sits. `servetest.
 | I1-def-delivery-retry | I1 | A failed delivery is not retried on the schedule of its cloud. Event Grid webhooks, Azure Monitor action groups, Cloud Monitoring webhook channels and Eventarc HTTP endpoints of published events are tried once; an EventBridge API destination without a `RetryPolicy` is retried 2 times within 30 seconds, not 185 times over 24 hours | providers/azure/eventgrid/delivery.go:340, providers/azure/monitor/actiongroups.go:177, providers/gcp/monitoring/incidentdelivery.go:164, providers/gcp/eventarc/dispatch.go:296, providers/aws/eventbridge/api_destination_delivery.go:29 | WS4-11 took the deliveries off the request path and kept the attempts as they were | an attempt loop on `lifecycle.Pool.After` with the documented schedule of each service, and Event Grid's dead-letter destination | - |
 | I1-def-kinesis-subscription-after-reset | I1 | an open Kinesis `SubscribeToShard` stream keeps reading the replaced state after `/_cloudemu/reset` until its 5-minute lifetime ends | server/aws/kinesis/streaming_ops.go:102 | the push loop runs on the request in the handler, not on the provider, so the provider's `Close` cannot end it; the critical I1 fix covered the provider-owned workers | `providers/aws/kinesis`: own the subscription on a read-only `lifecycle.Pool`, as Live Tail does, so `Close` ends it | - |
 | J1-def-cloudwatch-subminute | J1 | CloudWatch keeps data at one-second resolution for 3 hours only when it is put with `StorageResolution` 1. The emulator does not read `StorageResolution` and keeps every metric at one second for 3 hours, so a query or alarm with a period under 60 seconds also works on a standard metric | server/aws/cloudwatch/ops.go:37, internal/monitoring/metricstore/policy.go:46 | a metric that shows more detail than on AWS breaks no app, and alarms with a 10-second period need the tier | read `StorageResolution` into `driver.MetricDatum` and pick the first tier from it | #2051 |
+| def-chaos-propagate | - | Chaos and inject do not reach the calls one service makes on another inside a provider: an outage of `kms` leaves an S3 write that encrypts with a KMS key alone | features/chaos/chaos.go:124, providers/aws/aws.go:433 | the factories wire the mocks to each other, not their intercepted APIs, so one user call is recorded, limited and failed once (OD-7) | an opt-in `propagate` flag on a scenario that hands the wired dependencies their API | - |
 | T1-def-keys-without-row | T1 | 6 of the 210 snapshot keys have no state row that writes them; they are listed with T1 in `cmd/cloudemu/testdata/snapshot_keys_without_row.txt` | `cmd/cloudemu/testdata/snapshot_keys_without_row.txt:1`, `cmd/cloudemu/state_roundtrip_test.go:45` | the baseline rows cover the services the persistence fixes touch; rows for the other keys are outside this PR | a state row per listed service in `cmd/cloudemu/state_roundtrip_<cloud>_test.go`, removing its line; `TestGuardStateRowsCoverSnapshotKeys` fails until the line goes | - |
 | def-synapse-firewall-rules | - | Synapse IP firewall rules are not served: PUT and GET `.../Microsoft.Synapse/workspaces/{ws}/firewallRules/{rule}` answer 404 `InvalidResourceType` | server/azure/synapse/handler.go:96, server/azure/azure.go:1194 | the Synapse handler serves sqlPools, bigDataPools, integrationRuntimes and managedIdentitySqlControlSettings only; the same on development b42c97ba, and PR 1 neither adds nor worsens it | the Synapse provider (WS2-18): firewall rules per workspace (create or update, get, list, delete, as the ARM reference documents), routed from `serveChild` | - |
 

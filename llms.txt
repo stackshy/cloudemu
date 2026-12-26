@@ -31,7 +31,7 @@
 - [README](README.md): what cloudemu is and its scope, the three ways to run it (Docker/standalone, SDK-compat HTTP server, Go API), and quickstarts for each.
 - [Standalone server](docs/standalone-server.md): run cloudemu as a local dev cloud via `cloudemu serve` or the Docker image — the "point any app in any language at it" mode.
 - [Getting started](docs/getting-started.md): run cloudemu locally and point an app at it in five minutes.
-- [Architecture](docs/architecture.md): the three-layer design (portable API → driver interfaces → provider backends) and provider status (AWS/Azure/GCP implemented; OCI foundation only).
+- [Architecture](docs/architecture.md): the three-layer design (driver interfaces → interceptors → provider backends) and provider status (AWS/Azure/GCP implemented; OCI foundation only).
 - [SDK-compat server](docs/sdk-server.md): per-handler wire-protocol details and limitations.
 - [Services](docs/services.md): prose per-service capability reference.
 - [Integration](docs/integration.md): wiring cloudemu into an existing app and test suite.
