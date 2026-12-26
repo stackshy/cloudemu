@@ -541,7 +541,7 @@ func TestSDKSecretIAMStaleEtag(t *testing.T) {
 
 	var gerr *googleapi.Error
 	if !errors.As(err, &gerr) || gerr.Code != http.StatusConflict || !strings.Contains(string(gerr.Body), "ABORTED") {
-		t.Fatalf("stale etag: want 400 FAILED_PRECONDITION, got %v", err)
+		t.Fatalf("stale etag: want 409 ABORTED, got %v", err)
 	}
 }
 
