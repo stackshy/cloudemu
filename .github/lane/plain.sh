@@ -4,4 +4,5 @@ go list  -deps -test -f '{{if not .ForTest}}{{.ImportPath}}{{end}}' ./... | grep
 wc -l < /tmp/deps.txt
 xargs go build  < /tmp/deps.txt
 go build  ./...
+go vet ./... || echo "vet reported problems; its saved results still help"
 du -sh ~/.cache/go-build; df -h / | tail -1
