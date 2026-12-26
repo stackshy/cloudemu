@@ -14,6 +14,12 @@ type Entry struct {
 	Code   string
 }
 
+// Codes that answer more than one error.
+const (
+	codeValidationError = "ValidationError"
+	codeIncorrectState  = "IncorrectState"
+)
+
 // QueryErrors holds the answers every awsQuery service shares. A service
 // replaces the codes its own API reference documents.
 // https://docs.aws.amazon.com/IAM/latest/APIReference/CommonErrors.html
@@ -21,8 +27,8 @@ func QueryErrors() wire.Table[Entry] {
 	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, "ResourceNotFound"},
 		cerrors.AlreadyExists:      {http.StatusBadRequest, "AlreadyExists"},
-		cerrors.InvalidArgument:    {http.StatusBadRequest, "ValidationError"},
-		cerrors.FailedPrecondition: {http.StatusBadRequest, "ValidationError"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, codeValidationError},
+		cerrors.FailedPrecondition: {http.StatusBadRequest, codeValidationError},
 		cerrors.PermissionDenied:   {http.StatusForbidden, "AccessDenied"},
 		cerrors.Throttled:          {http.StatusBadRequest, "Throttling"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalFailure"},
@@ -42,7 +48,7 @@ func EC2Errors() wire.Table[Entry] {
 		cerrors.NotFound:           {http.StatusBadRequest, "InvalidID"},
 		cerrors.AlreadyExists:      {http.StatusBadRequest, "ResourceAlreadyExists"},
 		cerrors.InvalidArgument:    {http.StatusBadRequest, "InvalidParameterValue"},
-		cerrors.FailedPrecondition: {http.StatusBadRequest, "IncorrectState"},
+		cerrors.FailedPrecondition: {http.StatusBadRequest, codeIncorrectState},
 		cerrors.PermissionDenied:   {http.StatusForbidden, "UnauthorizedOperation"},
 		cerrors.Throttled:          {http.StatusServiceUnavailable, "RequestLimitExceeded"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalError"},
@@ -50,7 +56,7 @@ func EC2Errors() wire.Table[Entry] {
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "ResourceLimitExceeded"},
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "Unavailable"},
 		cerrors.Unauthenticated:    {http.StatusUnauthorized, "AuthFailure"},
-		cerrors.Aborted:            {http.StatusBadRequest, "IncorrectState"},
+		cerrors.Aborted:            {http.StatusBadRequest, codeIncorrectState},
 	}}
 }
 

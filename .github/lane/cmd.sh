@@ -1,1 +1,0 @@
-go vet ./server/aws ./server/wire/... ./server/aws/ec2 ./server/aws/iam ./server/aws/sts ./server/aws/sns ./server/aws/rds ./server/aws/elasticache ./server/aws/redshift ./server/aws/elbv2 ./server/aws/cloudformation ./server/aws/cloudwatch ./internal/archguard

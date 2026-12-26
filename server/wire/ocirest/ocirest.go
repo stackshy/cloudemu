@@ -66,6 +66,12 @@ type Entry struct {
 	Code   string
 }
 
+// OCI codes that answer more than one error.
+const (
+	codeNotAuthorizedOrNotFound = "NotAuthorizedOrNotFound"
+	codeTooManyRequests         = "TooManyRequests"
+)
+
 // errorTable holds the OCI answer of every cerrors code.
 // https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
 //
@@ -74,15 +80,15 @@ type Entry struct {
 // existence across a compartment boundary.
 func errorTable() wire.Table[Entry] {
 	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
-		cerrors.NotFound:           {http.StatusNotFound, "NotAuthorizedOrNotFound"},
+		cerrors.NotFound:           {http.StatusNotFound, codeNotAuthorizedOrNotFound},
 		cerrors.AlreadyExists:      {http.StatusConflict, "Conflict"},
 		cerrors.InvalidArgument:    {http.StatusBadRequest, "InvalidParameter"},
 		cerrors.FailedPrecondition: {http.StatusConflict, "IncorrectState"},
-		cerrors.PermissionDenied:   {http.StatusNotFound, "NotAuthorizedOrNotFound"},
-		cerrors.Throttled:          {http.StatusTooManyRequests, "TooManyRequests"},
+		cerrors.PermissionDenied:   {http.StatusNotFound, codeNotAuthorizedOrNotFound},
+		cerrors.Throttled:          {http.StatusTooManyRequests, codeTooManyRequests},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalServerError"},
 		cerrors.Unimplemented:      {http.StatusNotImplemented, "NotImplemented"},
-		cerrors.ResourceExhausted:  {http.StatusTooManyRequests, "TooManyRequests"},
+		cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeTooManyRequests},
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
 		cerrors.Unauthenticated:    {http.StatusUnauthorized, "NotAuthenticated"},
 		cerrors.Aborted:            {http.StatusPreconditionFailed, "NoEtagMatch"},

@@ -1,0 +1,6 @@
+# https://docs.aws.amazon.com/IAM/latest/APIReference/CommonErrors.html
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>NoSuchEntity</Code><Message>user &#34;nope&#34; not found</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>

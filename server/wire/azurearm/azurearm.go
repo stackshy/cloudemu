@@ -182,6 +182,13 @@ type Entry struct {
 	RetryAfter bool
 }
 
+// ARM codes that answer more than one error.
+const (
+	codeInvalidParameter   = "InvalidParameter"
+	codePreconditionFailed = "PreconditionFailed"
+	codeLinkedAuthFailed   = "LinkedAuthorizationFailed"
+)
+
 // errorTable holds the ARM answer of every cerrors code.
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
 func errorTable() wire.Table[Entry] {
@@ -189,20 +196,20 @@ func errorTable() wire.Table[Entry] {
 		Codes: map[cerrors.Code]Entry{
 			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
 			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "Conflict"},
-			cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameter"},
-			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: "PreconditionFailed"},
+			cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: codeInvalidParameter},
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: codePreconditionFailed},
 			cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "AuthorizationFailed"},
 			cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", RetryAfter: true},
 			cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
 			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented"},
 			// e.g. a subnet with no free private IP.
-			cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Code: "InvalidParameter"},
+			cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Code: codeInvalidParameter},
 			cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Code: "ServiceUnavailable"},
 			cerrors.Unauthenticated:   {Status: http.StatusUnauthorized, Code: "InvalidAuthenticationToken"},
-			cerrors.Aborted:           {Status: http.StatusPreconditionFailed, Code: "PreconditionFailed"},
+			cerrors.Aborted:           {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed},
 		},
 		Reasons: map[string]Entry{
-			"LinkedAuthorizationFailed": {Status: http.StatusForbidden, Code: "LinkedAuthorizationFailed"},
+			codeLinkedAuthFailed: {Status: http.StatusForbidden, Code: codeLinkedAuthFailed},
 		},
 	}
 }
