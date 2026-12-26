@@ -7745,9 +7745,62 @@
         ]
       },
       {
+        "name": "DocumentAdmin",
+        "doc": "DocumentAdmin is an OPTIONAL capability, discovered by type assertion (like",
+        "operations": [
+          {
+            "name": "CreateDocumentDatabase"
+          },
+          {
+            "name": "CreateDocumentIndex"
+          },
+          {
+            "name": "DeleteDocumentDatabase",
+            "doc": "DeleteDocumentDatabase deletes a database with its documents, indexes and"
+          },
+          {
+            "name": "DeleteDocumentIndex"
+          },
+          {
+            "name": "DocumentDatabaseChanges",
+            "doc": "DocumentDatabaseChanges returns the part of config that an update with the"
+          },
+          {
+            "name": "GetDocumentDatabase"
+          },
+          {
+            "name": "GetDocumentField",
+            "doc": "GetDocumentField returns a field that was never configured with the"
+          },
+          {
+            "name": "GetDocumentIndex"
+          },
+          {
+            "name": "ListDocumentDatabases"
+          },
+          {
+            "name": "ListDocumentFields"
+          },
+          {
+            "name": "ListDocumentIndexes"
+          },
+          {
+            "name": "UpdateDocumentDatabase",
+            "doc": "UpdateDocumentDatabase applies the result of DocumentDatabaseChanges."
+          },
+          {
+            "name": "UpdateDocumentField"
+          }
+        ]
+      },
+      {
         "name": "DocumentValidator",
         "doc": "DocumentValidator is an OPTIONAL capability, discovered by type assertion",
         "operations": [
+          {
+            "name": "ValidateAggregations",
+            "doc": "ValidateAggregations checks the aggregations of a query before it runs."
+          },
           {
             "name": "ValidateDocument",
             "doc": "ValidateDocument checks the field names and values of a document to store."

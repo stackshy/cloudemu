@@ -36,12 +36,33 @@ GCP's `database` service · portable interface `driver.Database` · [GCP index](
 
 Discovered by type assertion; only some providers implement these.
 
+### DocumentAdmin
+
+DocumentAdmin is an OPTIONAL capability, discovered by type assertion (like
+
+| Operation | Description |
+| --- | --- |
+| `CreateDocumentDatabase` |  |
+| `CreateDocumentIndex` |  |
+| `DeleteDocumentDatabase` | DeleteDocumentDatabase deletes a database with its documents, indexes and |
+| `DeleteDocumentIndex` |  |
+| `DocumentDatabaseChanges` | DocumentDatabaseChanges returns the part of config that an update with the |
+| `GetDocumentDatabase` |  |
+| `GetDocumentField` | GetDocumentField returns a field that was never configured with the |
+| `GetDocumentIndex` |  |
+| `ListDocumentDatabases` |  |
+| `ListDocumentFields` |  |
+| `ListDocumentIndexes` |  |
+| `UpdateDocumentDatabase` | UpdateDocumentDatabase applies the result of DocumentDatabaseChanges. |
+| `UpdateDocumentField` |  |
+
 ### DocumentValidator
 
 DocumentValidator is an OPTIONAL capability, discovered by type assertion
 
 | Operation | Description |
 | --- | --- |
+| `ValidateAggregations` | ValidateAggregations checks the aggregations of a query before it runs. |
 | `ValidateDocument` | ValidateDocument checks the field names and values of a document to store. |
 | `ValidateFieldTransforms` | ValidateFieldTransforms checks field transforms before they are applied. |
 
