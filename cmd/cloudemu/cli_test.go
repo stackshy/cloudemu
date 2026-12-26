@@ -782,7 +782,11 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	return gcloudUpdatesRole(ctx, gcloud, gcp)
+	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+		return err
+	}
+
+	return cliGcloudStorageCp(t, gcloud)
 }
 
 // gcloudUpdatesRole updates a custom role whose etag has + or /. gcloud reads
@@ -844,4 +848,40 @@ func createRole(ctx context.Context, roles, id string) (string, error) {
 	}
 
 	return role.Etag, nil
+}
+
+// cliGcloudStorageCp copies a 20 MiB file, which gcloud sends as a resumable
+// upload, to the bucket of cliGcloud and back.
+func cliGcloudStorageCp(t *testing.T, gcloud cli) error {
+	t.Helper()
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	up, down := filepath.Join(dir, "up.bin"), filepath.Join(dir, "down.bin")
+
+	data := make([]byte, 20<<20)
+	for i := range data {
+		data[i] = byte(i * 31 >> 3)
+	}
+
+	if err := os.WriteFile(up, data, 0o600); err != nil {
+		return err
+	}
+
+	for _, args := range [][]string{{up, "gs://cl5-bucket/big.bin"}, {"gs://cl5-bucket/big.bin", down}} {
+		if _, err := gcloud.ok(ctx, "storage", "cp", args[0], args[1]); err != nil {
+			return err
+		}
+	}
+
+	got, err := os.ReadFile(down)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(got, data) {
+		return fmt.Errorf("%w: storage cp brought back %d bytes that differ from the %d sent", errUnexpected, len(got), len(data))
+	}
+
+	return nil
 }

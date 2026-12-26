@@ -88,6 +88,11 @@ func gcpRows() []servetest.Case {
 			Name: "gcp/cloudfunctions/upload-url", Create: uploadURLCreate, Read: uploadURLRead, Check: uploadURLCheck,
 			Want: uploadURLWant(),
 		},
+		{
+			Name: "gcp/gcs/resumable-session", Create: resumableCreate, Read: resumableRead, Check: resumableCheck,
+			Want: resumableWant(),
+			Gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "404"},
+		},
 	}
 }
 
@@ -1540,4 +1545,131 @@ func putSourceZip(ctx context.Context, inst *servetest.Instance, uploadURL strin
 	}
 
 	return resp.want("PUT source zip", http.StatusOK)
+}
+
+const (
+	s69Bucket = "rt-resumable-bucket"
+	s69Object = "big/object.txt"
+	// s69Chunk is the smallest part a resumable upload takes before its last.
+	s69Chunk = 256 * 1024
+)
+
+// s69Rest is the last part of the upload, sent after the round trip.
+const s69Rest = "the rest, sent after the round trip"
+
+// resumableCreate starts a resumable upload and sends its first part.
+func resumableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	c, err := gcsClient(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer c.Close()
+
+	if err := c.Bucket(s69Bucket).Create(ctx, gcpProject, nil); err != nil {
+		return nil, err
+	}
+
+	start, err := rawCall(ctx, e.Inst, http.MethodPost,
+		e.Inst.URL[servetest.GCP]+"/upload/storage/v1/b/"+s69Bucket+"/o?uploadType=resumable",
+		`{"name":"`+s69Object+`","contentType":"text/plain","metadata":{"owner":"rt"}}`,
+		map[string]string{"Content-Type": "application/json"})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := start.want("start session", http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	r := servetest.Ref{"session": start.Header.Get("Location")}
+
+	part, err := resumablePut(ctx, e.Inst, r["session"], fmt.Sprintf("bytes 0-%d/*", s69Chunk-1), strings.Repeat("a", s69Chunk))
+	if err != nil {
+		return nil, err
+	}
+
+	return r, part.want("PUT first part", http.StatusPermanentRedirect)
+}
+
+// resumableWant is what resumableCreate sent, as resumableRead reports it.
+func resumableWant() servetest.Observed {
+	return servetest.Observed{"session.range": fmt.Sprintf("bytes=0-%d", s69Chunk-1)}
+}
+
+// resumableRead asks the session what it holds, as a client does to resume.
+func resumableRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	resp, err := resumablePut(ctx, e.Inst, r["session"], "bytes */*", "")
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.Status == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: session status 404: %s", servetest.ErrNotFound, resp.Body)
+	}
+
+	if err := resp.want("session status", http.StatusPermanentRedirect); err != nil {
+		return nil, err
+	}
+
+	return servetest.Observed{"session.range": resp.Header.Get("Range")}, nil
+}
+
+// resumableCheck sends the last part after the round trip and reads the object.
+func resumableCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	size := s69Chunk + len(s69Rest)
+
+	resp, err := resumablePut(ctx, e.Inst, r["session"], fmt.Sprintf("bytes %d-%d/%d", s69Chunk, size-1, size), s69Rest)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("PUT the rest", http.StatusOK); err != nil {
+		return err
+	}
+
+	c, err := gcsClient(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	defer c.Close()
+
+	rd, err := c.Bucket(s69Bucket).Object(s69Object).NewReader(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer rd.Close()
+
+	b, err := io.ReadAll(rd)
+	if err != nil {
+		return err
+	}
+
+	if string(b) != strings.Repeat("a", s69Chunk)+s69Rest {
+		return fmt.Errorf("%w: object has %d bytes, want the %d sent", errMismatch, len(b), size)
+	}
+
+	if ct := rd.Attrs.ContentType; ct != "text/plain" {
+		return fmt.Errorf("%w: object has type %q, want the one the session started with", errMismatch, ct)
+	}
+
+	return nil
+}
+
+// resumablePut sends one part to a session URI, on the instance that runs now:
+// a round trip can move the server to another port.
+func resumablePut(ctx context.Context, inst *servetest.Instance, session, contentRange, body string) (*rawResponse, error) {
+	u, err := url.Parse(session)
+	if err != nil {
+		return nil, err
+	}
+
+	return rawCall(ctx, inst, http.MethodPut, inst.URL[servetest.GCP]+u.RequestURI(), body,
+		map[string]string{"Content-Range": contentRange})
 }
