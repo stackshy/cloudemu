@@ -20,7 +20,7 @@ func newTestServer(t *testing.T) (baseURL string, svc *sqladmin.Service) {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudSQL: cloud.CloudSQL})
+	srv := gcpserver.New(gcpserver.Drivers{CloudSQL: cloud.CloudSQL, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

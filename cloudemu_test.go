@@ -48,6 +48,7 @@ import (
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -9678,6 +9679,20 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
 			want: `"id":"exported"`,
+		},
+		{
+			name: "cloudsql",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.CloudSQL.CreateInstance(t.Context(), rdsdriver.InstanceConfig{ID: "db1", Engine: "POSTGRES_15"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"operationType":"CREATE","status":"DONE"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

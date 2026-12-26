@@ -3,18 +3,16 @@
 
 GCP's `resourcemanager` service · portable interface `driver.ResourceManager` · [GCP index](./README.md)
 
-## Operations (11)
+## Operations (9)
 
 | Operation | Description |
 | --- | --- |
 | `CreateProject` | CreateProject registers an ACTIVE project. The id stays reserved after |
 | `DeleteProject` | DeleteProject moves the project to DELETE_REQUESTED. It is idempotent. |
 | `GetAncestry` | GetAncestry returns the project and the resources above it, bottom up. |
-| `GetOperation` |  |
 | `GetProject` |  |
 | `ListProjects` | ListProjects returns the created projects in id order. |
 | `MoveProject` | MoveProject puts an ACTIVE project under parent. |
-| `RecordOperation` | RecordOperation stores a completed operation and returns its name. |
 | `SearchProjects` | SearchProjects returns the created projects a v3 query matches, in id |
 | `UndeleteProject` | UndeleteProject returns a DELETE_REQUESTED project to ACTIVE. |
 | `UpdateProject` | UpdateProject changes an ACTIVE project. |
