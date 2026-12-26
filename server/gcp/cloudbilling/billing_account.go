@@ -3,9 +3,9 @@ package cloudbilling
 import (
 	"net/http"
 
-	billingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 )
 
 // serveAccountCollection dispatches /v1/billingAccounts.
@@ -25,19 +25,19 @@ func (h *Handler) serveAccountCollection(w http.ResponseWriter, r *http.Request)
 // :setIamPolicy / :testIamPermissions).
 func (h *Handler) serveAccount(w http.ResponseWriter, r *http.Request, rt route) {
 	if id, verb := gcpiam.SplitVerb(rt.accountID); verb != "" {
-		if _, err := h.billing.GetAccount(id); err != nil {
+		if _, err := h.billing.GetBillingAccount(r.Context(), id); err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		gcpiam.Serve(w, r, verb, billingAccountsName+id, h.iam)
+		gcpiam.Serve(w, r, verb, driver.AccountsPrefix+id, h.iam)
 
 		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
-		h.getAccount(w, rt)
+		h.getAccount(w, r, rt)
 	case http.MethodPatch:
 		h.patchAccount(w, r, rt)
 	default:
@@ -46,12 +46,18 @@ func (h *Handler) serveAccount(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 func (h *Handler) listAccounts(w http.ResponseWriter, r *http.Request) {
-	page, next := paginate(h.billing.ListAccounts(), r)
+	all, err := h.billing.ListBillingAccounts(r.Context())
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	page, next := paginate(all, r)
 	gcprest.WriteJSON(w, http.StatusOK, listBillingAccountsResponse{BillingAccounts: page, NextPageToken: next})
 }
 
-func (h *Handler) getAccount(w http.ResponseWriter, rt route) {
-	acct, err := h.billing.GetAccount(rt.accountID)
+func (h *Handler) getAccount(w http.ResponseWriter, r *http.Request, rt route) {
+	acct, err := h.billing.GetBillingAccount(r.Context(), rt.accountID)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -61,21 +67,27 @@ func (h *Handler) getAccount(w http.ResponseWriter, rt route) {
 }
 
 func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request) {
-	var in billingprov.BillingAccount
+	var in driver.BillingAccount
 	if !gcprest.DecodeJSON(w, r, &in) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.billing.CreateAccount(&in))
+	acct, err := h.billing.CreateBillingAccount(r.Context(), &in)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, acct)
 }
 
 func (h *Handler) patchAccount(w http.ResponseWriter, r *http.Request, rt route) {
-	var in billingprov.BillingAccount
+	var in driver.BillingAccount
 	if !gcprest.DecodeJSON(w, r, &in) {
 		return
 	}
 
-	acct, err := h.billing.PatchAccount(rt.accountID, in.DisplayName)
+	acct, err := h.billing.PatchBillingAccount(r.Context(), rt.accountID, in.DisplayName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -91,7 +103,7 @@ func (h *Handler) serveAccountProjects(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	linked, err := h.billing.LinkedProjects(rt.accountID)
+	linked, err := h.billing.ListProjectBillingInfo(r.Context(), rt.accountID)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
