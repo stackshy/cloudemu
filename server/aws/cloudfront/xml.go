@@ -5,9 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"time"
-
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
 // xmlns is the CloudFront 2020-05-31 XML namespace stamped on response roots.
@@ -179,22 +176,6 @@ type tagsResponse struct {
 	Items   []tagXML `xml:"Items>Tag"`
 }
 
-// errorResponse is the CloudFront XML error envelope.
-type errorResponse struct {
-	XMLName xml.Name `xml:"ErrorResponse"`
-	Xmlns   string   `xml:"xmlns,attr"`
-	Error   errorXML `xml:"Error"`
-}
-
-type errorXML struct {
-	Type    string `xml:"Type"`
-	Code    string `xml:"Code"`
-	Message string `xml:"Message"`
-}
-
-// codeIllegalUpdate is the XML code of an update the API does not allow.
-const codeIllegalUpdate = "IllegalUpdate"
-
 // errMalformedXML marks a request body that is not the XML the operation expects.
 var errMalformedXML = errors.New("the XML you provided was not well-formed")
 
@@ -211,92 +192,4 @@ func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	return true
-}
-
-// writeError writes a CloudFront XML error response with the given status.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, errorResponse{
-		Xmlns: xmlns,
-		Error: errorXML{Type: "Sender", Code: code, Message: msg},
-	})
-}
-
-// errCode maps a driver sentinel error to its CloudFront XML code and HTTP status.
-type errCode struct {
-	status int
-	code   string
-}
-
-// errTable maps each driver sentinel error to its CloudFront XML code and HTTP
-// status, in match order.
-//
-//nolint:gochecknoglobals // static lookup table
-var errTable = []struct {
-	err    error
-	status int
-	code   string
-}{
-	{cfdriver.ErrNoSuchDistribution, http.StatusNotFound, "NoSuchDistribution"},
-	{cfdriver.ErrNoSuchInvalidation, http.StatusNotFound, "NoSuchInvalidation"},
-	{cfdriver.ErrDistributionAlreadyExists, http.StatusConflict, "DistributionAlreadyExists"},
-	{cfdriver.ErrInvalidIfMatchVersion, http.StatusBadRequest, "InvalidIfMatchVersion"},
-	{cfdriver.ErrPreconditionFailed, http.StatusPreconditionFailed, "PreconditionFailed"},
-	{cfdriver.ErrDistributionNotDisabled, http.StatusConflict, "DistributionNotDisabled"},
-	{cfdriver.ErrCallerReferenceImmutable, http.StatusBadRequest, codeIllegalUpdate},
-	{cfdriver.ErrIllegalUpdate, http.StatusBadRequest, codeIllegalUpdate},
-	{cfdriver.ErrIllegalDelete, http.StatusBadRequest, "IllegalDelete"},
-	{cfdriver.ErrInconsistentQuantities, http.StatusBadRequest, "InconsistentQuantities"},
-	{cfdriver.ErrNoSuchOriginAccessControl, http.StatusNotFound, "NoSuchOriginAccessControl"},
-	{cfdriver.ErrOriginAccessControlAlreadyExists, http.StatusConflict, "OriginAccessControlAlreadyExists"},
-	{cfdriver.ErrOriginAccessControlInUse, http.StatusConflict, "OriginAccessControlInUse"},
-	{cfdriver.ErrInvalidOriginAccessControl, http.StatusBadRequest, "InvalidOriginAccessControl"},
-	{cfdriver.ErrNoSuchCachePolicy, http.StatusNotFound, "NoSuchCachePolicy"},
-	{cfdriver.ErrCachePolicyAlreadyExists, http.StatusConflict, "CachePolicyAlreadyExists"},
-	{cfdriver.ErrCachePolicyInUse, http.StatusConflict, "CachePolicyInUse"},
-	{cfdriver.ErrNoSuchOriginRequestPolicy, http.StatusNotFound, "NoSuchOriginRequestPolicy"},
-	{cfdriver.ErrOriginRequestPolicyAlreadyExists, http.StatusConflict, "OriginRequestPolicyAlreadyExists"},
-	{cfdriver.ErrOriginRequestPolicyInUse, http.StatusConflict, "OriginRequestPolicyInUse"},
-	{cfdriver.ErrNoSuchResponseHeadersPolicy, http.StatusNotFound, "NoSuchResponseHeadersPolicy"},
-	{cfdriver.ErrResponseHeadersPolicyAlreadyExists, http.StatusConflict, "ResponseHeadersPolicyAlreadyExists"},
-	{cfdriver.ErrResponseHeadersPolicyInUse, http.StatusConflict, "ResponseHeadersPolicyInUse"},
-	{cfdriver.ErrNoSuchOriginAccessIdentity, http.StatusNotFound, "NoSuchCloudFrontOriginAccessIdentity"},
-	{cfdriver.ErrOriginAccessIdentityAlreadyExists, http.StatusConflict, "CloudFrontOriginAccessIdentityAlreadyExists"},
-	{cfdriver.ErrOriginAccessIdentityInUse, http.StatusConflict, "CloudFrontOriginAccessIdentityInUse"},
-	{cfdriver.ErrInvalidOriginAccessIdentity, http.StatusBadRequest, "InvalidOriginAccessIdentity"},
-	{cfdriver.ErrNoSuchPublicKey, http.StatusNotFound, "NoSuchPublicKey"},
-	{cfdriver.ErrPublicKeyAlreadyExists, http.StatusConflict, "PublicKeyAlreadyExists"},
-	{cfdriver.ErrPublicKeyInUse, http.StatusConflict, "PublicKeyInUse"},
-	{cfdriver.ErrKeyGroupAlreadyExists, http.StatusConflict, "KeyGroupAlreadyExists"},
-	{cfdriver.ErrKeyGroupInUse, http.StatusConflict, "ResourceInUse"},
-	{cfdriver.ErrTrustedKeyGroupDoesNotExist, http.StatusNotFound, "TrustedKeyGroupDoesNotExist"},
-	{cfdriver.ErrNoSuchOrigin, http.StatusNotFound, "NoSuchOrigin"},
-	{cfdriver.ErrCNAMEAlreadyExists, http.StatusConflict, "CNAMEAlreadyExists"},
-	{cfdriver.ErrNoSuchFunctionExists, http.StatusNotFound, "NoSuchFunctionExists"},
-	{cfdriver.ErrFunctionAlreadyExists, http.StatusConflict, "FunctionAlreadyExists"},
-	{cfdriver.ErrFunctionInUse, http.StatusConflict, "FunctionInUse"},
-	{cfdriver.ErrFunctionSizeLimitExceeded, http.StatusRequestEntityTooLarge, "FunctionSizeLimitExceeded"},
-	{cfdriver.ErrInvalidFunctionAssociation, http.StatusBadRequest, "InvalidFunctionAssociation"},
-	{cfdriver.ErrCannotChangeImmutablePublicKeyFields, http.StatusBadRequest, "CannotChangeImmutablePublicKeyFields"},
-	{cfdriver.ErrTestFunctionFailed, http.StatusInternalServerError, "TestFunctionFailed"},
-	{cfdriver.ErrInvalidArgument, http.StatusBadRequest, "InvalidArgument"},
-	{cfdriver.ErrNoSuchResource, http.StatusNotFound, "NoSuchResource"},
-	{errMalformedXML, http.StatusBadRequest, "MalformedXML"},
-}
-
-// codeFor returns the CloudFront error code and HTTP status for a driver error,
-// falling back to a 500 InternalFailure for anything unrecognized.
-func codeFor(err error) errCode {
-	for _, e := range errTable {
-		if errors.Is(err, e.err) {
-			return errCode{e.status, e.code}
-		}
-	}
-
-	return errCode{http.StatusInternalServerError, "InternalFailure"}
-}
-
-// writeErr maps a driver error to its CloudFront XML error response.
-func writeErr(w http.ResponseWriter, err error) {
-	ec := codeFor(err)
-	writeError(w, ec.status, ec.code, err.Error())
 }

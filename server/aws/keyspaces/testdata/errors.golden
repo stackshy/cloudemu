@@ -180,7 +180,7 @@ X-Amzn-Errortype: InternalServerException
   "__type": "InternalServerException"
 }
 
-## writeCBORError 400 SerializationException
+## awscbor.WriteError 400 SerializationException
 status: 400
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
@@ -190,7 +190,7 @@ Smithy-Protocol: rpc-v2-cbor
   "message": "golden \"msg\" & <tag>"
 }
 
-## writeCBORError 400 ValidationException
+## awscbor.WriteError 400 ValidationException
 status: 400
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
@@ -200,7 +200,7 @@ Smithy-Protocol: rpc-v2-cbor
   "message": "golden \"msg\" & <tag>"
 }
 
-## writeCBORError 403 AccessDeniedException
+## awscbor.WriteError 403 AccessDeniedException
 status: 403
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
@@ -210,7 +210,7 @@ Smithy-Protocol: rpc-v2-cbor
   "message": "golden \"msg\" & <tag>"
 }
 
-## writeCBORError 500 InternalServerException
+## awscbor.WriteError 500 InternalServerException
 status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
