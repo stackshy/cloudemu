@@ -10,7 +10,7 @@ X-Amzn-Errortype: ResourceNotFoundException
 }
 
 ## writeErr AlreadyExists
-status: 409
+status: 400
 Content-Type: application/json
 X-Amzn-Errortype: ConflictException
 
@@ -30,7 +30,7 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeErr FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 X-Amzn-Errortype: ConflictException
 
@@ -70,12 +70,12 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -90,32 +90,32 @@ X-Amzn-Errortype: ServiceQuotaExceededException
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 

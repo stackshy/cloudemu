@@ -48,3 +48,13 @@ func (t Table[E]) With(svc Table[E]) Table[E] {
 
 	return out
 }
+
+// WithReason returns err with the documented reason name, for a provider error
+// that keeps the name outside the cloudemu error. An empty name changes nothing.
+func WithReason(err error, name string) error {
+	if name == "" {
+		return err
+	}
+
+	return cerrors.NewReason(cerrors.GetCode(err), name, cerrors.Message(err))
+}

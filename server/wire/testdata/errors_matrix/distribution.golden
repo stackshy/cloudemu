@@ -1,7 +1,8 @@
 [codes]
 ## NotFound
 status: 404
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -14,7 +15,8 @@ Content-Type: application/json
 
 ## AlreadyExists
 status: 409
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -27,12 +29,13 @@ Content-Type: application/json
 
 ## InvalidArgument
 status: 400
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNSUPPORTED",
+      "code": "MANIFEST_INVALID",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -40,7 +43,8 @@ Content-Type: application/json
 
 ## FailedPrecondition
 status: 409
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -53,7 +57,8 @@ Content-Type: application/json
 
 ## PermissionDenied
 status: 403
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -66,7 +71,8 @@ Content-Type: application/json
 
 ## Throttled
 status: 429
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -79,7 +85,8 @@ Content-Type: application/json
 
 ## Internal
 status: 500
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -92,7 +99,8 @@ Content-Type: application/json
 
 ## Unimplemented
 status: 405
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -104,13 +112,14 @@ Content-Type: application/json
 }
 
 ## ResourceExhausted
-status: 429
-Content-Type: application/json
+status: 403
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "TOOMANYREQUESTS",
+      "code": "DENIED",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -118,7 +127,8 @@ Content-Type: application/json
 
 ## Unavailable
 status: 503
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -131,7 +141,8 @@ Content-Type: application/json
 
 ## Unauthenticated
 status: 401
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
@@ -144,12 +155,13 @@ Content-Type: application/json
 
 ## Aborted
 status: 409
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]

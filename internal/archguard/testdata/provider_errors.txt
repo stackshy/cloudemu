@@ -1,8 +1,6 @@
 providers/aws/ecr/errors.go:apiError	debt	F3	WS3-11
 providers/aws/ecs/errors.go:apiError	debt	F3	WS3-11
-providers/aws/eks/errors.go:apiError	debt	F3	WS3-11	2
-providers/aws/eks/errors.go:invalidStateErrf	debt	F3	WS3-11
-providers/aws/eks/errors.go:resourceInUseErrf	debt	F3	WS3-11
+providers/aws/eks/errors.go:apiError	debt	F3	WS3-11
 providers/aws/elasticache/faults.go:Fault	debt	F3	WS3-11
 providers/aws/sfn/asl/interpret.go:stateError	allow	-	ASL error names (States.TaskFailed and the like) are execution history data, not wire errors
 providers/aws/ssm/errors.go:apiError	debt	F3	WS3-11

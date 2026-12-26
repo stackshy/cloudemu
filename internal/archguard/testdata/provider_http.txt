@@ -2,7 +2,6 @@ providers/aws/apigatewayv2/dataplane.go	allow	-	API Gateway HTTP API invoke: a p
 providers/aws/apigatewayv2/dataplane_authz.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
 providers/aws/apigatewayv2/dataplane_cors.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
 providers/aws/apigatewayv2/dataplane_lambda.go	allow	-	API Gateway HTTP API invoke: a product HTTP data plane
-providers/aws/eks/errors.go	debt	F3	WS3-11
 providers/aws/s3/s3.go	debt	F3	WS3-11
 providers/aws/sagemaker/metrics.go	allow	-	SageMaker runtime invocations and their 4xx/5xx metrics: a product HTTP data plane
 providers/aws/sagemaker/runtime.go	allow	-	SageMaker runtime invocations and their 4xx/5xx metrics: a product HTTP data plane

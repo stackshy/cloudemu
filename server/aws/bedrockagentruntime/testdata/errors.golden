@@ -70,12 +70,12 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -100,22 +100,22 @@ X-Amzn-Errortype: DependencyFailedException
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -190,12 +190,12 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeTagResult Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -220,22 +220,22 @@ X-Amzn-Errortype: DependencyFailedException
 }
 
 ## writeTagResult Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeTagResult Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
