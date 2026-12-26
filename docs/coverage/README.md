@@ -164,7 +164,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 15 |
 | `serverless` | [Lambda](./aws/lambda.md) | [Functions](./azure/functions.md) | [CloudFunctions](./gcp/cloudfunctions.md) | - | 27 |
 | `servicedirectory` | - | - | [ServiceDirectory](./gcp/servicedirectory.md) | - | 15 |
-| `servicenetworking` | - | - | [ServiceNetworking](./gcp/servicenetworking.md) | - | 3 |
+| `servicenetworking` | - | - | [ServiceNetworking](./gcp/servicenetworking.md) | - | 4 |
 | `servicequotas` | [ServiceQuotas](./aws/servicequotas.md) | - | - | - | 6 |
 | `sesv2` | [SESV2](./aws/sesv2.md) | - | - | - | 113 |
 | `sfn` | [SFN](./aws/sfn.md) | - | - | - | 37 |

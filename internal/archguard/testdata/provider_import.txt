@@ -193,7 +193,6 @@ server/gcp/gcp.go:import providers/gcp/kms	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/gcp.go:import providers/gcp/resourcemanager	debt	H1	DEF-driver-gcp-mgmt
-server/gcp/gcp.go:import providers/gcp/servicenetworking	debt	H1	WS2-26
 server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/gke/handler.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/compute	debt	H1	DEF-driver-partial-ops
@@ -224,7 +223,6 @@ server/gcp/resourcemanager/handler.go:import providers/gcp/resourceiam	debt	H1	D
 server/gcp/resourcemanager/handler.go:import providers/gcp/resourcemanager	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/resourcemanager/store.go:import providers/gcp/resourcemanager	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/securesourcemanager/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
-server/gcp/servicenetworking/handler.go:import providers/gcp/servicenetworking	debt	H1	WS2-26
 server/gcp/spanner/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/vpc/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/oci/compute/bootvolume.go:import providers/oci/compute	debt	H1	WS4-02c
