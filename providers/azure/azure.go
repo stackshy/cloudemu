@@ -47,6 +47,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	"github.com/stackshy/cloudemu/v2/providers/azure/keyvault"
+	"github.com/stackshy/cloudemu/v2/providers/azure/kusto"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
@@ -198,6 +199,7 @@ type Provider struct {
 	EventGrid          *eventgrid.API           `snapshot:"eventgrid"`
 	EventHub           *eventhub.API            `snapshot:"eventhub"`
 	Synapse            *synapse.API             `snapshot:"synapse"`
+	Kusto              *kusto.API               `snapshot:"kusto"`
 	SQL                *sql.API                 `snapshot:"sql"`
 	PostgresFlex       *postgresflex.API        `snapshot:"postgresflex"`
 	MySQLFlex          *mysqlflex.API           `snapshot:"mysqlflex"`
@@ -295,6 +297,7 @@ func New(opts ...config.Option) *Provider {
 		EventGrid:          eventgrid.NewAPI(eventgrid.New(o), chain, "eventgrid"),
 		EventHub:           eventhub.NewAPI(eventhub.New(o), chain, "eventhub"),
 		Synapse:            synapse.NewAPI(synapse.New(), chain, "synapse"),
+		Kusto:              kusto.NewAPI(kusto.New(o), chain, "kusto"),
 		SQL:                sql.NewAPI(sql.New(o), chain, "sql"),
 		PostgresFlex:       postgresflex.NewAPI(postgresflex.New(o), chain, "postgresflex"),
 		MySQLFlex:          mysqlflex.NewAPI(mysqlflex.New(o), chain, "mysqlflex"),
