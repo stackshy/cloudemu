@@ -35,3 +35,47 @@ resource "google_cloudfunctions2_function" "function" {
     timeout_seconds  = 60
   }
 }
+
+resource "google_redis_instance" "redis" {
+  name           = "cloudemu-tf-lro-redis"
+  region         = "us-central1"
+  tier           = "BASIC"
+  memory_size_gb = 1
+  labels         = { env = var.tag_value }
+}
+
+resource "google_artifact_registry_repository" "repository" {
+  repository_id = "cloudemu-tf-lro-repo"
+  location      = "us-central1"
+  format        = "DOCKER"
+  labels        = { env = var.tag_value }
+}
+
+resource "google_alloydb_cluster" "cluster" {
+  cluster_id = "cloudemu-tf-lro-cluster"
+  location   = "us-central1"
+  labels     = { env = var.tag_value }
+
+  network_config {
+    network = "projects/cloudemu-local/global/networks/default"
+  }
+}
+
+resource "google_eventarc_trigger" "trigger" {
+  name            = "cloudemu-tf-lro-trigger"
+  location        = "us-central1"
+  service_account = "eventarc@cloudemu-local.iam.gserviceaccount.com"
+  labels          = { env = var.tag_value }
+
+  matching_criteria {
+    attribute = "type"
+    value     = "google.cloud.pubsub.topic.v1.messagePublished"
+  }
+
+  destination {
+    cloud_run_service {
+      service = google_cloud_run_v2_service.run.name
+      region  = "us-central1"
+    }
+  }
+}

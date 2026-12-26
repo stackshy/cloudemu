@@ -24,6 +24,10 @@ provider "google" {
   region       = "us-central1"
   access_token = "cloudemu"
 
-  cloud_run_v2_custom_endpoint    = "${var.endpoint}/v2/"
-  cloudfunctions2_custom_endpoint = "${var.endpoint}/v2/"
+  alloydb_custom_endpoint           = "${var.endpoint}/v1/"
+  artifact_registry_custom_endpoint = "${var.endpoint}/v1/"
+  cloud_run_v2_custom_endpoint      = "${var.endpoint}/v2/"
+  cloudfunctions2_custom_endpoint   = "${var.endpoint}/v2/"
+  eventarc_custom_endpoint          = "${var.endpoint}/v1/"
+  redis_custom_endpoint             = "${var.endpoint}/v1/"
 }
