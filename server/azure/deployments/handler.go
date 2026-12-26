@@ -52,9 +52,26 @@ const (
 	pageSize = 100
 )
 
+// The provider's what-if types.
+type (
+	whatIfResult   = armdeployments.WhatIfResult
+	whatIfChange   = armdeployments.WhatIfChange
+	propertyChange = armdeployments.PropertyChange
+)
+
+// Store keeps the deployment records and starts the operations of the calls
+// that run one. providers/azure/armdeployments implements it.
+type Store interface {
+	Put(d *armdeployments.Deployment) (existed bool)
+	Get(sub, rg, name string) (armdeployments.Deployment, bool)
+	List(sub, rg string) []armdeployments.Deployment
+	Delete(sub, rg, name string) (existed bool)
+	DeleteGroup(sub, rg string)
+}
+
 // Handler serves resource-group deployments.
 type Handler struct {
-	store  *armdeployments.Mock
+	store  Store
 	tenant string
 	router http.Handler
 	now    func() time.Time
@@ -70,7 +87,7 @@ type Handler struct {
 
 // New returns a deployments handler over store. A nil store gives the handler a
 // private one. tenantID is what subscription().tenantId evaluates to.
-func New(store *armdeployments.Mock, tenantID string) *Handler {
+func New(store Store, tenantID string) *Handler {
 	if store == nil {
 		store = armdeployments.New()
 	}

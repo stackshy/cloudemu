@@ -67,9 +67,10 @@ func TestWithProjectIgnoresWildcards(t *testing.T) {
 func TestEmptyValuesNotStored(t *testing.T) {
 	ctx := context.Background()
 	for name, stamped := range map[string]context.Context{
-		"region":  WithRegion(ctx, ""),
-		"account": WithAccount(ctx, ""),
-		"cluster": WithCluster(ctx, ""),
+		"region":       WithRegion(ctx, ""),
+		"account":      WithAccount(ctx, ""),
+		"cluster":      WithCluster(ctx, ""),
+		"subscription": WithSubscription(ctx, ""),
 	} {
 		if _, ok := FromContext(stamped); ok {
 			t.Errorf("empty %s stored a Request", name)
@@ -98,5 +99,17 @@ func TestAllProjects(t *testing.T) {
 
 	if !IsAllProjects(WithRegion(all, "eu-west-1")) {
 		t.Error("WithRegion dropped AllProjects")
+	}
+}
+
+func TestSubscriptionOr(t *testing.T) {
+	ctx := context.Background()
+	if got := SubscriptionOr(ctx, "def"); got != "def" {
+		t.Errorf("SubscriptionOr = %q, want the fallback", got)
+	}
+
+	ctx = WithRegion(WithSubscription(ctx, "sub-1"), "westus")
+	if got := SubscriptionOr(ctx, "def"); got != "sub-1" {
+		t.Errorf("SubscriptionOr = %q, want sub-1", got)
 	}
 }

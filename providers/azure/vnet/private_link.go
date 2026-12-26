@@ -23,6 +23,7 @@ func privateLinkKey(resourceGroup, name string) string {
 // by (resourceGroup, name), so a repeat createOrUpdate PUT updates rather than
 // duplicating.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: pe mirrors the AzurePrivateLink driver signature.
 func (m *Mock) PutAzurePrivateEndpoint(_ context.Context, pe driver.AzurePrivateEndpoint) driver.AzurePrivateEndpoint {
 	m.peMu.Lock()
@@ -55,6 +56,8 @@ func (m *Mock) GetAzurePrivateEndpoint(
 }
 
 // DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateEndpoint(_ context.Context, resourceGroup, name string) bool {
 	// Serialized with the endpoint's other writers so a concurrent DNS zone
 	// group put cannot write a deleted endpoint back.
@@ -85,6 +88,7 @@ func (m *Mock) ListAzurePrivateEndpoints(_ context.Context, resourceGroup string
 
 // PutAzurePrivateLinkService creates or replaces a private link service in place.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: pls mirrors the AzurePrivateLink driver signature.
 func (m *Mock) PutAzurePrivateLinkService(_ context.Context, pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
 	stored := clonePrivateLinkService(pls)
@@ -106,6 +110,8 @@ func (m *Mock) GetAzurePrivateLinkService(
 }
 
 // DeleteAzurePrivateLinkService removes the service, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateLinkService(_ context.Context, resourceGroup, name string) bool {
 	return m.azurePrivateLinkServices.Delete(privateLinkKey(resourceGroup, name))
 }
