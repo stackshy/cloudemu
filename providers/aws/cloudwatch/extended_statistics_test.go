@@ -150,23 +150,30 @@ func TestListMetricsActive(t *testing.T) {
 	assertEqual(t, 1, len(active))
 }
 
-// Receipt times survive a restore, so a series does not look active again.
-func TestRestoreKeepsReceiptTimes(t *testing.T) {
+// A snapshot taken before receipt times were kept restores every series as
+// received at restore time, so it stays listed.
+func TestRestoreWithoutReceiptTimes(t *testing.T) {
 	m, fc, _ := newClockMock()
 	ctx := context.Background()
 
 	putValue(t, m, fc, "Old/App", 1)
-	fc.Advance(2 * time.Hour)
-	putValue(t, m, fc, "New/App", 1)
 
 	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
+	var raw map[string]json.RawMessage
+	requireNoError(t, json.Unmarshal(snap.State, &raw))
+	delete(raw, "lastReceived")
+
+	legacy, err := json.Marshal(raw)
+	requireNoError(t, err)
+
+	fc.Advance(30 * 24 * time.Hour)
+
 	restored := New(config.NewOptions(config.WithClock(fc)))
-	requireNoError(t, restored.Restore(ctx, snap))
+	requireNoError(t, restored.Restore(ctx, snapshot.Segment{State: legacy}))
 
 	active, err := restored.ListMetricsActive(ctx, time.Hour)
 	requireNoError(t, err)
 	assertEqual(t, 1, len(active))
-	assertEqual(t, "New/App", active[0].Namespace)
 }

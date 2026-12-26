@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -52,21 +51,19 @@ func alarmPeriod(a *alarmData) int {
 	return 0
 }
 
-// alarmMetrics lists the metrics an alarm reads.
-func alarmMetrics(a *alarmData) []metricstore.Metric {
+// alarmReads reports whether an alarm reads any of the given metrics.
+func alarmReads(a *alarmData, keys map[metricKey]bool) bool {
 	if len(a.Metrics) == 0 {
-		return []metricstore.Metric{{Namespace: a.Namespace, Name: a.MetricName}}
+		return keys[metricKey{Namespace: a.Namespace, MetricName: a.MetricName}]
 	}
 
-	var out []metricstore.Metric
-
 	for i := range a.Metrics {
-		if ms := a.Metrics[i].MetricStat; ms != nil {
-			out = append(out, metricstore.Metric{Namespace: ms.Namespace, Name: ms.MetricName})
+		if ms := a.Metrics[i].MetricStat; ms != nil && keys[metricKey{Namespace: ms.Namespace, MetricName: ms.MetricName}] {
+			return true
 		}
 	}
 
-	return out
+	return false
 }
 
 // notificationTrigger is the Trigger block of an SNS alarm notification. A
@@ -180,9 +177,8 @@ func notificationMetrics(queries []driver.MetricDataQuery) []map[string]any {
 func (m *Mock) alarmDatums(a *alarmData, p *alarmeval.Params, at time.Time) []driver.MetricDatum {
 	if len(a.Metrics) == 0 {
 		// Data stored under another unit is not seen, so an alarm with the
-		// wrong unit stays in INSUFFICIENT_DATA like on AWS. A read ends before
-		// its end, so 1ns more takes in data put at the evaluation instant.
-		return m.metricDatums(a.Namespace, a.MetricName, a.Dimensions, a.Unit, p.WindowStart(at), at.Add(time.Nanosecond), a.Period)
+		// wrong unit stays in INSUFFICIENT_DATA like on AWS.
+		return m.collectFilteredDatums(a.Namespace, a.MetricName, a.Dimensions, a.Unit, p.WindowStart(at), at)
 	}
 
 	return m.mathDatums(a, p, at)

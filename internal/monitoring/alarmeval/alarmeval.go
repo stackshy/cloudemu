@@ -872,36 +872,20 @@ func aggregate(datums []driver.MetricDatum, keep bool) *statAgg {
 	return a
 }
 
-// countOf is how often d.Values[i] was seen: once without a Counts entry.
-func countOf(d *driver.MetricDatum, i int) float64 {
-	if i < len(d.Counts) {
-		return d.Counts[i]
-	}
-
-	return 1
-}
-
 // foldDatum folds one datum (plain Value, StatisticValues set, or Values/Counts
-// arrays) into the accumulator. A set that comes with values, as the metric
-// store returns it, gives the statistics, and the values give the extended
-// ones.
+// arrays) into the accumulator.
 func foldDatum(a *statAgg, d *driver.MetricDatum) {
 	switch {
 	case d.StatisticValues != nil:
 		s := d.StatisticValues
 		a.add(s.SampleCount, s.Sum, s.Minimum, s.Maximum)
-
-		if len(d.Values) == 0 {
-			a.observeSet(s)
-			return
-		}
-
-		for j, v := range d.Values {
-			a.observe(v, countOf(d, j))
-		}
+		a.observeSet(s)
 	case len(d.Values) > 0:
 		for j, v := range d.Values {
-			count := countOf(d, j)
+			count := 1.0
+			if j < len(d.Counts) {
+				count = d.Counts[j]
+			}
 
 			a.add(count, v*count, v, v)
 			a.observe(v, count)

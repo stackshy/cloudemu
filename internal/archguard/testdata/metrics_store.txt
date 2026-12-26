@@ -1,6 +1,0 @@
-providers/azure/monitor.Mock.metrics	debt	J1	WS4-29
-providers/azure/monitor.metricEntrySnapshot.Data	debt	J1	WS4-29
-providers/gcp/monitoring.Mock.metrics	debt	J1	WS4-30
-providers/gcp/monitoring.metricEntrySnapshot.Data	debt	J1	WS4-30
-providers/oci/monitoring.metricSeries.points	debt	J1	WS4-31
-providers/oci/monitoring.seriesSnapshot.Points	debt	J1	WS4-31

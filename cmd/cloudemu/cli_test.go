@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -387,13 +386,13 @@ func awsCLI(t *testing.T, inst *servetest.Instance) cli {
 	return cli{path: servetest.RequireTool(t, "aws"), env: append(servetest.CLIEnv(t, inst, servetest.AWS), "AWS_PAGER=")}
 }
 
-// cliAWS is CL1: s3, dynamodb, sqs, ec2 and cloudwatch through the aws CLI, and the exit
+// cliAWS is CL1: s3, dynamodb, sqs and ec2 through the aws CLI, and the exit
 // code and message for a bucket that does not exist.
 func cliAWS(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	aws := awsCLI(t, inst)
 
-	for _, step := range []func(context.Context, *testing.T, cli) error{cliS3, cliDynamoDB, cliSQS, cliEC2, cliCloudWatch} {
+	for _, step := range []func(context.Context, *testing.T, cli) error{cliS3, cliDynamoDB, cliSQS, cliEC2} {
 		if err := step(ctx, t, aws); err != nil {
 			return err
 		}
@@ -493,34 +492,6 @@ func cliSQS(ctx context.Context, _ *testing.T, aws cli) error {
 
 	if len(msgs.Messages) != 1 || msgs.Messages[0].Body != "cl1-hello" {
 		return fmt.Errorf("%w: receive-message = %+v", errUnexpected, msgs)
-	}
-
-	return nil
-}
-
-// cliCloudWatch puts a metric and reads its sum back with get-metric-data.
-func cliCloudWatch(ctx context.Context, _ *testing.T, aws cli) error {
-	now := time.Now().UTC()
-
-	if _, err := aws.ok(ctx, "cloudwatch", "put-metric-data", "--namespace", "CL1", "--metric-data",
-		"MetricName=Orders,Dimensions=[{Name=Shop,Value=a}],Values=[1,2],Counts=[3,1],Unit=Count"); err != nil {
-		return err
-	}
-
-	const query = `[{"Id":"m","MetricStat":{"Metric":{"Namespace":"CL1","MetricName":"Orders",` +
-		`"Dimensions":[{"Name":"Shop","Value":"a"}]},"Period":86400,"Stat":"Sum"}}]`
-
-	var got struct {
-		MetricDataResults []struct{ Values []float64 }
-	}
-
-	if err := aws.json(ctx, &got, "cloudwatch", "get-metric-data", "--metric-data-queries", query, "--output", "json",
-		"--start-time", now.Add(-time.Hour).Format(time.RFC3339), "--end-time", now.Add(time.Hour).Format(time.RFC3339)); err != nil {
-		return err
-	}
-
-	if len(got.MetricDataResults) != 1 || !slices.Equal(got.MetricDataResults[0].Values, []float64{5}) {
-		return fmt.Errorf("%w: get-metric-data = %+v, want one sum of 5", errUnexpected, got)
 	}
 
 	return nil

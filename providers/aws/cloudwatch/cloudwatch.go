@@ -4,7 +4,8 @@ package cloudwatch
 import (
 	"context"
 	"maps"
-	"slices"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -48,13 +48,22 @@ type ActionPublisher interface {
 	PublishExternal(ctx context.Context, topicARN, message string) error
 }
 
+// metricKey uniquely identifies a metric series by namespace, name, and dimensions.
+type metricKey struct {
+	Namespace  string
+	MetricName string
+}
+
 // Mock is an in-memory mock implementation of the AWS CloudWatch service.
 type Mock struct {
 	// alarmMu guards every alarm field and is taken before mu. SNS actions and
 	// EventBridge events are published only after both are released.
-	alarmMu         sync.Mutex
-	mu              sync.RWMutex
-	metrics         *metricstore.Store
+	alarmMu sync.Mutex
+	mu      sync.RWMutex
+	metrics map[metricKey][]driver.MetricDatum
+	// lastReceived is when each series, keyed by seriesSig, last had data
+	// put. ListMetrics uses it for RecentlyActive and the two-week cutoff.
+	lastReceived    map[string]time.Time
 	alarms          *memstore.Store[*alarmData]
 	compositeAlarms *memstore.Store[*compositeAlarmData]
 	dashboards      *memstore.Store[*storedDashboard]
@@ -122,7 +131,8 @@ type alarmData struct {
 // New creates a new CloudWatch mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		metrics:          metricstore.New(opts.Clock, metricstore.CloudWatchPolicy()),
+		metrics:          make(map[metricKey][]driver.MetricDatum),
+		lastReceived:     make(map[string]time.Time),
 		alarms:           memstore.New[*alarmData](),
 		compositeAlarms:  memstore.New[*compositeAlarmData](),
 		dashboards:       memstore.New[*storedDashboard](),
@@ -133,8 +143,7 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
-// PutMetricData stores the datapoints of one API call and evaluates the alarms
-// on their metrics. A call over the PutMetricData quota stores nothing.
+// PutMetricData stores metric data points and evaluates any matching alarms.
 // A datum without a timestamp gets the time it was received, as in AWS; the
 // zero time would put it outside every query and alarm window.
 func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
@@ -142,53 +151,38 @@ func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) err
 		return errors.Newf(errors.InvalidArgument, "metric data is required")
 	}
 
-	if err := metricstore.CheckCloudWatchPut(data); err != nil {
-		return err
-	}
-
-	m.storeMetrics(ctx, data, metricstore.OriginAPI)
-
-	return nil
-}
-
-// AutoMetrics is the CloudWatch that the other emulated services send their own
-// metrics to. Such a write is not a PutMetricData call: it has no quota, and
-// it cannot add series past the emulator's cap.
-type AutoMetrics struct{ *Mock }
-
-// AutoMetrics returns the view of m for the other services.
-func (m *Mock) AutoMetrics() AutoMetrics { return AutoMetrics{Mock: m} }
-
-// PutMetricData stores metrics an emulated service sends about itself.
-func (a AutoMetrics) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
-	a.storeMetrics(ctx, data, metricstore.OriginInternal)
-
-	return nil
-}
-
-// storeMetrics stores datapoints and evaluates the alarms on their metrics. A
-// datum without a timestamp is stamped with the time it is received.
-func (m *Mock) storeMetrics(ctx context.Context, data []driver.MetricDatum, origin metricstore.Origin) {
 	received := m.opts.Clock.Now()
-	updated := make(map[metricstore.Metric]bool)
 
+	m.mu.Lock()
 	for i := range data {
 		d := data[i]
 		if d.Timestamp.IsZero() {
 			d.Timestamp = received.UTC()
 		}
 
-		m.metrics.Put(&d, origin)
+		key := metricKey{
+			Namespace:  d.Namespace,
+			MetricName: d.MetricName,
+		}
+		m.metrics[key] = append(m.metrics[key], d)
+		m.lastReceived[seriesSig(key, d.Dimensions)] = received
+	}
+	m.mu.Unlock()
 
-		updated[metricstore.Metric{Namespace: d.Namespace, Name: d.MetricName}] = true
+	// New data re-evaluates the alarms on each updated metric right away.
+	seen := make(map[metricKey]bool)
+
+	for i := range data {
+		seen[metricKey{Namespace: data[i].Namespace, MetricName: data[i].MetricName}] = true
 	}
 
-	m.evaluateMetricAlarms(ctx, updated)
+	m.evaluateMetricAlarms(ctx, seen)
+
+	return nil
 }
 
 // GetMetricData retrieves metric data for the given query, filtering by time range and
-// computing the requested statistic. The start is rounded down to the
-// resolution data of that age is kept at, as GetMetricStatistics documents.
+// computing the requested statistic.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
@@ -200,34 +194,53 @@ func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*d
 		}
 	}
 
-	input.StartTime = m.metrics.Align(input.StartTime)
-
 	return m.readMetric(&input), nil
 }
 
 // readMetric aggregates one metric over the input's periods.
 func (m *Mock) readMetric(input *driver.GetMetricInput) *driver.MetricDataResult {
-	data := m.metricDatums(input.Namespace, input.MetricName, input.Dimensions, input.Unit, input.StartTime, input.EndTime, input.Period)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	return buildMetricResult(data, input.StartTime, periodOrDefault(input.Period), input.Stat)
-}
-
-// metricDatums reads the data of one series in [from, to) that a period of so
-// many seconds can use, oldest first, limited to a unit unless it is empty.
-func (m *Mock) metricDatums(
-	namespace, name string, dims map[string]string, unit string, from, to time.Time, period int,
-) []driver.MetricDatum {
-	data := m.metrics.Query(metricstore.KeyOf(namespace, name, dims), from, to, time.Duration(periodOrDefault(period))*time.Second)
-
-	return slices.DeleteFunc(data, func(d driver.MetricDatum) bool { return !alarmeval.MatchUnit(d.Unit, unit) })
-}
-
-func periodOrDefault(period int) int {
-	if period <= 0 {
-		return defaultPeriodSeconds
+	key := metricKey{
+		Namespace:  input.Namespace,
+		MetricName: input.MetricName,
 	}
 
-	return period
+	filtered := filterDatums(m.metrics[key], input)
+
+	// Sort by timestamp.
+	sort.Slice(filtered, func(i, j int) bool {
+		return filtered[i].Timestamp.Before(filtered[j].Timestamp)
+	})
+
+	period := input.Period
+	if period <= 0 {
+		period = defaultPeriodSeconds
+	}
+
+	return buildMetricResult(filtered, input.StartTime, period, input.Stat)
+}
+
+// filterDatums keeps the datums inside the query's time range that match its
+// dimensions and unit.
+func filterDatums(dataPoints []driver.MetricDatum, in *driver.GetMetricInput) []driver.MetricDatum {
+	var filtered []driver.MetricDatum
+
+	for i := range dataPoints {
+		d := &dataPoints[i]
+		if d.Timestamp.Before(in.StartTime) || !d.Timestamp.Before(in.EndTime) {
+			continue
+		}
+
+		if !alarmeval.MatchDimensions(d.Dimensions, in.Dimensions) || !alarmeval.MatchUnit(d.Unit, in.Unit) {
+			continue
+		}
+
+		filtered = append(filtered, *d)
+	}
+
+	return filtered
 }
 
 // MetricUnits returns the sorted distinct units of the data a query would
@@ -235,16 +248,28 @@ func periodOrDefault(period int) int {
 // GetMetricStatistics uses it to return one datapoint per unit, as AWS does
 // when the caller omits Unit.
 func (m *Mock) MetricUnits(_ context.Context, in *driver.GetMetricInput) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	anyUnit := *in
+	anyUnit.Unit = ""
+
+	seen := map[string]bool{}
 	units := []string{}
 
-	data := m.metricDatums(in.Namespace, in.MetricName, in.Dimensions, "", m.metrics.Align(in.StartTime), in.EndTime, in.Period)
+	data := filterDatums(m.metrics[metricKey{Namespace: in.Namespace, MetricName: in.MetricName}], &anyUnit)
 	for i := range data {
-		if u := alarmeval.EffectiveUnit(data[i].Unit); !slices.Contains(units, u) {
-			units = append(units, u)
+		u := alarmeval.EffectiveUnit(data[i].Unit)
+		if seen[u] {
+			continue
 		}
+
+		seen[u] = true
+
+		units = append(units, u)
 	}
 
-	slices.Sort(units)
+	sort.Strings(units)
 
 	return units
 }
@@ -306,47 +331,123 @@ func unitOf(data []driver.MetricDatum) string {
 
 // ListMetrics returns unique metric names for the given namespace.
 func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error) {
-	names := []string{}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	// The series come sorted, so equal names are next to each other.
-	for _, s := range m.metrics.Match(namespace, "", nil) {
-		if s.Key.Namespace == namespace {
-			names = append(names, s.Key.Name)
+	seen := make(map[string]bool)
+
+	for key := range m.metrics {
+		if key.Namespace == namespace {
+			seen[key.MetricName] = true
 		}
 	}
 
-	return slices.Compact(names), nil
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names, nil
 }
 
-// ListMetricsDetailed returns every stored series as a (namespace, name,
-// dimensions) entry. ListMetrics filters by an exact namespace, so a
-// namespace-less "list all" call needs this to return real metrics tagged with
-// their true namespace.
+// ListMetricsDetailed returns every stored metric as a (namespace, name) pair.
+// ListMetrics filters by an exact namespace, so a namespace-less "list all"
+// call needs this to return real metrics tagged with their true namespace.
 func (m *Mock) ListMetricsDetailed(_ context.Context) ([]driver.MetricIdentifier, error) {
-	return m.listSeries(time.Time{}), nil
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.seriesRowsLocked(func(string) bool { return true }), nil
 }
 
 // ListMetricsActive is ListMetricsDetailed limited to the series that had
 // data put within the last `within`. ListMetrics uses it for its two-week
 // visibility and for RecentlyActive.
 func (m *Mock) ListMetricsActive(_ context.Context, within time.Duration) ([]driver.MetricIdentifier, error) {
-	return m.listSeries(m.opts.Clock.Now().Add(-within)), nil
+	cutoff := m.opts.Clock.Now().Add(-within)
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.seriesRowsLocked(func(sig string) bool {
+		at, ok := m.lastReceived[sig]
+
+		return !ok || !at.Before(cutoff)
+	}), nil
 }
 
-// listSeries lists the series that had data put at or after cutoff.
-func (m *Mock) listSeries(cutoff time.Time) []driver.MetricIdentifier {
-	all := m.metrics.Match("", "", nil)
-	out := make([]driver.MetricIdentifier, 0, len(all))
+// seriesSig identifies one metric series: namespace, name and dimension set.
+func seriesSig(key metricKey, dims map[string]string) string {
+	return key.Namespace + "\x00" + key.MetricName + "\x00" + canonicalDims(dims)
+}
 
-	for i := range all {
-		if !all[i].Received.Before(cutoff) {
+// seriesRowsLocked lists each series that keep accepts. The caller holds mu.
+func (m *Mock) seriesRowsLocked(keep func(sig string) bool) []driver.MetricIdentifier {
+	// AWS lists one entry per unique (namespace, name, dimension-set), so walk
+	// every stored datum and dedupe on a canonical dimension signature.
+	seen := make(map[string]bool)
+	out := make([]driver.MetricIdentifier, 0, len(m.metrics))
+
+	for key, data := range m.metrics {
+		for i := range data {
+			sig := seriesSig(key, data[i].Dimensions)
+			if seen[sig] {
+				continue
+			}
+
+			seen[sig] = true
+
+			if !keep(sig) {
+				continue
+			}
+
 			out = append(out, driver.MetricIdentifier{
-				Namespace: all[i].Key.Namespace, MetricName: all[i].Key.Name, Dimensions: all[i].Dimensions,
+				Namespace:  key.Namespace,
+				MetricName: key.MetricName,
+				Dimensions: copyDims(data[i].Dimensions),
 			})
 		}
 	}
 
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Namespace != out[j].Namespace {
+			return out[i].Namespace < out[j].Namespace
+		}
+
+		if out[i].MetricName != out[j].MetricName {
+			return out[i].MetricName < out[j].MetricName
+		}
+
+		return canonicalDims(out[i].Dimensions) < canonicalDims(out[j].Dimensions)
+	})
+
 	return out
+}
+
+// canonicalDims renders a dimension map as a stable, order-independent string.
+func canonicalDims(dims map[string]string) string {
+	if len(dims) == 0 {
+		return ""
+	}
+
+	keys := make([]string, 0, len(dims))
+	for k := range dims {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(dims[k])
+		b.WriteByte(';')
+	}
+
+	return b.String()
 }
 
 func copyDims(dims map[string]string) map[string]string {

@@ -266,8 +266,6 @@ func ratchetRules() map[string]string {
 			"code and let the gate and the codec answer",
 		"interceptors": "interceptors run once per driver, in the portable wrapper services/<svc> (contract 1). " +
 			"Call the driver through the wrapper and drop the feature or the latency wait",
-		"metrics_store": "a monitoring provider keeps metric data in internal/monitoring/metricstore, which bounds it by " +
-			"the cloud's retention. Put it there and read it with Query",
 		"provider_errors": "a provider error carries a cerrors code and a message, never an HTTP status or a wire " +
 			"error name (contract 1). Return cerrors.New(code, msg) and let the wire codec map it",
 		"provider_import": "a handler reaches state through a services/*/driver interface or a portable wrapper, " +

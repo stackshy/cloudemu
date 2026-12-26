@@ -430,7 +430,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 // the default EventBridge bus) and the Lambda functions that describe custom
 // connectors.
 func wireAppFlow(p *Provider) {
-	p.AppFlow.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.AppFlow.SetMonitoring(p.CloudWatch.Mock)
 	p.AppFlow.SetEventPublisher(p.EventBridge.Mock)
 	p.AppFlow.SetLambdaInvoker(p.Lambda.Mock)
 }
@@ -447,7 +447,7 @@ func wireBedrockAgentRuntime(p *Provider) {
 	p.BedrockAgentRuntime.SetModels(p.Bedrock.Mock)
 	p.BedrockAgentRuntime.SetGuardrails(p.Bedrock.Mock)
 	p.BedrockAgentRuntime.SetLambda(p.Lambda.Mock)
-	p.BedrockAgentRuntime.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.BedrockAgentRuntime.SetMonitoring(p.CloudWatch.Mock)
 	p.BedrockAgentRuntime.SetObjectStore(p.S3.Mock)
 	p.TimestreamWrite.SetObjectStore(p.S3.Mock)
 	p.Route53Resolver.SetObjectStore(p.S3.Mock)
@@ -469,38 +469,38 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// S3 is regional but shares the global bucket-name namespace, so a name taken
 	// in any region blocks a create in another (BucketAlreadyExists).
 	p.S3.SetNameReservation(g.S3Names)
-	p.EC2.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.S3.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.DynamoDB.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.Lambda.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.SQS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.ElastiCache.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.MemoryDB.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.CloudWatchLogs.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.EC2.SetMonitoring(p.CloudWatch.Mock)
+	p.S3.SetMonitoring(p.CloudWatch.Mock)
+	p.DynamoDB.SetMonitoring(p.CloudWatch.Mock)
+	p.Lambda.SetMonitoring(p.CloudWatch.Mock)
+	p.SQS.SetMonitoring(p.CloudWatch.Mock)
+	p.ElastiCache.SetMonitoring(p.CloudWatch.Mock)
+	p.MemoryDB.SetMonitoring(p.CloudWatch.Mock)
+	p.CloudWatchLogs.SetMonitoring(p.CloudWatch.Mock)
 	// CloudWatch Logs -> KMS: a log group key (CreateLogGroup kmsKeyId,
 	// AssociateKmsKey) must be an existing, enabled KMS key.
 	p.CloudWatchLogs.SetKeyResolver(p.KMS.Mock)
-	p.SNS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.ECR.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.ECS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.ELB.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.EventBridge.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.RDS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.SNS.SetMonitoring(p.CloudWatch.Mock)
+	p.ECR.SetMonitoring(p.CloudWatch.Mock)
+	p.ECS.SetMonitoring(p.CloudWatch.Mock)
+	p.ELB.SetMonitoring(p.CloudWatch.Mock)
+	p.EventBridge.SetMonitoring(p.CloudWatch.Mock)
+	p.RDS.SetMonitoring(p.CloudWatch.Mock)
 	// RDS event subscriptions deliver matching events to their SNS topics.
 	p.RDS.SetSNSPublisher(p.SNS.Mock)
-	p.Kinesis.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.SFN.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.AppRunner.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.Kinesis.SetMonitoring(p.CloudWatch.Mock)
+	p.SFN.SetMonitoring(p.CloudWatch.Mock)
+	p.AppRunner.SetMonitoring(p.CloudWatch.Mock)
 	p.AppRunner.SetLogSink(p.CloudWatchLogs.Mock)
 	p.AppRunner.SetNetworkResolver(p.VPC.Mock)
-	p.Kendra.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.APIGateway.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
-	p.APIGatewayV2.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.Kendra.SetMonitoring(p.CloudWatch.Mock)
+	p.APIGateway.SetMonitoring(p.CloudWatch.Mock)
+	p.APIGatewayV2.SetMonitoring(p.CloudWatch.Mock)
 	p.APIGateway.SetLogSink(p.CloudWatchLogs.Mock)
 	p.APIGatewayV2.SetLogSink(p.CloudWatchLogs.Mock)
-	p.Athena.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.Athena.SetMonitoring(p.CloudWatch.Mock)
 	p.Athena.SetCatalog(p.Glue.Mock)
-	p.EMR.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.EMR.SetMonitoring(p.CloudWatch.Mock)
 	wireAppFlow(p)
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC.Mock)
@@ -527,7 +527,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// A firewall's subnets sit in the zones the subnets really are in, and a firewall
 	// takes at most one subnet per zone.
 	p.NetworkFirewall.SetSubnetResolver(p.VPC.Mock)
-	p.EFS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.EFS.SetMonitoring(p.CloudWatch.Mock)
 	// An IamInstanceProfile passed to RunInstances resolves through IAM so the
 	// role->profile->instance chain reads back on DescribeInstances.
 	p.EC2.SetInstanceProfileResolver(p.IAM.Mock)
@@ -552,20 +552,20 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// A service's loadBalancers[] register/deregister RUNNING tasks with their
 	// ELBv2 target group as the scheduler converges/drains the service.
 	p.ECS.SetTargetRegistrar(p.ELB.Mock)
-	p.Redshift.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.Redshift.SetMonitoring(p.CloudWatch.Mock)
 	// A Redshift cluster subnet group derives its VpcId and per-subnet AZs from
 	// the member subnets, matching RDS/ElastiCache DB subnet groups.
 	p.Redshift.SetSubnetResolver(p.VPC.Mock)
 	// A Redshift event subscription checks that its SNS topic exists.
 	p.Redshift.SetTopicLookup(p.SNS.Mock)
-	p.EKS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.EKS.SetMonitoring(p.CloudWatch.Mock)
 	// An EKS cluster's resourcesVpcConfig.vpcId is derived from its subnets,
 	// matching real EKS (which auto-creates the cluster SG and infers the VPC).
 	p.EKS.SetSubnetResolver(p.VPC.Mock)
-	p.SageMaker.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.SageMaker.SetMonitoring(p.CloudWatch.Mock)
 	// MSK publishes DEFAULT-level AWS/Kafka metrics for each ACTIVE provisioned
 	// cluster once a minute, from the serve scheduler (see Tickables).
-	p.Kafka.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.Kafka.SetMonitoring(p.CloudWatch.Mock)
 	// CloudWatch alarm -> SNS: an alarm state transition fires its configured
 	// SNS-topic actions, fanning a notification out to the topic's subscribers.
 	p.CloudWatch.SetSNSPublisher(p.SNS.Mock)

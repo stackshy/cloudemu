@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -26,14 +25,11 @@ type alarmNotice struct {
 	message string
 }
 
-// Tick evaluates every alarm that is due at now, drops metric data past its
-// retention, and reports whether it changed any state. It has the Tickable
-// signature of the shared scheduler seam. Reads already evaluate lazily, so
-// nothing has to call it.
+// Tick evaluates every alarm that is due at now and reports whether any
+// alarm changed state. It has the Tickable signature of the shared scheduler
+// seam. Reads already evaluate lazily, so nothing has to call it.
 func (m *Mock) Tick(_ context.Context, now time.Time) bool {
-	changed := m.evaluateDue(context.Background(), now)
-
-	return m.metrics.Compact(now) || changed
+	return m.evaluateDue(context.Background(), now)
 }
 
 // evaluateDue evaluates each alarm whose evaluation interval has passed since
@@ -74,7 +70,7 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 // metrics, and then the composites above the alarms that changed.
 // PutMetricData calls it so new data shows up without waiting for the next
 // interval.
-func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore.Metric]bool) {
+func (m *Mock) evaluateMetricAlarms(ctx context.Context, keys map[metricKey]bool) {
 	now := m.opts.Clock.Now()
 
 	var (
@@ -84,9 +80,8 @@ func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore
 
 	m.alarmMu.Lock()
 
-	for _, name := range m.metrics.Watchers(metrics) {
-		a, ok := m.alarms.Get(name)
-		if !ok {
+	for _, a := range m.alarms.All() {
+		if !alarmReads(a, keys) {
 			continue
 		}
 
@@ -344,4 +339,31 @@ func (m *Mock) alarmNotification(a *alarmData, oldState, newState string, now ti
 	}
 
 	return string(body)
+}
+
+func (m *Mock) collectFilteredDatums(
+	namespace, metricName string, dims map[string]string, unit string, windowStart, now time.Time,
+) []driver.MetricDatum {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := metricKey{Namespace: namespace, MetricName: metricName}
+	dataPoints := m.metrics[key]
+
+	var filtered []driver.MetricDatum
+
+	for i := range dataPoints {
+		d := &dataPoints[i]
+		if d.Timestamp.Before(windowStart) || d.Timestamp.After(now) {
+			continue
+		}
+
+		if !alarmeval.MatchDimensions(d.Dimensions, dims) || !alarmeval.MatchUnit(d.Unit, unit) {
+			continue
+		}
+
+		filtered = append(filtered, *d)
+	}
+
+	return filtered
 }

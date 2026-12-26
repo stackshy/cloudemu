@@ -29,8 +29,7 @@ type StatisticSet struct {
 // MetricDatum is a single metric data point. A datum carries either a single
 // Value, a pre-aggregated StatisticValues set, or paired Values/Counts arrays
 // (each Values[i] observed Counts[i] times); the later two let a caller publish
-// aggregated data without the individual observations. A datum read back from a
-// metric store may carry a StatisticValues set together with its Values.
+// aggregated data without the individual observations.
 type MetricDatum struct {
 	Namespace       string
 	MetricName      string

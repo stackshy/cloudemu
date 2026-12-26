@@ -9,7 +9,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -44,8 +43,8 @@ type anomalyDetectorData struct {
 // keyed by its query list without labels, and by the entry it trains on.
 func detectorKey(d *driver.AnomalyDetector) string {
 	if len(d.Metrics) == 0 {
-		return detectorSingleKeyPrefix + d.Namespace + detectorKeySeparator + d.MetricName + detectorKeySeparator +
-			metricstore.KeyOf(d.Namespace, d.MetricName, d.Dimensions).Dims + detectorKeySeparator + d.Stat
+		return detectorSingleKeyPrefix + d.Namespace + detectorKeySeparator + d.MetricName +
+			detectorKeySeparator + canonicalDims(d.Dimensions) + detectorKeySeparator + d.Stat
 	}
 
 	type keyQuery struct {
