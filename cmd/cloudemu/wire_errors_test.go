@@ -107,6 +107,10 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x10", Name: "azure/error/blob-not-found", Code: "BlobNotFound", Status: http.StatusNotFound, Call: blobNotFound},
 		{Label: "x11a", Name: "azure/error/keyvault-secret-not-found", Code: "SecretNotFound", Status: http.StatusNotFound,
 			Call: keyVaultSecretNotFound},
+		{Label: "injected-keyvault-throttled", Name: "azure/error/keyvault-throttled", Code: "Throttled",
+			Status: http.StatusTooManyRequests, Gap: f1Gap(`SDK code "InternalServerError"`), Call: keyVaultInjectedThrottled},
+		{Label: "injected-blob-throttled", Name: "azure/error/blob-throttled", Code: "ServerBusy",
+			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalError"`), Call: blobInjectedThrottled},
 		// azcosmos sets ResponseError.ErrorCode to the HTTP status line; the
 		// Cosmos code "NotFound" is in the body the golden holds.
 		{Label: "x11b", Name: "azure/error/cosmos-not-found", Code: "404 Not Found", Status: http.StatusNotFound, Call: cosmosNotFound},
@@ -136,6 +140,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not answer as documented yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -719,6 +728,23 @@ func keyVaultSecretNotFound(ctx context.Context, inst *servetest.Instance, c *ca
 	_, err = sc.GetSecret(ctx, "missing", "", nil)
 
 	return err
+}
+
+func keyVaultInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "keyvault", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	return keyVaultSecretNotFound(ctx, inst, c)
+}
+
+func blobInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "blobstorage", Operation: "GetObject", Code: "Throttled", Message: "injected throttle"})
+	if err != nil {
+		return err
+	}
+
+	return blobNotFound(ctx, inst, c)
 }
 
 func cosmosNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
