@@ -57,6 +57,22 @@ ConsoleReader is an optional capability a Compute implementation may provide
 | --- | --- |
 | `GetConsoleOutput` |  |
 
+### GCPAccessConfigAdder
+
+GCPAccessConfigAdder is an OPTIONAL, type-asserted capability implemented only
+
+| Operation | Description |
+| --- | --- |
+| `AddAccessConfigGCP` | AddAccessConfigGCP gives the network interface nic of an instance its access |
+
+### GCPImageFinder
+
+GCPImageFinder is an OPTIONAL, type-asserted capability implemented only by the
+
+| Operation | Description |
+| --- | --- |
+| `FindImageGCP` | FindImageGCP returns the image called name of the project ctx addresses, or |
+
 ### GCPInstanceGroupManagerReader
 
 GCPInstanceGroupManagerReader is an OPTIONAL, type-asserted capability
@@ -67,6 +83,17 @@ GCPInstanceGroupManagerReader is an OPTIONAL, type-asserted capability
 | `GetInstanceGroupManagerGCP` | GetInstanceGroupManagerGCP returns a group by its zone or region and name. |
 | `ListInstanceGroupManagersGCP` | ListInstanceGroupManagersGCP returns the groups of a zone or region. |
 
+### GCPInstanceValidator
+
+GCPInstanceValidator is an OPTIONAL, type-asserted capability implemented only
+
+| Operation | Description |
+| --- | --- |
+| `ValidateAccessConfigsGCP` | ValidateAccessConfigsGCP returns InvalidArgument when names, the access |
+| `ValidateDiskSourceZoneGCP` | ValidateDiskSourceZoneGCP returns InvalidArgument when source, the reference |
+| `ValidateMachineTypeGCP` | ValidateMachineTypeGCP checks the machineType of a new instance, a name or a |
+| `ValidateSerialPortGCP` | ValidateSerialPortGCP returns InvalidArgument when port is not the number of |
+
 ### GCPLabelValidator
 
 GCPLabelValidator is an OPTIONAL, type-asserted capability implemented only by
@@ -74,6 +101,17 @@ GCPLabelValidator is an OPTIONAL, type-asserted capability implemented only by
 | Operation | Description |
 | --- | --- |
 | `ValidateLabelsGCP` | ValidateLabelsGCP returns InvalidArgument when labels are too many or one |
+
+### GCPLocationCatalog
+
+GCPLocationCatalog is an OPTIONAL, type-asserted capability implemented only by
+
+| Operation | Description |
+| --- | --- |
+| `CheckInstanceGroupManagerScopeGCP` | CheckInstanceGroupManagerScopeGCP returns InvalidArgument when scopeType is |
+| `CheckZoneGCP` | CheckZoneGCP returns NotFound when zone does not exist. |
+| `GetRegionGCP` | GetRegionGCP returns a region, or NotFound. project names the caller's |
+| `RegionsGCP` | RegionsGCP returns every region. |
 
 ### GCPMachineTypeCatalog
 
@@ -91,6 +129,22 @@ GCPPublicImageCatalog is an OPTIONAL, type-asserted capability implemented only
 | Operation | Description |
 | --- | --- |
 | `IsPublicImageProjectGCP` | IsPublicImageProjectGCP reports whether project is a public image project. |
+
+### GCPSnapshotValidator
+
+GCPSnapshotValidator is an OPTIONAL, type-asserted capability implemented only
+
+| Operation | Description |
+| --- | --- |
+| `ValidateSnapshotNameGCP` | ValidateSnapshotNameGCP returns InvalidArgument when the name of a new |
+
+### GCPSourceDiskResolver
+
+GCPSourceDiskResolver is an OPTIONAL, type-asserted capability implemented only
+
+| Operation | Description |
+| --- | --- |
+| `SourceDiskIDGCP` | SourceDiskIDGCP returns the volume ID of the disk that sourceDisk, the source |
 
 ## Not in scope
 

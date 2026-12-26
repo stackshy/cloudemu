@@ -6576,6 +6576,26 @@
         ]
       },
       {
+        "name": "GCPAccessConfigAdder",
+        "doc": "GCPAccessConfigAdder is an OPTIONAL, type-asserted capability implemented only",
+        "operations": [
+          {
+            "name": "AddAccessConfigGCP",
+            "doc": "AddAccessConfigGCP gives the network interface nic of an instance its access"
+          }
+        ]
+      },
+      {
+        "name": "GCPImageFinder",
+        "doc": "GCPImageFinder is an OPTIONAL, type-asserted capability implemented only by the",
+        "operations": [
+          {
+            "name": "FindImageGCP",
+            "doc": "FindImageGCP returns the image called name of the project ctx addresses, or"
+          }
+        ]
+      },
+      {
         "name": "GCPInstanceGroupManagerReader",
         "doc": "GCPInstanceGroupManagerReader is an OPTIONAL, type-asserted capability",
         "operations": [
@@ -6594,12 +6614,56 @@
         ]
       },
       {
+        "name": "GCPInstanceValidator",
+        "doc": "GCPInstanceValidator is an OPTIONAL, type-asserted capability implemented only",
+        "operations": [
+          {
+            "name": "ValidateAccessConfigsGCP",
+            "doc": "ValidateAccessConfigsGCP returns InvalidArgument when names, the access"
+          },
+          {
+            "name": "ValidateDiskSourceZoneGCP",
+            "doc": "ValidateDiskSourceZoneGCP returns InvalidArgument when source, the reference"
+          },
+          {
+            "name": "ValidateMachineTypeGCP",
+            "doc": "ValidateMachineTypeGCP checks the machineType of a new instance, a name or a"
+          },
+          {
+            "name": "ValidateSerialPortGCP",
+            "doc": "ValidateSerialPortGCP returns InvalidArgument when port is not the number of"
+          }
+        ]
+      },
+      {
         "name": "GCPLabelValidator",
         "doc": "GCPLabelValidator is an OPTIONAL, type-asserted capability implemented only by",
         "operations": [
           {
             "name": "ValidateLabelsGCP",
             "doc": "ValidateLabelsGCP returns InvalidArgument when labels are too many or one"
+          }
+        ]
+      },
+      {
+        "name": "GCPLocationCatalog",
+        "doc": "GCPLocationCatalog is an OPTIONAL, type-asserted capability implemented only by",
+        "operations": [
+          {
+            "name": "CheckInstanceGroupManagerScopeGCP",
+            "doc": "CheckInstanceGroupManagerScopeGCP returns InvalidArgument when scopeType is"
+          },
+          {
+            "name": "CheckZoneGCP",
+            "doc": "CheckZoneGCP returns NotFound when zone does not exist."
+          },
+          {
+            "name": "GetRegionGCP",
+            "doc": "GetRegionGCP returns a region, or NotFound. project names the caller's"
+          },
+          {
+            "name": "RegionsGCP",
+            "doc": "RegionsGCP returns every region."
           }
         ]
       },
@@ -6624,6 +6688,26 @@
           {
             "name": "IsPublicImageProjectGCP",
             "doc": "IsPublicImageProjectGCP reports whether project is a public image project."
+          }
+        ]
+      },
+      {
+        "name": "GCPSnapshotValidator",
+        "doc": "GCPSnapshotValidator is an OPTIONAL, type-asserted capability implemented only",
+        "operations": [
+          {
+            "name": "ValidateSnapshotNameGCP",
+            "doc": "ValidateSnapshotNameGCP returns InvalidArgument when the name of a new"
+          }
+        ]
+      },
+      {
+        "name": "GCPSourceDiskResolver",
+        "doc": "GCPSourceDiskResolver is an OPTIONAL, type-asserted capability implemented only",
+        "operations": [
+          {
+            "name": "SourceDiskIDGCP",
+            "doc": "SourceDiskIDGCP returns the volume ID of the disk that sourceDisk, the source"
           }
         ]
       },
@@ -12969,6 +13053,16 @@
         ]
       },
       {
+        "name": "GCPBackendGroupChecker",
+        "doc": "GCPBackendGroupChecker is an OPTIONAL capability implemented only by the GCP",
+        "operations": [
+          {
+            "name": "CheckGCPBackendGroup",
+            "doc": "CheckGCPBackendGroup returns InvalidArgument when group, the reference of the"
+          }
+        ]
+      },
+      {
         "name": "GCPBackendServicePatcher",
         "doc": "GCPBackendServicePatcher is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -13020,6 +13114,16 @@
         "operations": [
           {
             "name": "PatchGCPForwardingRule"
+          }
+        ]
+      },
+      {
+        "name": "GCPInstanceGroupMemberStore",
+        "doc": "GCPInstanceGroupMemberStore is an OPTIONAL capability implemented only by the",
+        "operations": [
+          {
+            "name": "UpdateGCPInstanceGroupMembers",
+            "doc": "UpdateGCPInstanceGroupMembers applies mutate to the stored group as"
           }
         ]
       },

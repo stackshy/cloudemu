@@ -43,6 +43,14 @@ GCPBackendBucketStore is an OPTIONAL, type-asserted capability implemented
 | `ListGCPBackendBuckets` | ListGCPBackendBuckets returns every backend bucket. |
 | `UpdateGCPBackendBucket` | UpdateGCPBackendBucket applies mutate to the named backend bucket under |
 
+### GCPBackendGroupChecker
+
+GCPBackendGroupChecker is an OPTIONAL capability implemented only by the GCP
+
+| Operation | Description |
+| --- | --- |
+| `CheckGCPBackendGroup` | CheckGCPBackendGroup returns InvalidArgument when group, the reference of the |
+
 ### GCPBackendServicePatcher
 
 GCPBackendServicePatcher is an OPTIONAL, type-asserted capability implemented
@@ -78,6 +86,14 @@ GCPForwardingRulePatcher is an OPTIONAL, type-asserted capability implemented
 | Operation | Description |
 | --- | --- |
 | `PatchGCPForwardingRule` |  |
+
+### GCPInstanceGroupMemberStore
+
+GCPInstanceGroupMemberStore is an OPTIONAL capability implemented only by the
+
+| Operation | Description |
+| --- | --- |
+| `UpdateGCPInstanceGroupMembers` | UpdateGCPInstanceGroupMembers applies mutate to the stored group as |
 
 ### GCPManagedInstanceGroups
 
