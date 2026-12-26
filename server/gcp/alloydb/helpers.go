@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -118,6 +119,29 @@ func (p *alloyPath) target() string {
 	}
 }
 
+// maskedMap is the value an update gives a map field: nil when updateMask
+// leaves the field alone, else val, empty when the body has none.
+func maskedMap(mask, field string, val map[string]string) map[string]string {
+	if _, ok := gcprest.MaskedField(mask, field); !ok {
+		return nil
+	}
+
+	if val == nil {
+		return map[string]string{}
+	}
+
+	return val
+}
+
+// maskedString is maskedMap for a string field.
+func maskedString(mask, field, val string) *string {
+	if _, ok := gcprest.MaskedField(mask, field); !ok {
+		return nil
+	}
+
+	return &val
+}
+
 // alloyCap returns the AlloyDB optional capability, or false if unsupported.
 func (h *Handler) alloyCap() (rdsdriver.AlloyDB, bool) {
 	c, ok := h.db.(rdsdriver.AlloyDB)
@@ -147,9 +171,7 @@ func (*Handler) toWireCluster(c *rdsdriver.Cluster, info *rdsdriver.AlloyDBClust
 		ContinuousBackupConfig: &alloydb.ContinuousBackupConfig{
 			Enabled: info.ContinuousBackup,
 		},
-		AutomatedBackupPolicy: &alloydb.AutomatedBackupPolicy{
-			Enabled: info.AutomatedBackupEnabled,
-		},
+		AutomatedBackupPolicy: toWireBackupPolicy(info),
 	}
 
 	if info.Network != "" || info.AllocatedIPRange != "" {
@@ -185,6 +207,7 @@ func (*Handler) toWireInstance(inst *rdsdriver.Instance, info *rdsdriver.AlloyDB
 		Labels:           inst.Tags,
 		CreateTime:       formatTime(info.CreateTime),
 		UpdateTime:       formatTime(info.UpdateTime),
+		DatabaseFlags:    info.DatabaseFlags,
 		MachineConfig:    &alloydb.MachineConfig{CpuCount: int64(info.CPUCount)},
 	}
 
@@ -226,7 +249,8 @@ func toWireBackup(s *rdsdriver.ClusterSnapshot, backupType string) *alloydb.Back
 
 	return &alloydb.Backup{
 		Name:            s.ARN,
-		DisplayName:     s.ID,
+		Description:     s.Description,
+		DisplayName:     s.DisplayName,
 		ClusterName:     location + "/clusters/" + s.ClusterID,
 		DatabaseVersion: s.EngineVersion,
 		Type:            backupType,
@@ -242,8 +266,9 @@ func toWireUser(p *alloyPath, u *rdsdriver.User) *alloydb.User {
 		"/clusters/" + u.Instance + "/users/" + u.Name
 
 	return &alloydb.User{
-		Name:     name,
-		UserType: "ALLOYDB_BUILT_IN",
+		Name:          name,
+		UserType:      "ALLOYDB_BUILT_IN",
+		DatabaseRoles: u.DatabaseRoles,
 	}
 }
 

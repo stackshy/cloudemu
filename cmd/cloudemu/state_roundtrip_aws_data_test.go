@@ -177,7 +177,9 @@ func emrCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 				{Name: aws.String("primary"), InstanceRole: emrtypes.InstanceRoleTypeMaster, InstanceType: aws.String("m5.xlarge"),
 					InstanceCount: aws.Int32(1)},
 				{Name: aws.String("core"), InstanceRole: emrtypes.InstanceRoleTypeCore, InstanceType: aws.String("m5.2xlarge"),
-					InstanceCount: aws.Int32(2)},
+					InstanceCount: aws.Int32(2), Configurations: []emrtypes.Configuration{{
+						Classification: aws.String("yarn-site"), Properties: map[string]string{"yarn.nodemanager.vmem-check-enabled": "false"},
+					}}},
 			},
 		},
 		Configurations: []emrtypes.Configuration{{
@@ -213,9 +215,11 @@ func emrWant() servetest.Observed {
 		"cluster.Cluster.Applications.0.Name":                               `"Spark"`,
 		"cluster.Cluster.Configurations.0.Properties.spark.executor.memory": `"4g"`,
 		"cluster.Cluster.Tags.0.Value":                                      `"prod"`,
-		"groups.InstanceGroups.1.InstanceType":                              `"m5.2xlarge"`,
-		"steps.Steps.0.Name":                                                `"rt-step"`,
-		"steps.Steps.0.Config.Args.1":                                       `"job.py"`,
+		"groups.InstanceGroups.1.Configurations.0.Classification":           `"yarn-site"`,
+		"groups.InstanceGroups.1.Configurations.0.Properties.yarn.nodemanager.vmem-check-enabled": `"false"`,
+		"groups.InstanceGroups.1.InstanceType":                                                    `"m5.2xlarge"`,
+		"steps.Steps.0.Name":                                                                      `"rt-step"`,
+		"steps.Steps.0.Config.Args.1":                                                             `"job.py"`,
 	}
 }
 

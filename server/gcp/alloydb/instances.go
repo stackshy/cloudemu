@@ -74,6 +74,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, p *allo
 		AvailabilityType: body.AvailabilityType,
 		GceZone:          body.GceZone,
 		Tags:             body.Labels,
+		DatabaseFlags:    body.DatabaseFlags,
 	}
 
 	if body.MachineConfig != nil {
@@ -156,7 +157,11 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *alloy
 		return
 	}
 
-	input := rdsdriver.ModifyInstanceInput{Tags: body.Labels}
+	mask := r.URL.Query().Get("updateMask")
+	input := rdsdriver.ModifyInstanceInput{
+		Tags:          maskedMap(mask, "labels", body.Labels),
+		DatabaseFlags: maskedMap(mask, "databaseFlags", body.DatabaseFlags),
+	}
 
 	inst, err := h.db.ModifyInstance(r.Context(), p.clusterID+"/"+p.subID, input)
 	if err != nil {

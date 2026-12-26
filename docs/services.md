@@ -2337,7 +2337,7 @@ retry. Each publish emits `PublishedMessages` and `DeliveredMessages` under
 
 A single portable interface backs every RDBMS handler. Engine selection (MySQL / PostgreSQL / Aurora / Neptune / DocumentDB / Redshift / Cloud SQL / Azure SQL / AlloyDB / …) is a field on the input config, not a separate driver.
 
-**AlloyDB (GCP):** a PostgreSQL-compatible managed database served on the `alloydb.googleapis.com/v1` REST API (`server/gcp/alloydb`). It reuses the relational driver (AlloyDB clusters map to `Cluster`, instances (PRIMARY / READ_POOL / SECONDARY) to `Instance`, and cluster backups to `ClusterSnapshot`), plus the `Users` and `Databases` capabilities. AlloyDB-specific behavior (instance types, machine vCPU config, cross-region secondary clusters + promote, instance failover/restart, continuous/automated backup config) lives in the optional `AlloyDB` capability. AlloyDB's REST paths (`/v1/projects/{p}/locations/{l}/clusters…`) are identical to GKE's and Managed Kafka's. The combined GCP server mounts all three: GKE keeps cluster lists and the clusters it owns, and AlloyDB gets its unique shapes (`clusters:restore`, `:createsecondary`, `instances`, `users`, `backups`, PATCH), creates with a `clusterId` GKE doesn't hold, and items only AlloyDB owns. GKE and AlloyDB never share a cluster name: a create reusing the other's name (in any location) is 409 `ALREADY_EXISTS`. An AlloyDB list needs the `/alloydb.googleapis.com/v1/` path alias (see docs/terraform.md).
+**AlloyDB (GCP):** a PostgreSQL-compatible managed database served on the `alloydb.googleapis.com/v1` REST API (`server/gcp/alloydb`). It reuses the relational driver (AlloyDB clusters map to `Cluster`, instances (PRIMARY / READ_POOL / SECONDARY) to `Instance`, and cluster backups to `ClusterSnapshot`), plus the `Users` and `Databases` capabilities. AlloyDB-specific behavior (instance types, machine vCPU config, cross-region secondary clusters + promote, instance failover/restart, continuous/automated backup config, backup updates) lives in the optional `AlloyDB` capability. A PATCH honors `updateMask`; without one it overwrites every field the emulator stores, like the real API. AlloyDB's REST paths (`/v1/projects/{p}/locations/{l}/clusters…`) are identical to GKE's and Managed Kafka's. The combined GCP server mounts all three: GKE keeps cluster lists and the clusters it owns, and AlloyDB gets its unique shapes (`clusters:restore`, `:createsecondary`, `instances`, `users`, `backups`, PATCH), creates with a `clusterId` GKE doesn't hold, and items only AlloyDB owns. GKE and AlloyDB never share a cluster name: a create reusing the other's name (in any location) is 409 `ALREADY_EXISTS`. An AlloyDB list needs the `/alloydb.googleapis.com/v1/` path alias (see docs/terraform.md).
 
 ### Instance Operations
 
@@ -2507,7 +2507,7 @@ cascade-delete children when their parent server/instance is deleted.
 | `Clonable` | `CloneInstance` | `cloudsql` |
 | `ReplicaPromotion` | `PromoteReplica` | `cloudsql` |
 | `ManagedInstances` | managed-instance CRUD + Start/Stop/Failover, managed-database CRUD/List | `sql` |
-| `AlloyDB` | AlloyDB cluster/instance create, CreateSecondary/Promote, instance Failover/Restart, `*Info` accessors | `alloydb` |
+| `AlloyDB` | AlloyDB cluster/instance create, CreateSecondary/Promote, instance Failover/Restart, UpdateAlloyDBBackup, `*Info` accessors | `alloydb` |
 
 Cloud SQL also serves the `startReplica`/`stopReplica` instance actions (mapped
 onto Start/Stop) and the static `tiers` (`/v1/projects/{p}/tiers`) and `flags`

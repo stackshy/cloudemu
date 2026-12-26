@@ -48,6 +48,7 @@ AlloyDB is an OPTIONAL capability for AlloyDB-specific cluster/instance
 | `FailoverInstance` |  |
 | `PromoteCluster` |  |
 | `RestartInstance` |  |
+| `UpdateAlloyDBBackup` | UpdateAlloyDBBackup changes the texts and labels of a backup. |
 
 ### Databases
 

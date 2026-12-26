@@ -2,6 +2,7 @@ package alloydb
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -75,4 +76,47 @@ func TestSnapshotEmptyAlloyDB(t *testing.T) {
 	if err := dst.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
+}
+
+// TestCreateSettingsSurviveRestore restores the backup policy, instance flags,
+// user roles and backup texts into a fresh mock.
+func TestCreateSettingsSurviveRestore(t *testing.T) {
+	src, ctx := newPolicyCluster(t), context.Background()
+
+	_, err := src.CreateAlloyDBInstance(ctx, rdsdriver.AlloyDBInstanceConfig{
+		ClusterID: "c1", ID: "i1", DatabaseFlags: map[string]string{"max_connections": "500"},
+	})
+	requireNoError(t, err)
+
+	_, err = src.CreateUser(ctx, rdsdriver.UserConfig{Instance: "c1", Name: "u1", DatabaseRoles: []string{"app", "reader"}})
+	requireNoError(t, err)
+
+	_, err = src.CreateClusterSnapshot(ctx, rdsdriver.ClusterSnapshotConfig{ID: "b1", ClusterID: "c1", Description: "why", DisplayName: "B"})
+	requireNoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	m := newTestMock()
+	requireNoError(t, m.Restore(ctx, seg))
+
+	if got, want := policyOf(t, m), policyOf(t, src); !reflect.DeepEqual(got, want) {
+		t.Errorf("policy = %+v, want %+v", got, want)
+	}
+
+	info, err := m.AlloyDBInstanceInfo(ctx, "c1", "i1")
+	requireNoError(t, err)
+	assertEqual(t, "500", info.DatabaseFlags["max_connections"])
+
+	user, err := m.GetUser(ctx, "c1", "u1")
+	requireNoError(t, err)
+
+	if !reflect.DeepEqual(user.DatabaseRoles, []string{"app", "reader"}) {
+		t.Errorf("roles = %v", user.DatabaseRoles)
+	}
+
+	backups, err := m.DescribeClusterSnapshots(ctx, []string{"b1"}, "")
+	requireNoError(t, err)
+	assertEqual(t, "why", backups[0].Description)
+	assertEqual(t, "B", backups[0].DisplayName)
 }
