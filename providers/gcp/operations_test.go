@@ -7,6 +7,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	fndriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -55,9 +56,16 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := p.Filestore.CreateInstance(t.Context(), &filestoredriver.InstanceConfig{
+		Name: parent + "/instances/nfs", Tier: filestoredriver.TierBasicHDD,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	for service, target := range map[string]string{
 		rundriver.OperationService:        parent + "/services/web",
 		fndriver.FunctionOperationService: parent + "/functions/f",
+		filestoredriver.OperationService:  parent + "/instances/nfs",
 	} {
 		ops, err := p.Operations.ListOperations(t.Context(), parent, opdriver.Filter{Service: service})
 		if err != nil || len(ops) != 1 || ops[0].Target != target || ops[0].Kind != opdriver.KindLRO {

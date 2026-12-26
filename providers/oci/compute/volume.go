@@ -69,12 +69,13 @@ type volumeData struct {
 
 // CreateVolume creates a block volume.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: the driver interface fixes the signature.
-func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.addVolume(cfg, SourceDetails{})
+	v, err := m.addVolume(ctx, cfg, SourceDetails{})
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +88,10 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 // CreateVolumeFrom creates a block volume cloned from another volume or
 // restored from a backup, which the portable VolumeConfig cannot express.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: mirrors CreateVolume.
 func (m *Mock) CreateVolumeFrom(
-	_ context.Context, cfg driver.VolumeConfig, source SourceDetails,
+	ctx context.Context, cfg driver.VolumeConfig, source SourceDetails,
 ) (*driver.VolumeInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -98,7 +100,7 @@ func (m *Mock) CreateVolumeFrom(
 		return nil, err
 	}
 
-	v, err := m.addVolume(cfg, source)
+	v, err := m.addVolume(ctx, cfg, source)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +189,7 @@ func (m *Mock) validateSource(source SourceDetails) error {
 // addVolume stores a block volume. The caller holds m.mu.
 //
 //nolint:gocritic // hugeParam: mirrors CreateVolume.
-func (m *Mock) addVolume(cfg driver.VolumeConfig, source SourceDetails) (*volumeData, error) {
+func (m *Mock) addVolume(ctx context.Context, cfg driver.VolumeConfig, source SourceDetails) (*volumeData, error) {
 	size, err := m.volumeSize(cfg.Size, source)
 	if err != nil {
 		return nil, err
@@ -217,12 +219,14 @@ func (m *Mock) addVolume(cfg driver.VolumeConfig, source SourceDetails) (*volume
 	}
 
 	m.volumes.Set(id, v)
-	m.record(id)
+	m.record(id, m.callCompartment(ctx))
 
 	return v, nil
 }
 
 // DeleteVolume deletes a block volume, refusing while it is attached.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DeleteVolume(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -273,6 +277,7 @@ func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device st
 // AttachVolumeToInstance attaches a block volume and returns OCI's attachment
 // resource, which the portable AttachVolume has no room to report.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: VolumeAttachment is the value type being stored.
 func (m *Mock) AttachVolumeToInstance(_ context.Context, spec VolumeAttachment) (*VolumeAttachment, error) {
 	m.mu.Lock()
@@ -316,7 +321,7 @@ func (m *Mock) AttachVolumeToInstance(_ context.Context, spec VolumeAttachment) 
 	}
 
 	m.volAttach.Set(id, &att)
-	m.record(id)
+	m.record(id, m.compartmentLocked(spec.InstanceID))
 
 	m.refreshVolumeAttachment(spec.VolumeID)
 
@@ -366,6 +371,8 @@ func (m *Mock) DetachVolume(_ context.Context, volumeID, instanceID, device stri
 
 // DetachVolumeAttachment detaches by attachment OCID, which is how OCI's
 // DetachVolume addresses it.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DetachVolumeAttachment(_ context.Context, attachmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

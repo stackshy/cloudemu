@@ -128,9 +128,3 @@ func toBundleResponse(b *vaultprovider.SecretBundle) secretBundleResponse {
 		},
 	}
 }
-
-// versionIdentifier names a secret version in a work request. OCI gives a
-// version no OCID of its own, so the secret and the number identify it.
-func versionIdentifier(secretID string, n int64) string {
-	return secretID + "/versions/" + strconv.FormatInt(n, 10)
-}

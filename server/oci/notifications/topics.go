@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -20,15 +19,6 @@ const (
 
 	sortOrderAsc  = "ASC"
 	sortOrderDesc = "DESC"
-)
-
-// entityTopic is the resource type a topic work request reports.
-const entityTopic = "onstopic"
-
-// Work request operations CloudEmu records for the topic delete and move.
-const (
-	operationDeleteTopic       = "DELETE_TOPIC"
-	operationChangeCompartment = "CHANGE_TOPIC_COMPARTMENT"
 )
 
 // serveTopics routes the topic collection, a single topic, its message
@@ -189,31 +179,12 @@ func (h *Handler) updateTopic(w http.ResponseWriter, r *http.Request, id string)
 // deleteTopic removes a topic and its subscriptions, answering 204. Real ONS
 // returns only an opc-request-id; CloudEmu also records a work request.
 func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, id string) {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
-	info, err := h.notif.GetTopic(r.Context(), id)
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	compartmentID := info.Scope.Compartment
-
-	if err := h.extras.DeleteTopicIfMatch(r.Context(), id, ifMatch(r)); err != nil {
+	if _, err := h.extras.DeleteTopicIfMatch(r.Context(), id, ifMatch(r)); err != nil {
 		writeError(w, r, err)
 		return
 	}
 
-	wrID := h.work.Accept(operationDeleteTopic, compartmentID, workrequest.Resource{
-		EntityType: entityTopic,
-		ActionType: workrequest.ActionDeleted,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
@@ -222,11 +193,6 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, id string)
 func (h *Handler) changeTopicCompartment(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, r)
-		return
-	}
-
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
 		return
 	}
 
@@ -253,13 +219,7 @@ func (h *Handler) changeTopicCompartment(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	wrID := h.work.Accept(operationChangeCompartment, req.CompartmentID, workrequest.Resource{
-		EntityType: entityTopic,
-		ActionType: workrequest.ActionUpdated,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 

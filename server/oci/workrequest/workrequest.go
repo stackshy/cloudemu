@@ -8,151 +8,26 @@
 // workRequests is only recognized at that anchored position: elsewhere in a path
 // it is user data, such as an object key or a bucket name.
 //
-// Every CloudEmu mutation completes synchronously, so an accepted work request
-// is already SUCCEEDED. The envelope exists to keep SDK waiters happy and to
-// carry the created resource's OCID back to them.
+// The records are the provider's: its operation stage keeps one for every call
+// real OCI runs asynchronously, already finished, and this handler renders it.
 package workrequest
 
 import (
 	"net/http"
 	"strings"
-	"sync"
-	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-)
-
-// Work request lifecycle states.
-const (
-	StatusAccepted   = "ACCEPTED"
-	StatusInProgress = "IN_PROGRESS"
-	StatusSucceeded  = "SUCCEEDED"
-	StatusFailed     = "FAILED"
-	// StatusCompleted is Object Storage's terminal success state; its
-	// WorkRequestStatusEnum has no SUCCEEDED.
-	StatusCompleted = "COMPLETED"
-)
-
-// Action types a work request reports against an affected resource.
-const (
-	ActionCreated    = "CREATED"
-	ActionUpdated    = "UPDATED"
-	ActionDeleted    = "DELETED"
-	ActionInProgress = "IN_PROGRESS"
-	ActionRelated    = "RELATED"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const segment = "workRequests"
 
-// Resource is a resource a work request affected.
-type Resource struct {
-	EntityType string `json:"entityType"`
-	ActionType string `json:"actionType"`
-	Identifier string `json:"identifier"`
-	EntityURI  string `json:"entityUri,omitempty"`
-}
-
-// WorkRequest is OCI's asynchronous operation record.
-type WorkRequest struct {
-	ID              string     `json:"id"`
-	OperationType   string     `json:"operationType"`
-	Status          string     `json:"status"`
-	CompartmentID   string     `json:"compartmentId"`
-	Resources       []Resource `json:"resources"`
-	PercentComplete float32    `json:"percentComplete"`
-	TimeAccepted    string     `json:"timeAccepted"`
-	TimeStarted     string     `json:"timeStarted,omitempty"`
-	TimeFinished    string     `json:"timeFinished,omitempty"`
-}
-
-// Store records work requests so SDK waiters can poll them.
-type Store struct {
-	requests *memstore.Store[*WorkRequest]
-	opts     *config.Options
-	mu       sync.RWMutex
-	order    []string
-}
-
-// New creates a work request store.
-func New(opts *config.Options) *Store {
-	return &Store{
-		requests: memstore.New[*WorkRequest](),
-		opts:     opts,
-	}
-}
-
-// Accept records a completed work request and returns its OCID, which the
-// caller stamps as opc-work-request-id.
-func (s *Store) Accept(operationType, compartmentID string, resources ...Resource) string {
-	return s.AcceptAs(StatusSucceeded, operationType, compartmentID, resources...)
-}
-
-// AcceptAs is Accept with the terminal status the calling service reports.
-func (s *Store) AcceptAs(status, operationType, compartmentID string, resources ...Resource) string {
-	now := s.opts.Clock.Now().UTC().Format(time.RFC3339)
-	id := idgen.OCID("workrequest", s.opts.Realm, s.opts.OCIRegion())
-
-	wr := &WorkRequest{
-		ID:              id,
-		OperationType:   operationType,
-		Status:          status,
-		CompartmentID:   compartmentID,
-		Resources:       resources,
-		PercentComplete: 100,
-		TimeAccepted:    now,
-		TimeStarted:     now,
-		TimeFinished:    now,
-	}
-
-	s.requests.Set(id, wr)
-
-	s.mu.Lock()
-	s.order = append(s.order, id)
-	s.mu.Unlock()
-
-	return id
-}
-
-// Get returns a recorded work request.
-func (s *Store) Get(id string) (*WorkRequest, bool) {
-	return s.requests.Get(id)
-}
-
-// List returns work requests in the given compartment, in creation order. An
-// empty compartment returns all of them.
-func (s *Store) List(compartmentID string) []*WorkRequest {
-	s.mu.RLock()
-	ids := make([]string, len(s.order))
-	copy(ids, s.order)
-	s.mu.RUnlock()
-
-	out := make([]*WorkRequest, 0, len(ids))
-
-	for _, id := range ids {
-		wr, ok := s.requests.Get(id)
-		if !ok {
-			continue
-		}
-
-		if compartmentID != "" && wr.CompartmentID != compartmentID {
-			continue
-		}
-
-		out = append(out, wr)
-	}
-
-	return out
-}
-
 // Handler serves work request polls for every OCI service.
-type Handler struct{ store *Store }
+type Handler struct{ operations opdriver.Operations }
 
-// NewHandler returns the work request handler backed by store.
-func NewHandler(store *Store) *Handler { return &Handler{store: store} }
+// NewHandler returns the work request handler that reads operations.
+func NewHandler(operations opdriver.Operations) *Handler { return &Handler{operations: operations} }
 
 // Matches claims GET on /{version}/workRequests[/…] and /workRequests[/…].
 func (*Handler) Matches(r *http.Request) bool {
@@ -209,13 +84,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		ocirest.WriteJSON(w, r, http.StatusOK, h.store.List(compartmentID))
+		h.list(w, r, compartmentID)
 
 		return
 	}
 
-	wr, found := h.store.Get(id)
-	if !found {
+	op, err := h.operations.GetOperation(r.Context(), id)
+	if err != nil || op.Kind != opdriver.KindWorkRequest {
 		ocirest.WriteError(w, r, http.StatusNotFound, "NotAuthorizedOrNotFound", "work request "+id+" not found")
 		return
 	}
@@ -227,8 +102,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "errors", "logs":
 		ocirest.WriteJSON(w, r, http.StatusOK, []any{})
 	default:
-		ocirest.WriteJSON(w, r, http.StatusOK, wr)
+		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequest(op))
 	}
+}
+
+// list answers the work requests of one compartment, oldest first.
+func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID string) {
+	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{Kind: opdriver.KindWorkRequest})
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	out := make([]ocirest.WorkRequestBody, 0, len(ops))
+	for i := range ops {
+		out = append(out, ocirest.WorkRequest(&ops[i]))
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, out)
 }
 
 // parse splits /{version}/workRequests[/{id}[/{sub}]], or the unversioned

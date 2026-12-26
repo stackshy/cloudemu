@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) securityListOps() crud {
@@ -35,14 +36,13 @@ func (h *Handler) createSecurityList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.net.CreateNetworkACL(r.Context(), req.VCNID,
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateNetworkACL(ctx, req.VCNID,
 		withInternal(req.FreeformTags, tagDisplayName, req.DisplayName))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	rules := securityListRules(&req)
 	if err := h.extras.ReplaceNetworkACLRules(r.Context(), info.ID, rules); err != nil {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -61,25 +62,11 @@ const (
 	ruleIDLen = 20
 )
 
-// ocidPrefixParts is the number of dot-separated segments before an OCID's
-// resource type.
-const ocidPrefixParts = 2
-
 // ocidTypeNSG is the OCID type segment the provider mints NSGs with.
 const ocidTypeNSG = "networksecuritygroup"
 
 // pairStride steps a variadic key/value list.
 const pairStride = 2
-
-// ocidType returns the resource type segment of an OCID.
-func ocidType(id string) string {
-	parts := strings.SplitN(id, ".", ocidPrefixParts+1)
-	if len(parts) <= ocidPrefixParts {
-		return ""
-	}
-
-	return parts[1]
-}
 
 // withInternal returns the caller's freeform tags plus the internal keys
 // carrying OCI attributes, skipping empty values.
@@ -224,7 +211,7 @@ func toDriverRule(r *securityRule, egress bool) netdriver.SecurityRule {
 // off the value: an OCI service label or NSG OCID is not a CIDR block.
 func entityTypeOf(value string) string {
 	switch {
-	case ocidType(value) == ocidTypeNSG:
+	case idgen.OCIDType(value) == ocidTypeNSG:
 		return entityNSG
 	case isCIDR(value):
 		return entityCIDRBlock

@@ -39,7 +39,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -90,7 +89,7 @@ type Extras interface {
 	UpdateTopicAttributes(
 		ctx context.Context, id string, description *string, tags map[string]string, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
-	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) error
+	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) (*notifdriver.TopicInfo, error)
 
 	CreateSubscription(
 		ctx context.Context, spec notifprovider.SubscriptionSpec,
@@ -115,7 +114,6 @@ type Extras interface {
 type Handler struct {
 	notif  notifdriver.Notification
 	extras Extras
-	work   *workrequest.Store
 	// compartmentExists reports whether a compartment OCID exists. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
 	// the check so handlers built without identity keep working.
@@ -124,10 +122,10 @@ type Handler struct {
 
 // New returns a Notifications handler. work records the asynchronous topic
 // delete; a nil store leaves that path unserved.
-func New(n notifdriver.Notification, work *workrequest.Store) *Handler {
+func New(n notifdriver.Notification) *Handler {
 	extras, _ := n.(Extras)
 
-	return &Handler{notif: n, extras: extras, work: work}
+	return &Handler{notif: n, extras: extras}
 }
 
 // SetCompartmentChecker wires a compartment-existence check so a create or move

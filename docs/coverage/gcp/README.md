@@ -34,7 +34,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Datastream](./datastream.md) | `datastream` | 11 |
 | [Eventarc](./eventarc.md) | `eventbus` | 16 |
 | [FCM](./fcm.md) | `notification` | 9 |
-| [Filestore](./filestore.md) | (provider-native) | 5 |
+| [Filestore](./filestore.md) | `filestore` | 8 |
 | [Firestore](./firestore.md) | `database` | 24 |
 | [GCE](./gce.md) | `compute` | 37 |
 | [GCS](./gcs.md) | `storage` | 35 |

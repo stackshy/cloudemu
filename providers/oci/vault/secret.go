@@ -1,6 +1,8 @@
 package vault
 
 import (
+	"context"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -74,7 +76,9 @@ type secretData struct {
 }
 
 // CreateOCISecret creates a secret and its first version in a vault.
-func (m *Mock) CreateOCISecret(spec *SecretSpec) (*SecretInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateOCISecret(_ context.Context, spec *SecretSpec) (*SecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -189,7 +193,9 @@ func (m *Mock) ListOCISecrets(compartmentID, vaultID, name string) ([]SecretInfo
 
 // UpdateOCISecret applies a secret update: a new description or tag set, a
 // re-key, a new version, or the promotion of an existing version to CURRENT.
-func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) UpdateOCISecret(_ context.Context, id string, upd *SecretUpdate) (*SecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -255,7 +261,9 @@ func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) 
 // which must fall between 1 and 30 days out. An empty time takes the far end,
 // as real OCI does. Nothing reaps the secret: it stays PENDING_DELETION, and
 // keeps its OCID and versions, until the deletion is canceled.
-func (m *Mock) ScheduleOCISecretDeletion(id, at, ifMatch string) (*SecretInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleOCISecretDeletion(_ context.Context, id, at, ifMatch string) (*SecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -292,7 +300,9 @@ func scheduleSecret(s *secretData, when string) error {
 }
 
 // CancelOCISecretDeletion returns a secret scheduled for deletion to ACTIVE.
-func (m *Mock) CancelOCISecretDeletion(id, ifMatch string) (*SecretInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelOCISecretDeletion(_ context.Context, id, ifMatch string) (*SecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -316,7 +326,9 @@ func (m *Mock) CancelOCISecretDeletion(id, ifMatch string) (*SecretInfo, error) 
 
 // ChangeSecretCompartment moves a secret to another compartment and returns
 // the secret's new etag.
-func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (string, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ChangeSecretCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -328,9 +340,8 @@ func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (strin
 	return moveCompartment(&s.Scope, &s.Etag, compartmentID, ifMatch)
 }
 
-// SecretCompartment returns the compartment a secret lives in, for the work
-// request the wire layer records.
-func (m *Mock) SecretCompartment(id string) string {
+// secretCompartment returns the compartment a secret lives in.
+func (m *Mock) secretCompartment(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

@@ -1,7 +1,6 @@
 package filestore
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -71,6 +70,12 @@ type networkReq struct {
 	ConnectMode     rawEnum   `json:"connectMode"`
 }
 
+// restoreRequest is the body of instances.restore.
+type restoreRequest struct {
+	FileShare    string `json:"fileShare"`
+	SourceBackup string `json:"sourceBackup"`
+}
+
 // --- response bodies ---
 
 type instanceJSON struct {
@@ -114,25 +119,6 @@ type networkJSON struct {
 type listInstancesResponse struct {
 	Instances     []instanceJSON `json:"instances"`
 	NextPageToken string         `json:"nextPageToken,omitempty"`
-}
-
-// operationJSON mirrors google.longrunning.Operation. Every mutation completes
-// inline, so done is always true.
-type operationJSON struct {
-	Name     string          `json:"name"`
-	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Response json.RawMessage `json:"response,omitempty"`
-}
-
-// --- name builders ---
-
-func instanceName(project, location, instanceID string) string {
-	return "projects/" + project + "/locations/" + location + "/instances/" + instanceID
-}
-
-func operationName(project, location, opID string) string {
-	return "projects/" + project + "/locations/" + location + "/operations/" + opID
 }
 
 // --- time helper ---

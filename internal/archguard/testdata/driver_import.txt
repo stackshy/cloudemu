@@ -24,4 +24,3 @@ server/gcp/oauth	debt	G1	WS2-40
 server/gcp/opmeta	allow	-	builds google.longrunning.Operation pieces: a codec with no state
 server/gcp/sharedpath	allow	-	an API hint for shared GCP REST paths: a codec with no state
 server/grpc	allow	-	the gRPC transport foundation: no service state
-server/oci/workrequest	debt	G1	WS2-14

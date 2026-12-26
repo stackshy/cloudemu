@@ -39,7 +39,7 @@ type dhcpOptionsData struct {
 
 // CreateDHCPOptions creates a DHCP options set in a VCN.
 func (m *Mock) CreateDHCPOptions(
-	_ context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
+	ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
 ) (*DHCPOptions, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -56,17 +56,17 @@ func (m *Mock) CreateDHCPOptions(
 		return nil, cerrors.New(cerrors.InvalidArgument, "custom DNS servers are required for CustomDnsServer")
 	}
 
-	return m.addDHCPOptions(vcnID, name, serverType, customDNS, searchDomains, false), nil
+	return m.addDHCPOptions(ctx, vcnID, name, serverType, customDNS, searchDomains, false), nil
 }
 
 // newDefaultDHCPOptions creates the DHCP options OCI attaches to a new VCN.
-func (m *Mock) newDefaultDHCPOptions(v *vcnData) string {
-	return m.addDHCPOptions(v.ID, "Default DHCP Options", ServerTypeVCNLocalPlusInternet, nil, nil, true).ID
+func (m *Mock) newDefaultDHCPOptions(ctx context.Context, v *vcnData) string {
+	return m.addDHCPOptions(ctx, v.ID, "Default DHCP Options", ServerTypeVCNLocalPlusInternet, nil, nil, true).ID
 }
 
 // addDHCPOptions stores a DHCP options set.
 func (m *Mock) addDHCPOptions(
-	vcnID, name, serverType string, customDNS, searchDomains []string, isDefault bool,
+	ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string, isDefault bool,
 ) *DHCPOptions {
 	if serverType == "" {
 		serverType = ServerTypeVCNLocalPlusInternet
@@ -84,7 +84,7 @@ func (m *Mock) addDHCPOptions(
 	}
 
 	m.dhcpOptions.Set(id, d)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toDHCPOptionsInfo(d)
 
