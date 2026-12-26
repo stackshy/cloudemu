@@ -248,7 +248,6 @@ func TestCLIRestart(t *testing.T) {
 				"--format=value(contentType,feedOutputConfig.pubsubDestination.topic)",
 			}},
 			want: `(?m)^RESOURCE\s+projects/cloudemu-local/topics/cli-feed-topic$`,
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: `NOT_FOUND: feed not found: projects/\d+/feeds/cli-feed`},
 		},
 	})
 }

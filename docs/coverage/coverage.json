@@ -4674,40 +4674,29 @@
   },
   {
     "service": "cloudasset",
-    "interface": "provider-native",
+    "interface": "CloudAsset",
     "operations": [
       {
-        "name": "BatchGetAssetsHistory"
-      },
-      {
-        "name": "CreateFeed"
+        "name": "CreateFeed",
+        "doc": "CreateFeed stores feed under its Name (\"{parent}/feeds/{id}\")."
       },
       {
         "name": "DeleteFeed"
       },
       {
-        "name": "ExportAssets"
+        "name": "ExportAssets",
+        "doc": "ExportAssets returns the assets that match the request. CloudEmu writes"
       },
       {
         "name": "GetFeed"
       },
       {
-        "name": "GetOperation"
+        "name": "ListFeeds",
+        "doc": "ListFeeds returns the feeds of parent sorted by name."
       },
       {
-        "name": "ListAssets"
-      },
-      {
-        "name": "ListFeeds"
-      },
-      {
-        "name": "SearchAllIamPolicies"
-      },
-      {
-        "name": "SearchAllResources"
-      },
-      {
-        "name": "UpdateFeed"
+        "name": "UpdateFeed",
+        "doc": "UpdateFeed sets the fields of patch that are set."
       }
     ],
     "providers": {

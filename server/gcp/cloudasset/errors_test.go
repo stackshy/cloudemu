@@ -53,7 +53,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeError 500 INTERNAL", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "INTERNAL", servetest.ErrorGoldenMessage)
 	})
-	pair("writeNotFound", func(w http.ResponseWriter, r *http.Request) { writeNotFound(w, "name") })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }
