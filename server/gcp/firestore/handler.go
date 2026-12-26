@@ -268,6 +268,10 @@ type serverValue string
 var serverValueNames = map[int]serverValue{1: serverValueRequestTime}
 
 func (s *serverValue) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" { // an unset field
+		return nil
+	}
+
 	if len(b) > 0 && b[0] == '"' {
 		var v string
 		if err := json.Unmarshal(b, &v); err != nil {
@@ -284,7 +288,12 @@ func (s *serverValue) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
-	*s = serverValueNames[n] // unknown numbers stay "" and are ignored downstream
+	name, ok := serverValueNames[n]
+	if !ok {
+		name = serverValue(strconv.Itoa(n)) // kept so the error can name it
+	}
+
+	*s = name
 
 	return nil
 }

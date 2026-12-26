@@ -1,6 +1,7 @@
 package firestore
 
 import (
+	"fmt"
 	"reflect"
 	"strconv"
 	"time"
@@ -10,11 +11,84 @@ import (
 // ServerTimestamp sentinel.
 const serverValueRequestTime serverValue = "REQUEST_TIME"
 
+// validateTransforms rejects the field transforms Firestore refuses, so
+// applyTransforms only sees ones it can apply.
+func validateTransforms(transforms []fieldTransform) *apiError {
+	for i := range transforms {
+		if err := transforms[i].validate(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (ft *fieldTransform) validate() *apiError {
+	for _, seg := range splitFieldPath(ft.FieldPath) {
+		if err := validateFieldName("", seg); err != nil {
+			return err
+		}
+	}
+
+	if n := ft.kinds(); n != 1 {
+		return invalidArgument(fmt.Sprintf("The transform of field %q must set exactly one transform type, got %d.", ft.FieldPath, n))
+	}
+
+	if ft.SetToServerValue != "" && ft.SetToServerValue != serverValueRequestTime {
+		return invalidArgument(fmt.Sprintf("The transform of field %q has an invalid setToServerValue %q; it must be %s.",
+			ft.FieldPath, ft.SetToServerValue, serverValueRequestTime))
+	}
+
+	for _, arr := range []*arrayValue{ft.AppendMissingElements, ft.RemoveAllFromArray} {
+		if arr != nil {
+			return validateElements(ft.FieldPath, arr)
+		}
+	}
+
+	return ft.validateNumericOperand()
+}
+
+// kinds counts the transform types ft sets.
+func (ft *fieldTransform) kinds() int {
+	n := 0
+
+	for _, set := range []bool{
+		ft.SetToServerValue != "", ft.Increment != nil, ft.Maximum != nil, ft.Minimum != nil,
+		ft.AppendMissingElements != nil, ft.RemoveAllFromArray != nil,
+	} {
+		if set {
+			n++
+		}
+	}
+
+	return n
+}
+
+// validateNumericOperand checks that the operand of an increment, maximum or
+// minimum is a number.
+func (ft *fieldTransform) validateNumericOperand() *apiError {
+	for _, o := range []struct {
+		kind    string
+		operand *value
+	}{{"increment", ft.Increment}, {"maximum", ft.Maximum}, {"minimum", ft.Minimum}} {
+		if o.operand == nil {
+			continue
+		}
+
+		if _, _, _, ok := wireNumber(o.operand); !ok {
+			return invalidArgument(fmt.Sprintf("The %s transform of field %q must be an integer or a double value.", o.kind, ft.FieldPath))
+		}
+	}
+
+	return nil
+}
+
 // applyTransforms mutates base in place, applying each field transform against
 // the document's existing (pre-write) value, and returns the per-transform
 // results in order for writeResults[].transformResults. serverTimestamp uses
 // the commit time; numeric and array transforms read their current value from
-// existing so a transform-only write layers onto the stored document.
+// existing so a transform-only write layers onto the stored document. The
+// transforms must have passed validateTransforms.
 func applyTransforms(base, existing map[string]any, transforms []fieldTransform, commit time.Time) []value {
 	results := make([]value, 0, len(transforms))
 
@@ -23,11 +97,7 @@ func applyTransforms(base, existing map[string]any, transforms []fieldTransform,
 		segs := splitFieldPath(ft.FieldPath)
 		cur, _ := getNestedPath(existing, segs)
 
-		res, ok := transformResult(ft, cur, commit)
-		if !ok {
-			continue
-		}
-
+		res := transformResult(ft, cur, commit)
 		setNestedPath(base, segs, res)
 		// Array transforms report null as their result.
 		if ft.AppendMissingElements != nil || ft.RemoveAllFromArray != nil {
@@ -41,23 +111,21 @@ func applyTransforms(base, existing map[string]any, transforms []fieldTransform,
 }
 
 // transformResult computes a single transform's result value given the current
-// (existing) value, reporting false for an unrecognized transform kind.
-func transformResult(ft *fieldTransform, cur any, commit time.Time) (any, bool) {
+// (existing) value.
+func transformResult(ft *fieldTransform, cur any, commit time.Time) any {
 	switch {
-	case ft.SetToServerValue == serverValueRequestTime:
-		return commit, true
 	case ft.Increment != nil:
-		return applyIncrement(cur, ft.Increment), true
+		return applyIncrement(cur, ft.Increment)
 	case ft.Maximum != nil:
-		return applyMinMax(cur, ft.Maximum, true), true
+		return applyMinMax(cur, ft.Maximum, true)
 	case ft.Minimum != nil:
-		return applyMinMax(cur, ft.Minimum, false), true
+		return applyMinMax(cur, ft.Minimum, false)
 	case ft.AppendMissingElements != nil:
-		return applyArrayUnion(cur, ft.AppendMissingElements), true
+		return applyArrayUnion(cur, ft.AppendMissingElements)
 	case ft.RemoveAllFromArray != nil:
-		return applyArrayRemove(cur, ft.RemoveAllFromArray), true
-	default:
-		return nil, false
+		return applyArrayRemove(cur, ft.RemoveAllFromArray)
+	default: // setToServerValue REQUEST_TIME
+		return commit
 	}
 }
 
@@ -66,10 +134,7 @@ func transformResult(ft *fieldTransform, cur any, commit time.Time) (any, bool) 
 // both operands are integers, and a float64 when either is a double, matching
 // Firestore's numeric typing.
 func applyIncrement(cur any, operand *value) any {
-	opI, opF, opIsInt, opOk := wireNumber(operand)
-	if !opOk {
-		return cur
-	}
+	opI, opF, opIsInt, _ := wireNumber(operand) // validated to be numeric
 
 	curI, curF, curIsInt, curOk := goNumber(cur)
 	if !curOk {
@@ -91,10 +156,7 @@ func applyIncrement(cur any, operand *value) any {
 // and the operand. A tie keeps the current value; an absent or non-numeric
 // current value yields the operand.
 func applyMinMax(cur any, operand *value, wantMax bool) any {
-	opI, opF, opIsInt, opOk := wireNumber(operand)
-	if !opOk {
-		return cur
-	}
+	opI, opF, opIsInt, _ := wireNumber(operand) // validated to be numeric
 
 	curI, curF, curIsInt, curOk := goNumber(cur)
 	if !curOk {

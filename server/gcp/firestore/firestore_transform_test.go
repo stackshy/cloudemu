@@ -10,6 +10,8 @@ package firestore_test
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,4 +328,60 @@ func equalStrs(a, b []string) bool {
 	}
 
 	return true
+}
+
+// TestInvalidFieldTransforms asserts that a transform Firestore cannot apply is
+// refused, naming the field, and leaves the document unwritten.
+func TestInvalidFieldTransforms(t *testing.T) {
+	ts := newParityServer(t)
+
+	const doc = `"projects/par/databases/(default)/documents/tr/d"`
+
+	update := func(transform string) string {
+		return `{"writes":[{"update":{"name":` + doc + `,"fields":{"n":{"integerValue":"5"}}},"updateTransforms":[` + transform + `]}]}`
+	}
+	legacy := func(transform string) string {
+		return `{"writes":[{"transform":{"document":` + doc + `,"fieldTransforms":[` + transform + `]}}]}`
+	}
+
+	for _, tc := range []struct{ transform, want string }{
+		{`{"fieldPath":"n","increment":{"stringValue":"oops"}}`, "increment"},
+		{`{"fieldPath":"n","increment":{"nullValue":null}}`, "increment"},
+		{`{"fieldPath":"n","maximum":{"booleanValue":true}}`, "maximum"},
+		{`{"fieldPath":"n","minimum":{"timestampValue":"2026-01-01T00:00:00Z"}}`, "minimum"},
+		{`{"fieldPath":"n","setToServerValue":"BOGUS"}`, "BOGUS"},
+		{`{"fieldPath":"n","setToServerValue":"SERVER_VALUE_UNSPECIFIED"}`, "SERVER_VALUE_UNSPECIFIED"},
+		{`{"fieldPath":"n","setToServerValue":7}`, "7"},
+		{`{"fieldPath":"n"}`, "exactly one"},
+		{`{"fieldPath":"n","increment":{"integerValue":"1"},"maximum":{"integerValue":"1"}}`, "exactly one"},
+		{`{"increment":{"integerValue":"1"}}`, "empty"},
+		{`{"fieldPath":"__n__","increment":{"integerValue":"1"}}`, "__n__"},
+		{`{"fieldPath":"n","appendMissingElements":{"values":[{"geoPointValue":{"latitude":999,"longitude":0}}]}}`, "latitude"},
+	} {
+		for _, body := range []string{update(tc.transform), legacy(tc.transform)} {
+			out := expectREST(t, ts, http.MethodPost, parityDocs+":commit", body, http.StatusBadRequest, "INVALID_ARGUMENT")
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("transform %s error = %s, want it to contain %q", tc.transform, out, tc.want)
+			}
+
+			expectREST(t, ts, http.MethodPost, parityDocs+":batchWrite", body, http.StatusOK, `"code":3`)
+		}
+	}
+
+	expectREST(t, ts, http.MethodGet, parityDocs+"/tr/d", "", http.StatusNotFound, "NOT_FOUND")
+
+	for _, transform := range []string{
+		`{"fieldPath":"n","increment":{"integerValue":"1"}}`,
+		`{"fieldPath":"n","maximum":{"doubleValue":7.5}}`,
+		`{"fieldPath":"n","minimum":{"doubleValue":"-Infinity"}}`,
+		`{"fieldPath":"n","setToServerValue":"REQUEST_TIME"}`,
+		`{"fieldPath":"n","setToServerValue":1}`,
+		`{"fieldPath":"n","setToServerValue":null,"increment":{"integerValue":"1"}}`,
+		`{"fieldPath":"n","appendMissingElements":{}}`,
+		"{\"fieldPath\":\"`my-field`.x\",\"removeAllFromArray\":{\"values\":[{\"stringValue\":\"a\"}]}}",
+	} {
+		for _, body := range []string{update(transform), legacy(transform)} {
+			expectREST(t, ts, http.MethodPost, parityDocs+":commit", body, http.StatusOK, "transformResults")
+		}
+	}
 }

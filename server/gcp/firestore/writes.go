@@ -47,6 +47,26 @@ func (op *writeOp) target() string {
 	}
 }
 
+// validateContents checks the fields and transforms a write carries.
+func (op *writeOp) validateContents() *apiError {
+	switch {
+	case op.Update != nil:
+		if aerr := validateFields("", op.Update.Fields); aerr != nil {
+			return aerr
+		}
+
+		return validateTransforms(op.UpdateTransforms)
+	case op.Transform != nil:
+		if len(op.Transform.FieldTransforms) == 0 {
+			return invalidArgument("a transform must list at least one field transform")
+		}
+
+		return validateTransforms(op.Transform.FieldTransforms)
+	default:
+		return nil
+	}
+}
+
 type commitResponse struct {
 	WriteResults []writeResult `json:"writeResults,omitempty"`
 	CommitTime   string        `json:"commitTime"`
@@ -224,10 +244,8 @@ func (h *Handler) stage(
 		}
 	}
 
-	if op.Update != nil {
-		if aerr := validateFields("", op.Update.Fields); aerr != nil {
-			return nil, writeResult{}, aerr
-		}
+	if aerr := op.validateContents(); aerr != nil {
+		return nil, writeResult{}, aerr
 	}
 
 	existing, exists, gerr := h.stagedExisting(ctx, overlay, p.tableKey(), id)
@@ -249,10 +267,6 @@ func (h *Handler) stage(
 
 		return sw.stamped(existing, op.UpdateTransforms, now)
 	case op.Transform != nil:
-		if len(op.Transform.FieldTransforms) == 0 {
-			return nil, writeResult{}, invalidArgument("a transform must list at least one field transform")
-		}
-
 		sw.item = mergeMasked(existing, nil, id, nil)
 
 		return sw.stamped(existing, op.Transform.FieldTransforms, now)
