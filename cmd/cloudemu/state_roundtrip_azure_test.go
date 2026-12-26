@@ -68,10 +68,7 @@ func azureRows() []servetest.Case {
 		{Name: "azure/servicebus/namespace+queue", Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
 		{Name: "azure/cosmosdb/account+db+container+document", Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
 		{Name: "azure/cosmosdb/etag", Create: azEtagCreate, Read: azEtagRead, Check: azEtagCheck, Want: azEtagWant()},
-		{
-			Name: "azure/cosmosdb/ttl", Create: azTTLCreate, Read: azTTLRead, Check: azTTLCheck, Want: azTTLWant(),
-			Gap: &servetest.Gap{Issues: []string{"A4"}, Symptom: "200 after ttl"},
-		},
+		{Name: "azure/cosmosdb/ttl", Create: azTTLCreate, Read: azTTLRead, Check: azTTLCheck, Want: azTTLWant()},
 		{Name: "azure/async-operation", Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck, Want: azDiskWant()},
 		{Name: "azure/rg-delete-location", Create: azGroupDeleteCreate, Read: azGroupDeleteRead, Want: azGroupDeleteWant()},
 		{

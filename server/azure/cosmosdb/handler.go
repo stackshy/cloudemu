@@ -29,7 +29,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -58,7 +57,6 @@ type Backend interface {
 	dbdriver.Database
 	dbdriver.CosmosDocuments
 
-	Clock() config.Clock
 	Meta() *cosmosprov.Meta
 }
 
@@ -75,16 +73,11 @@ type Handler struct {
 	// and database (see qualify). Keeping it in the provider puts it in the
 	// snapshot.
 	meta *cosmosprov.Meta
-
-	// attrs reads container settings (default TTL, unique keys, indexing
-	// policy) through meta and keeps the per-item TTL expiry bookkeeping. See
-	// container_attrs.go.
-	attrs *attrsStore
 }
 
 // New returns a Cosmos handler backed by db.
 func New(db Backend) *Handler {
-	return &Handler{db: db, meta: db.Meta(), attrs: newAttrsStore(db.Clock(), db.Meta())}
+	return &Handler{db: db, meta: db.Meta()}
 }
 
 // nsPrefix returns the driver-table namespace prefix for an account. The
@@ -143,7 +136,7 @@ func tsOf(t time.Time) int64 {
 }
 
 // cascadeDeleteDatabase removes database (account, db) and every container
-// table, offer and TTL/attrs entry beneath it, mirroring real Cosmos's
+// table, offer and settings entry beneath it, mirroring real Cosmos's
 // database-delete cascade. Because the driver namespace is flat and keyed by
 // qualify(account, db, coll), the database's containers are exactly the tables
 // whose name starts with the account-qualified "{ns}/" prefix. Returns NotFound
@@ -171,20 +164,13 @@ func (h *Handler) cascadeDeleteDatabase(ctx context.Context, account, db string)
 			return derr
 		}
 
-		h.dropContainer(t)
+		h.meta.DeleteContainer(t)
 	}
 
 	// Forget the database and its own shared-throughput offer, if any.
 	h.meta.DeleteDatabase(ns)
 
 	return nil
-}
-
-// dropContainer forgets everything recorded beside a container's table: its
-// settings, offer, scripts and per-item TTL bookkeeping.
-func (h *Handler) dropContainer(table string) {
-	h.meta.DeleteContainer(table)
-	h.attrs.delete(table)
 }
 
 // splitAccount separates an optional leading /{account} segment from the Cosmos
@@ -630,14 +616,12 @@ type accountPurger interface {
 	PurgeAccount(account string)
 }
 
-// PurgeAccount removes every trace of a Cosmos databaseAccount: the data-plane
-// wire state this handler tracks (the account's databases set, their
-// shared-throughput offers, and every container's offer + TTL/attrs
-// bookkeeping) and, via the driver, the account's own table, its container
-// tables and its discovery attributes. The account control plane calls this on
-// DELETE so a deleted account stops listing (no ghost) and a same-name recreate
-// starts from an empty namespace. It is idempotent: purging an unknown account
-// is a no-op.
+// PurgeAccount removes every trace of a Cosmos databaseAccount: its resource
+// records (databases, offers, container settings, scripts, RBAC) and, via the
+// driver, the account's own table, its container tables and its discovery
+// attributes. The account control plane calls this on DELETE so a deleted
+// account stops listing (no ghost) and a same-name recreate starts from an
+// empty namespace. It is idempotent: purging an unknown account is a no-op.
 func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 	// Guard against an empty account: nsPrefix("")=="" makes HasPrefix always
 	// true, so an empty account would match and reap every container's
@@ -645,18 +629,6 @@ func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 	// footgun. Purging the empty/default account is a no-op.
 	if account == "" {
 		return
-	}
-
-	// Reap the TTL bookkeeping for every container table in the account's
-	// namespace before the driver drops the tables underneath us.
-	prefix := nsPrefix(account)
-
-	if tables, err := h.db.ListTables(ctx); err == nil {
-		for _, t := range tables {
-			if strings.HasPrefix(t, prefix) {
-				h.attrs.delete(t)
-			}
-		}
 	}
 
 	// Drop the account's databases, container settings, offers, scripts and
@@ -728,7 +700,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 
 	table := qualify(account, db, body.ID)
 	h.recordOffer(table, r)
-	h.attrs.set(table, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy)
+	h.setContainerAttrs(table, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy)
 
 	writeJSON(w, http.StatusCreated,
 		h.makeContainerResource(account, db, body.ID, body.PartitionKey, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy))
@@ -763,7 +735,7 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 			pk = &partitionKeyDef{Paths: []string{"/" + cfg.PartitionKey}, Kind: "Hash"}
 		}
 
-		attrs := h.attrs.get(t)
+		attrs := h.containerAttrs(t)
 		out.DocumentCollections = append(out.DocumentCollections,
 			h.makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
 				uniqueKeyPolicyFromDef(attrs.uniqueKeys), attrs.indexingPolicy))
@@ -790,7 +762,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 			pk = &partitionKeyDef{Paths: []string{"/" + cfg.PartitionKey}, Kind: "Hash"}
 		}
 
-		attrs := h.attrs.get(table)
+		attrs := h.containerAttrs(table)
 		writeJSON(w, http.StatusOK,
 			h.makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
 				uniqueKeyPolicyFromDef(attrs.uniqueKeys), attrs.indexingPolicy))
@@ -800,7 +772,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 			return
 		}
 
-		h.dropContainer(table)
+		h.meta.DeleteContainer(table)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
@@ -962,7 +934,7 @@ func (h *Handler) makeContainerResource(
 	}
 }
 
-// uniqueKeyPolicyFromDef re-wraps the attrsStore's flat []uniqueKeyDef back
+// uniqueKeyPolicyFromDef re-wraps the containerAttrs' flat []uniqueKeyDef back
 // into the wire uniqueKeyPolicy shape for a Read/List response; nil when the
 // container declared no unique keys, so the field is omitted rather than
 // echoed as an empty policy.

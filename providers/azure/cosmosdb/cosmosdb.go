@@ -53,8 +53,8 @@ var _ driver.Database = (*Mock)(nil)
 
 type tableData struct {
 	// mu serializes the writes of the container's documents and guards the
-	// stream. It is taken after Mock.mu, or without it. config and streamConfig
-	// change under both, so either one is enough to read them.
+	// stream. It is taken after Mock.mu, or without it. config, ttlConfig and
+	// streamConfig change under both, so either one is enough to read them.
 	mu            sync.RWMutex
 	config        driver.TableConfig
 	items         *memstore.Store[map[string]any] // with a view for the container and each index, for Query and Scan
@@ -180,13 +180,6 @@ func (m *Mock) TableAttributes(_ context.Context, table string) (driver.AccountA
 // SetMonitoring sets the monitoring backend for auto-metric generation.
 func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
-}
-
-// Clock exposes the mock's injected clock so the Cosmos wire handler can drive
-// its container-TTL expiry and write-time timestamps from the same clock,
-// letting a FakeClock set on the provider make those deterministic in tests.
-func (m *Mock) Clock() config.Clock {
-	return m.opts.Clock
 }
 
 func (m *Mock) emitMetric(container string, metrics map[string]float64) {
@@ -323,29 +316,19 @@ func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) e
 
 // GetItem retrieves an item from a container by key.
 func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map[string]any, error) {
-	m.mu.RLock()
-	td, exists := m.tables[table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", table)
+	td, err := m.container(table)
+	if err != nil {
+		return nil, err
 	}
 
-	k := itemKey(&td.config, key)
-	item, ok := td.items.Get(k)
-
+	item, ok := m.read(td, itemKey(&td.config, key))
 	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, "item not found")
-	}
-
-	if m.isItemExpired(td, item) {
-		td.items.Delete(k)
 		return nil, cerrors.New(cerrors.NotFound, "item not found")
 	}
 
 	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
 
-	return maps.Clone(item), nil
+	return item, nil
 }
 
 // UpdateItem applies partial updates to an existing document in a container.
@@ -357,7 +340,7 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 	err := m.write(ctx, input.Table, func(td *tableData) ([]docWrite, error) {
 		k := itemKey(&td.config, input.Key)
 
-		item, ok := td.items.Get(k)
+		item, ok := m.live(td, k)
 		if !ok {
 			return nil, cerrors.New(cerrors.NotFound, "item not found")
 		}
@@ -388,19 +371,16 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 
 // BatchGetItems retrieves multiple items from a container by keys.
 func (m *Mock) BatchGetItems(_ context.Context, table string, keys []map[string]any) ([]map[string]any, error) {
-	m.mu.RLock()
-	td, exists := m.tables[table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", table)
+	td, err := m.container(table)
+	if err != nil {
+		return nil, err
 	}
 
 	var results []map[string]any
 
 	for _, key := range keys {
-		if item, ok := td.items.Get(itemKey(&td.config, key)); ok {
-			results = append(results, maps.Clone(item))
+		if item, ok := m.read(td, itemKey(&td.config, key)); ok {
+			results = append(results, item)
 		}
 	}
 
@@ -501,6 +481,9 @@ func (m *Mock) UpdateTTL(_ context.Context, table string, cfg driver.TTLConfig) 
 	if !exists {
 		return cerrors.Newf(cerrors.NotFound, "container %s not found", table)
 	}
+
+	td.mu.Lock()
+	defer td.mu.Unlock()
 
 	td.ttlConfig = cfg
 
@@ -612,26 +595,6 @@ func (m *Mock) TransactWriteItems(ctx context.Context, table string, puts, delet
 
 		return writes, nil
 	})
-}
-
-// isItemExpired checks if an item has expired based on TTL config.
-// CosmosDB uses TTL in seconds relative to a _ts field or creation time.
-func (m *Mock) isItemExpired(td *tableData, item map[string]any) bool {
-	if !td.ttlConfig.Enabled {
-		return false
-	}
-
-	ttlVal, ok := item[td.ttlConfig.AttributeName]
-	if !ok {
-		return false
-	}
-
-	ttlUnix := toUnixTimestamp(ttlVal)
-	if ttlUnix <= 0 {
-		return false
-	}
-
-	return m.opts.Clock.Now().Unix() > ttlUnix
 }
 
 func toUnixTimestamp(val any) int64 {
