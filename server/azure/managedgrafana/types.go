@@ -3,7 +3,7 @@ package managedgrafana
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedgrafana"
+	"github.com/stackshy/cloudemu/v2/services/managedgrafana/driver"
 )
 
 // grafanaRequest is the ARM PUT/PATCH body. location, tags, sku and identity are
@@ -104,7 +104,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *managedgrafana.Grafana) grafanaResponse {
+func toResponse(s *driver.Grafana) grafanaResponse {
 	return grafanaResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -117,7 +117,7 @@ func toResponse(s *managedgrafana.Grafana) grafanaResponse {
 	}
 }
 
-func toPropertiesResponse(s *managedgrafana.Grafana) propertiesResponse {
+func toPropertiesResponse(s *driver.Grafana) propertiesResponse {
 	return propertiesResponse{
 		ProvisioningState:       s.ProvisioningState,
 		GrafanaVersion:          s.GrafanaVersion,
@@ -133,7 +133,7 @@ func toPropertiesResponse(s *managedgrafana.Grafana) propertiesResponse {
 	}
 }
 
-func toSkuWire(in *managedgrafana.Sku) *skuWire {
+func toSkuWire(in *driver.Sku) *skuWire {
 	if in == nil {
 		return nil
 	}
@@ -157,7 +157,7 @@ func toIntegrationWire(ids []string) *grafanaIntegration {
 	return out
 }
 
-func toIdentityResponse(in *managedgrafana.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -176,17 +176,17 @@ func toIdentityResponse(in *managedgrafana.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *managedgrafana.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &managedgrafana.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]managedgrafana.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = managedgrafana.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -194,12 +194,12 @@ func toDriverIdentity(in *identityRequest) *managedgrafana.Identity {
 }
 
 // toDriverSku maps a wire sku onto the driver sku.
-func toDriverSku(in *skuWire) *managedgrafana.Sku {
+func toDriverSku(in *skuWire) *driver.Sku {
 	if in == nil {
 		return nil
 	}
 
-	return &managedgrafana.Sku{Name: in.Name, Size: in.Size}
+	return &driver.Sku{Name: in.Name, Size: in.Size}
 }
 
 // integrationIDs flattens the grafanaIntegrations block into the workspace id

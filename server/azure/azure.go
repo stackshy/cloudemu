@@ -129,15 +129,26 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
+	dcdriver "github.com/stackshy/cloudemu/v2/services/devcenter/driver"
+	dtdriver "github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	esandriver "github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
+	hcdriver "github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	iotdriver "github.com/stackshy/cloudemu/v2/services/iothub/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	ltdriver "github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	logicdriver "github.com/stackshy/cloudemu/v2/services/logic/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
+	mgdriver "github.com/stackshy/cloudemu/v2/services/managedgrafana/driver"
+	midriver "github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
+	mldriver "github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	mongodriver "github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -188,9 +199,9 @@ type Drivers struct {
 	MySQLFlex        rdbdriver.RelationalDB
 	AKS              aksserver.Backend
 	// ManagedIdentity serves Microsoft.ManagedIdentity/userAssignedIdentities.
-	ManagedIdentity managedidentitysrv.Store
+	ManagedIdentity midriver.ManagedIdentities
 	// LoadTesting serves Microsoft.LoadTestService/loadTests.
-	LoadTesting loadtestingsrv.Store
+	LoadTesting ltdriver.LoadTests
 	// SignalR serves Microsoft.SignalRService/signalR.
 	SignalR signalrsrv.Store
 	// WebPubSub serves Microsoft.SignalRService/webPubSub.
@@ -198,9 +209,9 @@ type Drivers struct {
 	// Communication serves Microsoft.Communication/communicationServices.
 	Communication communicationsrv.Store
 	// DigitalTwins serves Microsoft.DigitalTwins/digitalTwinsInstances.
-	DigitalTwins digitaltwinssrv.Store
+	DigitalTwins dtdriver.DigitalTwins
 	// ManagedGrafana serves Microsoft.Dashboard/grafana.
-	ManagedGrafana managedgrafanasrv.Store
+	ManagedGrafana mgdriver.ManagedGrafana
 	// AppInsights, ManagementLocks and ScopeTags are the persisted stores behind
 	// the always-on components, locks and tags-at-scope handlers. A nil store
 	// gives that handler a private, unpersisted one.
@@ -225,15 +236,15 @@ type Drivers struct {
 	// deployments handler a private, unpersisted store.
 	ARMDeployments *armdeployprov.Mock
 	// DevCenter serves Microsoft.DevCenter/devcenters.
-	DevCenter devcentersrv.Store
+	DevCenter dcdriver.DevCenters
 	// Purview serves Microsoft.Purview/accounts.
 	Purview purviewsrv.Store
 	// ChaosStudio serves Microsoft.Chaos/experiments.
 	ChaosStudio chaosstudiosrv.Store
 	// ElasticSan serves Microsoft.ElasticSan/elasticSans.
-	ElasticSan elasticsansrv.Store
+	ElasticSan esandriver.ElasticSans
 	// ManagedLustre serves Microsoft.StorageCache/amlFilesystems.
-	ManagedLustre managedlustresrv.Store
+	ManagedLustre mldriver.ManagedLustre
 	// AppConfiguration serves Microsoft.AppConfiguration/configurationStores.
 	AppConfiguration appconfigsrv.Store
 	// RedisEnterprise serves Microsoft.Cache/redisEnterprise plus its nested
@@ -241,10 +252,10 @@ type Drivers struct {
 	RedisEnterprise redisenterprisesrv.Store
 	// HealthcareApis serves Microsoft.HealthcareApis/workspaces plus its nested
 	// fhirservices and dicomservices child resources.
-	HealthcareApis healthcareapissrv.Store
+	HealthcareApis hcdriver.HealthcareAPIs
 	// MongoCluster serves Microsoft.DocumentDB/mongoClusters (Cosmos DB for
 	// MongoDB, vCore), plus its listConnectionStrings action.
-	MongoCluster mongoclustersrv.Store
+	MongoCluster mongodriver.MongoClusters
 	// Batch serves Microsoft.Batch/batchAccounts plus its nested pools child
 	// resource and the account-key / pool-resize actions.
 	Batch batchsrv.Store
@@ -258,14 +269,14 @@ type Drivers struct {
 	RecoveryServices recoveryservicessrv.Store
 	// IoTHub serves Microsoft.Devices/IotHubs plus its listkeys /
 	// getKeysForKeyName actions and the nested event-hub consumer groups.
-	IoTHub iothubsrv.Store
+	IoTHub iotdriver.IoTHubs
 	// APIManagement serves Microsoft.ApiManagement: the service control plane,
 	// its soft-deleted services, checkNameAvailability and the child resources
 	// around a service's create, refresh and destroy.
 	APIManagement apimanagementsrv.Store
 	// Logic serves Microsoft.Logic/workflows (Consumption Logic Apps) plus the
 	// enable / disable actions.
-	Logic logicsrv.Store
+	Logic logicdriver.Workflows
 	// SQLVirtualMachine serves Microsoft.SqlVirtualMachine/sqlVirtualMachines:
 	// the SQL-management overlay on a compute VM.
 	SQLVirtualMachine sqlvirtualmachinesrv.Store

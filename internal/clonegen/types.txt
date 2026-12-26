@@ -142,8 +142,6 @@ github.com/stackshy/cloudemu/v2/providers/azure/containerinstances.*groupData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*busData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*ruleData
 github.com/stackshy/cloudemu/v2/providers/azure/eventhub.*namespaceData
-github.com/stackshy/cloudemu/v2/providers/azure/functions.*SiteFunction
-github.com/stackshy/cloudemu/v2/providers/azure/functions.*SiteMeta
 github.com/stackshy/cloudemu/v2/providers/azure/functions.*aliasData
 github.com/stackshy/cloudemu/v2/providers/azure/functions.*layerData
 github.com/stackshy/cloudemu/v2/providers/azure/functions.funcData
@@ -384,6 +382,8 @@ github.com/stackshy/cloudemu/v2/services/secrets/driver.SecretInfo
 github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver.Resource
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*EventSourceMappingInfo
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*LayerVersion
+github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteFunction
+github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteMeta
 github.com/stackshy/cloudemu/v2/services/serverless/driver.CodeSigningConfig
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Namespace

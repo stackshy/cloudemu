@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -22,7 +23,7 @@ func (d logicWorkflowDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(workflows, func(wf *logic.Workflow) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(workflows, func(wf *driver.Workflow) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceLogic,
 			Type:    resourcediscovery.TypeLogicWorkflow,

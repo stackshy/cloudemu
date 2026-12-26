@@ -6,66 +6,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 )
-
-// OciArtifact is one Open Container Initiative artifact entry in a FHIR service's
-// acrConfiguration. All three fields round-trip verbatim.
-type OciArtifact struct {
-	LoginServer string `json:"loginServer,omitempty"`
-	ImageName   string `json:"imageName,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-}
-
-// FhirService is a stored Microsoft.HealthcareApis/workspaces/fhirservices child
-// resource. It is keyed under its parent workspace; deleting the workspace
-// cascades to it.
-type FhirService struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	WorkspaceName string            `json:"workspaceName"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-
-	Kind                string        `json:"kind"`
-	Identity            *Identity     `json:"identity,omitempty"`
-	Authority           string        `json:"authority"`
-	Audience            string        `json:"audience"`
-	SmartProxyEnabled   *bool         `json:"smartProxyEnabled,omitempty"`
-	Cors                *Cors         `json:"cors,omitempty"`
-	ExportStorageName   string        `json:"exportStorageName,omitempty"`
-	AcrLoginServers     []string      `json:"acrLoginServers,omitempty"`
-	AcrOciArtifacts     []OciArtifact `json:"acrOciArtifacts,omitempty"`
-	PublicNetworkAccess string        `json:"publicNetworkAccess"`
-
-	// Computed, stable fields.
-	Etag              string `json:"etag"`
-	ProvisioningState string `json:"provisioningState"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the FHIR service, nested
-// under its parent workspace.
-func (f *FhirService) ARMID() string {
-	return idgen.AzureID(f.Subscription, f.ResourceGroup, providerNamespace, workspaceType, f.WorkspaceName) +
-		"/" + fhirType + "/" + f.Name
-}
-
-// FhirInput carries the mutable fields of a FHIR service create/update request.
-// A nil pointer/slice means "not supplied": the stored value is preserved, so a
-// PATCH overlays only what it names.
-type FhirInput struct {
-	Tags                map[string]string
-	Kind                *string
-	Identity            *Identity
-	Authority           *string
-	Audience            *string
-	SmartProxyEnabled   *bool
-	Cors                *Cors
-	ExportStorageName   *string
-	AcrLoginServers     []string
-	AcrOciArtifacts     []OciArtifact
-	PublicNetworkAccess *string
-}
 
 // CreateOrUpdateFhir creates a new FHIR service or updates an existing one under
 // its parent workspace. The parent workspace must exist: otherwise it returns a
@@ -74,11 +16,11 @@ type FhirInput struct {
 // once at create and preserved across updates. It returns the stored service and
 // whether it was newly created.
 func (m *Mock) CreateOrUpdateFhir(
-	_ context.Context, sub, rg, workspace, name, location string, in *FhirInput,
-) (FhirService, bool, error) {
-	return createChild(m, m.fhir, sub, rg, workspace, fhirType, name,
-		func() FhirService { return m.newFhir(sub, rg, workspace, name, location) },
-		func(f *FhirService) { m.applyFhirInput(f, in) },
+	_ context.Context, sub, rg, workspace, name, location string, in *driver.FhirInput,
+) (driver.FhirService, bool, error) {
+	return createChild(m, m.fhir, sub, rg, workspace, driver.FhirType, name,
+		func() driver.FhirService { return m.newFhir(sub, rg, workspace, name, location) },
+		func(f *driver.FhirService) { m.applyFhirInput(f, in) },
 		cloneFhir)
 }
 
@@ -86,10 +28,10 @@ func (m *Mock) CreateOrUpdateFhir(
 // and its computed, stable fields. The authentication defaults (authority from the
 // estate tenant, audience from the deterministic service host) are minted here so
 // a read echoes byte-stable values.
-func (m *Mock) newFhir(sub, rg, workspace, name, location string) FhirService {
-	id := childKey(sub, rg, workspace, fhirType, name)
+func (m *Mock) newFhir(sub, rg, workspace, name, location string) driver.FhirService {
+	id := childKey(sub, rg, workspace, driver.FhirType, name)
 
-	return FhirService{
+	return driver.FhirService{
 		Subscription:        sub,
 		ResourceGroup:       rg,
 		WorkspaceName:       workspace,
@@ -107,7 +49,7 @@ func (m *Mock) newFhir(sub, rg, workspace, name, location string) FhirService {
 // applyFhirInput overlays the mutable request fields onto f, leaving the immutable
 // location and computed fields untouched. A nil pointer/slice means "not supplied":
 // the stored (or default) value is preserved, so a PATCH merges only what it names.
-func (m *Mock) applyFhirInput(f *FhirService, in *FhirInput) {
+func (m *Mock) applyFhirInput(f *driver.FhirService, in *driver.FhirInput) {
 	if in.Tags != nil {
 		f.Tags = maps.Clone(in.Tags)
 	}
@@ -117,7 +59,7 @@ func (m *Mock) applyFhirInput(f *FhirService, in *FhirInput) {
 	}
 
 	if in.Identity != nil {
-		f.Identity = m.resolveIdentity(in.Identity, childKey(f.Subscription, f.ResourceGroup, f.WorkspaceName, fhirType, f.Name))
+		f.Identity = m.resolveIdentity(in.Identity, childKey(f.Subscription, f.ResourceGroup, f.WorkspaceName, driver.FhirType, f.Name))
 	}
 
 	applyFhirAuth(f, in)
@@ -135,7 +77,7 @@ func (m *Mock) applyFhirInput(f *FhirService, in *FhirInput) {
 
 // applyFhirAcrExport overlays the export and ACR configuration blocks, each
 // preserved when the request omits it.
-func applyFhirAcrExport(f *FhirService, in *FhirInput) {
+func applyFhirAcrExport(f *driver.FhirService, in *driver.FhirInput) {
 	if in.ExportStorageName != nil {
 		f.ExportStorageName = *in.ExportStorageName
 	}
@@ -145,14 +87,14 @@ func applyFhirAcrExport(f *FhirService, in *FhirInput) {
 	}
 
 	if in.AcrOciArtifacts != nil {
-		f.AcrOciArtifacts = append([]OciArtifact(nil), in.AcrOciArtifacts...)
+		f.AcrOciArtifacts = append([]driver.OciArtifact(nil), in.AcrOciArtifacts...)
 	}
 }
 
 // applyFhirAuth overlays a supplied authenticationConfiguration onto f. The stored
 // defaults are preserved when a field is absent, so a partial PATCH never wipes the
 // minted authority/audience.
-func applyFhirAuth(f *FhirService, in *FhirInput) {
+func applyFhirAuth(f *driver.FhirService, in *driver.FhirInput) {
 	if in.Authority != nil && *in.Authority != "" {
 		f.Authority = *in.Authority
 	}
@@ -168,13 +110,13 @@ func applyFhirAuth(f *FhirService, in *FhirInput) {
 }
 
 // GetFhir returns the FHIR service, or a NotFound error.
-func (m *Mock) GetFhir(_ context.Context, sub, rg, workspace, name string) (FhirService, error) {
+func (m *Mock) GetFhir(_ context.Context, sub, rg, workspace, name string) (driver.FhirService, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	f, ok := m.fhir.Get(childKey(sub, rg, workspace, fhirType, name))
+	f, ok := m.fhir.Get(childKey(sub, rg, workspace, driver.FhirType, name))
 	if !ok {
-		return FhirService{}, cerrors.Newf(cerrors.NotFound, "healthcareapis fhir service %q not found", name)
+		return driver.FhirService{}, cerrors.Newf(cerrors.NotFound, "healthcareapis fhir service %q not found", name)
 	}
 
 	return cloneFhir(f), nil
@@ -185,26 +127,26 @@ func (m *Mock) DeleteFhir(_ context.Context, sub, rg, workspace, name string) (b
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.fhir.Delete(childKey(sub, rg, workspace, fhirType, name)), nil
+	return m.fhir.Delete(childKey(sub, rg, workspace, driver.FhirType, name)), nil
 }
 
 // ListFhirByWorkspace returns every FHIR service under the workspace, sorted by
 // name.
-func (m *Mock) ListFhirByWorkspace(_ context.Context, sub, rg, workspace string) ([]FhirService, error) {
-	prefix := workspaceKey(sub, rg, workspace) + "/" + fhirType + "/"
+func (m *Mock) ListFhirByWorkspace(_ context.Context, sub, rg, workspace string) ([]driver.FhirService, error) {
+	prefix := workspaceKey(sub, rg, workspace) + "/" + driver.FhirType + "/"
 
-	return listChildren(m, m.fhir, sub, rg, workspace, prefix, cloneFhir, func(f *FhirService) string { return f.Name })
+	return listChildren(m, m.fhir, sub, rg, workspace, prefix, cloneFhir, func(f *driver.FhirService) string { return f.Name })
 }
 
 // cloneFhir deep-copies a stored FHIR service so callers never alias the backing
 // store.
-func cloneFhir(f *FhirService) FhirService {
+func cloneFhir(f *driver.FhirService) driver.FhirService {
 	out := *f
 	out.Tags = maps.Clone(f.Tags)
 	out.Identity = cloneIdentity(f.Identity)
 	out.Cors = cloneCors(f.Cors)
 	out.AcrLoginServers = append([]string(nil), f.AcrLoginServers...)
-	out.AcrOciArtifacts = append([]OciArtifact(nil), f.AcrOciArtifacts...)
+	out.AcrOciArtifacts = append([]driver.OciArtifact(nil), f.AcrOciArtifacts...)
 
 	if f.SmartProxyEnabled != nil {
 		v := *f.SmartProxyEnabled

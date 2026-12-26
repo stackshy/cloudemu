@@ -36,14 +36,14 @@ func (a *API) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.
 		func(ctx context.Context) (*driver.Alias, error) { return a.Mock.CreateAlias(ctx, cfg) })
 }
 
-func (a *API) CreateAppServicePlan(ctx context.Context, p AppServicePlan) (*AppServicePlan, error) {
+func (a *API) CreateAppServicePlan(ctx context.Context, p driver.AppServicePlan) (*driver.AppServicePlan, error) {
 	if a.chain == nil {
 		return a.Mock.CreateAppServicePlan(ctx, p)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CreateAppServicePlan", CanFail: true},
 		func() map[string]any { return map[string]any{"p": p} },
-		func(ctx context.Context) (*AppServicePlan, error) { return a.Mock.CreateAppServicePlan(ctx, p) })
+		func(ctx context.Context) (*driver.AppServicePlan, error) { return a.Mock.CreateAppServicePlan(ctx, p) })
 }
 
 func (a *API) CreateEventSourceMapping(ctx context.Context, cfg driver.EventSourceMappingConfig) (*driver.EventSourceMappingInfo, error) {
@@ -68,14 +68,14 @@ func (a *API) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*d
 		func(ctx context.Context) (*driver.FunctionInfo, error) { return a.Mock.CreateFunction(ctx, cfg) })
 }
 
-func (a *API) CreateSiteFunction(ctx context.Context, site string, fn SiteFunction) (*SiteFunction, bool, error) {
+func (a *API) CreateSiteFunction(ctx context.Context, site string, fn driver.SiteFunction) (*driver.SiteFunction, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateSiteFunction(ctx, site, fn)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CreateSiteFunction", CanFail: true},
 		func() map[string]any { return map[string]any{"site": site, "fn": fn} },
-		func(ctx context.Context) (*SiteFunction, bool, error) {
+		func(ctx context.Context) (*driver.SiteFunction, bool, error) {
 			return a.Mock.CreateSiteFunction(ctx, site, fn)
 		})
 }
@@ -258,7 +258,7 @@ func (a *API) GetAlias(ctx context.Context, functionName string, aliasName strin
 		func(ctx context.Context) (*driver.Alias, error) { return a.Mock.GetAlias(ctx, functionName, aliasName) })
 }
 
-func (a *API) GetAppServicePlan(ctx context.Context, subscription string, resourceGroup string, name string) (*AppServicePlan, error) {
+func (a *API) GetAppServicePlan(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.AppServicePlan, error) {
 	if a.chain == nil {
 		return a.Mock.GetAppServicePlan(ctx, subscription, resourceGroup, name)
 	}
@@ -267,7 +267,7 @@ func (a *API) GetAppServicePlan(ctx context.Context, subscription string, resour
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
 		},
-		func(ctx context.Context) (*AppServicePlan, error) {
+		func(ctx context.Context) (*driver.AppServicePlan, error) {
 			return a.Mock.GetAppServicePlan(ctx, subscription, resourceGroup, name)
 		})
 }
@@ -332,17 +332,19 @@ func (a *API) GetLayerVersion(ctx context.Context, name string, version int) (*d
 		})
 }
 
-func (a *API) GetSiteFunction(ctx context.Context, site string, name string) (*SiteFunction, error) {
+func (a *API) GetSiteFunction(ctx context.Context, site string, name string) (*driver.SiteFunction, error) {
 	if a.chain == nil {
 		return a.Mock.GetSiteFunction(ctx, site, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetSiteFunction", CanFail: true},
 		func() map[string]any { return map[string]any{"site": site, "name": name} },
-		func(ctx context.Context) (*SiteFunction, error) { return a.Mock.GetSiteFunction(ctx, site, name) })
+		func(ctx context.Context) (*driver.SiteFunction, error) {
+			return a.Mock.GetSiteFunction(ctx, site, name)
+		})
 }
 
-func (a *API) GetSiteMeta(ctx context.Context, subscription string, resourceGroup string, name string) (*SiteMeta, error) {
+func (a *API) GetSiteMeta(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.GetSiteMeta(ctx, subscription, resourceGroup, name)
 	}
@@ -351,7 +353,7 @@ func (a *API) GetSiteMeta(ctx context.Context, subscription string, resourceGrou
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
 		},
-		func(ctx context.Context) (*SiteMeta, error) {
+		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.GetSiteMeta(ctx, subscription, resourceGroup, name)
 		})
 }
@@ -396,7 +398,7 @@ func (a *API) ListAliases(ctx context.Context, functionName string) ([]driver.Al
 		func(ctx context.Context) ([]driver.Alias, error) { return a.Mock.ListAliases(ctx, functionName) })
 }
 
-func (a *API) ListAppServicePlans(ctx context.Context, subscription string, resourceGroup string) ([]AppServicePlan, error) {
+func (a *API) ListAppServicePlans(ctx context.Context, subscription string, resourceGroup string) ([]driver.AppServicePlan, error) {
 	if a.chain == nil {
 		return a.Mock.ListAppServicePlans(ctx, subscription, resourceGroup)
 	}
@@ -405,7 +407,7 @@ func (a *API) ListAppServicePlans(ctx context.Context, subscription string, reso
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
 		},
-		func(ctx context.Context) ([]AppServicePlan, error) {
+		func(ctx context.Context) ([]driver.AppServicePlan, error) {
 			return a.Mock.ListAppServicePlans(ctx, subscription, resourceGroup)
 		})
 }
@@ -452,17 +454,17 @@ func (a *API) ListLayers(ctx context.Context) ([]driver.LayerVersion, error) {
 		func(ctx context.Context) ([]driver.LayerVersion, error) { return a.Mock.ListLayers(ctx) })
 }
 
-func (a *API) ListSiteFunctions(ctx context.Context, site string) ([]SiteFunction, error) {
+func (a *API) ListSiteFunctions(ctx context.Context, site string) ([]driver.SiteFunction, error) {
 	if a.chain == nil {
 		return a.Mock.ListSiteFunctions(ctx, site)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "ListSiteFunctions", CanFail: true},
 		func() map[string]any { return map[string]any{"site": site} },
-		func(ctx context.Context) ([]SiteFunction, error) { return a.Mock.ListSiteFunctions(ctx, site) })
+		func(ctx context.Context) ([]driver.SiteFunction, error) { return a.Mock.ListSiteFunctions(ctx, site) })
 }
 
-func (a *API) ListSiteMeta(ctx context.Context, subscription string, resourceGroup string) ([]SiteMeta, error) {
+func (a *API) ListSiteMeta(ctx context.Context, subscription string, resourceGroup string) ([]driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.ListSiteMeta(ctx, subscription, resourceGroup)
 	}
@@ -471,7 +473,7 @@ func (a *API) ListSiteMeta(ctx context.Context, subscription string, resourceGro
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
 		},
-		func(ctx context.Context) ([]SiteMeta, error) {
+		func(ctx context.Context) ([]driver.SiteMeta, error) {
 			return a.Mock.ListSiteMeta(ctx, subscription, resourceGroup)
 		})
 }
@@ -488,7 +490,7 @@ func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.F
 		})
 }
 
-func (a *API) PatchSiteMeta(ctx context.Context, subscription string, resourceGroup string, name string, patch SiteMetaPatch) (*SiteMeta, error) {
+func (a *API) PatchSiteMeta(ctx context.Context, subscription string, resourceGroup string, name string, patch driver.SiteMetaPatch) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.PatchSiteMeta(ctx, subscription, resourceGroup, name, patch)
 	}
@@ -497,7 +499,7 @@ func (a *API) PatchSiteMeta(ctx context.Context, subscription string, resourceGr
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "patch": patch}
 		},
-		func(ctx context.Context) (*SiteMeta, error) {
+		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.PatchSiteMeta(ctx, subscription, resourceGroup, name, patch)
 		})
 }
@@ -546,7 +548,7 @@ func (a *API) PutFunctionConcurrency(ctx context.Context, cfg driver.Concurrency
 		func(ctx context.Context) error { return a.Mock.PutFunctionConcurrency(ctx, cfg) })
 }
 
-func (a *API) SetPublishingPolicy(ctx context.Context, subscription string, resourceGroup string, name string, kind string, allow bool) (*SiteMeta, error) {
+func (a *API) SetPublishingPolicy(ctx context.Context, subscription string, resourceGroup string, name string, kind string, allow bool) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.SetPublishingPolicy(ctx, subscription, resourceGroup, name, kind, allow)
 	}
@@ -555,12 +557,12 @@ func (a *API) SetPublishingPolicy(ctx context.Context, subscription string, reso
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "kind": kind, "allow": allow}
 		},
-		func(ctx context.Context) (*SiteMeta, error) {
+		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.SetPublishingPolicy(ctx, subscription, resourceGroup, name, kind, allow)
 		})
 }
 
-func (a *API) SetSiteConfigBlob(ctx context.Context, subscription string, resourceGroup string, name string, kind string, raw json.RawMessage) (*SiteMeta, error) {
+func (a *API) SetSiteConfigBlob(ctx context.Context, subscription string, resourceGroup string, name string, kind string, raw json.RawMessage) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.SetSiteConfigBlob(ctx, subscription, resourceGroup, name, kind, raw)
 	}
@@ -569,12 +571,12 @@ func (a *API) SetSiteConfigBlob(ctx context.Context, subscription string, resour
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "kind": kind, "raw": raw}
 		},
-		func(ctx context.Context) (*SiteMeta, error) {
+		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.SetSiteConfigBlob(ctx, subscription, resourceGroup, name, kind, raw)
 		})
 }
 
-func (a *API) SetSiteState(ctx context.Context, subscription string, resourceGroup string, name string, state string) (*SiteMeta, error) {
+func (a *API) SetSiteState(ctx context.Context, subscription string, resourceGroup string, name string, state string) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.SetSiteState(ctx, subscription, resourceGroup, name, state)
 	}
@@ -583,7 +585,7 @@ func (a *API) SetSiteState(ctx context.Context, subscription string, resourceGro
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "state": state}
 		},
-		func(ctx context.Context) (*SiteMeta, error) {
+		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.SetSiteState(ctx, subscription, resourceGroup, name, state)
 		})
 }
@@ -612,7 +614,7 @@ func (a *API) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.
 		func(ctx context.Context) (*driver.Alias, error) { return a.Mock.UpdateAlias(ctx, cfg) })
 }
 
-func (a *API) UpdateAppSettings(ctx context.Context, subscription string, resourceGroup string, name string, settings map[string]string) (*SiteMeta, error) {
+func (a *API) UpdateAppSettings(ctx context.Context, subscription string, resourceGroup string, name string, settings map[string]string) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateAppSettings(ctx, subscription, resourceGroup, name, settings)
 	}
@@ -621,7 +623,7 @@ func (a *API) UpdateAppSettings(ctx context.Context, subscription string, resour
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "settings": settings}
 		},
-		func(ctx context.Context) (*SiteMeta, error) {
+		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.UpdateAppSettings(ctx, subscription, resourceGroup, name, settings)
 		})
 }
@@ -648,12 +650,12 @@ func (a *API) UpdateFunction(ctx context.Context, name string, cfg driver.Functi
 		func(ctx context.Context) (*driver.FunctionInfo, error) { return a.Mock.UpdateFunction(ctx, name, cfg) })
 }
 
-func (a *API) UpsertSiteMeta(ctx context.Context, in SiteMeta) (*SiteMeta, error) {
+func (a *API) UpsertSiteMeta(ctx context.Context, in driver.SiteMeta) (*driver.SiteMeta, error) {
 	if a.chain == nil {
 		return a.Mock.UpsertSiteMeta(ctx, in)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "UpsertSiteMeta", CanFail: true},
 		func() map[string]any { return map[string]any{"in": in} },
-		func(ctx context.Context) (*SiteMeta, error) { return a.Mock.UpsertSiteMeta(ctx, in) })
+		func(ctx context.Context) (*driver.SiteMeta, error) { return a.Mock.UpsertSiteMeta(ctx, in) })
 }

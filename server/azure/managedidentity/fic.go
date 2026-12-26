@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
 
 const (
@@ -33,8 +33,8 @@ func isFICPath(rp *azurearm.ResourcePath) bool {
 	return strings.EqualFold(rp.SubResource, subFICs) && !rp.IsExtension() && rp.Depth <= ficMaxPath
 }
 
-func toFICJSON(f *managedidentity.FederatedCredential) ficJSON {
-	parent := managedidentity.Identity{Subscription: f.Subscription, ResourceGroup: f.ResourceGroup, Name: f.Identity}
+func toFICJSON(f *driver.FederatedCredential) ficJSON {
+	parent := driver.Identity{Subscription: f.Subscription, ResourceGroup: f.ResourceGroup, Name: f.Identity}
 
 	return ficJSON{
 		ID:         parent.ARMID() + "/" + subFICs + "/" + f.Name,
@@ -99,7 +99,7 @@ func (h *Handler) putFIC(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	in := managedidentity.FICInput{
+	in := driver.FICInput{
 		Issuer: body.Properties.Issuer, Subject: body.Properties.Subject, Audiences: body.Properties.Audiences,
 	}
 

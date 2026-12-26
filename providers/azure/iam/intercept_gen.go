@@ -143,14 +143,16 @@ func (a *API) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.Ro
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.CreateRole(ctx, cfg) })
 }
 
-func (a *API) CreateRoleAssignment(ctx context.Context, cfg RoleAssignmentConfig) (*RoleAssignmentInfo, error) {
+func (a *API) CreateRoleAssignment(ctx context.Context, cfg driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CreateRoleAssignment(ctx, cfg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateRoleAssignment", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*RoleAssignmentInfo, error) { return a.Mock.CreateRoleAssignment(ctx, cfg) })
+		func(ctx context.Context) (*driver.RoleAssignmentInfo, error) {
+			return a.Mock.CreateRoleAssignment(ctx, cfg)
+		})
 }
 
 func (a *API) CreateUser(ctx context.Context, cfg driver.UserConfig) (*driver.UserInfo, error) {
@@ -223,14 +225,16 @@ func (a *API) DeleteRole(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteRole(ctx, name) })
 }
 
-func (a *API) DeleteRoleAssignment(ctx context.Context, id string) (*RoleAssignmentInfo, error) {
+func (a *API) DeleteRoleAssignment(ctx context.Context, id string) (*driver.RoleAssignmentInfo, error) {
 	if a.chain == nil {
 		return a.Mock.DeleteRoleAssignment(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DeleteRoleAssignment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*RoleAssignmentInfo, error) { return a.Mock.DeleteRoleAssignment(ctx, id) })
+		func(ctx context.Context) (*driver.RoleAssignmentInfo, error) {
+			return a.Mock.DeleteRoleAssignment(ctx, id)
+		})
 }
 
 func (a *API) DeleteRoleDefinition(ctx context.Context, id string) (*driver.AzureRoleDefinition, error) {
@@ -329,14 +333,16 @@ func (a *API) GetRole(ctx context.Context, name string) (*driver.RoleInfo, error
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.GetRole(ctx, name) })
 }
 
-func (a *API) GetRoleAssignment(ctx context.Context, id string) (*RoleAssignmentInfo, error) {
+func (a *API) GetRoleAssignment(ctx context.Context, id string) (*driver.RoleAssignmentInfo, error) {
 	if a.chain == nil {
 		return a.Mock.GetRoleAssignment(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetRoleAssignment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*RoleAssignmentInfo, error) { return a.Mock.GetRoleAssignment(ctx, id) })
+		func(ctx context.Context) (*driver.RoleAssignmentInfo, error) {
+			return a.Mock.GetRoleAssignment(ctx, id)
+		})
 }
 
 func (a *API) GetRoleDefinition(ctx context.Context, at string, id string) (*driver.AzureRoleDefinition, error) {
@@ -445,14 +451,14 @@ func (a *API) ListPolicyVersions(ctx context.Context, policyARN string) ([]drive
 		})
 }
 
-func (a *API) ListRoleAssignments(ctx context.Context) ([]RoleAssignmentInfo, error) {
+func (a *API) ListRoleAssignments(ctx context.Context) ([]driver.RoleAssignmentInfo, error) {
 	if a.chain == nil {
 		return a.Mock.ListRoleAssignments(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListRoleAssignments", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]RoleAssignmentInfo, error) { return a.Mock.ListRoleAssignments(ctx) })
+		func(ctx context.Context) ([]driver.RoleAssignmentInfo, error) { return a.Mock.ListRoleAssignments(ctx) })
 }
 
 func (a *API) ListRoleDefinitions(ctx context.Context, at string, filter driver.AzureRoleDefinitionFilter) ([]driver.AzureRoleDefinition, error) {
@@ -499,14 +505,14 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
 }
 
-func (a *API) PutRoleAssignment(ctx context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error) {
+func (a *API) PutRoleAssignment(ctx context.Context, cfg *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
 	if a.chain == nil {
 		return a.Mock.PutRoleAssignment(ctx, cfg)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "PutRoleAssignment", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*RoleAssignmentInfo, bool, error) {
+		func(ctx context.Context) (*driver.RoleAssignmentInfo, bool, error) {
 			return a.Mock.PutRoleAssignment(ctx, cfg)
 		})
 }
@@ -533,14 +539,14 @@ func (a *API) RemoveUserFromGroup(ctx context.Context, userName string, groupNam
 		func(ctx context.Context) error { return a.Mock.RemoveUserFromGroup(ctx, userName, groupName) })
 }
 
-func (a *API) RoleAssignmentsForRoleDefinition(ctx context.Context, roleDefinitionGUID string) ([]RoleAssignmentInfo, error) {
+func (a *API) RoleAssignmentsForRoleDefinition(ctx context.Context, roleDefinitionGUID string) ([]driver.RoleAssignmentInfo, error) {
 	if a.chain == nil {
 		return a.Mock.RoleAssignmentsForRoleDefinition(ctx, roleDefinitionGUID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "RoleAssignmentsForRoleDefinition", CanFail: true},
 		func() map[string]any { return map[string]any{"roleDefinitionGUID": roleDefinitionGUID} },
-		func(ctx context.Context) ([]RoleAssignmentInfo, error) {
+		func(ctx context.Context) ([]driver.RoleAssignmentInfo, error) {
 			return a.Mock.RoleAssignmentsForRoleDefinition(ctx, roleDefinitionGUID)
 		})
 }

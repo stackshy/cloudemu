@@ -17,7 +17,7 @@ func TestUpsertSiteMetaGeneratesAndPreservesKeys(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	created, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	created, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		Location: "westus2", AppSettings: map[string]string{"FOO": "bar"},
 	})
@@ -36,7 +36,7 @@ func TestUpsertSiteMetaGeneratesAndPreservesKeys(t *testing.T) {
 	masterKey := created.MasterKey
 
 	// An update keeps the generated keys and updates the mutable fields.
-	updated, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	updated, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		Location: "eastus", AppSettings: map[string]string{"FOO": "baz"},
 	})
@@ -58,7 +58,7 @@ func TestListSiteMetaFiltersByScope(t *testing.T) {
 	ctx := context.Background()
 
 	put := func(name, rg string) {
-		if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: name, Subscription: "sub1", ResourceGroup: rg}); err != nil {
+		if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: name, Subscription: "sub1", ResourceGroup: rg}); err != nil {
 			t.Fatalf("upsert %s: %v", name, err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestSiteFunctionsLifecycle(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -108,7 +108,7 @@ func TestSiteFunctionsLifecycle(t *testing.T) {
 	}
 
 	// Create one and read it back with a generated default key.
-	created, wasCreated, err := m.CreateSiteFunction(ctx, "app1", SiteFunction{Name: "fn1", Language: "python"})
+	created, wasCreated, err := m.CreateSiteFunction(ctx, "app1", driver.SiteFunction{Name: "fn1", Language: "python"})
 	if err != nil {
 		t.Fatalf("create function: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestSiteFunctionsLifecycle(t *testing.T) {
 	}
 
 	// A re-PUT with no keys preserves the generated key and reports created=false.
-	reput, wasCreated, err := m.CreateSiteFunction(ctx, "app1", SiteFunction{Name: "fn1", Language: "python"})
+	reput, wasCreated, err := m.CreateSiteFunction(ctx, "app1", driver.SiteFunction{Name: "fn1", Language: "python"})
 	if err != nil {
 		t.Fatalf("re-put function: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestSiteFunctionsLifecycle(t *testing.T) {
 	}
 
 	// Operations on a missing site are NotFound.
-	if _, _, err := m.CreateSiteFunction(ctx, "ghost", SiteFunction{Name: "fn"}); !cerrors.IsNotFound(err) {
+	if _, _, err := m.CreateSiteFunction(ctx, "ghost", driver.SiteFunction{Name: "fn"}); !cerrors.IsNotFound(err) {
 		t.Fatalf("create on missing site = %v, want NotFound", err)
 	}
 }
@@ -164,7 +164,7 @@ func TestGetSiteMetaScoped(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -188,7 +188,7 @@ func TestGetSiteMetaResourceGroupCaseInsensitive(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -208,7 +208,7 @@ func TestDeleteSiteMetaScoped(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -240,7 +240,7 @@ func TestGetFunctionScopedAndDeleteFunctionScoped(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert site meta: %v", err)
 	}
 
@@ -287,7 +287,7 @@ func TestUpdateAppSettingsScoped(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		Location: "eastus", AppSettings: map[string]string{"FOO": "orig"},
 	}); err != nil {
@@ -336,7 +336,7 @@ func TestSiteMetaConfigTrioRoundTrip(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	created, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	created, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "cfg1", Subscription: "sub1", ResourceGroup: "rgA", Location: "eastus",
 		AlwaysOn: boolPtr(false), FtpsState: "Disabled", MinTLSVersion: "1.2",
 	})
@@ -377,7 +377,7 @@ func TestPatchSiteMetaConfigTrio(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "cfg2", Subscription: "sub1", ResourceGroup: "rgA", Location: "eastus",
 		AlwaysOn: boolPtr(false), FtpsState: "Disabled", MinTLSVersion: "1.2",
 	}); err != nil {
@@ -385,7 +385,7 @@ func TestPatchSiteMetaConfigTrio(t *testing.T) {
 	}
 
 	// PATCH AlwaysOn -> true only; ftps/minTls preserved.
-	patched, err := m.PatchSiteMeta(ctx, "sub1", "rgA", "cfg2", SiteMetaPatch{AlwaysOn: boolPtr(true)})
+	patched, err := m.PatchSiteMeta(ctx, "sub1", "rgA", "cfg2", driver.SiteMetaPatch{AlwaysOn: boolPtr(true)})
 	if err != nil {
 		t.Fatalf("patch alwaysOn: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestPatchSiteMetaConfigTrio(t *testing.T) {
 	}
 
 	// PATCH ftps only; alwaysOn/minTls preserved.
-	patched, err = m.PatchSiteMeta(ctx, "sub1", "rgA", "cfg2", SiteMetaPatch{FtpsState: strPtr("FtpsOnly")})
+	patched, err = m.PatchSiteMeta(ctx, "sub1", "rgA", "cfg2", driver.SiteMetaPatch{FtpsState: strPtr("FtpsOnly")})
 	if err != nil {
 		t.Fatalf("patch ftps: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestPatchSiteMetaConfigTrio(t *testing.T) {
 	}
 
 	// PATCH with the trio omitted preserves everything.
-	patched, err = m.PatchSiteMeta(ctx, "sub1", "rgA", "cfg2", SiteMetaPatch{Location: strPtr("westus2")})
+	patched, err = m.PatchSiteMeta(ctx, "sub1", "rgA", "cfg2", driver.SiteMetaPatch{Location: strPtr("westus2")})
 	if err != nil {
 		t.Fatalf("patch location: %v", err)
 	}

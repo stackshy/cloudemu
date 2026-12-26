@@ -14,9 +14,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedlustre"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 )
 
 const (
@@ -29,28 +29,13 @@ const (
 	healthDescriptionOK  = "amlFilesystem is ok."
 )
 
-// Store is the minimal Managed Lustre backend the handler needs.
-// *managedlustre.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *managedlustre.Input,
-	) (managedlustre.AmlFilesystem, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (managedlustre.AmlFilesystem, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	Archive(ctx context.Context, sub, rg, name, filesystemPath string) error
-	CancelArchive(ctx context.Context, sub, rg, name string) error
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedlustre.AmlFilesystem, error)
-	ListBySubscription(ctx context.Context, sub string) ([]managedlustre.AmlFilesystem, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.StorageCache/amlFilesystems ARM requests.
 type Handler struct {
-	store Store
+	store driver.ManagedLustre
 }
 
 // New returns a Managed Lustre handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ManagedLustre) *Handler {
 	return &Handler{store: store}
 }
 
@@ -247,7 +232,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []managedlustre.AmlFilesystem
+		items []driver.AmlFilesystem
 		err   error
 	)
 

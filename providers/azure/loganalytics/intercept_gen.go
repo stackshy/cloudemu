@@ -48,6 +48,18 @@ func (a *API) CreateLogStream(ctx context.Context, arg1 string, streamName strin
 		})
 }
 
+func (a *API) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, bool, error) {
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateWorkspace(ctx, cfg)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateOrUpdateWorkspace", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.Workspace, bool, error) {
+			return a.Mock.CreateOrUpdateWorkspace(ctx, cfg)
+		})
+}
+
 func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
 	if a.chain == nil {
 		return a.Mock.DeleteLogGroup(ctx, name)
@@ -100,6 +112,32 @@ func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, filterN
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteSubscriptionFilter", CanFail: true},
 		func() map[string]any { return map[string]any{"logGroup": arg1, "filterName": filterName} },
 		func(ctx context.Context) error { return a.Mock.DeleteSubscriptionFilter(ctx, arg1, filterName) })
+}
+
+func (a *API) DeleteWorkspace(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	if a.chain == nil {
+		return a.Mock.DeleteWorkspace(ctx, subscription, resourceGroup, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteWorkspace", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteWorkspace(ctx, subscription, resourceGroup, name) })
+}
+
+func (a *API) DeleteWorkspaceChild(ctx context.Context, subscription string, resourceGroup string, workspace string, kind string, name string) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteWorkspaceChild(ctx, subscription, resourceGroup, workspace, kind, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteWorkspaceChild", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "workspace": workspace, "kind": kind, "name": name}
+		},
+		func(ctx context.Context) (bool, error) {
+			return a.Mock.DeleteWorkspaceChild(ctx, subscription, resourceGroup, workspace, kind, name)
+		})
 }
 
 func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.MetricFilterInfo, error) {
@@ -172,6 +210,34 @@ func (a *API) GetLogGroupScoped(ctx context.Context, subscription string, resour
 		})
 }
 
+func (a *API) GetWorkspace(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.Workspace, error) {
+	if a.chain == nil {
+		return a.Mock.GetWorkspace(ctx, subscription, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "GetWorkspace", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
+		},
+		func(ctx context.Context) (*driver.Workspace, error) {
+			return a.Mock.GetWorkspace(ctx, subscription, resourceGroup, name)
+		})
+}
+
+func (a *API) GetWorkspaceChild(ctx context.Context, subscription string, resourceGroup string, workspace string, kind string, name string) (*driver.ChildResource, error) {
+	if a.chain == nil {
+		return a.Mock.GetWorkspaceChild(ctx, subscription, resourceGroup, workspace, kind, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "GetWorkspaceChild", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "workspace": workspace, "kind": kind, "name": name}
+		},
+		func(ctx context.Context) (*driver.ChildResource, error) {
+			return a.Mock.GetWorkspaceChild(ctx, subscription, resourceGroup, workspace, kind, name)
+		})
+}
+
 func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
 	if a.chain == nil {
 		return a.Mock.ListLogGroups(ctx, filter)
@@ -190,6 +256,42 @@ func (a *API) ListLogStreams(ctx context.Context, arg1 string) ([]driver.LogStre
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "ListLogStreams", CanFail: true},
 		func() map[string]any { return map[string]any{"logGroup": arg1} },
 		func(ctx context.Context) ([]driver.LogStreamInfo, error) { return a.Mock.ListLogStreams(ctx, arg1) })
+}
+
+func (a *API) ListWorkspaceChildren(ctx context.Context, subscription string, resourceGroup string, workspace string, kind string) ([]driver.ChildResource, error) {
+	if a.chain == nil {
+		return a.Mock.ListWorkspaceChildren(ctx, subscription, resourceGroup, workspace, kind)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "ListWorkspaceChildren", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "workspace": workspace, "kind": kind}
+		},
+		func(ctx context.Context) ([]driver.ChildResource, error) {
+			return a.Mock.ListWorkspaceChildren(ctx, subscription, resourceGroup, workspace, kind)
+		})
+}
+
+func (a *API) ListWorkspaces(ctx context.Context, filter scope.Scope) ([]driver.Workspace, error) {
+	if a.chain == nil {
+		return a.Mock.ListWorkspaces(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "ListWorkspaces", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.Workspace, error) { return a.Mock.ListWorkspaces(ctx, filter) })
+}
+
+func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	if a.chain == nil {
+		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
+		},
+		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
 }
 
 func (a *API) PutLogEvents(ctx context.Context, groupName string, streamName string, events []driver.LogEvent) error {
@@ -222,6 +324,20 @@ func (a *API) PutSubscriptionFilter(ctx context.Context, cfg *driver.Subscriptio
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "PutSubscriptionFilter", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) error { return a.Mock.PutSubscriptionFilter(ctx, cfg) })
+}
+
+func (a *API) PutWorkspaceChild(ctx context.Context, subscription string, resourceGroup string, workspace string, child *driver.ChildResource) (*driver.ChildResource, error) {
+	if a.chain == nil {
+		return a.Mock.PutWorkspaceChild(ctx, subscription, resourceGroup, workspace, child)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "PutWorkspaceChild", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "workspace": workspace, "child": child}
+		},
+		func(ctx context.Context) (*driver.ChildResource, error) {
+			return a.Mock.PutWorkspaceChild(ctx, subscription, resourceGroup, workspace, child)
+		})
 }
 
 func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {

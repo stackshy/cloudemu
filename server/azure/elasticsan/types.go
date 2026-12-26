@@ -1,7 +1,7 @@
 package elasticsan
 
 import (
-	"github.com/stackshy/cloudemu/v2/providers/azure/elasticsan"
+	"github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 )
 
 // sanRequest is the ARM PUT/PATCH body. location, tags and sku are top-level;
@@ -63,7 +63,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *elasticsan.ElasticSan) sanResponse {
+func toResponse(s *driver.ElasticSan) sanResponse {
 	out := sanResponse{
 		ID:       s.ARMID(),
 		Name:     s.Name,
@@ -95,11 +95,11 @@ func toResponse(s *elasticsan.ElasticSan) sanResponse {
 // slice fields are carried through verbatim so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body, where every
 // field is optional, merge correctly on its own.
-func inputFromRequest(req *sanRequest) elasticsan.Input {
-	in := elasticsan.Input{Tags: req.Tags}
+func inputFromRequest(req *sanRequest) driver.Input {
+	in := driver.Input{Tags: req.Tags}
 
 	if req.Sku != nil {
-		in.Sku = &elasticsan.Sku{Name: req.Sku.Name, Tier: req.Sku.Tier}
+		in.Sku = &driver.Sku{Name: req.Sku.Name, Tier: req.Sku.Tier}
 	}
 
 	if req.Properties != nil {

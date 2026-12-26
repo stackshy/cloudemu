@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,7 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *Input) (ElasticSan, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *driver.Input) (driver.ElasticSan, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
@@ -33,7 +34,7 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (ElasticSan, bool, error) {
+		func(ctx context.Context) (driver.ElasticSan, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 		})
 }
@@ -48,44 +49,46 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverElasticSans(ctx context.Context) ([]ElasticSan, error) {
+func (a *API) DiscoverElasticSans(ctx context.Context) ([]driver.ElasticSan, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverElasticSans(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "elasticsan", Native: a.native, Operation: "DiscoverElasticSans", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]ElasticSan, error) { return a.Mock.DiscoverElasticSans(ctx) })
+		func(ctx context.Context) ([]driver.ElasticSan, error) { return a.Mock.DiscoverElasticSans(ctx) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (ElasticSan, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.ElasticSan, error) {
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "elasticsan", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (ElasticSan, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.ElasticSan, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]ElasticSan, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.ElasticSan, error) {
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "elasticsan", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]ElasticSan, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.ElasticSan, error) {
+			return a.Mock.ListByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]ElasticSan, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.ElasticSan, error) {
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "elasticsan", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]ElasticSan, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.ElasticSan, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
