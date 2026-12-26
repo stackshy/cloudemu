@@ -32,6 +32,10 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
+		{
+			Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable,
+			Gap: &servetest.Gap{Issues: []string{"F1"}, Symptom: `"code": ?"InternalError"`},
+		},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 	})
 }
@@ -704,6 +708,46 @@ func cliAz(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "ResourceGroupNotFound") {
 		return fmt.Errorf("%w: group show after delete: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
+}
+
+// cliAzVNetUnavailable shows a virtual network while the VNet service is
+// down. It goes through az rest because the command group's client retries a
+// 5xx ten times with a growing wait, seven minutes in all.
+func cliAzVNetUnavailable(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	for _, args := range [][]string{
+		{"group", "create", "-n", "cl4-down-rg", "-l", "eastus"},
+		{"network", "vnet", "create", "-n", "cl4-down", "-g", "cl4-down-rg", "--address-prefix", "10.81.0.0/16"},
+	} {
+		if _, err := az.ok(ctx, args...); err != nil {
+			return err
+		}
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, "rest", "--method", "get", "--url", "/subscriptions/"+azureSub+
+		"/resourceGroups/cl4-down-rg/providers/Microsoft.Network/virtualNetworks/cl4-down?api-version=2024-05-01")
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, `"ServiceUnavailable"`) || !strings.Contains(r.errOut, "injected outage") {
+		return fmt.Errorf("%w: az rest of the vnet: %s", errUnexpected, r.errOut)
 	}
 
 	return nil

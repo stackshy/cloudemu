@@ -42,6 +42,7 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
 	"google.golang.org/api/compute/v1"
+	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
 	pubsub "google.golang.org/api/pubsub/v1"
 	"google.golang.org/grpc/status"
@@ -102,6 +103,13 @@ func TestServeWireErrors(t *testing.T) {
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableNotFound},
 		{Label: "x20", Name: "oci/error/not-authorized-or-not-found", Code: "NotAuthorizedOrNotFound", Status: http.StatusNotFound,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociNotFound},
+		{Label: "injected-unavailable", Name: "azure/error/injected-unavailable", Code: "ServiceUnavailable",
+			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalError"`), Call: armInjectedUnavailable},
+		{Label: "injected-throttled", Name: "gcp/error/injected-throttled", Code: "rateLimitExceeded",
+			Status: http.StatusTooManyRequests, Gap: f1Gap(`SDK code "internalError"`), Call: dnsInjectedThrottled},
+		{Label: "injected-unauthenticated", Name: "oci/error/injected-unauthenticated", Code: "NotAuthenticated",
+			Status: http.StatusUnauthorized, Gap: f1Gap(`SDK code "InternalServerError"`),
+			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociInjectedUnauthenticated},
 	}
 
 	serveRows := make([]serveRow, 0, len(rows))
@@ -115,6 +123,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not map the error code yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -795,6 +808,82 @@ func ociNotFound(ctx context.Context, inst *servetest.Instance, c *capture) erro
 	vn.HTTPClient = c
 
 	_, err = vn.GetVcn(ctx, core.GetVcnRequest{VcnId: common.String("ocid1.vcn.oc1.iad.aaaaaaaamissingx20")})
+
+	return err
+}
+
+// armInjectedUnavailable gets an existing virtual network while the VNet
+// service is down.
+func armInjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	const rg, name = "rg-injected", "vnet-injected"
+
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	if _, err := azureCaptured(inst, c).NewResourceGroupsClient().CreateOrUpdate(ctx, rg,
+		armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	vnets, err := armnetwork.NewVirtualNetworksClient(azureSub, sdkconfig.AzureCredential(),
+		sdkconfig.AzureClientOptions(inst.URL[servetest.Azure], c.client()))
+	if err != nil {
+		return err
+	}
+
+	poller, err := vnets.BeginCreateOrUpdate(ctx, rg, name, armnetwork.VirtualNetwork{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.0.0.0/16")}},
+		},
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
+		return err
+	}
+
+	_, err = vnets.Get(ctx, rg, name, nil)
+
+	return err
+}
+
+func dnsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	svc, err := dns.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP], c.client(), "")...)
+	if err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "clouddns", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	_, err = svc.ManagedZones.List(defaultProject).Context(ctx).Do()
+
+	return err
+}
+
+func ociInjectedUnauthenticated(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	_, vn, err := ociClients(inst)
+	if err != nil {
+		return err
+	}
+
+	vn.HTTPClient = c
+
+	f := servetest.Fault{Native: "vcn", Code: "Unauthenticated", Message: "injected credential failure"}
+	if err := inst.Admin().Inject(ctx, f); err != nil {
+		return err
+	}
+
+	_, err = vn.GetVcn(ctx, core.GetVcnRequest{VcnId: common.String("ocid1.vcn.oc1.iad.aaaaaaaainjected")})
 
 	return err
 }
