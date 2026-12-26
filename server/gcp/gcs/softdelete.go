@@ -27,7 +27,9 @@ func (h *Handler) listSoftDeleted(w http.ResponseWriter, r *http.Request, bucket
 	out := objectsListResponse{Kind: kindObjects, Prefixes: result.CommonPrefixes, NextPageToken: result.NextPageToken}
 
 	for i := range result.Objects {
-		out.Items = append(out.Items, toObjectResource(&result.Objects[i], bucket, r))
+		item := toObjectResource(&result.Objects[i], bucket, r)
+		h.withObjectACL(r, &item)
+		out.Items = append(out.Items, item)
 	}
 
 	writeResource(w, r, out)
@@ -67,7 +69,9 @@ func (h *Handler) getSoftDeleted(w http.ResponseWriter, r *http.Request, bucket,
 		return
 	}
 
-	writeResource(w, r, toObjectResource(info, bucket, r))
+	resource := toObjectResource(info, bucket, r)
+	h.withObjectACL(r, &resource)
+	writeResource(w, r, resource)
 }
 
 // restoreObject serves POST /b/{bucket}/o/{obj}/restore.

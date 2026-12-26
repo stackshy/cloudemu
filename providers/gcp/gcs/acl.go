@@ -63,6 +63,7 @@ type aclProjectTeam struct {
 // type-asserts for.
 var _ interface {
 	ListACLGCS(ctx context.Context, bucket, scope, object string) ([]byte, error)
+	ListObjectACLGCS(ctx context.Context, bucket, object string, generation int64) ([]byte, error)
 	GetACLGCS(ctx context.Context, bucket, scope, object, entity string) ([]byte, error)
 	SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error)
 	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
@@ -294,6 +295,33 @@ func (m *Mock) ListACLGCS(_ context.Context, bucket, scope, object string) ([]by
 	defer bkt.mu.Unlock()
 
 	return json.Marshal(cloneACL(aclView(bkt, scope, obj)))
+}
+
+// ListObjectACLGCS returns the ACL entries of one generation of an object (live,
+// noncurrent or soft-deleted) as a JSON array.
+func (m *Mock) ListObjectACLGCS(_ context.Context, bucket, object string, generation int64) ([]byte, error) {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	obj, ok := findGeneration(bkt, object, &generation)
+	if !ok {
+		obj, ok = m.findSoftDeleted(bkt, object, generation)
+	}
+
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bucket, object)
+	}
+
+	bkt.mu.Lock()
+	defer bkt.mu.Unlock()
+
+	if bkt.ublaEnabled {
+		return nil, ublaACLError("list", aclScopeObject)
+	}
+
+	return json.Marshal(cloneACL(obj.ACL))
 }
 
 // GetACLGCS returns one entry by entity, or NotFound.

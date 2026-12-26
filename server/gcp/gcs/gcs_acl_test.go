@@ -7,6 +7,7 @@ package gcs_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -328,5 +329,113 @@ func TestGCSACLRESTUpdatePatch(t *testing.T) {
 
 	if code, _ = do(http.MethodGet, "/b/rest-acl/acl/user-u@example.com", ""); code != http.StatusNotFound {
 		t.Errorf("get after delete = %d, want 404", code)
+	}
+}
+
+// TestGCSListProjectionFullReturnsACL: every listed object carries the acl of
+// its own generation for projection=full, and none otherwise.
+func TestGCSListProjectionFullReturnsACL(t *testing.T) {
+	g := newRawGCS(t)
+
+	if status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p",
+		`{"name":"list-acl","versioning":{"enabled":true}}`); status != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", status, body)
+	}
+
+	// The first generation of a.txt is public, the second is not.
+	for _, up := range []string{"a.txt&predefinedAcl=publicRead", "a.txt&predefinedAcl=private", "b.txt"} {
+		path := "/upload/storage/v1/b/list-acl/o?uploadType=media&name=" + up
+		if status, _, body := g.do(http.MethodPost, path, "x"); status != http.StatusOK {
+			t.Fatalf("upload %s: %d %s", up, status, body)
+		}
+	}
+
+	type item struct {
+		Name, Generation string
+		ACL              []struct{ Entity, Object, Generation string }
+	}
+
+	list := func(query string) []item {
+		t.Helper()
+
+		status, _, body := g.do(http.MethodGet, "/storage/v1/b/list-acl/o?"+query, "")
+		if status != http.StatusOK {
+			t.Fatalf("list %s: %d %s", query, status, body)
+		}
+
+		var out struct{ Items []item }
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Items
+	}
+
+	public := func(it item) bool {
+		for _, e := range it.ACL {
+			if e.Entity == "allUsers" {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	checkOwn := func(items []item, want int) {
+		t.Helper()
+
+		if len(items) != want {
+			t.Fatalf("%d items, want %d", len(items), want)
+		}
+
+		for _, it := range items {
+			if len(it.ACL) == 0 {
+				t.Errorf("%s generation %s has no acl", it.Name, it.Generation)
+			}
+
+			for _, e := range it.ACL {
+				if e.Object != it.Name || e.Generation != it.Generation {
+					t.Errorf("%s generation %s carries the acl of %s generation %s", it.Name, it.Generation, e.Object, e.Generation)
+				}
+			}
+		}
+	}
+
+	checkOwn(list("projection=full"), 2)
+
+	versions := list("projection=full&versions=true")
+	checkOwn(versions, 3)
+
+	if !public(versions[0]) || public(versions[1]) {
+		t.Errorf("public first/second generation = %v/%v, want true/false", public(versions[0]), public(versions[1]))
+	}
+
+	for _, query := range []string{"", "projection=noAcl"} {
+		for _, it := range list(query) {
+			if it.ACL != nil {
+				t.Errorf("list %q returned the acl of %s", query, it.Name)
+			}
+		}
+	}
+
+	// Soft-deleted generations keep their ACL too.
+	for _, gen := range []string{versions[0].Generation, versions[1].Generation} {
+		if status, _, body := g.do(http.MethodDelete, "/storage/v1/b/list-acl/o/a.txt?generation="+gen, ""); status != http.StatusNoContent {
+			t.Fatalf("delete generation %s: %d %s", gen, status, body)
+		}
+	}
+
+	checkOwn(list("projection=full&softDeleted=true"), 2)
+
+	// Uniform bucket-level access has no object ACLs to show.
+	if status, _, body := g.do(http.MethodPatch, "/storage/v1/b/list-acl",
+		`{"iamConfiguration":{"uniformBucketLevelAccess":{"enabled":true}}}`); status != http.StatusOK {
+		t.Fatalf("enable uniform access: %d %s", status, body)
+	}
+
+	for _, it := range list("projection=full") {
+		if it.ACL != nil {
+			t.Errorf("uniform access: %s still has an acl", it.Name)
+		}
 	}
 }

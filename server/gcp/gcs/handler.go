@@ -1820,7 +1820,9 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 	}
 
 	for i := range result.Objects {
-		out.Items = append(out.Items, toObjectResourceFromInfo(&result.Objects[i], bucket, r))
+		item := toObjectResourceFromInfo(&result.Objects[i], bucket, r)
+		h.withObjectACL(r, &item)
+		out.Items = append(out.Items, item)
 	}
 
 	writeResource(w, r, out)
