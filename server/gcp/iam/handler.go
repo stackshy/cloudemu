@@ -150,7 +150,7 @@ type route struct {
 // parseRoute splits the URL after /v1/projects/ or /v1/organizations/.
 // ok=false means no IAM v1 method has that shape, so a call on an unknown child
 // ("…/roles/{r}/x") never reaches its parent. A non-empty badProject means a
-// /v1/projects/ segment starts with orgScopePrefix, which ServeHTTP rejects
+// /v1/projects/ segment starts with orgScopePrefix, which serveAPI rejects
 // with 400 INVALID_ARGUMENT so it cannot collide with the organization scope.
 func parseRoute(urlPath string) (rt route, badProject string, ok bool) {
 	tail, org := strings.CutPrefix(urlPath, orgPathPrefix)
@@ -224,13 +224,31 @@ func validRouteParts(parts []string) bool {
 	return len(parts) <= limit && !slices.Contains(parts, "")
 }
 
-// ServeHTTP routes by URL shape and HTTP verb.
+// ServeHTTP serves the public keys and the IAM v1 methods, whose responses it
+// reduces to the fields the request selects.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if IsPublicKeyPath(r.URL.Path) {
 		h.servePublicKeys(w, r)
 		return
 	}
 
+	fields, ok := requestedFields(w, r)
+	if !ok {
+		return
+	}
+
+	if fields == "" {
+		h.serveAPI(w, r)
+		return
+	}
+
+	partial := &partialWriter{ResponseWriter: w, status: http.StatusOK}
+	h.serveAPI(partial, r)
+	partial.finish(fields)
+}
+
+// serveAPI routes the IAM v1 methods by URL shape and HTTP verb.
+func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 	if isGlobalPath(r.URL.Path) {
 		h.serveGlobal(w, r)
 		return
