@@ -35,7 +35,7 @@ func pdbKey(namespace, name string) string { return namespace + "/" + name }
 
 func (s *ClusterState) createPDB(req *Request, namespace string) (*Result, error) {
 	var in policyv1.PodDisruptionBudget
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -85,12 +85,12 @@ func (s *ClusterState) getPDB(req *Request, namespace, name string) (*Result, er
 
 	s.refreshPDBStatusLocked(pdb)
 
-	return s.typedObject(pdb.DeepCopy(), req), nil
+	return typedObject(pdb.DeepCopy()), nil
 }
 
 func (s *ClusterState) replacePDB(req *Request, namespace, name string) (*Result, error) {
 	var in policyv1.PodDisruptionBudget
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -211,5 +211,5 @@ func (s *ClusterState) listPDBs(req *Request, namespace string) (*Result, error)
 		TypeMeta: metav1.TypeMeta{APIVersion: "policy/v1", Kind: "PodDisruptionBudgetList"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }

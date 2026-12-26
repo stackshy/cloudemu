@@ -1,5 +1,4 @@
-// Internal tests for unexported helpers: route parsing, JSON-merge-patch
-// semantics and resource-version bumping that don't get hit by the external
+// Internal tests for unexported helpers: JSON-merge-patch semantics and resource-version bumping that don't get hit by the external
 // HTTP tests.
 
 package kubernetes
@@ -7,7 +6,6 @@ package kubernetes
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -23,125 +21,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
-
-// clusterHandler serves /k8s/<uid>/... the way server/kubernetes does once
-// it has found the cluster: the cluster sees the path without the prefix.
-// Resource requests go to the engine, so tests call Do for them.
-// Tests in this package cannot import server/kubernetes, which imports it.
-func clusterHandler(api *APIServer) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		uid, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, PathPrefix), "/")
-
-		state := api.Lookup(uid)
-		if state == nil {
-			http.NotFound(w, r)
-
-			return
-		}
-
-		r.URL.Path = "/" + rest
-		if !state.Serve(w, r) {
-			http.Error(w, "generic registry verb: call APIServer.Do", http.StatusNotImplemented)
-		}
-	})
-}
-
-func TestParseRoute(t *testing.T) {
-	tests := []struct {
-		name string
-		path string
-		want *Route
-	}{
-		{
-			name: "core_collection",
-			path: "/api/v1/namespaces",
-			want: &Route{APIGroup: "", APIVersion: "v1", Resource: "namespaces"},
-		},
-		{
-			name: "core_item",
-			path: "/api/v1/namespaces/demo",
-			want: &Route{APIGroup: "", APIVersion: "v1", Resource: "namespaces", Name: "demo"},
-		},
-		{
-			name: "core_namespaced_collection",
-			path: "/api/v1/namespaces/demo/configmaps",
-			want: &Route{APIGroup: "", APIVersion: "v1", Namespace: "demo", Resource: "configmaps"},
-		},
-		{
-			name: "core_namespaced_item",
-			path: "/api/v1/namespaces/demo/configmaps/settings",
-			want: &Route{APIGroup: "", APIVersion: "v1", Namespace: "demo", Resource: "configmaps", Name: "settings"},
-		},
-		{
-			name: "group_collection",
-			path: "/apis/apps/v1/deployments",
-			want: &Route{APIGroup: "apps", APIVersion: "v1", Resource: "deployments"},
-		},
-		{
-			name: "group_namespaced_item",
-			path: "/apis/apps/v1/namespaces/demo/deployments/web",
-			want: &Route{APIGroup: "apps", APIVersion: "v1", Namespace: "demo", Resource: "deployments", Name: "web"},
-		},
-		{name: "empty", path: "/", want: nil},
-		{name: "unknown_prefix", path: "/foo/v1/bar", want: nil},
-		{name: "too_short_core", path: "/api", want: nil},
-		{name: "too_short_group", path: "/apis/apps", want: nil},
-		// Reaches parseCoreRoute() but parts after the "api" segment is just
-		// the version, too short for fillResourceRoute, so parseCoreRoute
-		// returns nil from its own early-return.
-		{name: "core_version_only", path: "/api/v1", want: nil},
-		// Reaches parseGroupRoute() but only carries group+version, no resource.
-		{name: "group_version_only", path: "/apis/apps/v1", want: nil},
-		{
-			// A 3-segment cluster path is a subresource request in real k8s
-			// (e.g. /api/v1/nodes/node-1/status); it parses to a subresource
-			// route and the dispatcher 404s an unknown resource.
-			name: "cluster_scoped_subresource",
-			path: "/api/v1/nodes/node-1/status",
-			want: &Route{APIGroup: "", APIVersion: "v1", Resource: "nodes", Name: "node-1", Subresource: "status"},
-		},
-		{
-			name: "cluster_scoped_scale_subresource",
-			path: "/apis/apps/v1/namespaces/demo/deployments/web/scale",
-			want: &Route{APIGroup: "apps", APIVersion: "v1", Namespace: "demo", Resource: "deployments", Name: "web", Subresource: "scale"},
-		},
-		{
-			name: "namespaced_item_missing_namespaces_segment",
-			path: "/api/v1/notnamespaces/x/configmaps/y",
-			want: nil,
-		},
-		{name: "trailing_garbage", path: "/api/v1/a/b/c/d/e", want: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := parseRoute(tt.path)
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("parseRoute(%q) = %+v, want %+v", tt.path, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSplitPath(t *testing.T) {
-	cases := map[string][]string{
-		"":               nil,
-		"/":              nil,
-		"a":              {"a"},
-		"/a/b/c":         {"a", "b", "c"},
-		"a/b/c/":         {"a", "b", "c"},
-		"///foo///bar//": {"foo", "", "", "bar"}, // Trim() strips outer slashes; inner repeated slashes survive as empty segments.
-	}
-
-	for in, want := range cases {
-		t.Run(in, func(t *testing.T) {
-			got := splitPath(in)
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("splitPath(%q) = %v, want %v", in, got, want)
-			}
-		})
-	}
-}
 
 func TestMergeRFC7396(t *testing.T) {
 	tests := []struct {
@@ -210,30 +89,6 @@ func TestMergePatch_BadJSONReturnsError(t *testing.T) {
 	}
 }
 
-// brokenReader always errors on Read; used to drive readJSON's io.ReadAll
-// failure branch.
-type brokenReader struct{}
-
-func (*brokenReader) Read([]byte) (int, error) {
-	return 0, errors.New("simulated body read failure")
-}
-
-func (*brokenReader) Close() error { return nil }
-
-func TestReadJSON_BodyReadError(t *testing.T) {
-	req := httptest.NewRequest("POST", "/", &brokenReader{})
-	w := httptest.NewRecorder()
-
-	var dst struct{}
-	if readJSON(w, req, &dst) {
-		t.Fatal("expected false on broken body")
-	}
-
-	if w.Code != 400 {
-		t.Fatalf("status: got %d, want 400", w.Code)
-	}
-}
-
 func TestPatchTyped_BadContentType(t *testing.T) {
 	req := &Request{Verb: VerbPatch, PatchType: "application/xml", Body: []byte(`{}`)}
 
@@ -250,22 +105,6 @@ func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 	api := NewAPIServer()
 	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
 
-	ts := httptest.NewServer(clusterHandler(api))
-	t.Cleanup(ts.Close)
-
-	base := ts.URL + "/k8s/" + uid + "/apis/build.openshift.io/v1/namespaces/default"
-
-	post := func(path, body string) {
-		t.Helper()
-
-		resp, err := http.Post(base+path, "application/json", strings.NewReader(body)) //nolint:noctx // test.
-		if err != nil {
-			t.Fatalf("POST %s: %v", path, err)
-		}
-
-		resp.Body.Close()
-	}
-
 	if _, err := api.Do(context.Background(), uid, Request{
 		Verb: VerbCreate, Group: apiGroupOSBuild, Version: "v1", Resource: "buildconfigs", Namespace: "default",
 		Body: []byte(`{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`),
@@ -277,7 +116,10 @@ func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 
 	defer close(sub.done)
 
-	post("/buildconfigs/api/instantiate", `{}`)
+	r := httptest.NewRequest(http.MethodPost, "/apis/build.openshift.io/v1/namespaces/default/buildconfigs/api/instantiate", strings.NewReader(`{}`))
+	if !cs.ServeOpenShift(httptest.NewRecorder(), r) {
+		t.Fatal("instantiate was not served")
+	}
 
 	select {
 	case ev := <-sub.ch:

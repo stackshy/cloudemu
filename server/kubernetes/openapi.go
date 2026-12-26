@@ -15,12 +15,6 @@ import (
 // openAPITitle is the info.title of the OpenAPI documents.
 const openAPITitle = "cloudemu-kubernetes"
 
-// The first path segment of the core API and of the named groups.
-const (
-	pathSegAPI  = "api"
-	pathSegAPIs = "apis"
-)
-
 // openAPIVersion is the version the OpenAPI document reports: the addressed
 // cluster's when the path names one, the default otherwise.
 func (h *Handler) openAPIVersion(path string) string {

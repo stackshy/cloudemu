@@ -11,16 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 )
 
-// This file is the Table seam (#871 server-side Table printing + #872
-// list-level resourceVersion). Every list answer goes through listAsTable and
-// every single-object GET through objectAsTable, so Accept-driven Table
-// conversion lives in one place. Structurally different payloads
-// (scale/status subresources, SubjectAccessReview, discovery, metrics) are
-// never table-projected.
-
-// tableProjector renders one kind into `kubectl get` columns. Registry-backed
-// kinds hang one off resourceDef.tableColumns (declared next to the kind); the
-// hand-written typed kinds resolve theirs from projectorForKind.
+// tableProjector renders one kind into `kubectl get` columns.
 type tableProjector struct {
 	columns []metav1.TableColumnDefinition
 	// cells returns the row values for one object, in column order. age is the
@@ -35,148 +26,83 @@ type tableProjector struct {
 	cellsAt func(u *unstructured.Unstructured, nowUnixNano int64) []any
 }
 
-// resourceVersionSetter is satisfied by every typed *…List (via the embedded
-// metav1.ListMeta) and by *unstructured.UnstructuredList, so typedList can
-// stamp the list-level resourceVersion uniformly.
-type resourceVersionSetter interface {
-	SetResourceVersion(string)
-}
-
 const (
 	tableGroup      = "meta.k8s.io"
 	tableAPIVersion = tableGroup + "/v1"
+	kindTable       = "Table"
+	// listSuffix ends the kind of a list of objects.
+	listSuffix = "List"
 	// includeObject modes for a Table response (metav1.TableOptions.IncludeObject).
 	includeObjectMetadata = "Metadata"
 	includeObjectNone     = "None"
 )
 
-// wantsTableMedia reports whether an Accept header asks for a meta.k8s.io
-// Table (`Accept: application/json;as=Table;v=v1;g=meta.k8s.io`), which
-// kubectl sends for `kubectl get`.
-func wantsTableMedia(accept string) bool {
-	for _, media := range strings.Split(accept, ",") {
-		if !strings.Contains(media, "as=Table") {
-			continue
-		}
-
-		if acceptParam(media, "g") == tableGroup || strings.Contains(media, "meta.k8s.io") {
-			return true
-		}
-	}
-
-	return false
-}
-
-// includeObjectModeOf is the TableOptions.IncludeObject the client asked for.
-// It may ride the Accept header params or the query string; default is Object
-// (the full object embedded in each row), matching apiserver defaulting.
-func includeObjectModeOf(query, accept string) string {
-	if query != "" {
-		return query
-	}
-
-	for _, media := range strings.Split(accept, ",") {
-		if v := acceptParam(media, "includeObject"); v != "" {
-			return v
-		}
-	}
-
-	return "Object"
-}
-
-// acceptParam extracts a `;key=value` parameter from one Accept media-type
-// clause (trimming whitespace).
-func acceptParam(media, key string) string {
-	for _, part := range strings.Split(media, ";") {
-		p := strings.TrimSpace(part)
-		if k, v, ok := strings.Cut(p, "="); ok && strings.TrimSpace(k) == key {
-			return strings.TrimSpace(v)
-		}
-	}
-
-	return ""
-}
-
-// listAsTable is the list, or its Table when the options ask for one.
-func (s *ClusterState) listAsTable(list any, override *tableProjector, opts *Options) any {
-	if !wantsTableMedia(opts.Accept) {
-		return list
-	}
-
-	return s.listTable(list, override, includeObjectModeOf(opts.IncludeObject, opts.Accept))
-}
-
 // listTable renders a list as a Table. A list it cannot convert stays a
 // plain list: never 500 a `kubectl get`.
-func (s *ClusterState) listTable(list any, override *tableProjector, mode string) any {
+func listTable(list any, view *tableView, at time.Time) any {
 	ul, err := asUnstructuredList(list)
 	if err != nil {
 		return list
 	}
 
-	kind := strings.TrimSuffix(ul.GetKind(), "List")
-	proj := resolveProjector(kind, override)
-
+	kind := strings.TrimSuffix(ul.GetKind(), listSuffix)
 	table := &metav1.Table{
-		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: tableAPIVersion},
+		TypeMeta: metav1.TypeMeta{Kind: kindTable, APIVersion: tableAPIVersion},
 		ListMeta: metav1.ListMeta{
 			ResourceVersion: ul.GetResourceVersion(),
 			Continue:        ul.GetContinue(),
 		},
-		ColumnDefinitions: proj.columns,
+		ColumnDefinitions: view.proj.columns,
 	}
 
 	for i := range ul.Items {
 		item := &ul.Items[i]
 		item.SetAPIVersion(ul.GetAPIVersion())
 		item.SetKind(kind)
-		table.Rows = append(table.Rows, s.tableRow(item, proj, mode))
+		table.Rows = append(table.Rows, view.row(item, at))
 	}
 
 	return table
 }
 
-// objectAsTable is the object, or its one-row Table when the options ask
-// for one.
-func (s *ClusterState) objectAsTable(obj any, override *tableProjector, opts *Options) any {
-	if !wantsTableMedia(opts.Accept) {
-		return obj
-	}
-
-	return s.objectTable(obj, override, includeObjectModeOf(opts.IncludeObject, opts.Accept))
-}
-
-func (s *ClusterState) objectTable(obj any, override *tableProjector, mode string) any {
+// objectTable renders one object as a one-row Table.
+func objectTable(obj any, view *tableView, at time.Time) any {
 	u, err := asUnstructured(obj)
 	if err != nil {
 		return obj
 	}
 
-	proj := resolveProjector(u.GetKind(), override)
-
 	return &metav1.Table{
-		TypeMeta:          metav1.TypeMeta{Kind: "Table", APIVersion: tableAPIVersion},
+		TypeMeta:          metav1.TypeMeta{Kind: kindTable, APIVersion: tableAPIVersion},
 		ListMeta:          metav1.ListMeta{ResourceVersion: u.GetResourceVersion()},
-		ColumnDefinitions: proj.columns,
-		Rows:              []metav1.TableRow{s.tableRow(u, proj, mode)},
+		ColumnDefinitions: view.proj.columns,
+		Rows:              []metav1.TableRow{view.row(u, at)},
 	}
 }
 
-// tableRow builds one Table row: the projected cells plus the embedded object
+// tableView is how a client asked to see the objects of one kind: its columns
+// and what each row embeds.
+type tableView struct {
+	proj *tableProjector
+	mode string
+}
+
+// row builds one Table row: the projected cells plus the embedded object
 // (full object, PartialObjectMetadata, or nothing) per the includeObject mode.
-func (s *ClusterState) tableRow(u *unstructured.Unstructured, proj *tableProjector, mode string) metav1.TableRow {
-	now := s.now().Time.UnixNano()
+// at is the cluster's time, so ages are deterministic under a FakeClock.
+func (v *tableView) row(u *unstructured.Unstructured, at time.Time) metav1.TableRow {
+	now := at.UnixNano()
 
 	var cells []any
-	if proj.cellsAt != nil {
-		cells = proj.cellsAt(u, now)
+	if v.proj.cellsAt != nil {
+		cells = v.proj.cellsAt(u, now)
 	} else {
-		cells = proj.cells(u, ageOf(u, now))
+		cells = v.proj.cells(u, ageOf(u, now))
 	}
 
 	row := metav1.TableRow{Cells: cells}
 
-	switch mode {
+	switch v.mode {
 	case includeObjectNone:
 		// no object embedded
 	case includeObjectMetadata:
@@ -246,21 +172,6 @@ func asUnstructured(obj any) (*unstructured.Unstructured, error) {
 	}
 
 	return u, nil
-}
-
-// resolveProjector picks the Table projector for kind: an explicit registry
-// override wins, else the typed-kind switch, else the generic NAME/AGE table
-// (so an unknown kind or CRD never 500s a `kubectl get`).
-func resolveProjector(kind string, override *tableProjector) *tableProjector {
-	if override != nil {
-		return override
-	}
-
-	if p := projectorForKind(kind); p != nil {
-		return p
-	}
-
-	return fallbackProjector()
 }
 
 // ageOf renders an object's creationTimestamp-relative age (kubectl's AGE

@@ -10,8 +10,8 @@ import (
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
-// readBody fills the body of a create, update or patch, and the media type
-// of a patch, which picks merge, strategic-merge, JSON patch or apply.
+// readBody fills the body of a create or update, in JSON, or of a patch, with
+// the patch's media type, which picks merge, strategic-merge, JSON patch or apply.
 func readBody(r *http.Request, req *k8s.Request) error {
 	switch req.Verb {
 	case k8s.VerbCreate, k8s.VerbUpdate, k8s.VerbPatch:
@@ -24,13 +24,15 @@ func readBody(r *http.Request, req *k8s.Request) error {
 		return badRequest("k8s api: read body: " + err.Error())
 	}
 
-	req.Body = body
-
 	if req.Verb == k8s.VerbPatch {
-		req.PatchType = r.Header.Get("Content-Type")
+		req.Body, req.PatchType = body, r.Header.Get("Content-Type")
+
+		return nil
 	}
 
-	return nil
+	req.Body, err = jsonBody(body)
+
+	return err
 }
 
 func badRequest(msg string) error {

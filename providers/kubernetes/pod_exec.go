@@ -20,14 +20,17 @@ import (
 // client can't hold the hijacked connection open forever.
 const execStreamIdleTimeout = 30 * time.Second
 
-// serveExecRoute answers pods/exec and pods/attach, whose streams need the
+// ServeExec answers pods/exec and pods/attach, whose streams need the
 // connection. Any other subresource is left to the engine, and so is a
 // delete, whose options the engine checks first.
-func (s *ClusterState) serveExecRoute(w http.ResponseWriter, r *http.Request, route *Route) bool {
-	if r.Method == http.MethodDelete || route.APIGroup != "" || route.Resource != resourcePods ||
+func (s *ClusterState) ServeExec(w http.ResponseWriter, r *http.Request, route *Request) bool {
+	if r.Method == http.MethodDelete || route.Group != "" || route.Resource != resourcePods ||
 		(route.Subresource != subresourcePodExec && route.Subresource != subresourcePodAttach) {
 		return false
 	}
+
+	// A Pod whose grace period ran out is gone.
+	s.settle()
 
 	s.mu.RLock()
 	_, ok := s.pods[podKey(route.Namespace, route.Name)]
@@ -51,7 +54,7 @@ func (s *ClusterState) serveExecRoute(w http.ResponseWriter, r *http.Request, ro
 //
 // Only the WebSocket streaming protocol is served. A non-WebSocket (SPDY-only)
 // client gets a clean typed Status rather than a hijack panic or a raw 501.
-func serveExecAttach(w http.ResponseWriter, r *http.Request, route *Route) {
+func serveExecAttach(w http.ResponseWriter, r *http.Request, route *Request) {
 	if !wsstream.IsWebSocketRequest(r) {
 		k8sstatus.WriteBadRequest(w, execNeedsWebSocket(route.Subresource))
 
@@ -92,7 +95,7 @@ func execChannelProtocols() map[string]wsstream.ChannelProtocolConfig {
 
 // runSyntheticExecSession completes the WebSocket handshake and runs the
 // deterministic fake session. The bytes written are identical on every run.
-func runSyntheticExecSession(w http.ResponseWriter, r *http.Request, route *Route) {
+func runSyntheticExecSession(w http.ResponseWriter, r *http.Request, route *Request) {
 	// The session writes no state and lasts as long as the client keeps it
 	// open, so the request's write scope stays parked to the end.
 	_ = snapshot.Park(r.Context())
@@ -127,7 +130,7 @@ func runSyntheticExecSession(w http.ResponseWriter, r *http.Request, route *Rout
 // writeExecBanner writes the self-describing banner (mirroring the pods/log
 // synthetic marker) and, for exec, echoes the requested command so the session
 // is visibly emulated rather than passing as a real container exec.
-func writeExecBanner(stdout io.Writer, r *http.Request, route *Route) {
+func writeExecBanner(stdout io.Writer, r *http.Request, route *Request) {
 	_, _ = fmt.Fprintf(stdout,
 		"cloudemu: synthetic %s session for pod %s/%s (no real container runtime; command echoed, no on-disk state)\n",
 		route.Subresource, route.Namespace, route.Name)

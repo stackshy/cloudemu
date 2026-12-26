@@ -9,6 +9,7 @@ import (
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -35,16 +36,15 @@ type resourceDef struct {
 	// prepareUpdate carries server-generated fields over to a replacement.
 	prepareCreate func(obj *unstructured.Unstructured) error
 	prepareUpdate func(cur, next *unstructured.Unstructured)
-	// tableColumns, when non-nil, defines this kind's server-side Table
-	// projection (the columns `kubectl get` prints). Declared next to the kind
-	// in registry_defs.go so a new registry kind carries its columns with it;
-	// nil falls back to the generic NAME/AGE table.
-	tableColumns *tableProjector
 	// selectableFields are the dot paths a CRD version declares usable in a
 	// fieldSelector (spec.versions[].selectableFields).
 	selectableFields []string
 	// custom marks a CRD-defined kind.
 	custom bool
+}
+
+func (d *resourceDef) groupKind() schema.GroupKind {
+	return schema.GroupKind{Group: d.group, Kind: d.kind}
 }
 
 func (d *resourceDef) apiVersion() string {
@@ -90,17 +90,6 @@ func newRegistry(defs []*resourceDef) *registry {
 	}
 
 	return r
-}
-
-func (r *registry) lookup(route *Route) *registryStore {
-	if r == nil {
-		return nil
-	}
-
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	return r.stores[regKey(route.APIGroup, route.APIVersion, route.Resource)]
 }
 
 // getStore returns the store for a group/version/plural, or nil. Safe against
@@ -247,9 +236,9 @@ func (s *ClusterState) registryItem(st *registryStore, req *Request) (*Result, e
 }
 
 func (s *ClusterState) registryList(st *registryStore, namespace string, req *Request) (*Result, error) {
-	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
+	sel, err := s.selectionFor(req)
 	if err != nil {
-		return nil, badRequest(err.Error())
+		return nil, err
 	}
 
 	s.mu.RLock()
@@ -273,7 +262,7 @@ func (s *ClusterState) registryList(st *registryStore, namespace string, req *Re
 	list.SetResourceVersion(s.clusterRVLocked())
 	list.Items = items
 
-	return &Result{Object: s.listAsTable(list, st.def.tableColumns, &req.Options)}, nil
+	return &Result{Object: list, Kind: st.def.groupKind()}, nil
 }
 
 // registryBookmark builds the minimal object a BOOKMARK watch event carries for
@@ -288,7 +277,7 @@ func registryBookmark(st *registryStore, rv string, initialEvents bool) *unstruc
 	bm.SetResourceVersion(rv)
 
 	if initialEvents {
-		bm.SetAnnotations(map[string]string{metav1.InitialEventsAnnotationKey: watchQueryValue})
+		bm.SetAnnotations(map[string]string{metav1.InitialEventsAnnotationKey: initialEventsEnd})
 	}
 
 	return bm
@@ -331,7 +320,7 @@ func (st *registryStore) refsLocked(namespace string) []unstructured.Unstructure
 
 func (s *ClusterState) registryCreate(st *registryStore, req *Request) (*Result, error) {
 	obj := &unstructured.Unstructured{}
-	if err := DecodeObject(req.Body, obj); err != nil {
+	if err := decodeObject(req.Body, obj); err != nil {
 		return nil, err
 	}
 
@@ -414,14 +403,14 @@ func (s *ClusterState) registryGet(st *registryStore, req *Request) (*Result, er
 		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(req.Namespace, req.Name))
 	}
 
-	return &Result{Object: s.objectAsTable(st.present(obj), st.def.tableColumns, &req.Options)}, nil
+	return &Result{Object: st.present(obj), Kind: st.def.groupKind()}, nil
 }
 
 func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result, error) {
 	namespace, name := req.Namespace, req.Name
 
 	in := &unstructured.Unstructured{}
-	if err := DecodeObject(req.Body, in); err != nil {
+	if err := decodeObject(req.Body, in); err != nil {
 		return nil, err
 	}
 

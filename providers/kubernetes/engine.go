@@ -2,10 +2,13 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -19,7 +22,11 @@ const (
 	VerbPatch            = "patch"
 	VerbDelete           = "delete"
 	VerbDeleteCollection = "deletecollection"
+	VerbWatch            = "watch"
 )
+
+// apiVersionV1 is the version of the core API and of most groups.
+const apiVersionV1 = "v1"
 
 // Request is one call on the Kubernetes API. A method with no verb travels
 // as its lowercase name, so the 405 the engine answers can name it.
@@ -29,7 +36,7 @@ type Request struct {
 	Options                                                Options
 	// PatchType is the media type of a patch body.
 	PatchType string
-	// Body is the object or patch, JSON or a Kubernetes protobuf frame.
+	// Body is the object in JSON, or the patch.
 	Body []byte
 }
 
@@ -51,20 +58,34 @@ type Options struct {
 	FieldSelector string
 	Limit         int
 	Continue      string
-	// Accept and IncludeObject ask for a meta.k8s.io Table. The engine renders
-	// the Table until the presentation moves to the server.
-	Accept        string
-	IncludeObject string
 	// Container names the container of a pods/log request.
 	Container string
+	// ResourceVersion is the version a watch resumes from; "" and "0" replay
+	// the current state first.
+	ResourceVersion string
+	// SendInitialEvents asks a watch for the current state followed by an
+	// annotated bookmark, the WatchList protocol.
+	SendInitialEvents bool
+	// AllowWatchBookmarks lets a watch send BOOKMARK events.
+	AllowWatchBookmarks bool
+	// TimeoutSeconds ends a watch after that many seconds. Zero or less means
+	// no limit.
+	TimeoutSeconds int64
 }
 
 // Result is the answer to a request: a typed object, an unstructured object
-// or list, a Table, a Scale, a Status, or a string for a plain-text answer
-// such as a container log. Created marks a new object.
+// or list, a Scale, a Status, or a string for a plain-text answer such as a
+// container log. Created marks a new object.
 type Result struct {
 	Object  any
 	Created bool
+	// Kind is the kind of an object or a list's items that a client may ask to
+	// see as a meta.k8s.io Table. It is empty for an answer with no Table form:
+	// a write, a scale, a Status or metrics.
+	Kind schema.GroupKind
+	// At is the cluster's time of the answer, which the ages in a Table are
+	// relative to.
+	At time.Time
 }
 
 // StatusDetails are the details of an engine error, the apiserver's own
@@ -79,12 +100,61 @@ type Cause = metav1.StatusCause
 //
 //nolint:gocritic // hugeParam: the engine API takes a request by value, so a caller's stays its own.
 func (a *APIServer) Do(_ context.Context, cluster string, req Request) (*Result, error) {
-	s := a.Lookup(cluster)
-	if s == nil {
-		return nil, notFound("k8s api: unknown cluster " + cluster)
+	s, err := a.cluster(cluster)
+	if err != nil {
+		return nil, err
 	}
 
-	return s.do(&req)
+	res, err := s.do(&req)
+	if err != nil {
+		return nil, err
+	}
+
+	res.At = s.clock.Now()
+
+	return res, nil
+}
+
+// Watch opens a watch on a collection. A request the kind serves no watch for
+// (a single object, a kind that cannot be watched, a missing namespace) gets
+// ErrNotWatched: the apiserver answers it as the get or list it also is, so
+// the caller sends it to Do. The caller closes the watch.
+//
+//nolint:gocritic // hugeParam: the engine API takes a request by value, so a caller's stays its own.
+func (a *APIServer) Watch(ctx context.Context, cluster string, req Request) (Watch, error) {
+	s, err := a.cluster(cluster)
+	if err != nil {
+		return nil, err
+	}
+
+	s.settleVersion()
+	s.settle()
+
+	return s.watch(ctx, &req)
+}
+
+// Discovery lists the API groups and resources a cluster serves, and its
+// version.
+func (a *APIServer) Discovery(_ context.Context, cluster string) (Discovery, error) {
+	s, err := a.cluster(cluster)
+	if err != nil {
+		return Discovery{}, err
+	}
+
+	s.settleVersion()
+	s.settle()
+
+	return s.discovery(), nil
+}
+
+// cluster is the state of a registered cluster, or a NotFound.
+func (a *APIServer) cluster(uid string) (*ClusterState, error) {
+	s := a.Lookup(uid)
+	if s == nil {
+		return nil, notFound("k8s api: unknown cluster " + uid)
+	}
+
+	return s, nil
 }
 
 // do serves a request. Deletions whose grace period ran out, or whose
@@ -158,14 +228,6 @@ func (r *Request) deletes() bool {
 	return r.Verb == VerbDelete || r.Verb == VerbDeleteCollection || r.Subresource == subresourceEviction
 }
 
-// route is the request's resource path.
-func (r *Request) route() *Route {
-	return &Route{
-		APIGroup: r.Group, APIVersion: r.Version, Namespace: r.Namespace,
-		Resource: r.Resource, Name: r.Name, Subresource: r.Subresource,
-	}
-}
-
 // dryRun reports a server-side dry run, stated in the query or, for a
 // delete, in its DeleteOptions.
 func (r *Request) dryRun() bool {
@@ -190,10 +252,20 @@ func (r *Request) method() string {
 	}
 }
 
+// decodeObject decodes the JSON body of a request into v.
+func decodeObject(body []byte, v any) error {
+	if err := json.Unmarshal(body, v); err != nil {
+		return badRequest("k8s api: decode body: " + err.Error())
+	}
+
+	return nil
+}
+
 // Codes of the Status objects the engine builds itself.
 const (
 	statusCreated       int32 = 201
 	statusForbidden     int32 = 403
+	statusGone          int32 = 410
 	statusInternalError int32 = 500
 )
 

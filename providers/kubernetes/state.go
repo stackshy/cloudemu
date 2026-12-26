@@ -3,7 +3,6 @@ package kubernetes
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
 // ClusterState is the in-memory backing store for one Kubernetes cluster's
@@ -183,8 +181,8 @@ type ClusterState struct {
 	distribution Distribution
 	name         string
 
-	// Per-resource Watch broadcasters. Handlers publish on Create/Update/
-	// Patch/Delete; ?watch=true requests subscribe via streamWatch.
+	// Per-resource Watch broadcasters. Writes publish on them and
+	// APIServer.Watch subscribes.
 	wNamespaces      *broadcaster
 	wConfigMaps      *broadcaster
 	wPods            *broadcaster
@@ -355,76 +353,4 @@ func (s *ClusterState) clusterRVLocked() string {
 // Callers hold s.mu.
 func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 	obj.SetResourceVersion(s.nextClusterRVLocked())
-}
-
-// Serve answers a Kubernetes REST request on the paths that have not moved
-// to the engine: OpenShift's RPC endpoints, discovery, watches and the exec
-// and attach streams. It returns false, having written nothing, for the rest,
-// which the caller sends to APIServer.Do. The request's URL has already been
-// stripped of the /k8s/<uid> prefix by server/kubernetes, so r.URL.Path here
-// starts with /api/v1/... or /apis/<group>/<version>/...
-func (s *ClusterState) Serve(w http.ResponseWriter, r *http.Request) bool {
-	// A scheduled version switch that has come due applies before the request
-	// reads, so the seeded nodes report the new version too.
-	s.settleVersion()
-
-	if serveHealth(w, r) {
-		return true
-	}
-
-	// OpenShift-only pseudo-endpoints (whoami, project requests, build
-	// instantiate, processed templates, authorization reviews) have no registry
-	// store or Route shape, so they are intercepted before discovery/routing.
-	if s.serveOpenShiftIntercept(w, r) {
-		return true
-	}
-
-	if !validWriteDryRun(w, r) {
-		return true
-	}
-
-	// Deletions whose grace period ran out, or whose dependents are now gone,
-	// complete before the request reads or after it writes.
-	s.settle()
-
-	if r.Method != http.MethodGet {
-		defer s.settle()
-	}
-
-	// Discovery first: /api, /apis and the group-version lists are not
-	// resource paths and parseRoute cannot represent them.
-	if s.serveDiscovery(w, r) {
-		return true
-	}
-
-	route := parseRoute(r.URL.Path)
-	if route == nil {
-		if strings.HasPrefix(r.URL.Path, metricsAPIPrefix) {
-			s.serveMetricsPath(w, r)
-
-			return true
-		}
-
-		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
-
-		return true
-	}
-
-	if route.Subresource != "" {
-		return s.serveExecRoute(w, r, route)
-	}
-
-	return s.serveWatchRoute(w, r, route)
-}
-
-// validWriteDryRun answers 422 to a write whose dryRun is not "All".
-func validWriteDryRun(w http.ResponseWriter, r *http.Request) bool {
-	verb := map[string]string{http.MethodPost: VerbCreate, http.MethodPut: VerbUpdate, http.MethodPatch: VerbPatch}[r.Method]
-	if err := validateWriteDryRun(verb, r.URL.Query()[queryDryRun]); err != nil {
-		k8sstatus.WriteError(w, err)
-
-		return false
-	}
-
-	return true
 }

@@ -112,7 +112,7 @@ func (s *ClusterState) registryStatus(st *registryStore, req *Request) (*Result,
 // namespace must be the URL's.
 func statusUpdate(req *Request) (*unstructured.Unstructured, error) {
 	in := &unstructured.Unstructured{}
-	if err := DecodeObject(req.Body, in); err != nil {
+	if err := decodeObject(req.Body, in); err != nil {
 		return nil, err
 	}
 
@@ -191,7 +191,7 @@ func scaleFor(obj *unstructured.Unstructured) *unstructured.Unstructured {
 func scaleReplicas(req *Request, cur *unstructured.Unstructured) (int64, error) {
 	if req.Verb == VerbUpdate {
 		in := &unstructured.Unstructured{}
-		if err := DecodeObject(req.Body, in); err != nil {
+		if err := decodeObject(req.Body, in); err != nil {
 			return 0, err
 		}
 
@@ -245,7 +245,7 @@ func dryRunSubresource(req *Request, cur *unstructured.Unstructured) (*Result, e
 	in := &unstructured.Unstructured{}
 
 	if req.Verb == VerbUpdate {
-		if err := DecodeObject(req.Body, in); err != nil {
+		if err := decodeObject(req.Body, in); err != nil {
 			return nil, err
 		}
 	} else {

@@ -19,7 +19,7 @@ func (s *ClusterState) doSecrets(req *Request) (*Result, error) {
 
 func (s *ClusterState) createSecret(req *Request, namespace string) (*Result, error) {
 	var in corev1.Secret
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -81,7 +81,7 @@ func (s *ClusterState) listSecrets(req *Request, namespace string) (*Result, err
 		TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectSecretsLocked(namespace string) []corev1.Secret {
@@ -112,12 +112,12 @@ func (s *ClusterState) getSecret(req *Request, namespace, name string) (*Result,
 		return nil, notFound("k8s api: secret not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(sec.DeepCopy(), req), nil
+	return typedObject(sec.DeepCopy()), nil
 }
 
 func (s *ClusterState) updateSecret(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.Secret
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

@@ -1,113 +1,95 @@
 package kubernetes
 
 import (
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/version"
 )
 
-// serveDiscovery answers the Kubernetes API discovery endpoints.
-//
-// Without these the emulator is usable only by code that hits a resource path
-// directly (e.g. client-go's typed clients). Every tool that NEGOTIATES first
-// (kubectl and helm both do) fails at startup with:
-//
-//	couldn't get current server API group list: the server could not find the
-//	requested resource
-//
-// so it never reaches the resources that are implemented. Discovery is
-// therefore not a nicety: it is what makes the working data plane reachable by
-// real tooling.
-//
-// The advertised set is deliberately derived from what the engine
-// actually dispatches, so discovery can never promise a resource the emulator
-// does not serve. A tool that trusts discovery and then 404s is worse than one
+// Discovery is what a cluster serves: its version and every API group with the
+// resources of each version. It is derived from what the engine actually
+// dispatches, so discovery can never promise a resource the emulator does not
+// serve. A tool that trusts discovery and then gets a 404 is worse off than one
 // that cannot start.
-//
-// Returns false when the path is not a discovery request, so the caller falls
-// through to normal resource routing.
-func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method != http.MethodGet {
-		return false
-	}
-
-	switch strings.TrimSuffix(r.URL.Path, "/") {
-	case "/api":
-		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
-			"kind":       "APIVersions",
-			"apiVersion": "v1",
-			"versions":   []string{"v1"},
-			"serverAddressByClientCIDRs": []map[string]string{
-				{"clientCIDR": "0.0.0.0/0", "serverAddress": r.Host},
-			},
-		})
-
-		return true
-
-	case "/apis":
-		groups := make([]map[string]any, 0)
-		for _, gv := range s.discoveryGroups() {
-			groups = append(groups, apiGroup(gv.group, gv.versions))
-		}
-
-		k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
-			"kind":       "APIGroupList",
-			"apiVersion": "v1",
-			"groups":     groups,
-		})
-
-		return true
-
-	case "/api/v1":
-		k8sstatus.WriteJSON(w, http.StatusOK, apiResourceList("", "v1", s.coreResources()))
-
-		return true
-
-	// OpenAPI (v2 JSON/protobuf and v3) is served cluster-independently by
-	// server/kubernetes before the request reaches this handler, from
-	// ServedGroupVersions and ServedKinds. Helm and kubectl both validate
-	// rendered manifests against it.
-
-	// /version is not discovery proper, but kubectl and helm both probe it and
-	// some code paths refuse to proceed without a parseable server version.
-	case "/version":
-		// The body is per cluster: EKS, AKS and GKE each format it their own way.
-		k8sstatus.WriteJSON(w, http.StatusOK, s.ServerVersion())
-
-		return true
-	}
-
-	// Group-version discovery: /apis/<group>/<version>. Derived from the
-	// registry (plus the typed apps/policy groups) so every served group and
-	// its resources, including subresources, are advertised.
-	if res, gv, group, ok := s.groupVersionDiscovery(r.URL.Path); ok {
-		k8sstatus.WriteJSON(w, http.StatusOK, apiResourceList(group, gv, res))
-
-		return true
-	}
-
-	return false
+type Discovery struct {
+	Version version.Info
+	// Groups lists the core API (the empty name) first.
+	Groups []APIGroup
 }
 
-// serveMetricsPath answers a metrics.k8s.io path that names no resource: the
-// group-version's own APIResourceList, or a 404 for a path of no known shape.
-func (*ClusterState) serveMetricsPath(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		k8sstatus.WriteMethodNotAllowed(w, "k8s api: metrics.k8s.io: method not allowed: "+r.Method)
+// APIGroup is an API group with every version it is served at, in Kubernetes
+// priority order: the first is the preferred version.
+type APIGroup struct {
+	Name     string
+	Versions []APIVersion
+}
 
-		return
+// APIVersion is one version of a group and the resources served at it.
+type APIVersion struct {
+	Version   string
+	Resources []APIResource
+}
+
+// APIResource is one served resource or subresource ("deployments/scale").
+type APIResource struct {
+	Name       string
+	Singular   string
+	Kind       string
+	Namespaced bool
+	Verbs      []string
+	Short      []string
+}
+
+// discovery reads the live registry, so a CRD created at runtime surfaces its
+// group and resources immediately.
+func (s *ClusterState) discovery() Discovery {
+	defs := s.reg.allDefs()
+	groups := discoveryGroupsFrom(defs)
+
+	out := Discovery{Version: s.ServerVersion(), Groups: make([]APIGroup, 0, len(groups)+1)}
+	out.Groups = append(out.Groups, APIGroup{
+		Versions: []APIVersion{{Version: apiVersionV1, Resources: coreResourcesFrom(defs)}},
+	})
+
+	for _, gv := range groups {
+		group := APIGroup{Name: gv.group, Versions: make([]APIVersion, 0, len(gv.versions))}
+		for _, v := range gv.versions {
+			group.Versions = append(group.Versions, APIVersion{Version: v, Resources: groupResourcesFrom(defs, gv.group, v)})
+		}
+
+		out.Groups = append(out.Groups, group)
 	}
 
-	if len(splitPath(strings.TrimPrefix(r.URL.Path, metricsAPIPrefix))) == 0 {
-		k8sstatus.WriteJSON(w, http.StatusOK, metricsAPIResourceList())
+	return out
+}
 
-		return
+// groupResourcesFrom lists the resources of a version of a named group.
+func groupResourcesFrom(defs []*resourceDef, group, ver string) []APIResource {
+	switch (schema.GroupVersion{Group: group, Version: ver}) {
+	case schema.GroupVersion{Group: apiGroupMetrics, Version: apiVersionMetrics}:
+		return metricsResources()
+	case schema.GroupVersion{Group: apiGroupAuthorization, Version: apiVersionV1}:
+		return authorizationResources()
+	default:
+		return builtinResourcesFrom(defs, group, ver)
 	}
+}
 
-	k8sstatus.WriteNotFound(w, "k8s api: metrics.k8s.io: unrecognized path "+r.URL.Path)
+// builtinResourcesFrom lists the stored resources of a group-version.
+func builtinResourcesFrom(defs []*resourceDef, group, ver string) []APIResource {
+	switch (schema.GroupVersion{Group: group, Version: ver}) {
+	case schema.GroupVersion{Version: apiVersionV1}:
+		return coreResourcesFrom(defs)
+	case schema.GroupVersion{Group: apiGroupApps, Version: apiVersionV1}:
+		return appsResourcesFrom(defs)
+	case schema.GroupVersion{Group: apiGroupPolicy, Version: apiVersionV1}:
+		return policyResources()
+	default:
+		return registryAPIResourcesFrom(defs, group, ver)
+	}
 }
 
 // groupVersion pairs an API group with every version this server serves it at,
@@ -115,12 +97,6 @@ func (*ClusterState) serveMetricsPath(w http.ResponseWriter, r *http.Request) {
 type groupVersion struct {
 	group    string
 	versions []string
-}
-
-// discoveryGroups (method) advertises groups from the LIVE registry, so a CRD
-// created at runtime surfaces its group in discovery immediately.
-func (s *ClusterState) discoveryGroups() []groupVersion {
-	return discoveryGroupsFrom(s.reg.allDefs())
 }
 
 // discoveryGroupsFrom lists the non-core API groups the server serves with all
@@ -190,22 +166,8 @@ func ServedGroupVersions() []GroupVersion {
 
 // ServedKinds returns the distinct kinds the server serves in a group-version,
 // reusing the same source discovery is built from so the two can't drift.
-func ServedKinds(group, version string) []string {
-	var res []apiResource
-
-	defs := registeredResources()
-
-	switch {
-	case group == "" && version == apiVersionV1:
-		res = coreResourcesFrom(defs)
-	case group == apiGroupApps && version == apiVersionV1:
-		res = appsResourcesFrom(defs)
-	case group == apiGroupPolicy && version == apiVersionV1:
-		res = policyResources()
-	default:
-		res = registryAPIResourcesFrom(defs, group, version)
-	}
-
+func ServedKinds(group, ver string) []string {
+	res := builtinResourcesFrom(registeredResources(), group, ver)
 	seen := map[string]bool{}
 	kinds := make([]string, 0, len(res))
 
@@ -299,92 +261,6 @@ func parseKubeVersion(v string) (kubeVersion, bool) {
 	return kubeVersion{level: level, major: major, minor: minor}, true
 }
 
-// groupVersionDiscovery returns the resource list for a /apis/<group>/<version>
-// path, or ok=false if the path isn't a served group-version. Reads the live
-// registry so CRD group-versions resolve.
-func (s *ClusterState) groupVersionDiscovery(path string) (res []apiResource, groupVersionStr, group string, ok bool) {
-	parts := splitPath(strings.TrimSuffix(path, "/"))
-	if len(parts) != 3 || parts[0] != pathSegAPIs {
-		return nil, "", "", false
-	}
-
-	group, version := parts[1], parts[2]
-
-	switch {
-	case group == apiGroupApps && version == apiVersionV1:
-		return s.appsResources(), "apps/v1", apiGroupApps, true
-	case group == apiGroupPolicy && version == apiVersionV1:
-		return policyResources(), "policy/v1", apiGroupPolicy, true
-	case group == apiGroupAuthorization && version == apiVersionV1:
-		return authorizationResources(), apiGroupAuthorization + "/v1", apiGroupAuthorization, true
-	default:
-		r := registryAPIResourcesFrom(s.reg.allDefs(), group, version)
-		if len(r) == 0 {
-			return nil, "", "", false
-		}
-
-		return r, group + "/" + version, group, true
-	}
-}
-
-func apiGroup(name string, versions []string) map[string]any {
-	list := make([]map[string]string, 0, len(versions))
-	for _, v := range versions {
-		list = append(list, map[string]string{"groupVersion": name + "/" + v, "version": v})
-	}
-
-	return map[string]any{
-		"name":             name,
-		"versions":         list,
-		"preferredVersion": list[0],
-	}
-}
-
-func apiResourceList(group, groupVersion string, res []apiResource) map[string]any {
-	out := make([]map[string]any, 0, len(res))
-
-	for _, x := range res {
-		entry := map[string]any{
-			"name":         x.Name,
-			"singularName": x.Singular,
-			"namespaced":   x.Namespaced,
-			"kind":         x.Kind,
-			"group":        group,
-			"verbs":        x.Verbs,
-		}
-		// shortNames is what makes `kubectl get ns` / `get deploy` resolve;
-		// without it kubectl reports "the server doesn't have a resource type",
-		// which reads like the resource is missing rather than un-aliased.
-		if len(x.Short) > 0 {
-			entry["shortNames"] = x.Short
-		}
-
-		// kubectl drain evicts only when the entry names the Eviction's group and
-		// version; without it, it deletes.
-		if x.Name == resourcePodsEviction {
-			entry["group"], entry["version"] = apiGroupPolicy, apiVersionV1
-		}
-
-		out = append(out, entry)
-	}
-
-	return map[string]any{
-		"kind":         "APIResourceList",
-		"apiVersion":   "v1",
-		"groupVersion": groupVersion,
-		"resources":    out,
-	}
-}
-
-type apiResource struct {
-	Name       string
-	Singular   string
-	Kind       string
-	Namespaced bool
-	Verbs      []string
-	Short      []string
-}
-
 const (
 	resourcePodsEviction = "pods/" + subresourceEviction
 	verbCreate           = "create"
@@ -407,58 +283,52 @@ func namespaceVerbs() []string {
 	return strings.Fields("get list watch create update patch delete")
 }
 
-// coreResources (method) reads the live registry so CRD core-group kinds (rare,
-// but allowed) surface. coreResourcesFrom is the pure form ServedKinds uses.
-func (s *ClusterState) coreResources() []apiResource {
-	return coreResourcesFrom(s.reg.allDefs())
-}
-
-func coreResourcesFrom(defs []*resourceDef) []apiResource {
+func coreResourcesFrom(defs []*resourceDef) []APIResource {
 	reg := registryAPIResourcesFrom(defs, "", "v1")
 
 	const typedCoreKinds = 8
 
-	res := make([]apiResource, 0, typedCoreKinds+len(reg))
+	res := make([]APIResource, 0, typedCoreKinds+len(reg))
 	res = append(res,
-		apiResource{namespacesSegment, singularNamespace, kindNamespace, false, namespaceVerbs(), []string{"ns"}},
-		apiResource{"configmaps", "configmap", "ConfigMap", true, rwVerbs(), []string{"cm"}},
-		apiResource{"pods", "pod", "Pod", true, rwVerbs(), []string{"po"}},
-		apiResource{resourcePodsEviction, "", "Eviction", true, []string{verbCreate}, nil},
-		apiResource{"secrets", "secret", "Secret", true, rwVerbs(), nil},
-		apiResource{"serviceaccounts", "serviceaccount", "ServiceAccount", true, rwVerbs(), []string{"sa"}},
-		apiResource{"services", "service", "Service", true, rwVerbs(), []string{"svc"}},
+		APIResource{namespacesSegment, singularNamespace, kindNamespace, false, namespaceVerbs(), []string{"ns"}},
+		APIResource{resourceConfigMaps, "configmap", kindConfigMap, true, rwVerbs(), []string{"cm"}},
+		APIResource{resourcePods, "pod", kindPod, true, rwVerbs(), []string{"po"}},
+		APIResource{resourcePodsEviction, "", "Eviction", true, []string{verbCreate}, nil},
+		APIResource{resourceSecrets, "secret", kindSecret, true, rwVerbs(), nil},
+		APIResource{resourceServiceAccounts, "serviceaccount", kindServiceAccount, true, rwVerbs(), []string{"sa"}},
+		APIResource{resourceServices, "service", kindService, true, rwVerbs(), []string{"svc"}},
 		// Endpoints are managed by the emulator (auto-created per Service and torn
 		// down with it), so only the read verbs doEndpoints implements are
 		// advertised: promising create/update/delete would have kubectl and
 		// client-go issue writes that 405.
-		apiResource{"endpoints", "endpoints", "Endpoints", true, []string{"get", "list", "watch"}, []string{"ep"}},
+		APIResource{resourceEndpoints, "endpoints", kindEndpoints, true, []string{VerbGet, VerbList, VerbWatch}, []string{"ep"}},
 	)
 
 	return append(res, reg...)
 }
 
-// registryAPIResources expands the registry-backed kinds of a group/version
+// registryAPIResourcesFrom expands the registry-backed kinds of a group/version
 // into discovery entries (the resource plus its /status and /scale
 // subresources), so discovery is derived from the registry and can't drift
 // from what the server actually serves.
-func registryAPIResourcesFrom(defs []*resourceDef, group, version string) []apiResource {
-	out := make([]apiResource, 0, len(defs))
+func registryAPIResourcesFrom(defs []*resourceDef, group, ver string) []APIResource {
+	out := make([]APIResource, 0, len(defs))
 
 	for _, d := range defs {
-		if d.group != group || d.version != version {
+		if d.group != group || d.version != ver {
 			continue
 		}
 
-		out = append(out, apiResource{d.plural, strings.ToLower(d.kind), d.kind, d.namespaced, rwVerbs(), registryShortNames[d.plural]})
+		out = append(out, APIResource{d.plural, strings.ToLower(d.kind), d.kind, d.namespaced, rwVerbs(), registryShortNames[d.plural]})
 
 		if d.hasStatus {
-			out = append(out, apiResource{
+			out = append(out, APIResource{
 				d.plural + "/status", "", d.kind, d.namespaced, subresourceVerbs(), nil,
 			})
 		}
 
 		if d.hasScale {
-			out = append(out, apiResource{
+			out = append(out, APIResource{
 				d.plural + "/scale", "", "Scale", d.namespaced, subresourceVerbs(), nil,
 			})
 		}
@@ -498,34 +368,28 @@ var registryShortNames = map[string][]string{
 	"clusterresourcequotas":      {"clusterquota", "crq"},
 }
 
-func policyResources() []apiResource {
+func policyResources() []APIResource {
 	// Only the verbs pdb.go implements. Advertising watch would have client-go
 	// reflectors open a watch that returns a list and never streams, and
 	// advertising patch would have kubectl and helm send a PATCH that 405s;
 	// both failures land in the caller, far from the discovery document that
 	// promised them.
-	return []apiResource{
+	return []APIResource{
 		{resourcePDBs, pdbSingular, kindPDB, true,
 			strings.Fields("get list create update delete deletecollection"), []string{"pdb"}},
 	}
 }
 
-// appsResources (method) reads the live registry. appsResourcesFrom is the pure
-// form OpenAPI uses.
-func (s *ClusterState) appsResources() []apiResource {
-	return appsResourcesFrom(s.reg.allDefs())
-}
-
-func appsResourcesFrom(defs []*resourceDef) []apiResource {
+func appsResourcesFrom(defs []*resourceDef) []APIResource {
 	reg := registryAPIResourcesFrom(defs, apiGroupApps, "v1")
 
 	const typedAppsEntries = 3
 
-	res := make([]apiResource, 0, typedAppsEntries+len(reg))
+	res := make([]APIResource, 0, typedAppsEntries+len(reg))
 	res = append(res,
-		apiResource{"deployments", "deployment", "Deployment", true, rwVerbs(), []string{"deploy"}},
-		apiResource{"deployments/status", "", "Deployment", true, subresourceVerbs(), nil},
-		apiResource{"deployments/scale", "", "Scale", true, subresourceVerbs(), nil},
+		APIResource{resourceDeployments, "deployment", hpaTargetKindDeployment, true, rwVerbs(), []string{"deploy"}},
+		APIResource{"deployments/status", "", hpaTargetKindDeployment, true, subresourceVerbs(), nil},
+		APIResource{"deployments/scale", "", "Scale", true, subresourceVerbs(), nil},
 	)
 
 	return append(res, reg...)

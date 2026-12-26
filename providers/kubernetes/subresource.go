@@ -8,6 +8,21 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// Subresources every kind may have.
+const (
+	subresourceStatus = "status"
+	subresourceScale  = "scale"
+)
+
+// Pod subresources. log answers synthetic output and portforward a typed
+// "not implemented".
+const (
+	subresourcePodLog         = "log"
+	subresourcePodExec        = "exec"
+	subresourcePodAttach      = "attach"
+	subresourcePodPortForward = "portforward"
+)
+
 // doTypedSubresource serves the subresources of the typed kinds
 // (registry-backed kinds serve theirs through the generic handler). Pods
 // serve log, eviction and the streaming ones; the typed Deployment serves
@@ -82,7 +97,7 @@ func (s *ClusterState) deploymentStatus(req *Request, namespace, name string) (*
 		return &Result{Object: dep.DeepCopy()}, nil
 	case VerbUpdate:
 		var in appsv1.Deployment
-		if err := DecodeObject(req.Body, &in); err != nil {
+		if err := decodeObject(req.Body, &in); err != nil {
 			return nil, err
 		}
 
@@ -143,7 +158,7 @@ func deploymentScaleObject(dep *appsv1.Deployment) *autoscalingv1.Scale {
 func scaleReplicasOf(req *Request, dep *appsv1.Deployment) (int32, error) {
 	if req.Verb == VerbUpdate {
 		var in autoscalingv1.Scale
-		if err := DecodeObject(req.Body, &in); err != nil {
+		if err := decodeObject(req.Body, &in); err != nil {
 			return 0, err
 		}
 

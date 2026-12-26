@@ -16,9 +16,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"io"
 	"net/http"
-	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -252,36 +250,4 @@ func newUID() string {
 	_, _ = rand.Read(b[:])
 
 	return hex.EncodeToString(b[:])
-}
-
-// IsHealthPath reports whether path (below the /k8s/<uid> prefix) is an
-// apiserver health endpoint, which every client may read without credentials.
-// Each endpoint also answers for one named check below it, such as
-// /readyz/ping.
-func IsHealthPath(path string) bool {
-	for _, base := range [...]string{"/healthz", "/livez", "/readyz"} {
-		if path == base || strings.HasPrefix(path, base+"/") {
-			return true
-		}
-	}
-
-	return false
-}
-
-// serveHealth answers a GET or HEAD of a health endpoint with "ok", as a
-// healthy apiserver does. It reports false for any other request.
-func serveHealth(w http.ResponseWriter, r *http.Request) bool {
-	if !IsHealthPath(r.URL.Path) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
-		return false
-	}
-
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-
-	if r.Method == http.MethodGet {
-		_, _ = io.WriteString(w, "ok")
-	}
-
-	return true
 }

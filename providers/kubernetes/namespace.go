@@ -9,6 +9,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+// namespacesSegment is the plural of the Namespace kind, which also names the
+// namespace segment of a resource path.
+const namespacesSegment = "namespaces"
+
 // doNamespaces serves /api/v1/namespaces[/name]. Namespaces are
 // cluster-scoped, so the request's namespace is ignored.
 func (s *ClusterState) doNamespaces(req *Request) (*Result, error) {
@@ -53,7 +57,7 @@ func (s *ClusterState) collectNamespacesLocked() []corev1.Namespace {
 
 func (s *ClusterState) createNamespace(req *Request) (*Result, error) {
 	var in corev1.Namespace
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -117,7 +121,7 @@ func (s *ClusterState) listNamespaces(req *Request) (*Result, error) {
 		TypeMeta: metav1.TypeMeta{Kind: "NamespaceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) getNamespace(req *Request, name string) (*Result, error) {
@@ -129,12 +133,12 @@ func (s *ClusterState) getNamespace(req *Request, name string) (*Result, error) 
 		return nil, notFound("k8s api: namespace not found: " + name)
 	}
 
-	return s.typedObject(ns.DeepCopy(), req), nil
+	return typedObject(ns.DeepCopy()), nil
 }
 
 func (s *ClusterState) updateNamespace(req *Request, name string) (*Result, error) {
 	var in corev1.Namespace
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

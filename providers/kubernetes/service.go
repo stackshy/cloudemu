@@ -24,7 +24,7 @@ func (s *ClusterState) doServices(req *Request) (*Result, error) {
 
 func (s *ClusterState) createService(req *Request, namespace string) (*Result, error) {
 	var in corev1.Service
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -104,7 +104,7 @@ func (s *ClusterState) listServices(req *Request, namespace string) (*Result, er
 		TypeMeta: metav1.TypeMeta{Kind: "ServiceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectServicesLocked(namespace string) []corev1.Service {
@@ -135,12 +135,12 @@ func (s *ClusterState) getService(req *Request, namespace, name string) (*Result
 		return nil, notFound("k8s api: service not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(svc.DeepCopy(), req), nil
+	return typedObject(svc.DeepCopy()), nil
 }
 
 func (s *ClusterState) updateService(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.Service
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

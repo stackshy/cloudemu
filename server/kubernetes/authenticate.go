@@ -139,7 +139,7 @@ func (*Gate) anonymous(w http.ResponseWriter, r *http.Request, rest string, clus
 		return false
 	}
 
-	if isRead(r.Method) && (rest == "/version" || rest == "/version/") {
+	if isRead(r.Method) && strings.TrimSuffix(rest, "/") == versionPath {
 		return true
 	}
 
@@ -160,8 +160,8 @@ func (f forbiddenReason) Error() string { return string(f) }
 // system:anonymous with: it names the verb and the resource, its API group and
 // namespace, or the path of a non-resource request.
 func anonymousForbidden(r *http.Request, rest string) *apierrors.StatusError {
-	route, ok := k8s.ParseRoute(rest)
-	if !ok {
+	route := parseRoute(rest)
+	if route == nil {
 		return apierrors.NewForbidden(schema.GroupResource{}, "",
 			forbiddenReason(fmt.Sprintf("User %q cannot %s path %q", anonymousUser, strings.ToLower(r.Method), rest)))
 	}
@@ -223,7 +223,7 @@ func resourceVerb(r *http.Request, name string) string {
 // publicPath reports whether a cluster serves rest to anyone: the health
 // endpoints, and on OpenShift the OAuth server a client signs in at.
 func publicPath(method, rest string, cluster k8s.ClusterCredentials) bool {
-	if isRead(method) && k8s.IsHealthPath(rest) {
+	if isRead(method) && isHealthPath(rest) {
 		return true
 	}
 

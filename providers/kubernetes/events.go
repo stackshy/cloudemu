@@ -52,7 +52,7 @@ func (s *ClusterState) recordEventLocked(involved corev1.ObjectReference, reason
 
 	if itemKey, ok := s.eventIndex[key]; ok {
 		if ev := store.items[itemKey]; ev != nil {
-			count := uint64at(ev, "count")
+			count, _, _ := unstructured.NestedInt64(ev.Object, "count")
 			_ = unstructured.SetNestedField(ev.Object, count+1, "count")
 			_ = unstructured.SetNestedField(ev.Object, nowStr, "lastTimestamp")
 			s.stampRegistryRVLocked(ev)
@@ -122,7 +122,7 @@ func (s *ClusterState) capEventsLocked(store *registryStore) {
 
 	all := make([]aged, 0, len(store.items))
 	for k, ev := range store.items {
-		all = append(all, aged{key: k, stamp: ustr(ev, "firstTimestamp")})
+		all = append(all, aged{key: k, stamp: stringAt(ev, "firstTimestamp")})
 	}
 
 	sort.Slice(all, func(i, j int) bool { return all[i].stamp < all[j].stamp })
@@ -135,17 +135,24 @@ func (s *ClusterState) capEventsLocked(store *registryStore) {
 	}
 }
 
+// stringAt reads a nested string field, "" when it is absent.
+func stringAt(u *unstructured.Unstructured, path ...string) string {
+	v, _, _ := unstructured.NestedString(u.Object, path...)
+
+	return v
+}
+
 // eventDedupKeyFromEvent reconstructs an Event's aggregation key so a capped
 // (evicted) Event's index entry is removed alongside it.
 func eventDedupKeyFromEvent(ev *unstructured.Unstructured) string {
 	ref := corev1.ObjectReference{
-		Kind:      ustr(ev, "involvedObject", "kind"),
-		Namespace: ustr(ev, "involvedObject", "namespace"),
-		Name:      ustr(ev, "involvedObject", "name"),
-		UID:       types.UID(ustr(ev, "involvedObject", "uid")),
+		Kind:      stringAt(ev, "involvedObject", "kind"),
+		Namespace: stringAt(ev, "involvedObject", "namespace"),
+		Name:      stringAt(ev, "involvedObject", "name"),
+		UID:       types.UID(stringAt(ev, "involvedObject", "uid")),
 	}
 
-	return eventDedupKey(ref, ustr(ev, "reason"), ustr(ev, "message"))
+	return eventDedupKey(ref, stringAt(ev, "reason"), stringAt(ev, "message"))
 }
 
 // objectReferenceForUnstructured builds the involvedObject reference for a

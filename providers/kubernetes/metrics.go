@@ -93,25 +93,26 @@ func metricsPath(req *Request) string {
 	return path
 }
 
-// metricsAPIResourceList answers GET /apis/metrics.k8s.io/v1beta1: the
-// group-version discovery document naming the two resources this endpoint
-// serves.
-func metricsAPIResourceList() map[string]any {
-	return map[string]any{
-		"kind":         "APIResourceList",
-		"apiVersion":   "v1",
-		"groupVersion": metricsAPIVersion,
-		"resources": []map[string]any{
-			{"name": metricsResourcePods, "namespaced": true, "kind": "PodMetrics", "verbs": []string{"get", "list"}},
-			{"name": metricsResourceNodes, "namespaced": false, "kind": "NodeMetrics", "verbs": []string{"get", "list"}},
-		},
+// The kinds of metrics.k8s.io.
+const (
+	kindPodMetrics  = "PodMetrics"
+	kindNodeMetrics = "NodeMetrics"
+)
+
+// metricsResources are the two resources metrics.k8s.io serves.
+func metricsResources() []APIResource {
+	verbs := []string{VerbGet, VerbList}
+
+	return []APIResource{
+		{Name: metricsResourcePods, Kind: kindPodMetrics, Namespaced: true, Verbs: verbs},
+		{Name: metricsResourceNodes, Kind: kindNodeMetrics, Verbs: verbs},
 	}
 }
 
 func (s *ClusterState) podMetricsList(req *Request, namespace string) (*Result, error) {
-	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
+	sel, err := s.selectionFor(req)
 	if err != nil {
-		return nil, badRequest(err.Error())
+		return nil, err
 	}
 
 	s.mu.RLock()
@@ -179,7 +180,7 @@ func podMetricsObject(pod *corev1.Pod, now metav1.Time) map[string]any {
 
 	return map[string]any{
 		"apiVersion": metricsAPIVersion,
-		"kind":       "PodMetrics",
+		"kind":       kindPodMetrics,
 		"metadata":   map[string]any{"name": pod.Name, "namespace": pod.Namespace},
 		"timestamp":  now,
 		"window":     metricsWindow,
@@ -188,9 +189,9 @@ func podMetricsObject(pod *corev1.Pod, now metav1.Time) map[string]any {
 }
 
 func (s *ClusterState) nodeMetricsList(req *Request) (*Result, error) {
-	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
+	sel, err := s.selectionFor(req)
 	if err != nil {
-		return nil, badRequest(err.Error())
+		return nil, err
 	}
 
 	s.mu.RLock()
@@ -240,7 +241,7 @@ func (s *ClusterState) nodeMetricsItem(name string) (*Result, error) {
 func nodeMetricsObject(name string, now metav1.Time) map[string]any {
 	return map[string]any{
 		"apiVersion": metricsAPIVersion,
-		"kind":       "NodeMetrics",
+		"kind":       kindNodeMetrics,
 		"metadata":   map[string]any{"name": name},
 		"timestamp":  now,
 		"window":     metricsWindow,

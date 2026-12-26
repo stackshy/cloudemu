@@ -39,7 +39,7 @@ func (s *ClusterState) doDeployments(req *Request) (*Result, error) {
 
 func (s *ClusterState) createDeployment(req *Request, namespace string) (*Result, error) {
 	var in appsv1.Deployment
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -103,7 +103,7 @@ func (s *ClusterState) listDeployments(req *Request, namespace string) (*Result,
 		TypeMeta: metav1.TypeMeta{Kind: "DeploymentList", APIVersion: "apps/v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectDeploymentsLocked(namespace string) []appsv1.Deployment {
@@ -134,12 +134,12 @@ func (s *ClusterState) getDeployment(req *Request, namespace, name string) (*Res
 		return nil, notFound("k8s api: deployment not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(dep.DeepCopy(), req), nil
+	return typedObject(dep.DeepCopy()), nil
 }
 
 func (s *ClusterState) updateDeployment(req *Request, namespace, name string) (*Result, error) {
 	var in appsv1.Deployment
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

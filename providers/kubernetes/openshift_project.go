@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"io"
 	"net/http"
 	"strings"
 
@@ -46,7 +47,16 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 		Description string `json:"description"`
 	}
 
-	if !readJSON(w, r, &req) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		k8sstatus.WriteBadRequest(w, "k8s api: read body: "+err.Error())
+
+		return
+	}
+
+	if err := decodeObject(body, &req); err != nil {
+		k8sstatus.WriteError(w, err)
+
 		return
 	}
 

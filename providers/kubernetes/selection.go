@@ -156,15 +156,24 @@ type selection struct {
 	known  map[string]selectableField
 }
 
-// selectionFor parses a label and a field selector for the kind at route
-// (nil for none).
-func (s *ClusterState) selectionFor(labelSelector, fieldSelector string, route *Route) (selection, error) {
-	labelSel, err := labels.Parse(labelSelector)
+// selectionFor parses the request's selectors for the kind it names, with the
+// apiserver's own parsers. The error is the 400 a real apiserver answers.
+func (s *ClusterState) selectionFor(req *Request) (selection, error) {
+	sel, err := s.parseSelection(req)
+	if err != nil {
+		return selection{}, badRequest(err.Error())
+	}
+
+	return sel, nil
+}
+
+func (s *ClusterState) parseSelection(req *Request) (selection, error) {
+	labelSel, err := labels.Parse(req.Options.LabelSelector)
 	if err != nil {
 		return selection{}, err
 	}
 
-	fieldSel, err := fields.ParseSelector(fieldSelector)
+	fieldSel, err := fields.ParseSelector(req.Options.FieldSelector)
 	if err != nil {
 		return selection{}, err
 	}
@@ -175,14 +184,11 @@ func (s *ClusterState) selectionFor(labelSelector, fieldSelector string, route *
 		return sel, nil
 	}
 
-	rules := kindRules(schema.GroupResource{})
-	if route != nil {
-		rules = s.fieldRules(route)
-	}
+	rules := s.fieldRules(req)
 
-	for _, req := range fieldSel.Requirements() {
-		if _, ok := rules.fields[req.Field]; !ok {
-			return selection{}, rules.reject(req.Field)
+	for _, r := range fieldSel.Requirements() {
+		if _, ok := rules.fields[r.Field]; !ok {
+			return selection{}, rules.reject(r.Field)
 		}
 	}
 
@@ -192,10 +198,10 @@ func (s *ClusterState) selectionFor(labelSelector, fieldSelector string, route *
 }
 
 // fieldRules is kindRules, or for a custom resource its selectableFields.
-func (s *ClusterState) fieldRules(route *Route) fieldRules {
-	st := s.reg.lookup(route)
+func (s *ClusterState) fieldRules(req *Request) fieldRules {
+	st := s.reg.getStore(req.Group, req.Version, req.Resource)
 	if st == nil || !st.def.custom {
-		return kindRules(schema.GroupResource{Group: route.APIGroup, Resource: route.Resource})
+		return kindRules(schema.GroupResource{Group: req.Group, Resource: req.Resource})
 	}
 
 	return fieldRules{fields: withMeta(fieldsAt(st.def.selectableFields...)), reject: rejectNotSupported}

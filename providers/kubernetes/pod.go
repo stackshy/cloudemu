@@ -28,7 +28,7 @@ func (s *ClusterState) doPods(req *Request) (*Result, error) {
 
 func (s *ClusterState) createPod(req *Request, namespace string) (*Result, error) {
 	var in corev1.Pod
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -132,7 +132,7 @@ func (s *ClusterState) listPods(req *Request, namespace string) (*Result, error)
 		TypeMeta: metav1.TypeMeta{Kind: "PodList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
@@ -163,12 +163,12 @@ func (s *ClusterState) getPod(req *Request, namespace, name string) (*Result, er
 		return nil, notFound("k8s api: pod not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(pod.DeepCopy(), req), nil
+	return typedObject(pod.DeepCopy()), nil
 }
 
 func (s *ClusterState) updatePod(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.Pod
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

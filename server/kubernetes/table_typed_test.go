@@ -1,15 +1,103 @@
 package kubernetes_test
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
+// newTableFixture is newFixture on a FakeClock, so every AGE cell is known.
+func newTableFixture(t *testing.T) string {
+	t.Helper()
+
+	api := k8s.NewAPIServer()
+	api.SetClock(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+
+	uid, _ := api.RegisterCluster()
+	ts := httptest.NewServer(k8sserver.New(api))
+	t.Cleanup(ts.Close)
+
+	return ts.URL + "/k8s/" + uid
+}
+
+// postJSON creates an object and returns the status and body of the answer.
+func postJSON(t *testing.T, url, body string) (int, string) {
+	t.Helper()
+
+	resp := do(t, http.MethodPost, url, []byte(body))
+	defer resp.Body.Close()
+
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	return resp.StatusCode, string(out)
+}
+
+// getTable reads url as `kubectl get` does.
+func getTable(t *testing.T, url string) metav1.Table {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodGet, url, http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set("Accept", tableWatchAccept)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode, url)
+
+	var table metav1.Table
+	mustDecode(t, resp.Body, &table)
+	require.Equal(t, "meta.k8s.io/v1 Table", table.APIVersion+" "+table.Kind)
+
+	return table
+}
+
+// tableRowByName is the row whose first cell is name.
+func tableRowByName(t *testing.T, table metav1.Table, name string) []any {
+	t.Helper()
+
+	for _, row := range table.Rows {
+		if len(row.Cells) > 0 && row.Cells[0] == name {
+			return row.Cells
+		}
+	}
+
+	require.Failf(t, "row not found", "%q in %d rows", name, len(table.Rows))
+
+	return nil
+}
+
+// columnIndex is the index of the column named name.
+func columnIndex(t *testing.T, table metav1.Table, name string) int {
+	t.Helper()
+
+	for i, c := range table.ColumnDefinitions {
+		if strings.EqualFold(c.Name, name) {
+			return i
+		}
+	}
+
+	require.Failf(t, "column not found", "%q", name)
+
+	return -1
+}
+
 func TestTableColumnsFollowKubectl(t *testing.T) {
-	f := newDelFixture(t)
+	base := newTableFixture(t)
 	ns := "/namespaces/default/"
 	pod := `"template":{"metadata":{"labels":{"a":"b"}},"spec":{"containers":[{"name":"c","image":"nginx"}]}}`
 
@@ -88,10 +176,10 @@ func TestTableColumnsFollowKubectl(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		code, out := rawStatus(t, http.MethodPost, f.base+tc.path, "application/json", tc.body)
+		code, out := postJSON(t, base+tc.path, tc.body)
 		require.Equal(t, http.StatusCreated, code, out)
 
-		table := getTable(t, f.base+tc.path)
+		table := getTable(t, base+tc.path)
 		row := tableRowByName(t, table, "x")
 
 		var columns []string
@@ -111,13 +199,12 @@ func TestTableColumnsFollowKubectl(t *testing.T) {
 	}
 
 	for _, path := range []string{"/api/v1" + ns + "endpoints", "/apis/discovery.k8s.io/v1" + ns + "endpointslices"} {
-		assert.Greater(t, len(getTable(t, f.base+path).ColumnDefinitions), 2, path)
+		assert.Greater(t, len(getTable(t, base+path).ColumnDefinitions), 2, path)
 	}
 }
 
 func TestHPATargetsColumn(t *testing.T) {
-	f := newDelFixture(t)
-	path := f.base + "/apis/autoscaling/v2/namespaces/default/horizontalpodautoscalers"
+	path := newTableFixture(t) + "/apis/autoscaling/v2/namespaces/default/horizontalpodautoscalers"
 	metric := func(kind, body string) string { return `{"type":"` + kind + `",` + body + `}` }
 	average := `"target":{"type":"AverageValue","averageValue":"5"}`
 	value := `"target":{"type":"Value","value":"9"}`
@@ -138,7 +225,7 @@ func TestHPATargetsColumn(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		code, out := rawStatus(t, http.MethodPost, path, "application/json",
+		code, out := postJSON(t, path,
 			`{"apiVersion":"autoscaling/v2","kind":"HorizontalPodAutoscaler","metadata":{"name":"`+tc.name+`"},`+
 				`"spec":{"maxReplicas":3,"scaleTargetRef":{"kind":"Deployment","name":"none"},"metrics":[`+tc.metrics+`]},`+
 				`"status":{"currentMetrics":[`+tc.status+`]}}`)

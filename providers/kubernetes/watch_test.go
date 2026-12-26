@@ -1,80 +1,24 @@
-// Direct broadcaster + streamWatch unit tests. The HTTP-level end-to-end
-// path is exercised by TestSDKEKSDataPlane_InformerObservesAddAndDelete in
-// server/aws/eks; that's where the full real-client-go Watch scenario
-// runs. These tests bypass HTTP entirely and hit the in-package primitives,
-// which keeps them fast (~1ms each) and avoids the chunked-transfer
-// teardown races that http.Server.Close() exhibits when subscribers don't
-// close their connections deterministically.
+// Watch tests: the broadcaster on its own, then the engine's event streams.
+// The HTTP framing is tested in server/kubernetes.
 
 package kubernetes
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
-
-// httpClient and newRequestWithContext are tiny helpers used by the
-// HTTP-level watch test. Defined here so the test file doesn't need to
-// touch net/http directly for what is otherwise an in-package unit test.
-func httpClient() *http.Client {
-	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-}
-
-func newRequestWithContext(ctx context.Context, url string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Close = true
-
-	return req, nil
-}
-
-// nonFlushingWriter is a ResponseWriter that intentionally does NOT
-// implement http.Flusher, exercising streamWatch's defensive bail-out.
-type nonFlushingWriter struct {
-	rec *httptest.ResponseRecorder
-}
-
-func (n *nonFlushingWriter) Header() http.Header         { return n.rec.Header() }
-func (n *nonFlushingWriter) Write(b []byte) (int, error) { return n.rec.Write(b) }
-func (n *nonFlushingWriter) WriteHeader(code int)        { n.rec.WriteHeader(code) }
-
-// errorOnWriteFlusher is a ResponseWriter+Flusher whose Write always
-// errors, so streamWatch's enc.Encode fails on the first snapshot event.
-type errorOnWriteFlusher struct {
-	header http.Header
-}
-
-func (e *errorOnWriteFlusher) Header() http.Header {
-	if e.header == nil {
-		e.header = http.Header{}
-	}
-
-	return e.header
-}
-
-func (*errorOnWriteFlusher) Write([]byte) (int, error) {
-	return 0, errWriteFailed
-}
-
-func (*errorOnWriteFlusher) WriteHeader(int) {}
-func (*errorOnWriteFlusher) Flush()          {}
-
-var errWriteFailed = &writeError{}
-
-type writeError struct{}
-
-func (*writeError) Error() string { return "simulated write failure" }
 
 func TestBroadcaster_PublishToSubscriber(t *testing.T) {
 	b := newBroadcaster()
@@ -175,7 +119,7 @@ func TestBroadcaster_PrunesClosedSubscribers(t *testing.T) {
 	b := newBroadcaster()
 	alive := b.subscribe("")
 	stale := b.subscribe("")
-	close(stale.done) // simulate streamWatch returning
+	close(stale.done) // what closing a watch does
 
 	b.publish(EventAdded, "", "x")
 
@@ -242,210 +186,317 @@ func TestBroadcaster_ConcurrentPublishersAndSubscribers(t *testing.T) {
 	}
 }
 
-// TestWatchHandlersOverHTTP exercises each watchXxx dispatcher through
-// the full HTTP stack, keeping per-function coverage honest. The tight
-// context deadline (100ms) makes streamWatch return via ctx.Done() before
-// httptest.Server.Close() needs to wait for it.
-func TestWatchHandlersOverHTTP(t *testing.T) {
-	for _, path := range []string{
-		// Namespaced watches
-		"/api/v1/namespaces/default/configmaps",
-		"/api/v1/namespaces/default/pods",
-		"/api/v1/namespaces/default/secrets",
-		"/api/v1/namespaces/default/serviceaccounts",
-		"/api/v1/namespaces/default/services",
-		"/api/v1/namespaces/default/endpoints",
-		"/apis/apps/v1/namespaces/default/deployments",
-		// Cluster-scoped / all-namespaces watches
-		"/api/v1/namespaces",
-		"/api/v1/configmaps",
-		"/api/v1/pods",
-		"/api/v1/secrets",
-		"/api/v1/serviceaccounts",
-		"/api/v1/services",
-		"/api/v1/endpoints",
-		"/apis/apps/v1/deployments",
-	} {
-		t.Run(path, func(t *testing.T) {
-			api := NewAPIServer()
-			uid, _ := api.RegisterCluster()
-			ts := httptest.NewServer(clusterHandler(api))
-			ts.Config.SetKeepAlivesEnabled(false)
-			api.SetBaseURL(ts.URL)
+// newTestStream is a watch on sub that replays items first.
+func newTestStream[T any](ctx context.Context, sub *subscriber, items []T) *watchStream[T] {
+	ctx, cancel := context.WithCancel(ctx)
 
-			defer func() {
-				ts.CloseClientConnections()
-				ts.Close()
-			}()
-
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-			defer cancel()
-
-			fullURL := ts.URL + "/k8s/" + uid + path + "?watch=true"
-
-			req, _ := newRequestWithContext(ctx, fullURL)
-
-			resp, err := httpClient().Do(req)
-			if err != nil {
-				// context deadline tripped before headers came back; also acceptable
-				return
-			}
-
-			if resp.StatusCode != 200 {
-				resp.Body.Close()
-				t.Fatalf("watch %s: status %d", path, resp.StatusCode)
-			}
-
-			// Drain until the server ends the response (ctx deadline fires
-			// on the server side via the request context).
-			buf := make([]byte, 1024)
-
-			for {
-				if _, err := resp.Body.Read(buf); err != nil {
-					break
-				}
-			}
-
-			resp.Body.Close()
-		})
+	return &watchStream[T]{
+		clock: config.RealClock{}, sub: sub, done: ctx.Done(), cancel: cancel,
+		view: newWatchView[T](nil, items), replay: items,
 	}
 }
 
-// TestStreamWatch_NoFlusher500s exercises the defensive
-// flusher-not-supported branch: a ResponseWriter that doesn't implement
-// http.Flusher must error out before headers are set so the caller gets
-// a proper 500 status.
-func TestStreamWatch_NoFlusher500s(t *testing.T) {
+func TestWatchStream_InitialSnapshotAndLiveEvents(t *testing.T) {
 	b := newBroadcaster()
 	sub := b.subscribe("")
-
-	rec := httptest.NewRecorder()
-	w := &nonFlushingWriter{rec: rec}
-
-	// Cancellable ctx so the function returns even if it doesn't bail on
-	// the no-flusher path (it should).
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-
-	streamWatch(ctx, w, sub, []string{"x"}, nil, watchOpts{})
-
-	if rec.Code != 500 {
-		t.Fatalf("status: got %d, want 500", rec.Code)
-	}
-}
-
-// TestStreamWatch_EncodeErrorReturns exercises the path where the
-// underlying writer fails mid-stream: streamWatch must return without
-// trying to encode further events.
-func TestStreamWatch_EncodeErrorReturns(t *testing.T) {
-	b := newBroadcaster()
-	sub := b.subscribe("")
-
-	w := &errorOnWriteFlusher{}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-
-	streamWatch(ctx, w, sub, []string{"item-1"}, nil, watchOpts{})
-
-	// Defensive: the function should have returned before the deadline,
-	// proving it bails on the encode error rather than spinning.
-	if ctx.Err() == context.DeadlineExceeded {
-		t.Fatal("streamWatch did not return after Write error; ctx deadline tripped")
-	}
-}
-
-// TestStreamWatch_InitialSnapshotAndLiveEvents exercises streamWatch
-// against an httptest.ResponseRecorder-like fake that captures the
-// chunked output. We use httptest.NewRecorder for the snapshot phase
-// (it's a Flusher) and a closing context to terminate the loop.
-func TestStreamWatch_InitialSnapshotAndLiveEvents(t *testing.T) {
-	b := newBroadcaster()
-	sub := b.subscribe("")
-	rec := httptest.NewRecorder()
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	// streamWatch runs in a goroutine; we publish a live event then
-	// cancel the context to make it return.
-	done := make(chan struct{})
+	w := newTestStream(ctx, sub, []string{"seed-1", "seed-2"})
 
-	go func() {
-		streamWatch(ctx, rec, sub, []string{"seed-1", "seed-2"}, nil, watchOpts{})
-		close(done)
-	}()
-
-	// Publish a live event AFTER subscribe is registered (since the caller
-	// already subscribed before calling streamWatch).
 	b.publish(EventAdded, "", "live")
 
-	// Give streamWatch a moment to drain the snapshot + live event, then
-	// cancel.
-	time.Sleep(50 * time.Millisecond)
+	for _, want := range []string{"seed-1", "seed-2", "live"} {
+		ev, ok := w.Next()
+		if !ok || ev.Type != EventAdded || ev.Object != want || ev.At.IsZero() {
+			t.Fatalf("Next = %+v %v, want ADDED %s", ev, ok, want)
+		}
+	}
 
 	cancel()
 
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("streamWatch did not return after ctx cancel")
+	if ev, ok := w.Next(); ok {
+		t.Fatalf("event after the context ended: %+v", ev)
 	}
 
-	// Decode the recorded body: should be 3 JSON objects on separate
-	// lines (newline added by json.Encoder).
-	body := rec.Body.String()
-	dec := json.NewDecoder(strings.NewReader(body))
+	w.Close()
 
-	var events []watchEvent
-
-	for {
-		var ev watchEvent
-		if err := dec.Decode(&ev); err != nil {
-			break
-		}
-
-		events = append(events, ev)
-	}
-
-	if len(events) != 3 {
-		t.Fatalf("events: got %d, want 3 (2 seed + 1 live)\nbody:\n%s", len(events), body)
-	}
-
-	expected := []struct {
-		typ string
-		obj string
-	}{
-		{EventAdded, "seed-1"},
-		{EventAdded, "seed-2"},
-		{EventAdded, "live"},
-	}
-
-	for i, want := range expected {
-		if events[i].Type != want.typ {
-			t.Fatalf("event %d type: got %q, want %q", i, events[i].Type, want.typ)
-		}
-
-		got, ok := events[i].Object.(string)
-		if !ok {
-			t.Fatalf("event %d object is not string: %+v", i, events[i].Object)
-		}
-
-		if got != want.obj {
-			t.Fatalf("event %d object: got %q, want %q", i, got, want.obj)
-		}
-	}
-
-	// Subscriber should have been auto-unsubscribed (sub.done closed).
 	select {
 	case <-sub.done:
 	default:
-		t.Fatal("streamWatch did not close sub.done on return")
+		t.Fatal("Close did not release the subscriber")
+	}
+}
+
+// The ERROR event must carry the metav1.Status as the event object itself
+// (kind Status, code 410, reason Expired), the shape client-go's reflector
+// turns into a relist, instead of silently dropping events and leaving the
+// client's cache permanently divergent. It ends the watch.
+func TestWatchStream_OverflowEndsWith410(t *testing.T) {
+	b := newBroadcaster()
+	sub := b.subscribe("")
+
+	for range watchSubscriberBuffer + watchWindow + 1 {
+		b.publish(EventAdded, "", unstructuredNode("n"))
+	}
+
+	w := newTestStream[unstructured.Unstructured](context.Background(), sub, nil)
+	defer w.Close()
+
+	// Next may return buffered events first, whichever order its select picks
+	// them and the overflow signal in.
+	var last Event
+
+	for {
+		ev, ok := w.Next()
+		if !ok {
+			break
+		}
+
+		last = ev
+	}
+
+	st, ok := last.Object.(*metav1.Status)
+	if !ok || last.Type != EventError || st.Kind != "Status" || st.Code != http.StatusGone || st.Reason != "Expired" {
+		t.Fatalf("last event = %+v", last)
+	}
+}
+
+func TestWatchTypedAndRegistryKinds(t *testing.T) {
+	api := NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	for _, tc := range []struct {
+		req  Request
+		kind string
+	}{
+		{Request{Resource: "namespaces"}, "Namespace"},
+		{Request{Resource: "configmaps"}, "ConfigMap"},
+		{Request{Resource: "configmaps", Namespace: "default"}, "ConfigMap"},
+		{Request{Resource: "pods", Namespace: "default"}, "Pod"},
+		{Request{Resource: "secrets", Namespace: "default"}, "Secret"},
+		{Request{Resource: "serviceaccounts", Namespace: "default"}, "ServiceAccount"},
+		{Request{Resource: "services", Namespace: "default"}, "Service"},
+		{Request{Resource: "endpoints", Namespace: "default"}, "Endpoints"},
+		{Request{Group: "apps", Resource: "deployments", Namespace: "default"}, "Deployment"},
+		{Request{Resource: "nodes"}, "Node"},
+		{Request{Group: "batch", Resource: "jobs", Namespace: "default"}, "Job"},
+	} {
+		tc.req.Verb, tc.req.Version = VerbWatch, "v1"
+
+		w, err := api.Watch(context.Background(), uid, tc.req)
+		if err != nil {
+			t.Fatalf("watch %s: %v", tc.req.Resource, err)
+		}
+
+		if got := w.Kind(); got.Kind != tc.kind || got.Group != tc.req.Group {
+			t.Errorf("watch %s is of %v, want %s", tc.req.Resource, got, tc.kind)
+		}
+
+		w.Close()
+	}
+}
+
+func TestWatchRefusals(t *testing.T) {
+	api := NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	for name, tc := range map[string]struct {
+		uid    string
+		req    Request
+		wantIs func(error) bool
+	}{
+		"unknown cluster":    {"none", Request{Version: "v1", Resource: "pods"}, cerrors.IsNotFound},
+		"kind with no watch": {uid, Request{Group: "policy", Version: "v1", Resource: "poddisruptionbudgets"}, isNotWatched},
+		"unknown kind":       {uid, Request{Version: "v1", Resource: "nopes"}, isNotWatched},
+		"wrong version":      {uid, Request{Version: "v2", Resource: "pods"}, isNotWatched},
+		"one object":         {uid, Request{Version: "v1", Resource: "nodes", Name: "n"}, isNotWatched},
+		"typed kind without its namespace": {
+			uid, Request{Version: "v1", Resource: "pods", Namespace: "none"}, isNotWatched,
+		},
+		"registry kind without its namespace": {
+			uid, Request{Group: "batch", Version: "v1", Resource: "jobs", Namespace: "none"}, cerrors.IsNotFound,
+		},
+		"bad selector": {
+			uid, Request{Version: "v1", Resource: "pods", Options: Options{LabelSelector: "a in ("}}, cerrors.IsInvalidArgument,
+		},
+	} {
+		tc.req.Verb = VerbWatch
+
+		if w, err := api.Watch(context.Background(), tc.uid, tc.req); w != nil || !tc.wantIs(err) {
+			t.Errorf("%s: %v %v", name, w, err)
+		}
+	}
+}
+
+func isNotWatched(err error) bool { return errors.Is(err, ErrNotWatched) }
+
+// A watch with a selector streams only matching objects, in the replay and
+// live, so informer caches never hold others.
+func TestWatch_LabelSelectorFiltersStream(t *testing.T) {
+	ctx := context.Background()
+	api := NewAPIServer()
+	uid, state := api.RegisterCluster()
+
+	pod := func(name, app string) *corev1.Pod {
+		return &corev1.Pod{
+			TypeMeta:   metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Labels: map[string]string{"app": app}},
+		}
+	}
+
+	state.mu.Lock()
+	state.pods["default/pod-a"], state.pods["default/pod-b"] = pod("pod-a", "a"), pod("pod-b", "b")
+	state.mu.Unlock()
+
+	w, err := api.Watch(ctx, uid, Request{
+		Verb: VerbWatch, Version: "v1", Resource: "pods", Namespace: "default", Options: Options{LabelSelector: "app=a"},
+	})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	defer w.Close()
+
+	state.wPods.publish(EventAdded, "default", *pod("live-b", "b"))
+	state.wPods.publish(EventAdded, "default", *pod("live-a", "a"))
+
+	for _, want := range []string{"pod-a", "live-a"} {
+		ev, _ := w.Next()
+		if got, ok := ev.Object.(corev1.Pod); !ok || got.Name != want {
+			t.Fatalf("Next = %+v, want pod %s", ev, want)
+		}
+	}
+}
+
+// A resuming client already holds the current state, so it is not replayed,
+// and timeoutSeconds ends the watch.
+func TestWatch_ResumeBookmarkAndTimeout(t *testing.T) {
+	api := NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	open := func(opts Options) Watch {
+		opts.TimeoutSeconds = 1
+
+		w, err := api.Watch(context.Background(), uid, Request{Verb: VerbWatch, Version: "v1", Resource: "namespaces", Options: opts})
+		if err != nil {
+			t.Fatalf("Watch: %v", err)
+		}
+
+		return w
+	}
+
+	w := open(Options{ResourceVersion: "100000", AllowWatchBookmarks: true})
+	defer w.Close()
+
+	ev, _ := w.Next()
+
+	bm, ok := ev.Object.(*metav1.PartialObjectMetadata)
+	if !ok || ev.Type != EventBookmark || bm.Kind != "Namespace" || bm.ResourceVersion == "" || len(bm.Annotations) != 0 {
+		t.Fatalf("first event of a resuming watch = %+v", ev)
+	}
+
+	if ev, ok := w.Next(); ok {
+		t.Fatalf("event in a quiet watch: %+v", ev)
+	}
+
+	// A WatchList replays, and its bookmark says the replay is over.
+	w = open(Options{ResourceVersion: "100000", SendInitialEvents: true})
+	defer w.Close()
+
+	for {
+		ev, ok := w.Next()
+		if !ok {
+			t.Fatal("no bookmark after the replay")
+		}
+
+		if ev.Type == EventAdded {
+			continue
+		}
+
+		if bm, ok := ev.Object.(*metav1.PartialObjectMetadata); !ok || bm.Annotations[metav1.InitialEventsAnnotationKey] != "true" {
+			t.Fatalf("event after the replay = %+v", ev)
+		}
+
+		break
+	}
+}
+
+func TestWatchResume(t *testing.T) {
+	for _, tc := range []struct {
+		opts Options
+		want bool
+	}{
+		{Options{}, false},
+		{Options{ResourceVersion: "0"}, false},
+		{Options{ResourceVersion: "15"}, true},
+		{Options{ResourceVersion: "15", SendInitialEvents: true}, false},
+	} {
+		if got := (&Request{Options: tc.opts}).resumesWatch(); got != tc.want {
+			t.Errorf("resumesWatch(%+v) = %v, want %v", tc.opts, got, tc.want)
+		}
+	}
+}
+
+func TestDiscoveryListsWhatTheClusterServes(t *testing.T) {
+	ctx := context.Background()
+	api := NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	names := func() map[string]APIResource {
+		d, err := api.Discovery(ctx, uid)
+		if err != nil {
+			t.Fatalf("Discovery: %v", err)
+		}
+
+		if d.Version.GitVersion != "v"+defaultKubernetesVersion || d.Groups[0].Name != "" {
+			t.Fatalf("version %q, first group %q", d.Version.GitVersion, d.Groups[0].Name)
+		}
+
+		out := map[string]APIResource{}
+
+		for _, g := range d.Groups {
+			for _, v := range g.Versions {
+				for _, r := range v.Resources {
+					out[strings.Trim(g.Name+"/"+v.Version+"/"+r.Name, "/")] = r
+				}
+			}
+		}
+
+		return out
+	}
+
+	before := names()
+	for _, want := range []string{
+		"v1/pods", "apps/v1/deployments/scale", "batch/v1/jobs", "metrics.k8s.io/v1beta1/nodes",
+		"authorization.k8s.io/v1/subjectaccessreviews", "policy/v1/poddisruptionbudgets",
+	} {
+		if before[want].Kind == "" {
+			t.Errorf("discovery has no %s", want)
+		}
+	}
+
+	crd := `{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"widgets.ex.io"},` +
+		`"spec":{"group":"ex.io","scope":"Namespaced","names":{"plural":"widgets","kind":"Widget"},` +
+		`"versions":[{"name":"v1","served":true,"storage":true}]}}`
+	if _, err := api.Do(ctx, uid, Request{
+		Verb: VerbCreate, Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions", Body: []byte(crd),
+	}); err != nil {
+		t.Fatalf("create the CRD: %v", err)
+	}
+
+	if got := names()["ex.io/v1/widgets"]; got.Kind != "Widget" || !got.Namespaced {
+		t.Errorf("the CRD's resource = %+v", got)
+	}
+
+	if _, err := api.Discovery(ctx, "none"); !cerrors.IsNotFound(err) {
+		t.Errorf("unknown cluster: %v", err)
 	}
 }
 
 // helpers
 
-func mustReceive(t *testing.T, sub *subscriber, deadline time.Duration) watchEvent {
+func mustReceive(t *testing.T, sub *subscriber, deadline time.Duration) Event {
 	t.Helper()
 
 	select {
@@ -454,66 +505,16 @@ func mustReceive(t *testing.T, sub *subscriber, deadline time.Duration) watchEve
 	case <-time.After(deadline):
 		t.Fatalf("subscriber: no event within %s", deadline)
 
-		return watchEvent{}
+		return Event{}
 	}
 }
 
-func tryReceive(sub *subscriber, deadline time.Duration) (watchEvent, bool) {
+func tryReceive(sub *subscriber, deadline time.Duration) (Event, bool) {
 	select {
 	case ev := <-sub.ch:
 		return ev, true
 	case <-time.After(deadline):
-		return watchEvent{}, false
-	}
-}
-
-// The ERROR event must carry the metav1.Status as the event object itself
-// (kind Status, code 410, reason Expired), the shape client-go's reflector
-// turns into a relist.
-func TestWatch_ErrorEventCarriesStatusObject(t *testing.T) {
-	b := newBroadcaster()
-	sub := b.subscribe("")
-
-	for i := 0; i < watchSubscriberBuffer+watchWindow+1; i++ {
-		b.publish(EventAdded, "", unstructuredNode("n"))
-	}
-
-	rec := httptest.NewRecorder()
-	streamWatch[unstructured.Unstructured](context.Background(), rec, sub, nil, nil, watchOpts{})
-
-	// The stream always ends with the ERROR event, whichever order the select
-	// drains the buffered events and the overflow signal in.
-	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
-
-	var ev struct {
-		Type   string `json:"type"`
-		Object struct {
-			Kind   string `json:"kind"`
-			Code   int    `json:"code"`
-			Reason string `json:"reason"`
-		} `json:"object"`
-	}
-
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &ev); err != nil {
-		t.Fatalf("decode last event: %v", err)
-	}
-
-	if ev.Type != EventError || ev.Object.Kind != "Status" || ev.Object.Code != http.StatusGone || ev.Object.Reason != "Expired" {
-		t.Fatalf("ERROR event: %+v", ev)
-	}
-}
-
-// An unstructured.Unstructured value (how registry kinds publish) must encode
-// as the resource JSON itself, not as its Go field {"Object":{...}}.
-func TestWatchEvent_UnstructuredValueEncodesAsResource(t *testing.T) {
-	b, err := json.Marshal(watchEvent{Type: EventAdded, Object: unstructuredNode("n")})
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	want := `{"type":"ADDED","object":{"apiVersion":"v1","kind":"Node","metadata":{"name":"n"}}}`
-	if string(b) != want {
-		t.Fatalf("event JSON:\n got %s\nwant %s", b, want)
+		return Event{}, false
 	}
 }
 

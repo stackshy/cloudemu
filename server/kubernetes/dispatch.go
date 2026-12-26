@@ -13,26 +13,50 @@ import (
 const subresourceEviction = "eviction"
 
 // serveCluster answers a request on one cluster. Resource requests go to the
-// engine through APIServer.Do; discovery, watches, the exec and attach
-// streams and OpenShift's RPC endpoints go through the cluster's own HTTP
-// front.
+// engine; the exec and attach streams and OpenShift's RPC endpoints still go
+// through the cluster's own HTTP front.
 func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, uid string, state *k8s.ClusterState) {
-	route, resource := k8s.ParseRoute(r.URL.Path)
-
-	del := &deleteOptions{}
-	if resource && (r.Method == http.MethodDelete || route.Subresource == subresourceEviction) {
-		del.opts, del.err = readDeleteOptions(r, &route)
-		r.Body = http.NoBody
-	}
-
-	if state.Serve(w, r) {
+	if serveHealth(w, r) {
 		return
 	}
 
-	req, err := newRequest(r, &route, del)
+	route := parseRoute(r.URL.Path)
+
+	del := &deleteOptions{}
+	if route != nil && (r.Method == http.MethodDelete || route.Subresource == subresourceEviction) {
+		del.opts, del.err = readDeleteOptions(r, route)
+		r.Body = http.NoBody
+	}
+
+	if state.ServeOpenShift(w, r) {
+		return
+	}
+
+	if route == nil {
+		h.serveNonResource(w, r, uid)
+
+		return
+	}
+
+	h.serveResource(w, r, uid, state, route, del)
+}
+
+// serveResource answers a request on a resource or one of its subresources.
+func (h *Handler) serveResource(
+	w http.ResponseWriter, r *http.Request, uid string, state *k8s.ClusterState, route *resourceRoute, del *deleteOptions,
+) {
+	req, err := newRequest(r, route, del)
 	if err != nil {
 		k8sstatus.WriteError(w, err)
 
+		return
+	}
+
+	if state.ServeExec(w, r, &req) {
+		return
+	}
+
+	if asksWatch(r) && route.Subresource == "" && h.serveWatch(w, r, uid, &req) {
 		return
 	}
 
@@ -43,11 +67,12 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, uid strin
 		return
 	}
 
-	writeResult(w, res)
+	writeResult(w, r, res)
 }
 
-// writeResult writes an engine answer: JSON, or plain text for a pod log.
-func writeResult(w http.ResponseWriter, res *k8s.Result) {
+// writeResult writes an engine answer: JSON, a Table when the client asked for
+// one, or plain text for a pod log.
+func writeResult(w http.ResponseWriter, r *http.Request, res *k8s.Result) {
 	if text, ok := res.Object.(string); ok {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
@@ -64,11 +89,11 @@ func writeResult(w http.ResponseWriter, res *k8s.Result) {
 		status = http.StatusCreated
 	}
 
-	k8sstatus.WriteJSON(w, status, res.Object)
+	k8sstatus.WriteJSON(w, status, present(r, res))
 }
 
 // newRequest is the engine request for r on route.
-func newRequest(r *http.Request, route *k8s.Route, del *deleteOptions) (k8s.Request, error) {
+func newRequest(r *http.Request, route *resourceRoute, del *deleteOptions) (k8s.Request, error) {
 	req := k8s.Request{
 		Verb:        verbOf(r.Method, route.Name),
 		Group:       route.APIGroup,

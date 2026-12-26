@@ -2,8 +2,10 @@ package kubernetes
 
 import (
 	"encoding/json"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -145,7 +147,6 @@ func deleteTypedCollection(do func(*Request) (*Result, error), req *Request) (*R
 	listReq.Verb = VerbList
 	listReq.Options.Limit = 0
 	listReq.Options.Continue = ""
-	listReq.Options.Accept = ""
 
 	res, err := do(&listReq)
 	if err != nil {
@@ -168,7 +169,7 @@ func deleteTypedCollection(do func(*Request) (*Result, error), req *Request) (*R
 		}
 	}
 
-	return res, nil
+	return &Result{Object: res.Object}, nil
 }
 
 // itemNames returns the names of a typed list's items.
@@ -199,26 +200,36 @@ func itemNames(list any) ([]string, error) {
 // typedPage filters and pages a typed list by the request's selectors, limit
 // and continue token.
 func typedPage[T any](s *ClusterState, items []T, req *Request) (page []T, cont string, err error) {
-	sel, err := s.selectionFor(req.Options.LabelSelector, req.Options.FieldSelector, req.route())
+	sel, err := s.selectionFor(req)
 	if err != nil {
-		return nil, "", badRequest(err.Error())
+		return nil, "", err
 	}
 
 	return pageOf(items, sel, req.Options.Limit, req.Options.Continue)
 }
 
-// typedList stamps the list-level resourceVersion and answers the list, or
-// its Table when the request asks for one. Callers hold s.mu.
-func (s *ClusterState) typedList(list resourceVersionSetter, req *Request) *Result {
-	list.SetResourceVersion(s.clusterRVLocked())
-
-	return &Result{Object: s.listAsTable(list, nil, &req.Options)}
+// resourceVersionSetter is satisfied by every typed *…List through the
+// embedded metav1.ListMeta.
+type resourceVersionSetter interface {
+	runtime.Object
+	SetResourceVersion(string)
 }
 
-// typedObject answers one object, or its one-row Table when the request asks
-// for one. obj must be the caller's own copy.
-func (s *ClusterState) typedObject(obj any, req *Request) *Result {
-	return &Result{Object: s.objectAsTable(obj, nil, &req.Options)}
+// typedList stamps the list-level resourceVersion and answers the list.
+// Callers hold s.mu.
+func (s *ClusterState) typedList(list resourceVersionSetter) *Result {
+	list.SetResourceVersion(s.clusterRVLocked())
+
+	kind := list.GetObjectKind().GroupVersionKind().GroupKind()
+	kind.Kind = strings.TrimSuffix(kind.Kind, "List")
+
+	return &Result{Object: list, Kind: kind}
+}
+
+// typedObject answers one object that was read. obj must be the caller's own
+// copy.
+func typedObject(obj runtime.Object) *Result {
+	return &Result{Object: obj, Kind: obj.GetObjectKind().GroupVersionKind().GroupKind()}
 }
 
 // rvForLocked returns the resourceVersion a typed create, update or patch

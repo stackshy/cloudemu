@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,15 +29,18 @@ func queryOptions(r *http.Request) k8s.Options {
 	return k8s.Options{
 		DryRun:        q["dryRun"],
 		FieldManager:  q.Get("fieldManager"),
-		Force:         q.Get("force") == "true",
+		Force:         q.Get("force") == queryTrue,
 		UserAgent:     r.UserAgent(),
 		LabelSelector: q.Get("labelSelector"),
 		FieldSelector: q.Get("fieldSelector"),
 		Limit:         limit,
 		Continue:      q.Get("continue"),
-		Accept:        r.Header.Get("Accept"),
-		IncludeObject: q.Get("includeObject"),
 		Container:     q.Get("container"),
+
+		ResourceVersion:     q.Get("resourceVersion"),
+		SendInitialEvents:   q.Get("sendInitialEvents") == queryTrue,
+		AllowWatchBookmarks: q.Get("allowWatchBookmarks") == queryTrue,
+		TimeoutSeconds:      watchTimeout(q.Get("timeoutSeconds")),
 	}
 }
 
@@ -44,7 +48,7 @@ func queryOptions(r *http.Request) k8s.Options {
 // or eviction. kubectl and client-go state them in the body, which for an
 // eviction is an Eviction carrying them. As in the apiserver, a delete with
 // no body takes its options from the query.
-func readDeleteOptions(r *http.Request, route *k8s.Route) (metav1.DeleteOptions, error) {
+func readDeleteOptions(r *http.Request, route *resourceRoute) (metav1.DeleteOptions, error) {
 	var opts metav1.DeleteOptions
 
 	eviction := route.Subresource == subresourceEviction
@@ -69,13 +73,13 @@ func readDeleteOptions(r *http.Request, route *k8s.Route) (metav1.DeleteOptions,
 	}
 
 	if !eviction {
-		err := k8s.DecodeObject(body, &opts)
+		err := decodeOptions(body, &opts)
 
 		return opts, err
 	}
 
 	var ev policyv1.Eviction
-	if err := k8s.DecodeObject(body, &ev); err != nil {
+	if err := decodeOptions(body, &ev); err != nil {
 		return opts, err
 	}
 
@@ -88,6 +92,20 @@ func readDeleteOptions(r *http.Request, route *k8s.Route) (metav1.DeleteOptions,
 	}
 
 	return opts, nil
+}
+
+// decodeOptions decodes the body of a delete or an eviction.
+func decodeOptions(body []byte, v any) error {
+	body, err := jsonBody(body)
+	if err != nil {
+		return err
+	}
+
+	if err := json.Unmarshal(body, v); err != nil {
+		return badRequest("k8s api: decode body: " + err.Error())
+	}
+
+	return nil
 }
 
 // queryDeleteOptions reads the DeleteOptions a client states as query

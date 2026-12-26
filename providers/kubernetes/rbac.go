@@ -42,9 +42,9 @@ const wildcardAll = "*"
 
 // authorizationResources is the discovery entry for the review API, a
 // create-only, non-namespaced virtual resource. Referenced from
-// discovery.go's groupVersionDiscovery.
-func authorizationResources() []apiResource {
-	return []apiResource{
+// discovery.go's groupResourcesFrom.
+func authorizationResources() []APIResource {
+	return []APIResource{
 		{resourceSubjectAccessReviews, "subjectaccessreview", kindSubjectAccessReview, false, []string{"create"}, nil},
 	}
 }
@@ -60,7 +60,7 @@ func (r *Request) subjectAccessReview() bool {
 // the stored RBAC objects, and echoes it back with status.allowed filled in.
 func (s *ClusterState) doSubjectAccessReview(req *Request) (*Result, error) {
 	var sar authorizationv1.SubjectAccessReview
-	if err := DecodeObject(req.Body, &sar); err != nil {
+	if err := decodeObject(req.Body, &sar); err != nil {
 		return nil, err
 	}
 

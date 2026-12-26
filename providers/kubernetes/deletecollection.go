@@ -6,13 +6,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// Query parameters that page or stream a list.
-const (
-	queryWatch    = "watch"
-	queryLimit    = "limit"
-	queryContinue = "continue"
-)
-
 // registryDeleteCollection lists the objects the selectors match and deletes
 // each one as a single delete would, so finalizers, cascades and watch events
 // behave the same. Each delete receives the request's DeleteOptions. The
@@ -22,7 +15,6 @@ func (s *ClusterState) registryDeleteCollection(st *registryStore, req *Request)
 	listReq.Verb = VerbList
 	listReq.Options.Limit = 0
 	listReq.Options.Continue = ""
-	listReq.Options.Accept = ""
 
 	res, err := s.registryList(st, req.Namespace, &listReq)
 	if err != nil {
@@ -42,5 +34,5 @@ func (s *ClusterState) registryDeleteCollection(st *registryStore, req *Request)
 		}
 	}
 
-	return res, nil
+	return &Result{Object: list}, nil
 }

@@ -133,12 +133,14 @@ var openshiftConfigSingletonKinds = []struct{ kind, plural string }{
 	{"Scheduler", "schedulers"},
 }
 
-// serveOpenShiftIntercept handles the OpenShift-only pseudo-endpoints that have
+// ServeOpenShift handles the OpenShift-only pseudo-endpoints that have
 // no registry store or Route shape — `oc whoami` (GET users/~) and the POST-only
 // RPCs (project requests, build instantiate, processed templates, authorization
 // reviews). It returns true when it served the request. No-op (false) for
 // Kubernetes-flavored clusters.
-func (s *ClusterState) serveOpenShiftIntercept(w http.ResponseWriter, r *http.Request) bool {
+func (s *ClusterState) ServeOpenShift(w http.ResponseWriter, r *http.Request) bool {
+	s.settleVersion()
+
 	if s.flavor != FlavorOpenShift {
 		return false
 	}

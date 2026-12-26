@@ -20,7 +20,7 @@ func (s *ClusterState) doConfigMaps(req *Request) (*Result, error) {
 
 func (s *ClusterState) createConfigMap(req *Request, namespace string) (*Result, error) {
 	var in corev1.ConfigMap
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -79,7 +79,7 @@ func (s *ClusterState) listConfigMaps(req *Request, namespace string) (*Result, 
 		TypeMeta: metav1.TypeMeta{Kind: "ConfigMapList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectConfigMapsLocked(namespace string) []corev1.ConfigMap {
@@ -112,12 +112,12 @@ func (s *ClusterState) getConfigMap(req *Request, namespace, name string) (*Resu
 		return nil, notFound("k8s api: configmap not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(cm.DeepCopy(), req), nil
+	return typedObject(cm.DeepCopy()), nil
 }
 
 func (s *ClusterState) updateConfigMap(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.ConfigMap
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

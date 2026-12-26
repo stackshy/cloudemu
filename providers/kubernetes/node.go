@@ -73,7 +73,7 @@ func (s *ClusterState) setBootstrapKubeletLocked(gitVersion string) {
 			continue
 		}
 
-		if ustr(node, "status", "nodeInfo", kubeletVersionField) == gitVersion {
+		if stringAt(node, "status", "nodeInfo", kubeletVersionField) == gitVersion {
 			continue
 		}
 

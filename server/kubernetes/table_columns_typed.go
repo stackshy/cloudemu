@@ -383,7 +383,7 @@ func pvTableProjector() *tableProjector {
 
 		phase := string(pv.Status.Phase)
 		if pv.DeletionTimestamp != nil {
-			phase = stageTerminating
+			phase = cellTerminating
 		}
 
 		return []any{
@@ -400,7 +400,7 @@ func pvTableProjector() *tableProjector {
 func storageClassTableProjector() *tableProjector {
 	return typedTable(func(sc *storagev1.StorageClass, age string, _ int64) []any {
 		name := sc.Name
-		if sc.Annotations[defaultStorageClassAnno] == watchQueryValue {
+		if sc.Annotations[defaultStorageClassAnno] == "true" {
 			name += " (default)"
 		}
 

@@ -8,10 +8,6 @@ import (
 // resource in Kubernetes REST paths, e.g. /api/v1/namespaces/{ns}/pods.
 const namespacesSegment = "namespaces"
 
-// apiVersionV1 is the only API version Wave 2 Phase 1 supports, both for
-// core (/api/v1) and apps (/apis/apps/v1).
-const apiVersionV1 = "v1"
-
 // pathSegAPI and pathSegAPIs are the leading URL segments that distinguish
 // core (/api/v1) from grouped (/apis/{group}/{version}) resource paths.
 const (
@@ -19,30 +15,8 @@ const (
 	pathSegAPIs = "apis"
 )
 
-// subresourceStatus and subresourceScale are the two subresource path segments
-// the emulator dispatches on (.../{name}/status and .../{name}/scale).
-const (
-	subresourceStatus = "status"
-	subresourceScale  = "scale"
-)
-
-// Pod subresource path segments. `log` is served with synthetic output; the
-// streaming ones (exec/attach/portforward) return a typed "not implemented".
-const (
-	subresourcePodLog         = "log"
-	subresourcePodExec        = "exec"
-	subresourcePodAttach      = "attach"
-	subresourcePodPortForward = "portforward"
-)
-
-// watchQuery is the ?watch=true value clients pass to upgrade a list
-// request into a stream. Centralized so dispatchers don't all hold a
-// "true" literal.
-const watchQueryValue = "true"
-
-// Route holds the pieces every Kubernetes REST URL decomposes into. One Route
-// value is the dispatch key for the per-resource handlers.
-type Route struct {
+// resourceRoute holds the pieces every Kubernetes REST URL decomposes into.
+type resourceRoute struct {
 	APIGroup    string // "" for core (/api/v1), "apps" for /apis/apps/v1, etc.
 	APIVersion  string // e.g. "v1"
 	Namespace   string // "" for cluster-scoped resources
@@ -51,22 +25,9 @@ type Route struct {
 	Subresource string // "" for the object itself, else "status", "scale", …
 }
 
-// ParseRoute splits the path of a resource request below a cluster's /k8s/<uid>
-// prefix, for example /api/v1/namespaces/default/pods/web. ok is false for a
-// non-resource path such as /api, /apis/apps/v1 or /version.
-func ParseRoute(path string) (Route, bool) {
-	r := parseRoute(path)
-	if r == nil {
-		return Route{}, false
-	}
-
-	return *r, true
-}
-
 // parseRoute splits a Kubernetes REST path into its semantic pieces. The
-// path is what r.URL.Path looks like after the /k8s/<uid> prefix has been
-// stripped by server/kubernetes. Returns nil if the path doesn't match a
-// known Kubernetes URL shape.
+// path is what follows the /k8s/<uid> prefix. Returns nil for a non-resource
+// path such as /api, /apis/apps/v1 or /version.
 //
 // Supported shapes:
 //
@@ -75,7 +36,7 @@ func ParseRoute(path string) (Route, bool) {
 //	/api/v1/namespaces/{ns}/{resource}          namespaced collection
 //	/api/v1/namespaces/{ns}/{resource}/{name}   namespaced item
 //	/apis/{group}/{version}/...                 same shapes under a group
-func parseRoute(path string) *Route {
+func parseRoute(path string) *resourceRoute {
 	parts := splitPath(path)
 
 	switch {
@@ -91,24 +52,24 @@ func parseRoute(path string) *Route {
 // parseCoreRoute handles /api/v1/... after "api" has been stripped.
 //
 // parts[0] is the version and the rest is the resource path.
-func parseCoreRoute(parts []string) *Route {
+func parseCoreRoute(parts []string) *resourceRoute {
 	if len(parts) < pathSegsCoreCollection {
 		return nil
 	}
 
-	r := &Route{APIGroup: "", APIVersion: parts[0]}
+	r := &resourceRoute{APIGroup: "", APIVersion: parts[0]}
 
 	return fillResourceRoute(r, parts[1:])
 }
 
 // parseGroupRoute handles /apis/{group}/{version}/... after "apis" has been
 // stripped.
-func parseGroupRoute(parts []string) *Route {
+func parseGroupRoute(parts []string) *resourceRoute {
 	if len(parts) < pathSegsGroupCollection {
 		return nil
 	}
 
-	r := &Route{APIGroup: parts[0], APIVersion: parts[1]}
+	r := &resourceRoute{APIGroup: parts[0], APIVersion: parts[1]}
 
 	return fillResourceRoute(r, parts[2:])
 }
@@ -117,7 +78,7 @@ func parseGroupRoute(parts []string) *Route {
 // from the path tail. It supports both cluster-scoped and namespaced shapes,
 // each with an optional trailing subresource segment (e.g. .../{name}/scale or
 // .../{name}/status).
-func fillResourceRoute(r *Route, tail []string) *Route {
+func fillResourceRoute(r *resourceRoute, tail []string) *resourceRoute {
 	switch len(tail) {
 	case pathSegsResourceOnly:
 		r.Resource = tail[0]

@@ -811,3 +811,43 @@ func TestWatchEncoding_SeededObjectRVIsWatchable(t *testing.T) {
 		})
 	}
 }
+
+// Every typed kind streams, in one namespace and across them.
+func TestWatchHandlersOverHTTP(t *testing.T) {
+	for _, path := range []string{
+		// Namespaced watches
+		"/api/v1/namespaces/default/configmaps",
+		"/api/v1/namespaces/default/pods",
+		"/api/v1/namespaces/default/secrets",
+		"/api/v1/namespaces/default/serviceaccounts",
+		"/api/v1/namespaces/default/services",
+		"/api/v1/namespaces/default/endpoints",
+		"/apis/apps/v1/namespaces/default/deployments",
+		// Cluster-scoped / all-namespaces watches
+		"/api/v1/namespaces",
+		"/api/v1/configmaps",
+		"/api/v1/pods",
+		"/api/v1/secrets",
+		"/api/v1/serviceaccounts",
+		"/api/v1/services",
+		"/api/v1/endpoints",
+		"/apis/apps/v1/deployments",
+	} {
+		t.Run(path, func(t *testing.T) {
+			base := newWatchFixture(t)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+
+			resp, _ := openWatch(t, ctx, base+path+"?watch=true", "")
+			if got := resp.Header.Get("Content-Type"); got != "application/json" {
+				t.Fatalf("watch %s: content type %q", path, got)
+			}
+
+			// The deadline ends the request, and with it the stream.
+			if _, err := io.Copy(io.Discard, resp.Body); err == nil && ctx.Err() == nil {
+				t.Fatalf("watch %s ended on its own", path)
+			}
+		})
+	}
+}

@@ -7,18 +7,23 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
+	batchv1 "k8s.io/api/batch/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/duration"
 )
 
 // Server-side Table column sets (#871). These mirror real kubectl output column
 // for column; reviewers diff them against a real cluster. Priority-0 columns
-// print by default, Priority-1 ("wide") only under `kubectl get -o wide`. The
-// typed kinds resolve here via
-// projectorForKind; registry-backed kinds attach their projector in
-// registry_defs.go so a new kind carries its columns with it.
+// print by default, Priority-1 ("wide") only under `kubectl get -o wide`. A new
+// kind with its own columns gets an entry in tableProjectors.
 
 // Shared cell/status string literals (kept as constants to satisfy goconst and
 // keep the projections consistent).
@@ -29,36 +34,57 @@ const (
 	condStatusTrue  = "True"
 	jobCondComplete = "Complete"
 	jobCondFailed   = "Failed"
+	cellTerminating = "Terminating"
 )
 
-// projectorForKind returns the built-in Table projector for a hand-written typed
-// kind. Registry-
-// backed kinds attach their projector via resourceDef.tableColumns instead, so
-// this returns nil for them and the generic NAME/AGE fallback never applies to a
-// kind that actually declared columns.
-func projectorForKind(kind string) *tableProjector {
-	switch kind {
-	case "Pod":
-		return podTableProjector()
-	case "Deployment":
-		return deploymentTableProjector()
-	case "Service":
-		return serviceTableProjector()
-	case "Namespace":
-		return namespaceTableProjector()
-	case kindConfigMap:
-		return configMapTableProjector()
-	case kindSecret:
-		return secretTableProjector()
-	case kindServiceAccount:
-		return serviceAccountTableProjector()
-	case kindEndpoints:
-		return endpointsTableProjector()
-	case kindPDB:
-		return pdbTableProjector()
-	default:
-		return nil
+// tableProjectors are the columns of the kinds that have their own.
+//
+//nolint:gochecknoglobals // immutable lookup table.
+var tableProjectors = map[schema.GroupKind]func() *tableProjector{
+	{Group: appsv1.GroupName, Kind: "ReplicaSet"}:                     replicaSetTableProjector,
+	{Group: appsv1.GroupName, Kind: "StatefulSet"}:                    statefulSetTableProjector,
+	{Group: appsv1.GroupName, Kind: "DaemonSet"}:                      daemonSetTableProjector,
+	{Group: batchv1.GroupName, Kind: "Job"}:                           jobTableProjector,
+	{Group: batchv1.GroupName, Kind: "CronJob"}:                       cronJobTableProjector,
+	{Group: networkingv1.GroupName, Kind: "Ingress"}:                  ingressTableProjector,
+	{Group: networkingv1.GroupName, Kind: "NetworkPolicy"}:            networkPolicyTableProjector,
+	{Group: storagev1.GroupName, Kind: "StorageClass"}:                storageClassTableProjector,
+	{Group: autoscalingv2.GroupName, Kind: "HorizontalPodAutoscaler"}: hpaTableProjector,
+	{Group: discoveryv1.GroupName, Kind: "EndpointSlice"}:             endpointSliceTableProjector,
+	{Kind: "PersistentVolumeClaim"}:                                   pvcTableProjector,
+	{Kind: "PersistentVolume"}:                                        pvTableProjector,
+	{Kind: "Node"}:                                                    nodeTableProjector,
+	{Kind: "Event"}:                                                   eventTableProjector,
+}
+
+// typedTableProjectors are the columns of the kinds with a handler of their
+// own, whatever group a kind of that name is in.
+//
+//nolint:gochecknoglobals // immutable lookup table.
+var typedTableProjectors = map[string]func() *tableProjector{
+	"Pod":                 podTableProjector,
+	"Deployment":          deploymentTableProjector,
+	"Service":             serviceTableProjector,
+	"Namespace":           namespaceTableProjector,
+	"ConfigMap":           configMapTableProjector,
+	"Secret":              secretTableProjector,
+	"ServiceAccount":      serviceAccountTableProjector,
+	"Endpoints":           endpointsTableProjector,
+	"PodDisruptionBudget": pdbTableProjector,
+}
+
+// projectorFor picks the columns of a kind, or the generic NAME/AGE table, so
+// an unknown kind or CRD never 500s a `kubectl get`.
+func projectorFor(kind schema.GroupKind) *tableProjector {
+	if proj := tableProjectors[kind]; proj != nil {
+		return proj()
 	}
+
+	if proj := typedTableProjectors[kind.Kind]; proj != nil {
+		return proj()
+	}
+
+	return fallbackProjector()
 }
 
 func nameCol() metav1.TableColumnDefinition {
@@ -317,8 +343,6 @@ func pvcTableProjector() *tableProjector {
 	}
 }
 
-// --- cell helpers -----------------------------------------------------------
-
 // ustr reads a nested string field, "" if absent. Integer/float leaves are
 // rendered decimally so a numeric field read as a string still prints.
 func ustr(u *unstructured.Unstructured, path ...string) string {
@@ -565,7 +589,7 @@ func podRestarts(u *unstructured.Unstructured) string {
 // phase.
 func computePodStatus(u *unstructured.Unstructured) string {
 	if ts := u.GetDeletionTimestamp(); ts != nil {
-		return "Terminating"
+		return cellTerminating
 	}
 
 	reason := ustr(u, "status", "phase")

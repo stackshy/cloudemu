@@ -21,7 +21,7 @@ func (s *ClusterState) doServiceAccounts(req *Request) (*Result, error) {
 
 func (s *ClusterState) createServiceAccount(req *Request, namespace string) (*Result, error) {
 	var in corev1.ServiceAccount
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 
@@ -71,7 +71,7 @@ func (s *ClusterState) listServiceAccounts(req *Request, namespace string) (*Res
 		TypeMeta: metav1.TypeMeta{Kind: "ServiceAccountList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectServiceAccountsLocked(namespace string) []corev1.ServiceAccount {
@@ -102,12 +102,12 @@ func (s *ClusterState) getServiceAccount(req *Request, namespace, name string) (
 		return nil, notFound("k8s api: serviceaccount not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(sa.DeepCopy(), req), nil
+	return typedObject(sa.DeepCopy()), nil
 }
 
 func (s *ClusterState) updateServiceAccount(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.ServiceAccount
-	if err := DecodeObject(req.Body, &in); err != nil {
+	if err := decodeObject(req.Body, &in); err != nil {
 		return nil, err
 	}
 

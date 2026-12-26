@@ -60,7 +60,7 @@ func (s *ClusterState) listEndpoints(req *Request, namespace string) (*Result, e
 		TypeMeta: metav1.TypeMeta{Kind: "EndpointsList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	}, req), nil
+	}), nil
 }
 
 func (s *ClusterState) collectEndpointsLocked(namespace string) []corev1.Endpoints {
@@ -91,7 +91,7 @@ func (s *ClusterState) getEndpoints(req *Request, namespace, name string) (*Resu
 		return nil, notFound("k8s api: endpoints not found: " + namespace + "/" + name)
 	}
 
-	return s.typedObject(ep.DeepCopy(), req), nil
+	return typedObject(ep.DeepCopy()), nil
 }
 
 func endpointsKey(namespace, name string) string {

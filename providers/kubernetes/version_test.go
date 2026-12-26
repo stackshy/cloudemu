@@ -2,9 +2,6 @@ package kubernetes
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"testing"
 	"time"
@@ -20,19 +17,12 @@ import (
 func getServerVersion(t *testing.T, api *APIServer, uid string) version.Info {
 	t.Helper()
 
-	rec := httptest.NewRecorder()
-	clusterHandler(api).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /version: status %d: %s", rec.Code, rec.Body.String())
+	d, err := api.Discovery(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("Discovery: %v", err)
 	}
 
-	var info version.Info
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode /version: %v", err)
-	}
-
-	return info
+	return d.Version
 }
 
 func assertFullVersionInfo(t *testing.T, info version.Info) {
