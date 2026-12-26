@@ -112,7 +112,6 @@ func azureRows() []servetest.Case {
 			Name:   "azure/tablestorage/table+entity",
 			Create: azTableCreate, Read: azTableRead, Check: azTableCheck,
 			Want: azTableWant(),
-			Gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "not found"},
 		},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
