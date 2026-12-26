@@ -318,3 +318,88 @@ func (m *Mock) MoveStorageAccount(_ context.Context, name, sub, rg string) error
 
 	return nil
 }
+
+// StoredBytes returns the bytes of the blobs in a storage account, or in a
+// container of the default account, per access tier. Previous versions and
+// soft-deleted blobs count. Snapshots do not: Azure bills only the blocks that
+// changed since, which are not tracked.
+func (m *Mock) StoredBytes(ctx context.Context, bucket string) (map[string]int64, error) {
+	attrs, err := m.BucketAttributes(ctx, bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	containers, err := m.bucketContainers(bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]int64{}
+
+	for _, ctr := range containers {
+		for _, blob := range m.billedBlobs(ctr) {
+			tier := blob.AccessTier
+			if tier == "" {
+				tier = attrs.AccessTier
+			}
+
+			out[tier] += blob.Size
+		}
+	}
+
+	return out, nil
+}
+
+// bucketContainers returns the containers of a storage account, or the one
+// container of the default account called bucket. The default namespace may hold
+// a container of an account's name, which counts too.
+func (m *Mock) bucketContainers(bucket string) ([]*containerMeta, error) {
+	keys := []string{bucket}
+
+	isAccount := m.accounts.Has(bucket) && !isDefaultAccount(bucket)
+	if isAccount {
+		keys = append(keys, m.accountContainerKeys(bucket)...)
+	}
+
+	var out []*containerMeta
+
+	for _, key := range keys {
+		if ctr, ok := m.containers.Get(key); ok {
+			out = append(out, ctr)
+		}
+	}
+
+	if len(out) == 0 && !isAccount {
+		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
+	}
+
+	return out, nil
+}
+
+// billedBlobs returns the live blobs of ctr, their previous versions and the
+// soft-deleted blobs still inside their retention window.
+func (m *Mock) billedBlobs(ctr *containerMeta) []*blobObject {
+	live := ctr.objects.All()
+	out := make([]*blobObject, 0, len(live))
+
+	for _, blob := range live {
+		out = append(out, blob)
+	}
+
+	for _, v := range ctr.versions.All() {
+		// The current version is the live blob itself.
+		if cur, ok := live[v.Key]; !ok || cur.VersionID != v.VersionID {
+			out = append(out, v)
+		}
+	}
+
+	now := m.opts.Clock.Now().UTC()
+
+	for _, blob := range ctr.softDeleted.All() {
+		if _, expired := remainingRetentionDays(blob, now); !expired {
+			out = append(out, blob)
+		}
+	}
+
+	return out
+}
