@@ -111,7 +111,7 @@ func (t *httpTargetJSON) toDriver() *scheddriver.HTTPTarget {
 
 	out := &scheddriver.HTTPTarget{
 		URI:        t.URI,
-		HTTPMethod: t.HTTPMethod,
+		HTTPMethod: methodToDriver(t.HTTPMethod),
 		Headers:    t.Headers,
 		Body:       t.Body,
 	}
@@ -141,7 +141,7 @@ func (t *appEngineTargetJSON) toDriver() *scheddriver.AppEngineHTTPTarget {
 	}
 
 	out := &scheddriver.AppEngineHTTPTarget{
-		HTTPMethod:  t.HTTPMethod,
+		HTTPMethod:  methodToDriver(t.HTTPMethod),
 		RelativeURI: t.RelativeURI,
 		Headers:     t.Headers,
 		Body:        t.Body,
@@ -166,6 +166,16 @@ func (c *retryConfigJSON) toDriver() *scheddriver.RetryConfig {
 		MaxBackoffDuration: c.MaxBackoffDuration,
 		MaxDoublings:       c.MaxDoublings,
 	}
+}
+
+// methodToDriver maps the proto zero value HTTP_METHOD_UNSPECIFIED to an unset
+// method.
+func methodToDriver(m string) string {
+	if m == methodUnspecified {
+		return ""
+	}
+
+	return m
 }
 
 // toJobJSON renders a driver Job for the wire.

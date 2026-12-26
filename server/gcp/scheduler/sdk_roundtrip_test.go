@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -381,5 +384,46 @@ func TestSDKPauseTwice400(t *testing.T) {
 	var gerr *googleapi.Error
 	if errors.As(err, &gerr); !strings.Contains(gerr.Body, `"FAILED_PRECONDITION"`) {
 		t.Errorf("body = %s, want status FAILED_PRECONDITION", gerr.Body)
+	}
+}
+
+// TestHTTPMethodEnumForms posts raw JSON, because the SDK can only send a name.
+// proto3 JSON takes an enum as its name or its integer value.
+func TestHTTPMethodEnumForms(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Scheduler: cloudemu.NewGCP().Scheduler}))
+	t.Cleanup(ts.Close)
+
+	for i, tc := range []struct{ value, want string }{
+		{`2`, `"httpMethod":"GET"`},
+		{`"GET"`, `"httpMethod":"GET"`},
+		{`0`, `"httpMethod":"POST"`},
+		{`"HTTP_METHOD_UNSPECIFIED"`, `"httpMethod":"POST"`},
+		{`2.5`, `Invalid value at 'job.httpTarget.httpMethod' (HttpMethod), 2.5`},
+		{`99`, `Invalid value at 'job.httpTarget.httpMethod' (HttpMethod), 99`},
+		{`-1`, `Invalid value at 'job.httpTarget.httpMethod' (HttpMethod), -1`},
+	} {
+		body := fmt.Sprintf(`{"name":"%s/jobs/m%d","schedule":"0 * * * *","httpTarget":{"uri":"https://e.example","httpMethod":%s}}`,
+			testParent, i, tc.value)
+
+		resp, err := http.Post(ts.URL+"/v1/"+testParent+"/jobs", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		wantStatus := http.StatusOK
+		if strings.HasPrefix(tc.want, "Invalid") {
+			wantStatus = http.StatusBadRequest
+		}
+
+		if resp.StatusCode != wantStatus || !strings.Contains(string(raw), tc.want) {
+			t.Errorf("httpMethod %s: %d %s, want %d with %s", tc.value, resp.StatusCode, raw, wantStatus, tc.want)
+		}
 	}
 }

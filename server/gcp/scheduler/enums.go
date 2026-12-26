@@ -1,10 +1,15 @@
 package scheduler
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // HttpMethod enum names (google.cloud.scheduler.v1.HttpMethod). POST is the
 // documented default for HTTP_METHOD_UNSPECIFIED.
 const (
+	methodUnspecified = "HTTP_METHOD_UNSPECIFIED"
+
 	methodPost    = "POST"
 	methodGet     = "GET"
 	methodHead    = "HEAD"
@@ -14,11 +19,12 @@ const (
 	methodOptions = "OPTIONS"
 )
 
-// httpMethodNames maps the HttpMethod proto integer value to its canonical name;
-// index 0 (HTTP_METHOD_UNSPECIFIED) maps to no name and is never emitted.
+// httpMethodNames maps the HttpMethod proto integer value to its canonical name.
 //
 //nolint:gochecknoglobals // immutable ordinal enum table
-var httpMethodNames = []string{"", methodPost, methodGet, methodHead, methodPut, methodDelete, methodPatch, methodOptions}
+var httpMethodNames = []string{
+	methodUnspecified, methodPost, methodGet, methodHead, methodPut, methodDelete, methodPatch, methodOptions,
+}
 
 // stateNames maps the State proto integer value to its canonical name.
 //
@@ -29,8 +35,20 @@ var stateNames = []string{"STATE_UNSPECIFIED", "ENABLED", "PAUSED", "DISABLED", 
 //
 //nolint:gochecknoglobals // immutable lookup set
 var validMethods = map[string]bool{
-	methodPost: true, methodGet: true, methodHead: true, methodPut: true,
+	methodUnspecified: true, methodPost: true, methodGet: true, methodHead: true, methodPut: true,
 	methodDelete: true, methodPatch: true, methodOptions: true,
+}
+
+// enumValueError is a number that is no value of its enum field. The text is the
+// one Google's JSON parser returns.
+type enumValueError struct {
+	path     string
+	enumType string
+	value    float64
+}
+
+func (e *enumValueError) Error() string {
+	return fmt.Sprintf("Invalid value at '%s' (%s), %v", e.path, e.enumType, e.value)
 }
 
 // normalizeEnumNumbers rewrites integer enum values (httpMethod, state) to their
@@ -39,63 +57,81 @@ var validMethods = map[string]bool{
 // gcloud) that sends the names both land on the same stored value. Only fields
 // whose names uniquely identify a Cloud Scheduler enum are rewritten, and only
 // when their value is a JSON number, so genuine numeric fields are left intact.
-func normalizeEnumNumbers(raw []byte) []byte {
+// A number the enum does not have, a fraction included, is an error.
+func normalizeEnumNumbers(raw []byte) ([]byte, error) {
 	var root any
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return raw // let the strict decode surface the parse error
+		return nil, fmt.Errorf("invalid JSON: %w", err)
 	}
 
-	walkEnums(root)
-
-	out, err := json.Marshal(root)
-	if err != nil {
-		return raw
+	if err := walkEnums(root, "job"); err != nil {
+		return nil, err
 	}
 
-	return out
+	return json.Marshal(root)
 }
 
-// walkEnums recursively rewrites integer enum values to their canonical names.
-func walkEnums(v any) {
+// walkEnums recursively rewrites the integer enum values below path to their
+// canonical names.
+func walkEnums(v any, path string) error {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, val := range t {
-			if n, ok := val.(float64); ok {
-				if name, ok := enumName(k, int(n)); ok {
-					t[k] = name
+			fieldPath := path + "." + k
+
+			n, isNumber := val.(float64)
+			if !isNumber {
+				if err := walkEnums(val, fieldPath); err != nil {
+					return err
 				}
 
 				continue
 			}
 
-			walkEnums(val)
+			enumType, names := enumOf(k)
+			if names == nil {
+				continue
+			}
+
+			name, ok := byNumber(names, n)
+			if !ok {
+				return &enumValueError{path: fieldPath, enumType: enumType, value: n}
+			}
+
+			t[k] = name
 		}
 	case []any:
 		for _, e := range t {
-			walkEnums(e)
+			if err := walkEnums(e, path); err != nil {
+				return err
+			}
 		}
 	}
+
+	return nil
 }
 
-// enumName maps a (field, integer) pair to the canonical enum name, returning
-// ok=false when the field is not a known Cloud Scheduler enum.
-func enumName(field string, n int) (string, bool) {
+// enumOf returns the type name and ordinal name table of a Cloud Scheduler enum
+// field, or a nil table when the field is not one.
+func enumOf(field string) (enumType string, names []string) {
 	switch field {
 	case "httpMethod":
-		return byIndex(httpMethodNames, n)
+		return "HttpMethod", httpMethodNames
 	case "state":
-		return byIndex(stateNames, n)
+		return "State", stateNames
 	default:
-		return "", false
+		return "", nil
 	}
 }
 
-// byIndex resolves an enum integer against its ordinal name table, returning
-// ok=false for the unspecified/out-of-range default.
-func byIndex(names []string, n int) (string, bool) {
-	if n <= 0 || n >= len(names) || names[n] == "" {
-		return "", false
+// byNumber resolves a JSON number against an ordinal name table. It returns
+// ok=false for a fraction or a number outside the table.
+func byNumber(names []string, n float64) (string, bool) {
+	for i, name := range names {
+		if float64(i) == n {
+			return name, true
+		}
 	}
 
-	return names[n], true
+	return "", false
 }

@@ -31,7 +31,13 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 		return true // empty body ({} equivalent), leaves job zero-valued
 	}
 
-	if err := json.Unmarshal(normalizeEnumNumbers(body), job); err != nil {
+	body, err = normalizeEnumNumbers(body)
+	if err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		return false
+	}
+
+	if err := json.Unmarshal(body, job); err != nil {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
 		return false
 	}
