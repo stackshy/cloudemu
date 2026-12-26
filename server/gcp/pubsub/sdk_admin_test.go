@@ -89,6 +89,38 @@ func TestSDKPubSubTopicSubscriptionsList(t *testing.T) {
 	}
 }
 
+// TestSDKPubSubListsOfMissingTopic guards that listing the subscriptions or
+// snapshots of a topic that does not exist, or no longer does, is NOT_FOUND.
+func TestSDKPubSubListsOfMissingTopic(t *testing.T) {
+	svc := newSDKService(t)
+
+	const deleted = "projects/demo/topics/deleted-topic"
+
+	mustTopic(t, svc, deleted)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: deleted})
+
+	list := func(topic string) (subsErr, snapsErr error) {
+		_, subsErr = svc.Projects.Topics.Subscriptions.List(topic).Do()
+		_, snapsErr = svc.Projects.Topics.Snapshots.List(topic).Do()
+
+		return subsErr, snapsErr
+	}
+
+	if subsErr, snapsErr := list(deleted); subsErr != nil || snapsErr != nil {
+		t.Fatalf("lists of an existing topic: %v, %v", subsErr, snapsErr)
+	}
+
+	if _, err := svc.Projects.Topics.Delete(deleted).Do(); err != nil {
+		t.Fatalf("delete topic: %v", err)
+	}
+
+	for _, topic := range []string{deleted, "projects/demo/topics/never-created", "projects/other/topics/deleted-topic"} {
+		subsErr, snapsErr := list(topic)
+		requireStatus(t, subsErr, http.StatusNotFound, "subscriptions of "+topic)
+		requireStatus(t, snapsErr, http.StatusNotFound, "snapshots of "+topic)
+	}
+}
+
 // TestSDKPubSubListPagination guards pageSize/pageToken + nextPageToken on
 // topics.list.
 func TestSDKPubSubListPagination(t *testing.T) {
@@ -284,8 +316,13 @@ func TestSDKPubSubListPageSize(t *testing.T) {
 	}
 
 	// An empty page is [], never null.
-	for _, list := range []string{"topics", "subscriptions", "snapshots", "schemas", "topics/none/subscriptions", "topics/none/snapshots"} {
-		body := readBody(t, doRequest(t, ts, http.MethodGet, "/v1/projects/empty/"+list, ""))
+	mustTopic(t, svc, "projects/bare/topics/none")
+
+	for _, list := range []string{
+		"empty/topics", "empty/subscriptions", "empty/snapshots", "empty/schemas",
+		"bare/topics/none/subscriptions", "bare/topics/none/snapshots",
+	} {
+		body := readBody(t, doRequest(t, ts, http.MethodGet, "/v1/projects/"+list, ""))
 		if !strings.Contains(body, ":[]") {
 			t.Errorf("empty %s = %s, want an empty array", list, body)
 		}

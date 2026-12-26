@@ -248,6 +248,11 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project 
 }
 
 func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, project, topicShort string) {
+	if _, err := h.findQueueByName(r, topicShort); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	h.mu.Lock()
 	h.sweepSnapshotsLocked(h.now())
 	names := make([]string, 0)

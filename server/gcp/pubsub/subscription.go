@@ -395,6 +395,11 @@ func (h *Handler) listSubscriptions(w http.ResponseWriter, r *http.Request, proj
 }
 
 func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request, project, topicShort string) {
+	if _, err := h.findQueueByName(r, topicShort); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	h.mu.RLock()
 	names := make([]string, 0)
 
