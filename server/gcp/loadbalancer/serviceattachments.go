@@ -105,7 +105,7 @@ func (h *Handler) routeServiceAttachmentItem(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
-		h.iam.Delete(gcpiam.ComputeName(rp))
+		gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 		h.writeServiceAttachmentOp(w, r, rp, rp.ResourceName, opDelete)
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")

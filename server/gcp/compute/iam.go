@@ -7,12 +7,13 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // SetIAMStore makes the handler keep instance, disk, image, snapshot and
 // instance template policies in s, the store shared with the other GCP
 // handlers.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // serveIAM answers getIamPolicy, setIamPolicy and testIamPermissions on a
 // compute resource that has IAM in real GCE. It returns false for any other
@@ -69,5 +70,5 @@ func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) dropPolicy(rp gcprest.ResourcePath) {
-	h.iam.Delete(gcpiam.ComputeName(rp))
+	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 }

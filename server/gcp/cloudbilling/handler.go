@@ -37,9 +37,8 @@ import (
 	"strings"
 
 	billingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -58,15 +57,15 @@ const (
 type Handler struct {
 	billing *billingprov.Mock
 	// iam holds billing-account policies keyed "billingAccounts/{id}".
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // New returns a Cloud Billing handler over billing.
 func New(billing *billingprov.Mock) *Handler {
-	return &Handler{billing: billing, iam: resourceiam.New()}
+	return &Handler{billing: billing}
 }
 
 // route is a parsed Cloud Billing / Budget v1 path.

@@ -32,13 +32,13 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -121,7 +121,7 @@ type Handler struct {
 	run RunServices
 	// iam stores function IAM policies keyed by canonical resource name (the
 	// standard way to grant roles/cloudfunctions.invoker to allUsers).
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 	// docs holds the resources with no portable-driver representation: gen1
 	// metadata and gen2 (v2 API) functions, which are an entirely different
 	// shape (buildConfig/serviceConfig/eventTrigger, Cloud Run-backed). The
@@ -134,7 +134,7 @@ type Handler struct {
 }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // Option configures a Handler.
 type Option func(*Handler)
@@ -151,7 +151,6 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	h := &Handler{
 		fn:      fn,
 		uploads: uploads,
-		iam:     resourceiam.New(),
 		ops:     lro.NewRegistry(),
 	}
 
@@ -694,7 +693,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 	h.mu.Lock()
 	h.docs.DeleteDocument(gen1DocPrefix + key)
 	h.mu.Unlock()
-	h.iam.Delete(key)
+	gcpiam.DeletePolicies(r.Context(), h.iam, key)
 
 	h.writeGen1Op(w, emptyResponse())
 }

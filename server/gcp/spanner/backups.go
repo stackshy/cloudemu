@@ -7,6 +7,7 @@ import (
 
 	sp "google.golang.org/api/spanner/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -214,7 +215,7 @@ func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	h.iam.Delete(name)
+	gcpiam.DeletePolicies(r.Context(), h.iam, name)
 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }

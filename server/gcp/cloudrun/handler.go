@@ -58,12 +58,11 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -94,7 +93,7 @@ const (
 type Handler struct {
 	cr driver.CloudRun
 	// iam stores job and service IAM policies keyed by canonical name.
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 	// ops records every operation this handler mints so a poll replays it and
 	// an unknown name is 404 NOT_FOUND, as real Cloud Run answers.
 	ops *lro.Registry
@@ -105,11 +104,11 @@ type Handler struct {
 
 // New returns a Cloud Run handler backed by cr.
 func New(cr driver.CloudRun) *Handler {
-	return &Handler{cr: cr, iam: resourceiam.New(), ops: lro.NewRegistry()}
+	return &Handler{cr: cr, ops: lro.NewRegistry()}
 }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // SetServiceIAMRival makes unhinted v1 service IAM calls yield to another
 // service (Dataproc Metastore) that holds a same-named resource.

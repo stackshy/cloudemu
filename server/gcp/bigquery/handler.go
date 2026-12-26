@@ -31,10 +31,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // pathPrefix is the URL prefix that identifies a BigQuery v2 REST request. It
@@ -58,17 +58,17 @@ const (
 // Handler serves bigquery.googleapis.com v2 dataset + table requests.
 type Handler struct {
 	bq  driver.BigQuery
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 }
 
 // New returns a BigQuery handler backed by bq.
 func New(bq driver.BigQuery) *Handler {
-	return &Handler{bq: bq, iam: resourceiam.New()}
+	return &Handler{bq: bq}
 }
 
 // SetIAMStore makes the handler keep dataset and table policies in s, the
 // store shared with the other GCP handlers.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // route is a parsed BigQuery v2 path.
 type route struct {

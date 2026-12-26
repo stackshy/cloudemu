@@ -32,10 +32,10 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -66,17 +66,17 @@ type Handler struct {
 	// per-zone change ids, which are sequential within a zone's change log.
 	opSeq atomic.Uint64
 
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 }
 
 // New returns a Cloud DNS handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
-	return &Handler{dns: d, iam: resourceiam.New()}
+	return &Handler{dns: d}
 }
 
 // SetIAMStore makes the handler keep managed zone policies in s, the store
 // shared with the other GCP handlers.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // zoneResource is the IAM resource name of the route's managed zone.
 func zoneResource(rt *route) string {

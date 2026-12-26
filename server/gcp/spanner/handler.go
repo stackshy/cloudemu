@@ -40,11 +40,11 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -91,15 +91,15 @@ type Handler struct {
 	// shared.go.
 	shared bool
 
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 }
 
 // New returns a Spanner admin handler backed by db.
-func New(db spdriver.Spanner) *Handler { return &Handler{db: db, iam: resourceiam.New()} }
+func New(db spdriver.Spanner) *Handler { return &Handler{db: db} }
 
 // SetIAMStore makes the handler keep instance and database policies in s, the
 // store shared with the other GCP handlers.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // trimParts splits the path below the /v1/projects/ prefix into its segments.
 func trimParts(urlPath string) []string {

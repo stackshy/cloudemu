@@ -66,12 +66,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
@@ -136,16 +136,16 @@ type Handler struct {
 	ops *lro.Registry
 
 	// iam stores instance and repository IAM policies keyed by resource name.
-	iam gcpiam.Store
+	iam resourceiamdriver.ResourceIAM
 }
 
 // New returns a Secure Source Manager handler backed by db.
 func New(db ssmdriver.SecureSourceManager) *Handler {
-	return &Handler{db: db, iam: resourceiam.New()}
+	return &Handler{db: db}
 }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.
