@@ -108,12 +108,17 @@ const pollerNIC = "/subscriptions/" + pollerSub + "/resourceGroups/rg/providers/
 func createNIC(t *testing.T, opts *arm.ClientOptions) {
 	t.Helper()
 
-	nets, err := armnetwork.NewClientFactory(pollerSub, fakeCred{}, opts)
+	networks, err := armnetwork.NewVirtualNetworksClient(pollerSub, fakeCred{}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	vnet, err := nets.NewVirtualNetworksClient().BeginCreateOrUpdate(t.Context(), "rg", "net", armnetwork.VirtualNetwork{
+	nics, err := armnetwork.NewInterfacesClient(pollerSub, fakeCred{}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vnet, err := networks.BeginCreateOrUpdate(t.Context(), "rg", "net", armnetwork.VirtualNetwork{
 		Location: to.Ptr("eastus"),
 		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
 			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.0.0.0/16")}},
@@ -131,7 +136,7 @@ func createNIC(t *testing.T, opts *arm.ClientOptions) {
 		t.Fatalf("virtual network create: %v", err)
 	}
 
-	nic, err := nets.NewInterfacesClient().BeginCreateOrUpdate(t.Context(), "rg", "nic", armnetwork.Interface{
+	nic, err := nics.BeginCreateOrUpdate(t.Context(), "rg", "nic", armnetwork.Interface{
 		Location: to.Ptr("eastus"),
 		Properties: &armnetwork.InterfacePropertiesFormat{IPConfigurations: []*armnetwork.InterfaceIPConfiguration{{
 			Name: to.Ptr("ip"),

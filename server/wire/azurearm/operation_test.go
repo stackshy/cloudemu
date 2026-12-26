@@ -19,6 +19,7 @@ import (
 const (
 	pollPath   = "/subscriptions/s/providers/microsoft.compute/locations/eastus/operationstatuses/op-1"
 	resultPath = "/subscriptions/s/providers/microsoft.compute/locations/eastus/operationresults/op-1"
+	pollURL    = "/subscriptions/s/providers/Microsoft.Compute/locations/eastus/operationStatuses/op-1" // pollPath as ARM spells it
 )
 
 func armRecord() *opdriver.Operation {
@@ -58,24 +59,24 @@ func TestAcceptAsyncOperationHeaders(t *testing.T) {
 	}{
 		{"no operation", nil, q, http.Header{}},
 		{
-			"status only", &opdriver.Operation{Name: pollPath, Kind: opdriver.KindARM}, q,
-			http.Header{"Azure-AsyncOperation": {base + pollPath + q}, "Retry-After": {"0"}},
+			"status only", &opdriver.Operation{Name: pollPath, Service: "Microsoft.Compute", Kind: opdriver.KindARM}, q,
+			http.Header{"Azure-AsyncOperation": {base + pollURL + q}, "Retry-After": {"0"}},
 		},
 		{
-			"status and result", &opdriver.Operation{Name: pollPath, Kind: opdriver.KindARM, ResultPath: resultPath}, q,
-			http.Header{"Azure-AsyncOperation": {base + pollPath + q}, "Location": {base + resultPath + q}, "Retry-After": {"0"}},
+			"status and result", &opdriver.Operation{Name: pollPath, Service: "Microsoft.Compute", Kind: opdriver.KindARM, ResultPath: resultPath}, q,
+			http.Header{"Azure-AsyncOperation": {base + pollURL + q}, "Location": {base + resultPath + q}, "Retry-After": {"0"}},
 		},
 		{
 			"result only", &opdriver.Operation{Name: resultPath, Kind: opdriver.KindARM, ResultPath: resultPath}, q,
 			http.Header{"Location": {base + resultPath + q}, "Retry-After": {"0"}},
 		},
 		{
-			"operation location", &opdriver.Operation{Name: pollPath, Kind: opdriver.KindARMOpLocation}, q,
-			http.Header{"Operation-Location": {base + pollPath + q}, "Retry-After": {"0"}},
+			"operation location", &opdriver.Operation{Name: pollPath, Service: "Microsoft.Compute", Kind: opdriver.KindARMOpLocation}, q,
+			http.Header{"Operation-Location": {base + pollURL + q}, "Retry-After": {"0"}},
 		},
 		{
-			"no api-version", &opdriver.Operation{Name: pollPath, Kind: opdriver.KindARM}, "",
-			http.Header{"Azure-AsyncOperation": {base + pollPath}, "Retry-After": {"0"}},
+			"no api-version", &opdriver.Operation{Name: pollPath, Service: "Microsoft.Compute", Kind: opdriver.KindARM}, "",
+			http.Header{"Azure-AsyncOperation": {base + pollURL}, "Retry-After": {"0"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -126,13 +126,13 @@ func lifecycleRows() []lifecycleRow {
 
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
-		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
+		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: withoutImport()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
-		{Name: "azure-disk", Leg: legAzure, Backends: serve},
+		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: withoutImport()},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
 		{Name: "azure-kusto", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
@@ -153,10 +153,11 @@ func lifecycleRows() []lifecycleRow {
 	}
 }
 
-// layerSteps are the steps of the aws-lambda-layer row. An import cannot read
-// back a layer version's filename, which forces a new layer version, so the
-// plan after an import is never empty, on real AWS too.
-func layerSteps() []step {
+// withoutImport are the steps of a row with an argument that forces a new
+// resource and that the provider cannot read back: the filename of a Lambda
+// layer version, the source of an Azure snapshot. The plan after an import is
+// then never empty, on the real cloud too.
+func withoutImport() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }
 

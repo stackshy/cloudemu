@@ -1,17 +1,23 @@
 PUT /resourceGroups/rg
   201
-PUT Microsoft.Compute/disks/d
-  202
-  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
-  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+PUT Microsoft.Network/virtualNetworks/vmnet
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
+  Retry-After: 0
+PUT Microsoft.Network/networkInterfaces/vmnic
+  201
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/westus2/operationStatuses/{id}
   Retry-After: 0
 PUT Microsoft.Compute/disks/d
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
   Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
   Retry-After: 0
-PATCH Microsoft.Compute/disks/d
-  501
+PUT Microsoft.Compute/disks/d
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/disks/d/beginGetAccess
   200
 POST Microsoft.Compute/disks/d/endGetAccess
@@ -31,35 +37,65 @@ PATCH Microsoft.Compute/snapshots/s
 PUT Microsoft.Compute/images/i
   200
 PUT Microsoft.Compute/virtualMachines/vm
-  400
+  201
 PUT Microsoft.Compute/virtualMachines/vm
-  400
+  200
 PATCH Microsoft.Compute/virtualMachines/vm
-  404
+  200
 POST Microsoft.Compute/virtualMachines/vm/powerOff
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/start
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/restart
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/reapply
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/redeploy
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/assessPatches
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus2/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus2/operationresults/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/deallocate
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/start
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 POST Microsoft.Compute/virtualMachines/vm/simulateEviction
-  404
+  409
 POST Microsoft.Compute/virtualMachines/vm/generalize
-  404
+  409
 POST Microsoft.Compute/virtualMachines/vm/runCommand
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus2/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus2/operationresults/{id}
+  Retry-After: 0
 DELETE Microsoft.Compute/virtualMachines/vm
-  404
+  202
+  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
+  Retry-After: 0
 PUT Microsoft.Compute/virtualMachineScaleSets/ss
   200
 PUT Microsoft.Compute/virtualMachineScaleSets/ss
@@ -559,15 +595,14 @@ DELETE /resourceGroups/rg/providers/Microsoft.Resources/deployments/dep
   202
   Location: /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg/providers/Microsoft.Resources/deployments/dep/operationStatuses/{id}
   Retry-After: 0
-PUT Microsoft.Compute/disks/moved
-  202
-  Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
-  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/{id}
-  Retry-After: 0
+PUT Microsoft.Storage/storageAccounts/goldenmoved
+  200
 PUT /resourceGroups/rg2
   201
 POST /resourceGroups/rg/moveResources
-  409
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/operationresults/{id}
+  Retry-After: 0
 DELETE /resourceGroups/rg2
   202
   Location: /subscriptions/00000000-0000-0000-0000-000000000000/operationresults/rg2

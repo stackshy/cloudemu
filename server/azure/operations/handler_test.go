@@ -94,7 +94,7 @@ func (s *restartable) restart() {
 		s.t.Fatal(err)
 	}
 
-	if err := persist.RestoreAll(s.t.Context(), snap, map[string]persist.Services{"azure": dst}); err != nil {
+	if err := persist.RestoreAll(s.t.Context(), &snap, map[string]persist.Services{"azure": dst}); err != nil {
 		s.t.Fatal(err)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"time"
 
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -68,7 +69,7 @@ func AcceptAsync(w http.ResponseWriter, r *http.Request) {
 
 	if op.ResultPath != op.Name {
 		// Assigned directly to keep ARM's spelling of the header.
-		w.Header()[header] = []string{pollURL(op.Name)}
+		w.Header()[header] = []string{pollURL(armCase(&op))}
 	}
 
 	if op.ResultPath != "" {
@@ -76,6 +77,16 @@ func AcceptAsync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set(retryAfterHeader, "0")
+}
+
+// armCase returns the poll path of op, whose name is in lower case, in the
+// spelling ARM sends.
+func armCase(op *opdriver.Operation) string {
+	return strings.NewReplacer(
+		"/providers/"+strings.ToLower(op.Service)+"/", "/providers/"+op.Service+"/",
+		"/operationstatuses/", "/operationStatuses/",
+		"/azureasyncoperation/", "/azureAsyncOperation/",
+	).Replace(op.Name)
 }
 
 // operationStatus is the body of an operation status poll.

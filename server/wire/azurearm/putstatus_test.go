@@ -42,7 +42,9 @@ func (f *putFake) serve(w http.ResponseWriter, r *http.Request) {
 	if f.op {
 		const url = "/subscriptions/s/providers/Microsoft.Network/locations/westus/operationStatuses/op"
 
-		opdriver.SlotFrom(r.Context()).Fill(opdriver.Operation{Name: strings.ToLower(url), ResultPath: url, Kind: opdriver.KindARM})
+		opdriver.SlotFrom(r.Context()).Fill(opdriver.Operation{
+			Name: strings.ToLower(url), ResultPath: url, Service: "Microsoft.Network", Kind: opdriver.KindARM,
+		})
 	}
 
 	w.WriteHeader(f.putStatus)
