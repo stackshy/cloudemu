@@ -14,10 +14,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// The table store hands back pointers, so an ALTER mutates the very record a
-// concurrent GetTable is projecting, and a row write mutates the store a
-// concurrent scan is walking. These tests fail under -race if the Mock's mutex
-// is dropped from either path.
+// An ALTER edits a clone of the table, so a concurrent GetTable never sees it
+// half written, but the rows it rewrites are the ones a concurrent scan walks.
+// These tests fail under -race if the Mock's mutex is dropped from either path.
 
 const raceGoroutines = 16
 
@@ -81,7 +80,7 @@ func TestConcurrentRowsAndTableReads(t *testing.T) {
 }
 
 // TestConcurrentTableMutationAndProjection alters the schema while readers
-// project it, which is the path where a store pointer is mutated in place.
+// project it.
 func TestConcurrentTableMutationAndProjection(t *testing.T) {
 	t.Parallel()
 

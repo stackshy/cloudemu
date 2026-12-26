@@ -125,11 +125,9 @@ type vaultData struct {
 
 // Mock is an in-memory mock implementation of the OCI Vault service.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across stores. Each store locks its own map, but
-	// the pointers it hands back are mutated in place, and checks such as
-	// "does this secret's vault still exist" read one store before writing
-	// another.
+	// mu spans the reads and writes a single operation makes across stores:
+	// checks such as "does this secret's vault still exist" read one store
+	// before writing another.
 	mu sync.RWMutex
 
 	vaults      *memstore.Store[*vaultData]
@@ -263,24 +261,35 @@ func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.vaultMatchLocked(id, upd.IfMatch)
-	if err != nil {
+	if _, err := m.vaultMatchLocked(id, upd.IfMatch); err != nil {
 		return nil, err
 	}
 
-	if upd.DisplayName != nil {
-		v.DisplayName = *upd.DisplayName
-	}
+	return m.changeVaultLocked(id, func(v *vaultData) {
+		if upd.DisplayName != nil {
+			v.DisplayName = *upd.DisplayName
+		}
 
-	if upd.FreeformTags != nil {
-		v.FreeformTags = copyTags(upd.FreeformTags)
-	}
+		if upd.FreeformTags != nil {
+			v.FreeformTags = copyTags(upd.FreeformTags)
+		}
+	}), nil
+}
 
-	v.Etag = newEtag()
+// changeVaultLocked edits the vault stored under id, gives it a new etag and
+// returns it. Callers hold mu and have found the vault.
+func (m *Mock) changeVaultLocked(id string, fn func(*vaultData)) *VaultInfo {
+	var info VaultInfo
 
-	info := m.toVaultInfo(v)
+	m.vaults.Update(id, func(v *vaultData) *vaultData {
+		fn(v)
+		v.Etag = newEtag()
+		info = m.toVaultInfo(v)
 
-	return &info, nil
+		return v
+	})
+
+	return &info
 }
 
 // ScheduleVaultDeletion marks a vault for deletion at the given time, which
@@ -320,16 +329,13 @@ func (m *Mock) ScheduleVaultDeletion(id, at, ifMatch string) (*VaultInfo, error)
 			continue
 		}
 
-		m.markKeyPendingLocked(k, when, true)
+		m.markKeyPendingLocked(k.ID, when, true)
 	}
 
-	v.LifecycleState = StatePendingDeletion
-	v.TimeOfDeletion = when
-	v.Etag = newEtag()
-
-	info := m.toVaultInfo(v)
-
-	return &info, nil
+	return m.changeVaultLocked(id, func(v *vaultData) {
+		v.LifecycleState = StatePendingDeletion
+		v.TimeOfDeletion = when
+	}), nil
 }
 
 // CancelVaultDeletion returns a vault scheduled for deletion to ACTIVE, and
@@ -349,17 +355,14 @@ func (m *Mock) CancelVaultDeletion(id, ifMatch string) (*VaultInfo, error) {
 
 	for _, k := range m.vaultKeysLocked(id) {
 		if k.PendingWithVault {
-			restoreKey(k)
+			m.changeKeyLocked(k.ID, restoreKey)
 		}
 	}
 
-	v.LifecycleState = StateActive
-	v.TimeOfDeletion = ""
-	v.Etag = newEtag()
-
-	info := m.toVaultInfo(v)
-
-	return &info, nil
+	return m.changeVaultLocked(id, func(v *vaultData) {
+		v.LifecycleState = StateActive
+		v.TimeOfDeletion = ""
+	}), nil
 }
 
 // ChangeVaultCompartment moves a vault to another compartment. The keys and
@@ -374,7 +377,11 @@ func (m *Mock) ChangeVaultCompartment(id, compartmentID, ifMatch string) (string
 		return "", err
 	}
 
-	return moveCompartment(&v.Scope, &v.Etag, compartmentID, ifMatch)
+	if err := checkMove(compartmentID, v.Etag, ifMatch); err != nil {
+		return "", err
+	}
+
+	return m.changeVaultLocked(id, func(v *vaultData) { v.Scope = scope.Scope{Compartment: compartmentID} }).Etag, nil
 }
 
 // vaultLocked reads a vault, reporting OCI's not-found for an unknown OCID.

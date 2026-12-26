@@ -37,14 +37,9 @@ func (m *Mock) switchKey(id, ifMatch, from, transient, to string) (*KeyInfo, err
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is %s, not %s", id, state, from)
 	}
 
-	k.LifecycleState = to
-	k.Etag = newEtag()
-
 	m.keySettle.Begin(id, transient, m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultKeyStateSettle))
 
-	info := m.toKeyInfo(k)
-
-	return &info, nil
+	return m.changeKeyLocked(id, func(k *keyData) { k.LifecycleState = to }), nil
 }
 
 // keyStateLocked is the state a key is in now: ENABLING or DISABLING while a
@@ -83,14 +78,15 @@ func (m *Mock) requireSettledKeyLocked(k *keyData) error {
 
 // markKeyPendingLocked moves a key into PENDING_DELETION, remembering the state a
 // cancellation restores. A switch still settling is cut short.
-func (m *Mock) markKeyPendingLocked(k *keyData, when string, withVault bool) {
-	m.keySettle.Clear(k.ID)
+func (m *Mock) markKeyPendingLocked(id, when string, withVault bool) *KeyInfo {
+	m.keySettle.Clear(id)
 
-	k.StateBeforeDeletion = k.LifecycleState
-	k.LifecycleState = StatePendingDeletion
-	k.TimeOfDeletion = when
-	k.PendingWithVault = withVault
-	k.Etag = newEtag()
+	return m.changeKeyLocked(id, func(k *keyData) {
+		k.StateBeforeDeletion = k.LifecycleState
+		k.LifecycleState = StatePendingDeletion
+		k.TimeOfDeletion = when
+		k.PendingWithVault = withVault
+	})
 }
 
 // restoreKey returns a key from PENDING_DELETION to its earlier state.
@@ -99,7 +95,6 @@ func restoreKey(k *keyData) {
 	k.StateBeforeDeletion = ""
 	k.TimeOfDeletion = ""
 	k.PendingWithVault = false
-	k.Etag = newEtag()
 }
 
 // ScheduleKeyVersionDeletion marks one key version for deletion at the given
@@ -129,12 +124,23 @@ func (m *Mock) ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) 
 		return nil, err
 	}
 
-	kv.TimeOfDeletion = when
-	kv.Etag = newEtag()
+	return m.setVersionDeletionLocked(versionID, when), nil
+}
 
-	info := toKeyVersionInfo(kv)
+// setVersionDeletionLocked stores when a key version is deleted, "" for never,
+// and returns it with its new etag. Callers hold mu and have found the version.
+func (m *Mock) setVersionDeletionLocked(id, when string) *KeyVersionInfo {
+	var info KeyVersionInfo
 
-	return &info, nil
+	m.keyVersions.Update(id, func(kv *keyVersionData) *keyVersionData {
+		kv.TimeOfDeletion = when
+		kv.Etag = newEtag()
+		info = toKeyVersionInfo(kv)
+
+		return kv
+	})
+
+	return &info
 }
 
 // CancelKeyVersionDeletion returns a key version scheduled for deletion to
@@ -153,12 +159,7 @@ func (m *Mock) CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*KeyV
 			"key version %s is not scheduled for deletion", versionID)
 	}
 
-	kv.TimeOfDeletion = ""
-	kv.Etag = newEtag()
-
-	info := toKeyVersionInfo(kv)
-
-	return &info, nil
+	return m.setVersionDeletionLocked(versionID, ""), nil
 }
 
 // mutableKeyVersionLocked reads a key version whose deletion is about to be
