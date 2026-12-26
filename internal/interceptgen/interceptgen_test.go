@@ -96,7 +96,9 @@ func TestInterceptgenGoldenShape(t *testing.T) {
 		}
 	}
 
-	for _, absent := range []string{"Snapshot", "Restore", "Close", "Tick", "Generation", "Reconcile", "SetClock", "unexported"} {
+	for _, absent := range []string{
+		"Snapshot", "Restore", "ReconcileEngines", "Close", "Tick", "Generation", "Reconcile", "SetClock", "unexported",
+	} {
 		if strings.Contains(text, ") "+absent+"(") {
 			t.Errorf("golden wraps %s, which must stay on Mock", absent)
 		}

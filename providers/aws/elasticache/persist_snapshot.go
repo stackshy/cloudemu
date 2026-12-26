@@ -3,10 +3,13 @@ package elasticache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -215,4 +218,75 @@ func (m *Mock) restoreStores(snap *persistSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines gives every cache cluster and replication group an empty
+// real server. A serverless cache never has one.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.CacheEngine == nil {
+		return nil
+	}
+
+	return errors.Join(
+		reconcile.Each("cache cluster", m.caches.Keys(), func(name string) error { return m.reconcileCache(ctx, name) }),
+		reconcile.Each("replication group", m.replicationGroups.Keys(), func(id string) error { return m.reconcileGroup(ctx, id) }),
+	)
+}
+
+func (m *Mock) reconcileCache(ctx context.Context, name string) error {
+	cd, ok := m.caches.Get(name)
+	if !ok {
+		return nil
+	}
+
+	info := cd.info
+	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	kept := m.caches.Update(name, func(cur *cacheData) *cacheData {
+		next := *cur
+		next.info.Endpoint = info.Endpoint
+
+		return &next
+	})
+	m.mu.Unlock()
+
+	return m.dropUnless(ctx, kept, &info)
+}
+
+func (m *Mock) reconcileGroup(ctx context.Context, id string) error {
+	rg, ok := m.replicationGroups.Get(id)
+	if !ok {
+		return nil
+	}
+
+	info := cachedriver.CacheInfo{Name: id, Engine: rg.Engine}
+
+	if err := m.provisionPrimaryEndpoint(ctx, &rg); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	//nolint:gocritic // hugeParam: the store holds groups by value.
+	kept := m.replicationGroups.Update(id, func(cur cachedriver.ReplicationGroup) cachedriver.ReplicationGroup {
+		cur.PrimaryAddress, cur.PrimaryPort = rg.PrimaryAddress, rg.PrimaryPort
+		cur.ConfigurationAddress, cur.ConfigurationPort = rg.ConfigurationAddress, rg.ConfigurationPort
+
+		return cur
+	})
+	m.mu.Unlock()
+
+	return m.dropUnless(ctx, kept, &info)
+}
+
+// dropUnless removes the server of a resource that was deleted while the
+// server started: nobody else would.
+func (m *Mock) dropUnless(ctx context.Context, kept bool, info *cachedriver.CacheInfo) error {
+	if kept {
+		return nil
+	}
+
+	return cacheengine.Deprovision(ctx, m.opts.CacheEngine, info)
 }

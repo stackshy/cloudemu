@@ -63,6 +63,8 @@ func (m *Mock) Watch(ctx context.Context) (<-chan Item, map[string][]*Item, erro
 
 func (m *Mock) Snapshot(ctx context.Context) error { return nil }
 
+func (m *Mock) ReconcileEngines(ctx context.Context) error { return nil }
+
 func (m *Mock) Restore(ctx context.Context) error { return nil }
 
 func (m *Mock) Close(ctx context.Context) error { return nil }

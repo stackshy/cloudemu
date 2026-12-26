@@ -239,9 +239,10 @@ lost when the provider is not running.
 During the swap, requests wait. A restore, a rewind and a reset first wait up to
 5 seconds for running requests to end. If one is still busy after that, they answer 503
 with `Retry-After: 1`, name it, and change nothing. After the swap they stop the
-background work of the old state and empty the real engines, for at most
-`--shutdown-timeout`. What takes longer is logged and listed under `warnings` in the
-answer:
+background work of the old state, empty the real engines and start the
+[engine-backed resources](real-engines.md#restore-and-restart) of the new state, for
+at most `--shutdown-timeout`. What fails or takes longer is logged and listed under
+`warnings` in the answer:
 
 ```json
 {"status": "restored", "warnings": ["the engines were not emptied: ..."]}

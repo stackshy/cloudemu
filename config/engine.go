@@ -11,6 +11,16 @@ type EngineResetter interface {
 	ResetEngine(ctx context.Context) error
 }
 
+// EngineReconciler is an optional capability of a service that holds
+// engine-backed resources. ReconcileEngines backs them again after a restore:
+// databases and caches start empty, functions get their stored code, and
+// running instances and containers start with fresh handles. It returns every
+// failure and changes nothing without an engine. Serve calls it once the
+// restored state is installed; a library caller calls it after persist.Apply.
+type EngineReconciler interface {
+	ReconcileEngines(ctx context.Context) error
+}
+
 // DatabaseEngine optionally backs relational-database instances with a real
 // engine (e.g. a real Postgres) so that clients can run actual SQL against the
 // emulator. When nil (the default), instances use synthetic endpoints and no

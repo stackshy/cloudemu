@@ -1,8 +1,7 @@
 set -e
 go build -o /tmp/cloudemu ./cmd/cloudemu
-CLOUDEMU_BIN=/tmp/cloudemu go test -v -count=1 -run 'TestServeDelivery|TestServeMetrics|TestServeWorkers' ./cmd/cloudemu
-# the gap commit on the code before the fix logs the gap and passes
-git checkout -q 466ee0dc3 -- cmd/cloudemu providers
-go build -o /tmp/cloudemu ./cmd/cloudemu
-CLOUDEMU_BIN=/tmp/cloudemu go test -v -count=1 -run 'TestServeDelivery/serve/eventgrid-publish' ./cmd/cloudemu | tee /tmp/gap.log
-grep -q 'known gap I1' /tmp/gap.log
+CLOUDEMU_BIN=/tmp/cloudemu go test -count=1 -timeout 25m ./cmd/cloudemu
+go -C contrib/server test -v -count=1 -timeout 10m -run 'TestRestoredEngineResourcesAreReachable|TestEngineFunctionWorksAfterResetRewind|TestFailedRestoreKeepsEngineData' ./... | tee /tmp/contrib.log
+if grep -q 'known gap' /tmp/contrib.log; then echo 'a gap is left'; exit 1; fi
+grep -q -- '--- PASS: TestRestoredEngineResourcesAreReachable' /tmp/contrib.log
+grep -q -- '--- PASS: TestEngineFunctionWorksAfterResetRewind' /tmp/contrib.log

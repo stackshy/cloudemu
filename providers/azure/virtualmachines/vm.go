@@ -184,6 +184,9 @@ type instanceData struct {
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
 	engineBacked bool
+	// bootScript is what the engine ran at launch, to run it again after a
+	// restore. Set only with an engine.
+	bootScript string
 	// NICRefs are the network interfaces this instance was attached to at
 	// launch (networkProfile.networkInterfaces), so Terminate knows which NICs
 	// to detach (clearing their properties.virtualMachine back-reference).
@@ -504,6 +507,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 			inst.PrivateIP = di.PrivateIP
 			inst.engineBacked = true
+			inst.bootScript = cfg.UserData
 		}
 
 		if err := m.attachNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
