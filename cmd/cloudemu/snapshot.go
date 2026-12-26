@@ -20,6 +20,9 @@ import (
 )
 
 const (
+	// jsonContentType is the content type of a JSON request body.
+	jsonContentType = "application/json"
+
 	snapshotsDirName = "snapshots"
 	snapHTTPTimeout  = 30 * time.Second
 )
@@ -293,7 +296,7 @@ func snapshotRequest(api adminAPI, method string, body []byte) ([]byte, error) {
 
 	if body != nil {
 		reader = bytes.NewReader(body)
-		ct = "application/json"
+		ct = jsonContentType
 	}
 
 	status, rb, err := api.do(method, "snapshot", reader, ct)
