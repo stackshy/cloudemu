@@ -1,21 +1,19 @@
 package cloudfunctions
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
-)
 
-const (
-	gen1DocPrefix = "gen1/"
-	gen2DocPrefix = "gen2/"
+	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 )
 
 // documentStore keeps JSON documents by key; the Cloud Functions backend is one.
 type documentStore interface {
-	PutDocument(key string, doc json.RawMessage)
+	WriteFunctionDocument(ctx context.Context, w cfprov.DocumentWrite) error
+	DeleteFunctionDocument(ctx context.Context, del cfprov.DocumentDelete) error
 	Document(key string) (json.RawMessage, bool)
-	DeleteDocument(key string)
 	DocumentKeys(prefix string) []string
 }
 
@@ -26,10 +24,10 @@ type gen2Document struct {
 	RevisionSeq int           `json:"revisionSeq"`
 }
 
-// loadGen2 returns a private copy of the gen2 function named fullName, or nil.
-func (h *Handler) loadGen2(fullName string) *gen2Function {
+// decodeGen2 returns the function of a stored gen2 document, or nil.
+func decodeGen2(raw json.RawMessage) *gen2Function {
 	var doc gen2Document
-	if !h.load(gen2DocPrefix+fullName, &doc) || doc.Function == nil {
+	if json.Unmarshal(raw, &doc) != nil || doc.Function == nil {
 		return nil
 	}
 
@@ -38,35 +36,60 @@ func (h *Handler) loadGen2(fullName string) *gen2Function {
 	return doc.Function
 }
 
-func (h *Handler) saveGen2(fullName string, fn *gen2Function) {
-	h.save(gen2DocPrefix+fullName, gen2Document{Function: fn, RevisionSeq: fn.revisionSeq})
+// loadGen2 returns a private copy of the gen2 function named fullName, or nil.
+func (h *Handler) loadGen2(fullName string) *gen2Function {
+	raw, ok := h.docs.Document(cfprov.Gen2.DocumentKey(fullName))
+	if !ok {
+		return nil
+	}
+
+	return decodeGen2(raw)
+}
+
+// saveGen2 ends the create or update of a gen2 function.
+func (h *Handler) saveGen2(ctx context.Context, fullName string, fn *gen2Function, verb string) error {
+	doc, err := json.Marshal(gen2Document{Function: fn, RevisionSeq: fn.revisionSeq})
+	if err != nil {
+		return err
+	}
+
+	return h.docs.WriteFunctionDocument(ctx, cfprov.DocumentWrite{
+		Generation: cfprov.Gen2, Name: fullName, Verb: verb, Document: doc, Stages: deployStages(fn),
+	})
 }
 
 // gen2Names returns the resource names of every gen2 function, in order.
-func (h *Handler) gen2Names() []string {
-	keys := h.docs.DocumentKeys(gen2DocPrefix)
-	for i := range keys {
-		keys[i] = strings.TrimPrefix(keys[i], gen2DocPrefix)
-	}
-
-	return keys
-}
+func (h *Handler) gen2Names() []string { return h.documentNames(cfprov.Gen2) }
 
 // gen1Names returns the resource names of the gen1 functions with metadata.
-func (h *Handler) gen1Names() []string {
-	keys := h.docs.DocumentKeys(gen1DocPrefix)
+func (h *Handler) gen1Names() []string { return h.documentNames(cfprov.Gen1) }
+
+func (h *Handler) documentNames(g cfprov.Generation) []string {
+	prefix := g.DocumentKey("")
+
+	keys := h.docs.DocumentKeys(prefix)
 	for i := range keys {
-		keys[i] = strings.TrimPrefix(keys[i], gen1DocPrefix)
+		keys[i] = strings.TrimPrefix(keys[i], prefix)
 	}
 
 	return keys
 }
 
 // loadGen1 returns the gen1 metadata of the function named fullName, or nil.
-// The document is the v1 resource shape, which carries every field of it.
 func (h *Handler) loadGen1(fullName string) *gen1Meta {
+	raw, ok := h.docs.Document(cfprov.Gen1.DocumentKey(fullName))
+	if !ok {
+		return nil
+	}
+
+	return decodeGen1(raw)
+}
+
+// decodeGen1 returns the metadata in a stored gen1 document, or nil. The
+// document is the v1 resource shape, which carries every field of it.
+func decodeGen1(raw json.RawMessage) *gen1Meta {
 	var cf cloudFunction
-	if !h.load(gen1DocPrefix+fullName, &cf) {
+	if json.Unmarshal(raw, &cf) != nil {
 		return nil
 	}
 
@@ -93,8 +116,9 @@ func (h *Handler) loadGen1(fullName string) *gen1Meta {
 	}
 }
 
-func (h *Handler) saveGen1(fullName string, m *gen1Meta) {
-	h.save(gen1DocPrefix+fullName, cloudFunction{
+// saveGen1 ends the create or update of a gen1 function.
+func (h *Handler) saveGen1(ctx context.Context, fullName string, m *gen1Meta, verb string) error {
+	doc, err := json.Marshal(cloudFunction{
 		Name:                       fullName,
 		ServiceAccountEmail:        m.serviceAccountEmail,
 		IngressSettings:            m.ingressSettings,
@@ -111,17 +135,19 @@ func (h *Handler) saveGen1(fullName string, m *gen1Meta) {
 		VPCConnector:               m.vpcConnector,
 		VPCConnectorEgressSettings: m.vpcConnectorEgressSettings,
 	})
-}
-
-func (h *Handler) load(key string, v any) bool {
-	raw, ok := h.docs.Document(key)
-
-	return ok && json.Unmarshal(raw, v) == nil
-}
-
-// save stores v, which is always a plain wire struct that marshals.
-func (h *Handler) save(key string, v any) {
-	if raw, err := json.Marshal(v); err == nil {
-		h.docs.PutDocument(key, raw)
+	if err != nil {
+		return err
 	}
+
+	return h.docs.WriteFunctionDocument(ctx, cfprov.DocumentWrite{
+		Generation: cfprov.Gen1, Name: fullName, Verb: verb, Document: doc,
+	})
+}
+
+// removeDocument ends the delete of a function.
+func (h *Handler) removeDocument(ctx context.Context, del cfprov.DocumentDelete) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return h.docs.DeleteFunctionDocument(ctx, del)
 }

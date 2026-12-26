@@ -14,7 +14,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
 
 // gen2Function is the GCP Cloud Functions gen2 (v2 API) resource shape. gen2 is
@@ -156,36 +155,16 @@ type gen2DownloadURLResponse struct {
 }
 
 // v2Path holds the parsed components of a /v2/projects/... Cloud Functions URL.
-// For an operation poll, name carries the operation id.
 type v2Path struct {
-	project     string
-	location    string
-	name        string
-	action      string
-	isOperation bool
-	isRuntimes  bool
+	project    string
+	location   string
+	name       string
+	action     string
+	isRuntimes bool
 }
 
 func (p v2Path) fullName() string {
 	return "projects/" + p.project + "/locations/" + p.location + "/functions/" + p.name
-}
-
-// matchesV2 reports whether path is a v2 Cloud Functions URL this handler owns.
-// It claims the functions collection/resource unconditionally, but only claims
-// an operation poll whose id carries the gen2OpPrefix. Cloud Run also matches
-// /v2/projects/{p}/locations/{l}/operations/... and is registered after this
-// handler, so the prefix keeps the two disjoint.
-func matchesV2(path string) bool {
-	p, ok := parseV2Path(path)
-	if !ok {
-		return false
-	}
-
-	if p.isOperation {
-		return strings.HasPrefix(p.name, gen2OpPrefix)
-	}
-
-	return true
 }
 
 // parseV2Path extracts the components of a v2 URL:
@@ -194,7 +173,6 @@ func matchesV2(path string) bool {
 //	/v2/projects/{p}/locations/{l}/functions/{name}
 //	/v2/projects/{p}/locations/{l}/functions/{name}:{action}
 //	/v2/projects/{p}/locations/{l}/functions:{action}
-//	/v2/projects/{p}/locations/{l}/operations/{op}
 func parseV2Path(path string) (v2Path, bool) {
 	rest := strings.TrimPrefix(path, v2PathPrefix)
 	parts := strings.Split(rest, "/")
@@ -219,15 +197,6 @@ func parseV2Path(path string) (v2Path, bool) {
 		out.isRuntimes = true
 
 		return out, len(parts) == idxName
-	case operationsSeg:
-		if len(parts) <= idxName {
-			return v2Path{}, false
-		}
-
-		out.isOperation = true
-		out.name = strings.Join(parts[idxName:], "/")
-
-		return out, true
 	case functionsSeg:
 		if len(parts) > idxName {
 			out.name, out.action = splitNameAction(strings.Join(parts[idxName:], "/"))
@@ -256,11 +225,6 @@ func (h *Handler) serveV2(w http.ResponseWriter, r *http.Request) {
 	p, ok := parseV2Path(r.URL.Path)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
-		return
-	}
-
-	if p.isOperation {
-		h.serveV2Operation(w, r, p)
 		return
 	}
 
@@ -384,11 +348,20 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.saveGen2(key, &fn)
+	err := h.saveGen2(r.Context(), key, &fn, verbCreate)
 	resp := h.loadGen2(key)
 	h.mu.Unlock()
 
-	h.finishV2LRO(w, p, resp, opCreate())
+	if err != nil {
+		_ = h.deleteRunService(r.Context(), p)
+		_ = h.fn.DeleteFunction(r.Context(), name)
+
+		writeErr(w, err)
+
+		return
+	}
+
+	writeGen2Op(w, r, resp)
 }
 
 func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
@@ -453,18 +426,12 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	// Keep the driver-backed function in sync so a later :call / event delivery
-	// runs the patched runtime, env and (if the patch carried new source) code.
-	if err := h.syncGen2Driver(r.Context(), p.name, updated); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.finishV2LRO(w, p, updated, opUpdate())
+	writeGen2Op(w, r, updated)
 }
 
-// redeployGen2 merges a patch onto a copy of the function and stores it only
-// once the rules and Cloud Run accept it, so a rejected patch changes nothing.
+// redeployGen2 merges a patch onto a copy of the function and stores it as the
+// last step, once the rules, Cloud Run and the driver accept it. The lock keeps
+// a delete from running in between.
 func (h *Handler) redeployGen2(
 	ctx context.Context, p v2Path, body *gen2Function, mask updateMask,
 ) (*gen2Function, error) {
@@ -492,7 +459,15 @@ func (h *Handler) redeployGen2(
 		return nil, err
 	}
 
-	h.saveGen2(key, fn)
+	// Keep the driver-backed function in sync so a later :call / event delivery
+	// runs the patched runtime, env and (if the patch carried new source) code.
+	if err := h.syncGen2Driver(ctx, p.name, fn); err != nil {
+		return nil, err
+	}
+
+	if err := h.saveGen2(ctx, key, fn, verbUpdate); err != nil {
+		return nil, err
+	}
 
 	return fn, nil
 }
@@ -520,17 +495,13 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	h.mu.Lock()
 
+	defer h.mu.Unlock()
+
 	fn := h.loadGen2(key)
-	h.docs.DeleteDocument(gen2DocPrefix + key)
-
-	h.mu.Unlock()
-
 	if fn == nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
 		return
 	}
-
-	h.iam.Delete(key)
 
 	if err := h.deleteRunService(r.Context(), p); err != nil {
 		writeErr(w, err)
@@ -541,79 +512,17 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	// it. Best-effort: a missing driver entry is not an error.
 	_ = h.fn.DeleteFunction(r.Context(), p.name)
 
-	op := h.mintV2Operation(p, emptyResponse(), operationMetadata(p, fn, opDelete()))
-	writeJSON(w, http.StatusOK, op)
-}
+	h.iam.Delete(key)
 
-// finishV2LRO stores and returns the completed create/patch operation. Real gen2
-// deploys are long-running; the emulator reconciles synchronously and returns
-// done=true with the function so a client's first poll (or the inline response)
-// already sees ACTIVE.
-func (h *Handler) finishV2LRO(w http.ResponseWriter, p v2Path, fn *gen2Function, kind opKind) {
-	op := h.mintV2Operation(p, resourceAsResponseV2(fn), operationMetadata(p, fn, kind))
-	writeJSON(w, http.StatusOK, op)
-}
-
-// mintV2Operation builds a done=true operation with a gen2-prefixed name and
-// records it so a later Operations.Get poll returns the same result.
-func (h *Handler) mintV2Operation(p v2Path, response, metadata map[string]any) operation {
-	opName := "projects/" + p.project + "/locations/" + p.location + "/operations/" + gen2OpPrefix + randomToken()
-
-	h.ops.RegisterWithMetadata(opName, response, metadata)
-
-	return operation{Name: opName, Done: true, Response: response, Metadata: metadata}
-}
-
-// opKind is the verb and operationType of a gen2 operation.
-type opKind struct{ verb, operationType string }
-
-func opCreate() opKind { return opKind{verb: "create", operationType: "CREATE_FUNCTION"} }
-
-func opUpdate() opKind { return opKind{verb: "update", operationType: "UPDATE_FUNCTION"} }
-
-func opDelete() opKind { return opKind{verb: "delete", operationType: "DELETE_FUNCTION"} }
-
-// operationStage is one OperationMetadata.stages entry.
-type operationStage struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
-
-// operationMetadata builds the v2 OperationMetadata with every deploy stage
-// complete. gcloud reads the stages to draw its progress display and fails on
-// an operation that has none.
-func operationMetadata(p v2Path, fn *gen2Function, kind opKind) map[string]any {
-	names := []string{"BUILD", "SERVICE"}
-	if fn.EventTrigger != nil {
-		names = append(names, "TRIGGER")
-	}
-
-	stages := make([]operationStage, 0, len(names))
-	for _, n := range names {
-		stages = append(stages, operationStage{Name: n, State: "COMPLETE"})
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339)
-
-	return map[string]any{
-		anyTypeKey:      "type.googleapis.com/google.cloud.functions.v2.OperationMetadata",
-		"apiVersion":    "v2",
-		"createTime":    now,
-		"endTime":       now,
-		"target":        p.fullName(),
-		"verb":          kind.verb,
-		"operationType": kind.operationType,
-		"stages":        stages,
-	}
-}
-
-func (h *Handler) serveV2Operation(w http.ResponseWriter, r *http.Request, p v2Path) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	err := h.docs.DeleteFunctionDocument(r.Context(), cfprov.DocumentDelete{
+		Generation: cfprov.Gen2, Name: key, Stages: deployStages(fn),
+	})
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	lro.ServeGet(w, h.ops, "projects/"+p.project+"/locations/"+p.location+"/operations/"+p.name)
+	writeDeleteOp(w, r)
 }
 
 func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p v2Path) {
@@ -916,28 +825,6 @@ func gen2URI(p v2Path) string {
 
 func revisionSuffix(seq int) string {
 	return "000" + strconv.Itoa(seq) + "-" + randomToken()[:3]
-}
-
-// resourceAsResponseV2 renders a gen2 function as an LRO response payload with
-// the v2 Function type URL.
-func resourceAsResponseV2(fn *gen2Function) map[string]any {
-	b, err := json.Marshal(fn)
-	if err != nil {
-		return nil
-	}
-
-	out := map[string]any{
-		anyTypeKey: "type.googleapis.com/google.cloud.functions.v2.Function",
-	}
-
-	var fields map[string]any
-	_ = json.Unmarshal(b, &fields)
-
-	for k, v := range fields {
-		out[k] = v
-	}
-
-	return out
 }
 
 // boolPtr returns a pointer to b, for setting *bool fields to an explicit value.
