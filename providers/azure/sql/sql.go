@@ -1,6 +1,6 @@
 // Package sql provides an in-memory mock of Microsoft.Sql (Azure SQL
 // Database). It implements relationaldb/driver.RelationalDB so the same
-// backend serves both the portable API (relationaldb.DB) and the SDK-compat
+// backend serves both the typed Go API and the SDK-compat
 // HTTP layer.
 //
 // Mapping into the relationaldb shape:
