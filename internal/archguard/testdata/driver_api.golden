@@ -4030,6 +4030,16 @@ services/serverless/driver.FunctionDocuments.DeleteFunctionDocument(context.Cont
 services/serverless/driver.FunctionDocuments.Document(string) (json.RawMessage, bool)
 services/serverless/driver.FunctionDocuments.DocumentKeys(string) []string
 services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Context, FunctionDocumentWrite) error
+services/serverless/driver.GCPFunctions.BumpGen1Metadata(context.Context, string, Gen1Metadata, []string) error
+services/serverless/driver.GCPFunctions.CreateGen2Function(context.Context, string, Gen2Function) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.DeleteGen1Metadata(context.Context, string) error
+services/serverless/driver.GCPFunctions.DeleteGen2Function(context.Context, string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.Gen1Metadata(context.Context, string) (*Gen1Metadata, error)
+services/serverless/driver.GCPFunctions.GetGen2Function(context.Context, string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.ListGen1Metadata(context.Context) ([]Gen1Metadata, error)
+services/serverless/driver.GCPFunctions.ListGen2Functions(context.Context) ([]Gen2Function, error)
+services/serverless/driver.GCPFunctions.PutGen1Metadata(context.Context, string, Gen1Metadata) error
+services/serverless/driver.GCPFunctions.UpdateGen2Function(context.Context, string, Gen2Function, []string) (*Gen2Function, error)
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
 services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)

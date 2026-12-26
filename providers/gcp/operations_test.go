@@ -49,8 +49,8 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := p.CloudFunctions.WriteFunctionDocument(t.Context(), fndriver.FunctionDocumentWrite{
-		Generation: fndriver.FunctionGen2, Name: parent + "/functions/f", Verb: "create", Document: []byte(`{}`),
+	if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), parent+"/functions/f", fndriver.Gen2Function{
+		BuildConfig: &fndriver.Gen2BuildConfig{Runtime: "go121"},
 	}); err != nil {
 		t.Fatal(err)
 	}

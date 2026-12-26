@@ -466,6 +466,9 @@ github.com/stackshy/cloudemu/v2/services/serverless/driver.*LayerVersion
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteFunction
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteMeta
 github.com/stackshy/cloudemu/v2/services/serverless/driver.CodeSigningConfig
+github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen1FailurePolicy
+github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen1Metadata
+github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen2Function
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Namespace
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Service
