@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -76,10 +77,13 @@ func (a *API) CreateOrUpdateNamespace(ctx context.Context, ref driver.NamespaceR
 		return a.Mock.CreateOrUpdateNamespace(ctx, ref, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "eventhub", Native: a.native, Operation: "CreateOrUpdateNamespace", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "eventhub", Native: a.native, Operation: "CreateOrUpdateNamespace", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
 		func(ctx context.Context) (*driver.Namespace, bool, error) {
 			return a.Mock.CreateOrUpdateNamespace(ctx, ref, in)
+		},
+		func(ctx context.Context, out *driver.Namespace, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateNamespaceOperation(ctx, ref, in, out, out2)
 		})
 }
 
@@ -118,9 +122,12 @@ func (a *API) DeleteNamespace(ctx context.Context, ref driver.NamespaceRef) (boo
 		return a.Mock.DeleteNamespace(ctx, ref)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventhub", Native: a.native, Operation: "DeleteNamespace", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventhub", Native: a.native, Operation: "DeleteNamespace", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": ref} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespace(ctx, ref) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespace(ctx, ref) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteNamespaceOperation(ctx, ref, out)
+		})
 }
 
 func (a *API) GetAuthorizationRule(ctx context.Context, owner driver.RuleOwner, name string) (*driver.AuthorizationRule, error) {

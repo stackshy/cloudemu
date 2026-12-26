@@ -26,8 +26,6 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // Mock stores resource-group bodies, the ARM JSON the handler serves.
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.RWMutex
 	store *memstore.Store[map[string]any]

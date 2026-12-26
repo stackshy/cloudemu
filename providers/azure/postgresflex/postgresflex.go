@@ -162,6 +162,7 @@ func copyTags(src map[string]string) map[string]string {
 // engine provisioning runs WITHOUT the lock so concurrent reads are never
 // blocked, and only the resulting reachable host:port is written back afterward.
 //
+//cloudemu:operation arm
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
@@ -352,6 +353,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 // ModifyInstance applies the supplied changes.
 //
+//cloudemu:operation arm
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
@@ -453,6 +455,8 @@ func applyModifyHA(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInpu
 }
 
 // DeleteInstance removes a flexible server.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	return m.deleteInstanceScoped(ctx, id, scope.Scope{})
 }
@@ -461,6 +465,8 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 // exists but was created under a different subscription/resource group.
 // Implements the optional rdsdriver.ScopedDelete capability so a cross-tenant
 // DELETE through the ARM handler can never remove another scope's server.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteInstanceInScope(ctx context.Context, id string, filter scope.Scope) error {
 	return m.deleteInstanceScoped(ctx, id, filter)
 }
@@ -540,16 +546,22 @@ func (m *Mock) deleteChildren(server string) {
 }
 
 // StartInstance moves a stopped server back to running.
+//
+//cloudemu:operation arm
 func (m *Mock) StartInstance(_ context.Context, id string) error {
 	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
 }
 
 // StopInstance moves a running server to stopped.
+//
+//cloudemu:operation arm
 func (m *Mock) StopInstance(_ context.Context, id string) error {
 	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
 }
 
 // RebootInstance cycles a running server through restart.
+//
+//cloudemu:operation arm
 func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -727,6 +739,7 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 
 // RestoreInstanceFromSnapshot creates a new flexible server from a snapshot.
 //
+//cloudemu:operation arm
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) RestoreInstanceFromSnapshot(
 	_ context.Context, input rdsdriver.RestoreInstanceInput,

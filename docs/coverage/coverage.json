@@ -13064,49 +13064,147 @@
   },
   {
     "service": "kusto",
-    "interface": "provider-native",
+    "interface": "Kusto",
     "operations": [
       {
-        "name": "CreateMergeTable"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateDatabase",
+        "doc": "CreateOrUpdateDatabase creates or replaces a database."
       },
       {
-        "name": "CreateTable"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster deletes a cluster with its databases."
       },
       {
-        "name": "Delete"
+        "name": "DeleteDatabase",
+        "doc": "DeleteDatabase deletes a database."
       },
       {
-        "name": "DropTable"
+        "name": "GetCluster",
+        "doc": "GetCluster returns one cluster."
       },
       {
-        "name": "Get"
+        "name": "GetDatabase",
+        "doc": "GetDatabase returns one database."
       },
       {
-        "name": "List"
+        "name": "ListClusters",
+        "doc": "ListClusters returns the clusters of a subscription, or of one resource"
       },
       {
-        "name": "ListByCluster"
+        "name": "ListDatabases",
+        "doc": "ListDatabases returns the databases of a cluster, ordered by name."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every cluster of a resource group."
       },
       {
-        "name": "ShowDatabaseSchema"
+        "name": "RunControlCommand",
+        "doc": "RunControlCommand runs a control command, such as .create table or"
       },
       {
-        "name": "ShowTableSchema"
+        "name": "RunQuery",
+        "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
       },
       {
-        "name": "ShowTables"
+        "name": "StartCluster",
+        "doc": "StartCluster sets a cluster to Running."
       },
       {
-        "name": "Start"
+        "name": "StopCluster",
+        "doc": "StopCluster sets a cluster to Stopped."
       },
       {
-        "name": "Stop"
+        "name": "UpdateCluster",
+        "doc": "UpdateCluster replaces the settings in given and keeps the others."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Clusters",
+        "doc": "Clusters manages Kusto clusters.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateCluster",
+            "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
+          },
+          {
+            "name": "DeleteCluster",
+            "doc": "DeleteCluster deletes a cluster with its databases."
+          },
+          {
+            "name": "GetCluster",
+            "doc": "GetCluster returns one cluster."
+          },
+          {
+            "name": "ListClusters",
+            "doc": "ListClusters returns the clusters of a subscription, or of one resource"
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every cluster of a resource group."
+          },
+          {
+            "name": "StartCluster",
+            "doc": "StartCluster sets a cluster to Running."
+          },
+          {
+            "name": "StopCluster",
+            "doc": "StopCluster sets a cluster to Stopped."
+          },
+          {
+            "name": "UpdateCluster",
+            "doc": "UpdateCluster replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Databases",
+        "doc": "Databases manages the databases of a cluster.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDatabase",
+            "doc": "CreateOrUpdateDatabase creates or replaces a database."
+          },
+          {
+            "name": "DeleteDatabase",
+            "doc": "DeleteDatabase deletes a database."
+          },
+          {
+            "name": "GetDatabase",
+            "doc": "GetDatabase returns one database."
+          },
+          {
+            "name": "ListDatabases",
+            "doc": "ListDatabases returns the databases of a cluster, ordered by name."
+          },
+          {
+            "name": "UpdateDatabase",
+            "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Tables",
+        "doc": "Tables is the query data plane.",
+        "operations": [
+          {
+            "name": "RunControlCommand",
+            "doc": "RunControlCommand runs a control command, such as .create table or"
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
+          }
+        ]
       }
     ],
     "providers": {
@@ -17159,6 +17257,14 @@
       }
     ],
     "providers": {}
+  },
+  {
+    "service": "operations-azure",
+    "interface": "provider-native",
+    "operations": [],
+    "providers": {
+      "azure": "Operations"
+    }
   },
   {
     "service": "parameterstore",

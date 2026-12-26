@@ -107,6 +107,7 @@ azure/iam
 azure/insights
 azure/iothub
 azure/keyvault
+azure/kusto
 azure/lb
 azure/loadtesting
 azure/loganalytics
@@ -120,6 +121,7 @@ azure/mongocluster
 azure/monitor
 azure/mysqlflex
 azure/notificationhubs
+azure/operations
 azure/postgresflex
 azure/predefinedtags
 azure/privatedns

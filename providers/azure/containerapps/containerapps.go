@@ -308,6 +308,8 @@ func shortHash(s string) string {
 // CreateOrUpdateEnvironment creates or updates a managed environment. The minted
 // DefaultDomain and StaticIP are set only on first create and preserved on
 // update. Returns the stored environment and whether it was newly created.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateEnvironment(
 	_ context.Context, sub, rg, name string, in EnvironmentInput,
 ) (Environment, bool, error) {
@@ -419,6 +421,8 @@ func (m *Mock) ListEnvironmentsBySubscription(_ context.Context, sub string) ([]
 // LatestRevisionName are minted only on first create and preserved on update;
 // the fqdn is derived from the referenced environment's default domain. An
 // environment that does not exist is NotFound.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateApp(
 	_ context.Context, sub, rg, name string, in *AppInput,
 ) (ContainerApp, bool, error) {

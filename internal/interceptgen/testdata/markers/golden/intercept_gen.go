@@ -50,6 +50,17 @@ func (a *API) Delete(ctx context.Context, id string, force ...bool) error {
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteOperation(ctx, id, force) })
 }
 
+func (a *API) Drop(ctx context.Context, id string) bool {
+	if a.chain == nil {
+		return a.Mock.Drop(ctx, id)
+	}
+
+	return intercept.Call1NOp(ctx, a.chain, config.Op{Service: "golden", Native: a.native, Operation: "Drop", OpKind: "arm"},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) bool { return a.Mock.Drop(ctx, id) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) { return a.Mock.dropOperation(ctx, id, out) })
+}
+
 func (a *API) Get(ctx context.Context, id string) (*Item, error) {
 	if a.chain == nil {
 		return a.Mock.Get(ctx, id)
