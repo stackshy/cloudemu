@@ -47,6 +47,14 @@ GCP's `storage` service · portable interface `driver.Bucket` · [GCP index](./R
 
 Discovered by type assertion; only some providers implement these.
 
+### BucketUsage
+
+BucketUsage is an optional capability: how many bytes a bucket stores, for
+
+| Operation | Description |
+| --- | --- |
+| `StoredBytes` | StoredBytes returns the bytes the cloud bills for storage in bucket, per |
+
 ### GCSExtensions
 
 GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
