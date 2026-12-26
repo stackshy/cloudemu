@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 const (
@@ -60,7 +61,7 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	if h.data == nil || h.objects == nil {
+	if h.data == nil || h.data.docs == nil || h.objects == nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "export and import need a Cloud Storage backend"))
 		return
 	}
@@ -109,7 +110,7 @@ func (h *AdminHandler) exportDocuments(
 		return nil, nil, err
 	}
 
-	start := h.data.clock.Now().UTC()
+	start := h.data.docs.ReadTime()
 	if prefix == "" {
 		prefix = start.Format(exportTimeLayout)
 	}
@@ -151,7 +152,7 @@ func (h *AdminHandler) importDocuments(
 		return nil, nil, err
 	}
 
-	start := h.data.clock.Now().UTC()
+	start := h.data.docs.ReadTime()
 
 	obj, err := h.objects.GetObject(ctx, bucket, prefix+exportOutputObject)
 	if err != nil {
@@ -226,13 +227,7 @@ func (h *Handler) exportedDocuments(ctx context.Context, p *adminPath, ids []str
 // importDocuments writes exported documents into a database, overwriting any
 // with the same name.
 func (h *Handler) importDocuments(ctx context.Context, p *adminPath, docs []exportedDocument, ids []string) error {
-	h.commitMu.Lock()
-	defer h.commitMu.Unlock()
-
-	now := h.commitTime()
-	overlay := map[string]*stagedWrite{}
-
-	var order []string
+	writes := make([]dbdriver.FirestoreWrite, 0, len(docs))
 
 	for i := range docs {
 		collection, id := splitCollectionSegments(strings.Split(docs[i].Path, "/"))
@@ -240,19 +235,12 @@ func (h *Handler) importDocuments(ctx context.Context, p *adminPath, docs []expo
 			continue
 		}
 
-		target := firestorePath{project: p.project, database: p.database, collection: collection}
-
-		existing, _, err := h.stagedExisting(ctx, overlay, target.tableKey(), id)
-		if err != nil {
-			return err
-		}
-
-		item := fieldsToMap(docs[i].Fields)
-		item[fieldID] = id
-		stampTimes(item, existing, now)
-
-		order = trackStaged(order, overlay, &stagedWrite{table: target.tableKey(), id: id, item: item})
+		writes = append(writes, dbdriver.FirestoreWrite{
+			FirestoreDocument: dbdriver.FirestoreDocument{Collection: collection, ID: id}, Fields: fieldsToMap(docs[i].Fields),
+		})
 	}
 
-	return h.applyStaged(ctx, order, overlay)
+	_, err := h.docs.Commit(ctx, dbdriver.FirestoreCommit{Project: p.project, Database: p.database, Writes: writes})
+
+	return err
 }

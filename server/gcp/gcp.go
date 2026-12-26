@@ -1274,7 +1274,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		// and defers .../documents to the data plane. First-match-wins keeps the
 		// two disjoint on one server (google_firestore_database provisions via the
 		// admin handler; app document reads/writes hit the data plane).
-		data := firestore.New(d.Firestore, firestore.WithClock(d.Clock))
+		data := firestore.New(d.Firestore)
 		hs = append(hs, firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
 		hs = append(hs, data)
 	}

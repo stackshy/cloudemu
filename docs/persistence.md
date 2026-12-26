@@ -368,3 +368,7 @@ included; throw the providers away then, because they hold a part of the snapsho
   and the [`seed`](https://pkg.go.dev/github.com/stackshy/cloudemu/v2/seed)
   package) are the other option: they build a known baseline from a declarative
   file instead of restoring a captured state.
+- Firestore keeps the time of its last commit, so a write after a restore always
+  gets a later time than the restored ones. Open transactions are not saved: a
+  commit that names one fails with `INVALID_ARGUMENT`, like that of an expired
+  transaction.

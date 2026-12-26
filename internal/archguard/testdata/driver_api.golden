@@ -1586,6 +1586,12 @@ services/database/driver.Database.UntagResource(context.Context, string, []strin
 services/database/driver.Database.UpdateItem(context.Context, UpdateItemInput) (map[string]any, error)
 services/database/driver.Database.UpdateStreamConfig(context.Context, string, StreamConfig) error
 services/database/driver.Database.UpdateTTL(context.Context, string, TTLConfig) error
+services/database/driver.FirestoreDocuments.BatchWrite(context.Context, string, string, []FirestoreWrite) (*FirestoreCommitResult, error)
+services/database/driver.FirestoreDocuments.BeginTransaction(context.Context, string, string) (string, error)
+services/database/driver.FirestoreDocuments.Commit(context.Context, FirestoreCommit) (*FirestoreCommitResult, error)
+services/database/driver.FirestoreDocuments.ReadDocuments(context.Context, FirestoreRead) (*FirestoreReadResult, error)
+services/database/driver.FirestoreDocuments.ReadTime() time.Time
+services/database/driver.FirestoreDocuments.RollbackTransaction(context.Context, string) error
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)

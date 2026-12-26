@@ -26453,6 +26453,7 @@
           "databases": [
             "cloudemu-local\u0000rt-firestore"
           ],
+          "lastCommit": "2026-12-26T02:20:56Z",
           "admin": {
             "databases": [
               {

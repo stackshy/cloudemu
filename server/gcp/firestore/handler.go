@@ -22,10 +22,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -70,9 +68,9 @@ const (
 // "__updateTime__", round-trip through storage instead of being clobbered by
 // the handler's bookkeeping.
 const (
-	fieldID         = "\x00id"
-	fieldCreateTime = "\x00createTime"
-	fieldUpdateTime = "\x00updateTime"
+	fieldID         = firestorevalue.KeyID
+	fieldCreateTime = firestorevalue.KeyCreateTime
+	fieldUpdateTime = firestorevalue.KeyUpdateTime
 	// fieldCollPath is a transient, never-persisted key set on a cloned item
 	// during a collection-group (allDescendants) query so the response can
 	// reconstruct each document's owning collection path. Matched documents
@@ -95,52 +93,14 @@ type reference = firestorevalue.Reference
 // Handler serves Firestore REST API requests against a database driver.
 type Handler struct {
 	db   dbdriver.Database
-	txns *transactionRegistry
-
-	// commitMu makes each :commit's read-set conflict check and its write
-	// apply a single atomic section. dbdriver.Database (shared with the
-	// DynamoDB and CosmosDB backends) has no notion of a document's expected
-	// read state, so checkTransactionConflict's h.db.GetItem calls and
-	// applyStaged's h.db.TransactWriteItems call are otherwise two separate,
-	// unsynchronized store operations: two concurrent commits on the same
-	// document could each pass the conflict check before either applies,
-	// then both overwrite -- a lost update. Serializing the whole commit body
-	// behind this lock closes that window. It is always the OUTERMOST lock
-	// taken here -- acquired before any h.db call and held for the duration
-	// of one commit, while the store's own locking is acquired and released
-	// within each individual h.db call and never held across them -- so
-	// nesting is one-directional and this can never deadlock against it.
-	// Only :commit takes it; other handler reads (GetItem, batchGet,
-	// runQuery, ...) are unaffected.
-	commitMu sync.Mutex
-
-	clock      config.Clock
-	timeMu     sync.Mutex
-	lastCommit time.Time
-}
-
-// Option configures a Handler.
-type Option func(*Handler)
-
-// WithClock sets the clock that stamps commit, read and transaction times.
-func WithClock(c config.Clock) Option {
-	return func(h *Handler) {
-		if c != nil {
-			h.clock = c
-		}
-	}
+	docs dbdriver.FirestoreDocuments // db's document writes and transactions, nil when it has none
 }
 
 // New returns a Firestore handler backed by db.
-func New(db dbdriver.Database, opts ...Option) *Handler {
-	h := &Handler{db: db, clock: config.RealClock{}}
-	for _, o := range opts {
-		o(h)
-	}
+func New(db dbdriver.Database) *Handler {
+	docs, _ := db.(dbdriver.FirestoreDocuments)
 
-	h.txns = newTransactionRegistry(h.clock)
-
-	return h
+	return &Handler{db: db, docs: docs}
 }
 
 // Matches returns true for /v1/projects/.../databases/.../documents paths.
@@ -150,6 +110,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 // ServeHTTP routes the request based on URL path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.docs == nil {
+		writeError(w, http.StatusNotImplemented, statusUnimplemented, "the database driver does not serve Firestore documents")
+		return
+	}
+
 	if !h.checkDatabase(w, r.URL.Path) {
 		return
 	}
@@ -235,13 +200,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 	case "runAggregationQuery":
 		h.runAggregationQuery(w, r, base)
 	case "beginTransaction":
-		h.beginTransaction(w, base)
+		h.beginTransaction(w, r, base)
 	case "rollback":
 		h.rollback(w, r)
 	case "listCollectionIds":
 		h.listCollectionIDs(w, r, base)
 	default:
-		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "action not implemented: "+action)
+		writeError(w, http.StatusNotImplemented, statusUnimplemented, "action not implemented: "+action)
 	}
 }
 
@@ -296,224 +261,6 @@ type precondition struct {
 	UpdateTime *string `json:"updateTime,omitempty"`
 }
 
-// checkTransactionConflict enforces optimistic concurrency for a transactional
-// commit: every document the transaction read (via batchGet, while it was
-// open) must still be in the exact state it was read in (same existence, same
-// stored commit time), or the commit is aborted with HTTP 409/ABORTED so the
-// SDK's RunTransaction retries the whole attempt against fresh data. Without
-// this, concurrent read-modify-write transactions (two clients both
-// incrementing a counter) would silently race and lose updates instead of one
-// being serialized after the other, since applyStaged otherwise persists every
-// commit's writes unconditionally. An empty reads (no transaction, or one that
-// read nothing) is always conflict-free.
-func (h *Handler) checkTransactionConflict(w http.ResponseWriter, r *http.Request, reads map[string]txnRead) bool {
-	for docName, snap := range reads {
-		p, id, perr := splitDocumentName(docName)
-		if perr != nil {
-			continue
-		}
-
-		item, gerr := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: id})
-
-		switch {
-		case gerr != nil && !cerrors.IsNotFound(gerr):
-			writeErr(w, gerr)
-			return false
-		case gerr != nil:
-			if snap.existed {
-				return abortTransaction(w, docName)
-			}
-		case !snap.existed || !existingUpdateTime(item).Equal(snap.updateTime):
-			return abortTransaction(w, docName)
-		}
-	}
-
-	return true
-}
-
-// abortTransaction writes the ABORTED response for a transaction commit whose
-// read-set no longer matches the current document state. HTTP 409 is
-// deliberate: the REST client library maps it to gRPC codes.Aborted (the exact
-// code RunTransaction checks) regardless of the JSON body's status string.
-func abortTransaction(w http.ResponseWriter, docName string) bool {
-	writeError(w, http.StatusConflict, "ABORTED",
-		"transaction aborted: document changed since it was read in this transaction: "+docName)
-
-	return false
-}
-
-// trackStaged records sw in the overlay under its document key, appending the
-// key to order the first time it is seen so a later write to the same document
-// replaces the earlier one while preserving apply order.
-func trackStaged(order []string, overlay map[string]*stagedWrite, sw *stagedWrite) []string {
-	k := stageKey(sw.table, sw.id)
-	if _, seen := overlay[k]; !seen {
-		order = append(order, k)
-	}
-
-	overlay[k] = sw
-
-	return order
-}
-
-// stagedExisting resolves the current document state for a (table, id) as seen
-// within the batch: an earlier staged write in the overlay takes precedence
-// over the persisted store. A missing document (or collection) reports exists
-// false without error.
-func (h *Handler) stagedExisting(
-	ctx context.Context, overlay map[string]*stagedWrite, table, id string,
-) (item map[string]any, exists bool, err error) {
-	if sw, ok := overlay[stageKey(table, id)]; ok {
-		if sw.isDelete {
-			return nil, false, nil
-		}
-
-		return sw.item, true, nil
-	}
-
-	existing, gerr := h.db.GetItem(ctx, table, map[string]any{fieldID: id})
-	if gerr != nil {
-		if cerrors.IsNotFound(gerr) {
-			return nil, false, nil
-		}
-
-		return nil, false, gerr
-	}
-
-	return existing, true, nil
-}
-
-// applyStaged persists the staged writes, grouped by collection so each
-// collection's puts and deletes land through the atomic TransactWriteItems.
-// Preconditions were already checked against the snapshot in phase 1, so the
-// apply cannot fail on a precondition.
-func (h *Handler) applyStaged(ctx context.Context, order []string, overlay map[string]*stagedWrite) error {
-	putsByTable := map[string][]map[string]any{}
-	delsByTable := map[string][]map[string]any{}
-
-	var tables []string
-
-	seen := map[string]bool{}
-
-	for _, k := range order {
-		sw := overlay[k]
-		if !seen[sw.table] {
-			seen[sw.table] = true
-
-			tables = append(tables, sw.table)
-		}
-
-		if sw.isDelete {
-			delsByTable[sw.table] = append(delsByTable[sw.table], map[string]any{fieldID: sw.id})
-		} else {
-			putsByTable[sw.table] = append(putsByTable[sw.table], sw.item)
-		}
-	}
-
-	for _, table := range tables {
-		h.ensureCollection(ctx, table)
-
-		if err := h.db.TransactWriteItems(ctx, table, putsByTable[table], delsByTable[table]); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// mergeUpdateBase produces the item to write before transforms are applied.
-// A masked write merges the masked paths onto the stored document. A
-// transform-carrying write with no field writes also merges (clones the stored
-// document) so the transforms layer onto the existing fields rather than
-// replacing them. A plain Set (no mask, no transforms) replaces wholesale.
-func mergeUpdateBase(existing, body map[string]any, id string, op *writeOp) map[string]any {
-	switch {
-	case op.UpdateMask != nil:
-		return mergeMasked(existing, body, id, op.UpdateMask.FieldPaths)
-	case len(op.UpdateTransforms) > 0 && len(op.Update.Fields) == 0:
-		return mergeMasked(existing, body, id, nil)
-	default:
-		return body
-	}
-}
-
-// existingUpdateTime reads the stored commit timestamp of a document, returning
-// the zero time when the item is absent or has none (written through the Go
-// API).
-func existingUpdateTime(item map[string]any) time.Time {
-	if t, ok := item[fieldUpdateTime].(time.Time); ok {
-		return t
-	}
-
-	return time.Time{}
-}
-
-// checkPrecondition enforces a currentDocument precondition. An exists check
-// gates presence; an updateTime check enforces optimistic concurrency (the
-// stored commit time must match exactly).
-func checkPrecondition(pc *precondition, exists bool, updateTime time.Time, name string) *apiError {
-	if pc == nil {
-		return nil
-	}
-
-	if pc.Exists != nil && !*pc.Exists && exists {
-		return &apiError{http.StatusConflict, statusAlreadyExists, "document already exists: " + name}
-	}
-
-	if pc.Exists != nil && *pc.Exists && !exists {
-		return &apiError{http.StatusNotFound, statusNotFound, "no document to update: " + name}
-	}
-
-	return checkUpdateTimePrecondition(pc, exists, updateTime, name)
-}
-
-// checkUpdateTimePrecondition enforces currentDocument.updateTime: the stored
-// commit time must exist and match exactly (optimistic concurrency).
-func checkUpdateTimePrecondition(pc *precondition, exists bool, updateTime time.Time, name string) *apiError {
-	if pc.UpdateTime == nil {
-		return nil
-	}
-
-	want, perr := time.Parse(time.RFC3339Nano, *pc.UpdateTime)
-	if perr != nil {
-		return invalidArgument("invalid updateTime precondition: " + *pc.UpdateTime)
-	}
-
-	if !exists || !updateTime.Equal(want) {
-		return &apiError{http.StatusBadRequest, statusFailedPrecondition, "document update time mismatch: " + name}
-	}
-
-	return nil
-}
-
-// mergeMasked builds the merged item for a masked update: it starts from the
-// stored document (preserving unmasked fields and the reserved keys), then for
-// each masked path writes the new value or deletes it when absent from body.
-//
-// A dotted field path (e.g. "profile.age") addresses a NESTED field: the path
-// is split into segments, intermediate maps are descended (created as needed),
-// and the leaf is set or deleted. This matches real Firestore's updateMask
-// semantics: a masked nested path present in the body is written, and a masked
-// nested path absent from the body deletes just that nested leaf while sibling
-// fields are left untouched.
-func mergeMasked(existing, body map[string]any, id string, paths []string) map[string]any {
-	merged := map[string]any{fieldID: id}
-	for k, v := range existing {
-		merged[k] = v
-	}
-
-	for _, path := range paths {
-		segs := splitFieldPath(path)
-		if v, ok := getNestedPath(body, segs); ok {
-			setNestedPath(merged, segs, v)
-		} else {
-			deleteNestedPath(merged, segs)
-		}
-	}
-
-	return merged
-}
-
 // splitFieldPath splits a Firestore field-path string on its unescaped '.'
 // separators. A segment wrapped in backticks may contain '.' literally; the
 // backticks are stripped. Examples: "a.b" → ["a","b"]; "`a.b`.c" → ["a.b","c"].
@@ -539,80 +286,6 @@ func splitFieldPath(path string) []string {
 	}
 
 	return append(segs, b.String())
-}
-
-// getNestedPath returns the value at segs within m (descending nested maps),
-// reporting whether the full path was present.
-func getNestedPath(m map[string]any, segs []string) (any, bool) {
-	var cur any = m
-
-	for _, s := range segs {
-		cm, ok := cur.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-
-		v, ok := cm[s]
-		if !ok {
-			return nil, false
-		}
-
-		cur = v
-	}
-
-	return cur, true
-}
-
-// setNestedPath sets val at the segmented path within m, cloning maps along the
-// descent so the stored (shared) document is never mutated in place. Missing or
-// non-map intermediate values are replaced by a fresh map, matching Firestore's
-// behavior of overwriting a scalar when a nested path is written through it.
-func setNestedPath(m map[string]any, segs []string, val any) {
-	if len(segs) == 1 {
-		m[segs[0]] = val
-		return
-	}
-
-	child := cloneStringMap(m[segs[0]])
-	m[segs[0]] = child
-	setNestedPath(child, segs[1:], val)
-}
-
-// deleteNestedPath removes the leaf at the segmented path within m, cloning
-// maps along the descent so the stored document is not mutated in place. A path
-// whose intermediates are absent is a no-op.
-func deleteNestedPath(m map[string]any, segs []string) {
-	if len(segs) == 1 {
-		delete(m, segs[0])
-		return
-	}
-
-	existing, ok := m[segs[0]].(map[string]any)
-	if !ok {
-		return
-	}
-
-	child := cloneStringMap(existing)
-	m[segs[0]] = child
-	deleteNestedPath(child, segs[1:])
-}
-
-// cloneStringMap returns a shallow copy of v when it is a map[string]any, or a
-// fresh empty map otherwise. Cloning the immediate level is enough: descent
-// re-clones each deeper level it walks into, so a stored map is never aliased
-// and mutated.
-func cloneStringMap(v any) map[string]any {
-	src, ok := v.(map[string]any)
-	if !ok {
-		return map[string]any{}
-	}
-
-	dst := make(map[string]any, len(src))
-	for k, val := range src {
-		dst[k] = val
-	}
-
-	return dst
 }
 
 // batchGet handles POST .../documents:batchGet, the batched-read endpoint.
@@ -646,32 +319,38 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
-	if req.Transaction != "" && !h.txns.open(req.Transaction, scope.namespacePrefix()) {
-		errUnknownTransaction().write(w)
+	read := dbdriver.FirestoreRead{
+		Project: scope.project, Database: scope.database, Transaction: req.Transaction,
+		Documents: make([]dbdriver.FirestoreDocument, len(req.Documents)),
+	}
+
+	for i, name := range req.Documents {
+		p, id, _ := splitDocumentName(name) // validated by checkNames
+		read.Documents[i] = dbdriver.FirestoreDocument{Collection: p.collection, ID: id}
+	}
+
+	res, err := h.docs.ReadDocuments(r.Context(), read)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	now := h.readTime()
+	now := wireTime(res.ReadTime)
 
 	// REST batchGet returns ONE JSON array containing an entry per requested
 	// document; emitting separate arrays would truncate the client's decode
 	// to the first entry.
 	entries := make([]batchGetResponseEntry, 0, len(req.Documents))
 
-	for _, docName := range req.Documents {
-		p, id, _ := splitDocumentName(docName) // validated by checkNames
-
-		item, gerr := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: id})
-		if gerr != nil {
-			h.txns.recordRead(req.Transaction, docName, false, time.Time{})
-			entries = append(entries, batchGetResponseEntry{Missing: docName, ReadTime: now})
-
+	for i, item := range res.Items {
+		if item == nil {
+			entries = append(entries, batchGetResponseEntry{Missing: req.Documents[i], ReadTime: now})
 			continue
 		}
 
-		h.txns.recordRead(req.Transaction, docName, true, existingUpdateTime(item))
+		scope.collection = read.Documents[i].Collection
 
-		doc := mapToDocument(item, p, id)
+		doc := mapToDocument(item, scope, read.Documents[i].ID)
 		if req.Mask != nil {
 			applyFieldMask(&doc, req.Mask.FieldPaths)
 		}
@@ -1292,16 +971,9 @@ func trimEmpty(segs []string) []string {
 }
 
 func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p firestorePath) {
-	docID := r.URL.Query().Get("documentId")
-
-	explicitID := docID != ""
-	if !explicitID {
-		docID = autoID()
-	}
-
-	if aerr := validateDocumentPath(p.collection, docID); aerr != nil {
-		aerr.write(w)
-		return
+	p.documentID = r.URL.Query().Get("documentId")
+	if p.documentID == "" {
+		p.documentID = autoID()
 	}
 
 	var inDoc document
@@ -1310,39 +982,14 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	// CreateDocument with an explicit id must fail if that id already exists,
-	// rather than silently overwriting (real Firestore returns ALREADY_EXISTS).
-	if explicitID {
-		if _, err := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: docID}); err == nil {
-			writeError(w, http.StatusConflict, "ALREADY_EXISTS",
-				"document "+docID+" already exists")
+	exists := false
 
-			return
-		}
+	res := h.writeDocument(w, r, p, &dbdriver.FirestoreWrite{
+		Fields: fieldsToMap(inDoc.Fields), Precondition: &dbdriver.FirestorePrecondition{Exists: &exists},
+	})
+	if res != nil {
+		writeJSON(w, http.StatusOK, mapToDocument(res.Item, p, p.documentID))
 	}
-
-	item := fieldsToMap(inDoc.Fields)
-	item[fieldID] = docID
-	stampTimes(item, nil, h.commitTime())
-
-	// Firestore creates a collection lazily on first write; the driver requires
-	// the "table" to exist, so ensure it before writing.
-	h.ensureCollection(r.Context(), p.tableKey())
-
-	if err := h.db.PutItem(r.Context(), p.tableKey(), item); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, mapToDocument(item, p, docID))
-}
-
-// ensureCollection lazily creates a Firestore collection (driver table keyed on
-// the reserved document-id field) so a first write doesn't fail with "collection
-// not found". table is the namespaced driver key (project + database +
-// collection). An already-exists result is benign.
-func (h *Handler) ensureCollection(ctx context.Context, table string) {
-	_ = h.db.CreateTable(ctx, dbdriver.TableConfig{Name: table, PartitionKey: fieldID})
 }
 
 func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request, p firestorePath) {
@@ -1537,101 +1184,42 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		}
 	}
 
-	// Hold commitMu so the precondition check and the write are one atomic
-	// section relative to every :commit and other PATCH/DELETE.
-	h.commitMu.Lock()
-	defer h.commitMu.Unlock()
-
-	existing, err := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: p.documentID})
-	if err != nil && !cerrors.IsNotFound(err) {
-		writeErr(w, err)
-		return
-	}
-
-	exists := err == nil
-
 	pc, ok := preconditionFromQuery(w, r)
 	if !ok {
 		return
 	}
 
-	if aerr := checkPrecondition(pc, exists, existingUpdateTime(existing), p.documentName()); aerr != nil {
-		aerr.write(w)
-		return
-	}
-
-	if aerr := validateDocumentPath(p.collection, p.documentID); aerr != nil {
-		aerr.write(w)
-		return
-	}
-
-	item := fieldsToMap(inDoc.Fields)
-	item[fieldID] = p.documentID
-
-	// With an updateMask, real Firestore merges: only the masked field paths are
-	// written; every other stored field is preserved. A masked path absent from
-	// the body is a field delete. Without a mask, the document is replaced
-	// wholesale. createTime is preserved from the existing document either way.
+	write := dbdriver.FirestoreWrite{Fields: fieldsToMap(inDoc.Fields), Precondition: pc}
 	if mask := r.URL.Query()["updateMask.fieldPaths"]; len(mask) > 0 {
-		item = mergeMasked(existing, item, p.documentID, mask)
+		write.Mask = fieldPaths(mask)
 	}
 
-	stampTimes(item, existing, h.commitTime())
-
-	h.ensureCollection(r.Context(), p.tableKey())
-
-	if err := h.db.PutItem(r.Context(), p.tableKey(), item); err != nil {
-		writeErr(w, err)
-		return
+	if res := h.writeDocument(w, r, p, &write); res != nil {
+		writeJSON(w, http.StatusOK, mapToDocument(res.Item, p, p.documentID))
 	}
-
-	writeJSON(w, http.StatusOK, mapToDocument(item, p, p.documentID))
 }
 
-// deleteDocument handles the raw DELETE verb. Real Firestore's DeleteDocument
-// is idempotent: deleting a document that does not exist succeeds, so a
-// NotFound from the driver (a missing document, or a never-written collection)
-// is swallowed. When currentDocument.exists / currentDocument.updateTime query
-// preconditions are supplied they are enforced first, like a Delete write in
-// :commit (exists=true on a missing document is NOT_FOUND, a stale updateTime
-// is FAILED_PRECONDITION).
+// deleteDocument handles the raw DELETE verb. Like Firestore's DeleteDocument
+// it succeeds for a document that does not exist, unless a precondition asks
+// for one.
 func (h *Handler) deleteDocument(w http.ResponseWriter, r *http.Request, p firestorePath) {
 	pc, ok := preconditionFromQuery(w, r)
 	if !ok {
 		return
 	}
 
-	h.commitMu.Lock()
-	defer h.commitMu.Unlock()
-
-	if pc != nil {
-		existing, err := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: p.documentID})
-		if err != nil && !cerrors.IsNotFound(err) {
-			writeErr(w, err)
-			return
-		}
-
-		if aerr := checkPrecondition(pc, err == nil, existingUpdateTime(existing), p.documentName()); aerr != nil {
-			aerr.write(w)
-			return
-		}
+	if res := h.writeDocument(w, r, p, &dbdriver.FirestoreWrite{Kind: dbdriver.FirestoreDelete, Precondition: pc}); res != nil {
+		writeJSON(w, http.StatusOK, map[string]any{})
 	}
-
-	if err := h.db.DeleteItem(r.Context(), p.tableKey(), map[string]any{fieldID: p.documentID}); err != nil && !cerrors.IsNotFound(err) {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 // preconditionFromQuery reads the REST form of a Precondition from the
 // currentDocument.exists and currentDocument.updateTime query parameters. It
 // returns nil when neither is present, and writes a 400 INVALID_ARGUMENT and
 // returns false when a value does not parse.
-func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*precondition, bool) {
+func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*dbdriver.FirestorePrecondition, bool) {
 	q := r.URL.Query()
-	pc := &precondition{}
+	pc := &dbdriver.FirestorePrecondition{}
 
 	if q.Has("currentDocument.exists") {
 		v := q.Get("currentDocument.exists")
@@ -1646,12 +1234,14 @@ func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*preconditio
 
 	if q.Has("currentDocument.updateTime") {
 		v := q.Get("currentDocument.updateTime")
-		if _, err := time.Parse(time.RFC3339Nano, v); err != nil {
+
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
 			invalidArgument("invalid currentDocument.updateTime: " + v).write(w)
 			return nil, false
 		}
 
-		pc.UpdateTime = &v
+		pc.UpdateTime = &t
 	}
 
 	if pc.Exists == nil && pc.UpdateTime == nil {
@@ -1661,28 +1251,8 @@ func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*preconditio
 	return pc, true
 }
 
-// commitTime is the timestamp stamped on a write. Firestore timestamps have
-// microsecond precision, so it is truncated: the updateTime a client reads
-// back and echoes in a precondition then matches the stored value exactly. Like
-// Firestore's, commit times strictly increase, even under a frozen clock.
-func (h *Handler) commitTime() time.Time {
-	h.timeMu.Lock()
-	defer h.timeMu.Unlock()
-
-	now := h.clock.Now().UTC().Truncate(time.Microsecond)
-	if !now.After(h.lastCommit) {
-		now = h.lastCommit.Add(time.Microsecond)
-	}
-
-	h.lastCommit = now
-
-	return now
-}
-
-// readTime is the microsecond-precision timestamp reported on reads.
-func (h *Handler) readTime() string {
-	return h.clock.Now().UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
-}
+// readTime is the timestamp reported on reads.
+func (h *Handler) readTime() string { return wireTime(h.docs.ReadTime()) }
 
 // mapToDocument converts a driver-shaped item map into a Firestore document.
 // createTime/updateTime are read from the stored item so repeated reads of an
@@ -1707,20 +1277,6 @@ func storedTime(item map[string]any, key string) string {
 	}
 
 	return ""
-}
-
-// stampTimes records commit timestamps on item before it is written. On a
-// first write (no existing document) createTime and updateTime are both now;
-// on an overwrite/update createTime is preserved from the existing document so
-// it stays stable while updateTime advances.
-func stampTimes(item, existing map[string]any, now time.Time) {
-	if ct, ok := existing[fieldCreateTime].(time.Time); ok {
-		item[fieldCreateTime] = ct
-	} else {
-		item[fieldCreateTime] = now
-	}
-
-	item[fieldUpdateTime] = now
 }
 
 // mapToFields converts a driver item map to typed Firestore field values,

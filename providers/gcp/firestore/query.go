@@ -60,7 +60,7 @@ func (m *Mock) readPage(
 		return nil, err
 	}
 
-	m.emitMetric(ctx, "document/read_count", float64(len(result.Items)), map[string]string{labelCollection: table})
+	m.emitMetric(ctx, metricReads, float64(len(result.Items)), map[string]string{labelCollection: table})
 
 	return result, nil
 }

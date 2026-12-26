@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -41,11 +42,14 @@ func (m *Mock) RegisterAdminState(s AdminState) {
 // firestoreSnapshot is the full serialized state of the Firestore mock: every
 // collection keyed by name, each with its config (including composite indexes),
 // documents, TTL/listener configuration, snapshot records, sequence counter,
-// and labels, plus the named databases and the admin records.
+// and labels, plus the named databases, the time of the last commit and the
+// admin records. Open transactions are not saved: a restore ends them, and
+// their commit then fails like that of an expired transaction.
 type firestoreSnapshot struct {
 	Version     int                            `json:"version,omitempty"`
 	Collections map[string]*collectionSnapshot `json:"collections,omitempty"`
 	Databases   []string                       `json:"databases,omitempty"`
+	LastCommit  time.Time                      `json:"lastCommit,omitzero"`
 	Admin       json.RawMessage                `json:"admin,omitempty"`
 }
 
@@ -88,6 +92,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		Version:     snapshotVersion,
 		Collections: make(map[string]*collectionSnapshot, len(m.collections)),
 		Databases:   m.databaseList(),
+		LastCommit:  m.lastCommit,
 		Admin:       admin,
 	}
 
@@ -143,8 +148,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-// restoreState installs the restored collections and databases, returning the
-// registered admin state.
+// restoreState installs the restored collections and databases and ends the
+// open transactions, returning the registered admin state. Commit times never
+// go back, so the later last commit stays.
 func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*collectionData) AdminState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -161,6 +167,11 @@ func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*col
 		m.collections[name] = cd
 	}
 
+	if snap.LastCommit.After(m.lastCommit) {
+		m.lastCommit = snap.LastCommit
+	}
+
+	m.transactions = nil
 	m.adminBlob = snap.Admin
 
 	return m.admin
