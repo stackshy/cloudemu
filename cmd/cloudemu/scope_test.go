@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -58,6 +59,17 @@ func TestServeScope(t *testing.T) {
 		{Name: "aws/scope/iam-global", Run: awsIAMGlobal},
 		{Name: "aws/route53/cross-region-batch", Run: awsRoute53CrossRegionBatch},
 		{Name: "aws/savingsplans/cross-region", Run: awsSavingsPlansCrossRegion},
+		{
+			Name: "aws/scope/forged-region-unsigned",
+			Opts: []servetest.Option{servetest.WithEnforceAuth("")},
+			Gap:  &servetest.Gap{Issues: []string{"D1"}, Symptom: `aws@zz-fake`},
+			Run:  awsForgedRegionUnsigned,
+		},
+		{
+			Name: "aws/scope/forged-region-auth-off",
+			Gap:  &servetest.Gap{Issues: []string{"D1"}, Symptom: `status 200`},
+			Run:  awsForgedRegionAuthOff,
+		},
 		{
 			Name: "azure/scope/subscription",
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
@@ -185,6 +197,89 @@ func awsSavingsPlansCrossRegion(t *testing.T, inst *servetest.Instance) error {
 
 	if homeARN != arn || tags["owner"] != "west" {
 		return fmt.Errorf("%w: us-east-1 reads %s with tags %v, want %s tagged through eu-west-1", errUnexpected, homeARN, tags, arn)
+	}
+
+	return nil
+}
+
+// forgedRegionPost sends an SQS ListQueues whose credential scope names region
+// and whose signature is made up, and returns the answer.
+func forgedRegionPost(ctx context.Context, inst *servetest.Instance, region string) (status int, body string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL[servetest.AWS]+"/", strings.NewReader("{}"))
+	if err != nil {
+		return 0, "", err
+	}
+
+	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
+	req.Header.Set("X-Amz-Target", "AmazonSQS.ListQueues")
+	req.Header.Set("X-Amz-Date", time.Now().UTC().Format("20060102T150405Z"))
+	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AKIAFORGED/20260101/"+region+
+		"/sqs/aws4_request, SignedHeaders=host;x-amz-date, Signature=deadbeef")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+
+	return resp.StatusCode, string(raw), err
+}
+
+// awsForgedRegionUnsigned: under --enforce-auth a request nobody signed is
+// refused before its region is looked at, so forged regions build nothing and
+// the snapshot holds none of them.
+func awsForgedRegionUnsigned(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	for i := range 3 {
+		region := fmt.Sprintf("zz-fake-%d", i+1)
+
+		status, body, err := forgedRegionPost(ctx, inst, region)
+		if err != nil {
+			return err
+		}
+
+		if status == http.StatusOK {
+			return fmt.Errorf("%w: a made-up signature for %s was accepted: %s", errUnexpected, region, body)
+		}
+	}
+
+	bundle, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	var shape struct {
+		Providers map[string]json.RawMessage `json:"providers"`
+	}
+
+	if err := json.Unmarshal(bundle, &shape); err != nil {
+		return err
+	}
+
+	for key := range shape.Providers {
+		if strings.HasPrefix(key, "aws@zz-fake") {
+			return fmt.Errorf("%w: the snapshot holds %s", errUnexpected, key)
+		}
+	}
+
+	return nil
+}
+
+// awsForgedRegionAuthOff: a region AWS does not have gets the documented
+// signature error with authentication off too.
+// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-troubleshooting.html
+func awsForgedRegionAuthOff(t *testing.T, inst *servetest.Instance) error {
+	status, body, err := forgedRegionPost(t.Context(), inst, "zz-fake-1")
+	if err != nil {
+		return err
+	}
+
+	if status != http.StatusBadRequest || !strings.Contains(body, "InvalidSignatureException") ||
+		!strings.Contains(body, "Credential should be scoped to a valid region.") {
+		return fmt.Errorf("%w: ListQueues in zz-fake-1: status %d %s, want 400 InvalidSignatureException", errUnexpected, status, body)
 	}
 
 	return nil

@@ -47,6 +47,11 @@ func persistRestoreRows() []persistRow {
 		{label: "P12", leg: servetest.LegAWS, run: restoreUnknownService},
 		{label: "P14", leg: servetest.LegOther, run: restoreStoppedProviders},
 		{label: "P14-empty-sections", leg: servetest.LegOther, run: restoreEmptySectionsOfStoppedProviders},
+		{
+			label: "aws-unknown-region-key", leg: servetest.LegAWS,
+			gap: &servetest.Gap{Issues: []string{"D1"}, Symptom: `status 200`},
+			run: restoreUnknownAWSRegion,
+		},
 	}
 }
 
@@ -369,6 +374,50 @@ func restoreEmptySectionsOfStoppedProviders(t *testing.T, on servetest.Option) e
 
 	if _, err := awsS3(dst).HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(p14eBucket)}); err != nil {
 		return fmt.Errorf("bucket after the restore: %w", err)
+	}
+
+	return nil
+}
+
+const unknownRegionBucket = "unknown-region-kept"
+
+// restoreUnknownAWSRegion: a bundle with a section for a region AWS does not
+// have is refused with a 400 naming the section, and the running state stays.
+func restoreUnknownAWSRegion(t *testing.T, on servetest.Option) error {
+	ctx := t.Context()
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS))
+
+	bundle, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	state, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
+		return err
+	}
+
+	state.Providers["aws@zz-fake-1"] = state.Providers[awsUSEast1]
+
+	if bundle, err = persisttest.Bundle(ctx, state); err != nil {
+		return err
+	}
+
+	if _, err := awsS3(inst).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(unknownRegionBucket)}); err != nil {
+		return err
+	}
+
+	code, body, err := inst.Admin().Restore(ctx, bundle)
+	if err != nil {
+		return err
+	}
+
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "aws@zz-fake-1") {
+		return fmt.Errorf("%w: restore of aws@zz-fake-1: status %d %s, want 400 naming the key", errStatus, code, body)
+	}
+
+	if _, err := awsS3(inst).HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(unknownRegionBucket)}); err != nil {
+		return fmt.Errorf("the refused restore lost the running state: %w", err)
 	}
 
 	return nil
