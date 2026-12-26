@@ -177,6 +177,7 @@ func TestSQLPoolLifecycle(t *testing.T) {
 		ID: wsID + "/sqlPools/DW", Name: "DW", Location: "eastus", Tags: map[string]string{"a": "b"},
 		SKU: &driver.SKU{Name: "DW100c", Capacity: ptr[int32](1)}, Collation: "c1", MaxSizeBytes: ptr[int64](10),
 		CreateMode: "Default", StorageAccountType: "GRS", ProvisioningState: "Succeeded", Status: "Online",
+		Encryption: "Disabled", GeoBackup: "Enabled",
 	}
 	assertEqual(t, "SQL pool", pool, want)
 
@@ -206,6 +207,7 @@ func TestSQLPoolLifecycle(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "replaced SQL pool", pool, &driver.SQLPool{
 		ID: want.ID, Name: "DW", Location: "eastus", ProvisioningState: "Succeeded", Status: "Paused",
+		Encryption: "Disabled", GeoBackup: "Enabled",
 	})
 
 	pool, err = m.ResumeSQLPool(ctx, wsRef(), "dw")
@@ -463,6 +465,10 @@ func TestConcurrentCreates(t *testing.T) {
 				_, err = m.CreateOrUpdateSQLPool(ctx, wsRef(), "dw"+strconv.Itoa(i), &driver.SQLPoolInput{})
 			}
 
+			if err == nil {
+				_, err = m.SetSQLControl(ctx, wsRef(), driver.SettingEnabled)
+			}
+
 			if err != nil {
 				t.Error(err)
 			}
@@ -487,4 +493,5 @@ func TestConcurrentCreates(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "creates that report a new workspace", created, 1)
 	assertEqual(t, "SQL pools", len(pools), n)
+	assertSQLControl(t, m, "SQL control setting", driver.SettingEnabled)
 }

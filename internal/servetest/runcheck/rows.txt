@@ -13,13 +13,13 @@
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
 realuser-binary/aws 534
-realuser-binary/azure 549
+realuser-binary/azure 554
 realuser-binary/gcp 407
 realuser-binary/other 231
 
 # Real-user (<leg>): the same packages on the Docker image.
 realuser-image/aws 396
-realuser-image/azure 395
+realuser-image/azure 398
 realuser-image/gcp 305
 realuser-image/other 217
 
@@ -36,7 +36,7 @@ realuser-kubectl/other 3
 # Terraform (<leg>): every lifecycle step of the leg's fixtures.
 terraform/aws-inprocess 87
 terraform/aws-serve 109
-terraform/azure 50
+terraform/azure 60
 terraform/gcp 40
 terraform/k8s 10
 terraform/oci 10

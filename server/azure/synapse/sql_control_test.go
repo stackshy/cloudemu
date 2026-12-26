@@ -12,8 +12,6 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
-
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 const sqlControlSettingsPath = "/subscriptions/" + subID + "/resourceGroups/" + rgName +
@@ -34,16 +32,20 @@ func TestManagedIdentitySQLControlSettings(t *testing.T) {
 
 	createWorkspace(t, ctx, f.NewWorkspacesClient())
 
-	gap := &servetest.Gap{Issues: []string{"def-synapse-msi-sql-control"}, Symptom: `InvalidResourceType`}
+	if err := sqlControlLifecycle(ctx, f); err != nil {
+		t.Fatal(err)
+	}
 
-	servetest.Expect(t, gap, "lifecycle", func() error { return sqlControlLifecycle(ctx, f) })
-	servetest.Expect(t, gap, "refusals", func() error { return sqlControlRefusals(ctx, f, ts) })
-	servetest.Expect(t, gap, "new workspace of the same name", func() error {
-		deleteWorkspace(t, ctx, f.NewWorkspacesClient())
-		createWorkspace(t, ctx, f.NewWorkspacesClient())
+	if err := sqlControlRefusals(ctx, f, ts); err != nil {
+		t.Fatal(err)
+	}
 
-		return wantSQLControl(ctx, f, armsynapse.DesiredStateDisabled)
-	})
+	deleteWorkspace(t, ctx, f.NewWorkspacesClient())
+	createWorkspace(t, ctx, f.NewWorkspacesClient())
+
+	if err := wantSQLControl(ctx, f, armsynapse.DesiredStateDisabled); err != nil {
+		t.Fatalf("new workspace of the same name: %v", err)
+	}
 }
 
 func sqlControlLifecycle(ctx context.Context, f *armsynapse.ClientFactory) error {

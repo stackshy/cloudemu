@@ -136,6 +136,16 @@ func (a *API) GetIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef,
 		})
 }
 
+func (a *API) GetSQLControl(ctx context.Context, ws driver.WorkspaceRef) (*driver.SQLControl, error) {
+	if a.chain == nil {
+		return a.Mock.GetSQLControl(ctx, ws)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "GetSQLControl", CanFail: true},
+		func() map[string]any { return map[string]any{"ws": ws} },
+		func(ctx context.Context) (*driver.SQLControl, error) { return a.Mock.GetSQLControl(ctx, ws) })
+}
+
 func (a *API) GetSQLPool(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.SQLPool, error) {
 	if a.chain == nil {
 		return a.Mock.GetSQLPool(ctx, ws, name)
@@ -232,6 +242,40 @@ func (a *API) ResumeSQLPool(ctx context.Context, ws driver.WorkspaceRef, name st
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "ResumeSQLPool", CanFail: true},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
 		func(ctx context.Context) (*driver.SQLPool, error) { return a.Mock.ResumeSQLPool(ctx, ws, name) })
+}
+
+func (a *API) SetSQLControl(ctx context.Context, ws driver.WorkspaceRef, desired driver.SettingState) (*driver.SQLControl, error) {
+	if a.chain == nil {
+		return a.Mock.SetSQLControl(ctx, ws, desired)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "SetSQLControl", CanFail: true},
+		func() map[string]any { return map[string]any{"ws": ws, "desired": desired} },
+		func(ctx context.Context) (*driver.SQLControl, error) { return a.Mock.SetSQLControl(ctx, ws, desired) })
+}
+
+func (a *API) SetSQLPoolEncryption(ctx context.Context, ws driver.WorkspaceRef, name string, state driver.SettingState) (*driver.SQLPool, error) {
+	if a.chain == nil {
+		return a.Mock.SetSQLPoolEncryption(ctx, ws, name, state)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "SetSQLPoolEncryption", CanFail: true},
+		func() map[string]any { return map[string]any{"ws": ws, "name": name, "state": state} },
+		func(ctx context.Context) (*driver.SQLPool, error) {
+			return a.Mock.SetSQLPoolEncryption(ctx, ws, name, state)
+		})
+}
+
+func (a *API) SetSQLPoolGeoBackup(ctx context.Context, ws driver.WorkspaceRef, name string, state driver.SettingState) (*driver.SQLPool, error) {
+	if a.chain == nil {
+		return a.Mock.SetSQLPoolGeoBackup(ctx, ws, name, state)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "SetSQLPoolGeoBackup", CanFail: true},
+		func() map[string]any { return map[string]any{"ws": ws, "name": name, "state": state} },
+		func(ctx context.Context) (*driver.SQLPool, error) {
+			return a.Mock.SetSQLPoolGeoBackup(ctx, ws, name, state)
+		})
 }
 
 func (a *API) StartIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.IntegrationRuntimeStatus, error) {
