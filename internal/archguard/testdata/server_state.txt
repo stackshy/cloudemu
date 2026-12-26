@@ -71,8 +71,6 @@ server/aws/timestreamwrite.Handler.routes	static	-	route table built once when t
 server/azure.asyncOps.mu	debt	C1	WS2-15
 server/azure.asyncOps.order	debt	C1	WS2-15
 server/azure.asyncOps.seen	debt	C1	WS2-15
-server/azure/cosmosdb.attrsStore.expiry	debt	A4	WS2-38
-server/azure/cosmosdb.attrsStore.mu	debt	A4	WS2-38
 server/azure/databricks/dbfs.Handler.blocks	debt	A5	WS2-32
 server/azure/databricks/dbfs.Handler.bpaths	debt	A5	WS2-32
 server/azure/databricks/dbfs.Handler.dirs	debt	A5	WS2-32

@@ -14,7 +14,7 @@ import (
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	return m.readPage(input.Table, func(td *tableData) (*itemindex.Page, error) {
+	return m.readPage(input.Table, func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error) {
 		view, ok := itemindex.Named(&td.config, input.IndexName)
 		if !ok {
 			return nil, cerrors.Newf(cerrors.NotFound, "index %s not found", input.IndexName)
@@ -28,7 +28,7 @@ func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryR
 			View: view, Prefix: itemindex.Key(input.KeyCondition.PartitionVal), StartKey: input.ExclusiveStartKey,
 			Token: input.PageToken, Desc: input.SortDescending, Limit: input.Limit, KeyFields: view.Fields,
 			Keep: func(item map[string]any) bool {
-				return !m.isItemExpired(td, item) && matchesKeyCondition(item, pkField, skField, &input.KeyCondition)
+				return live(item) && matchesKeyCondition(item, pkField, skField, &input.KeyCondition)
 			},
 		}, nil
 	})
@@ -39,49 +39,63 @@ func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryR
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) Scan(_ context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	return m.readPage(input.Table, func(td *tableData) (*itemindex.Page, error) {
+	return m.readPage(input.Table, func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error) {
 		table := itemindex.Table(&td.config)
 
 		return &itemindex.Page{
 			View: table, StartKey: input.ExclusiveStartKey, Token: input.PageToken, Limit: input.Limit, KeyFields: table.Fields,
 			Keep: func(item map[string]any) bool {
-				return !m.isItemExpired(td, item) && matchesFilters(item, input.Filters)
+				return live(item) && matchesFilters(item, input.Filters)
 			},
 		}, nil
 	})
 }
 
+// pagePlan describes the page to read. live reports whether an item it meets is
+// not expired.
+type pagePlan func(td *tableData, live func(item map[string]any) bool) (*itemindex.Page, error)
+
 // readPage reads the page that plan describes for a container and meters it.
-func (m *Mock) readPage(
-	table string, plan func(td *tableData) (*itemindex.Page, error),
-) (*driver.QueryResult, error) {
-	result, err := m.readPageLocked(table, plan)
+// It deletes the expired items it met.
+func (m *Mock) readPage(table string, plan pagePlan) (*driver.QueryResult, error) {
+	td, err := m.container(table)
 	if err != nil {
 		return nil, err
 	}
 
+	result, expired, err := m.readPageLocked(td, plan)
+	if err != nil {
+		return nil, err
+	}
+
+	m.reap(td, expired)
 	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: float64(len(result.Items))})
 
 	return result, nil
 }
 
-func (m *Mock) readPageLocked(table string, plan func(td *tableData) (*itemindex.Page, error)) (*driver.QueryResult, error) {
+func (m *Mock) readPageLocked(td *tableData, plan pagePlan) (result *driver.QueryResult, expired []string, err error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	td, exists := m.tables[table]
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", table)
-	}
+	page, err := plan(td, func(item map[string]any) bool {
+		if !m.isItemExpired(td, item) {
+			return true
+		}
 
-	page, err := plan(td)
+		expired = append(expired, itemKey(&td.config, item))
+
+		return false
+	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	page.ItemKey = func(key map[string]any) string { return itemKey(&td.config, key) }
 
-	return itemindex.Read(td.items, page)
+	result, err = itemindex.Read(td.items, page)
+
+	return result, expired, err
 }
 
 func matchesKeyCondition(item map[string]any, pkField, skField string, cond *driver.KeyCondition) bool {

@@ -79,7 +79,7 @@ func (m *Mock) applyWrites(td *tableData, name string, plan func(td *tableData) 
 	}
 
 	if keys := m.meta.ContainerSettings(name).UniqueKeys; len(keys) > 0 {
-		if err := td.checkUniqueKeys(keys, writes); err != nil {
+		if err := m.checkUniqueKeys(td, keys, writes); err != nil {
 			return nil, err
 		}
 	}
@@ -87,6 +87,8 @@ func (m *Mock) applyWrites(td *tableData, name string, plan func(td *tableData) 
 	stored := make([]map[string]any, 0, len(writes))
 
 	for _, w := range writes {
+		m.reapLocked(td, w.key)
+
 		old, hadOld := td.items.Get(w.key)
 
 		if w.doc == nil {
@@ -218,7 +220,7 @@ const uniqueRangeChunk = 4
 // document missing one of the constraint's paths never does (real Cosmos
 // ignores an unset property when checking uniqueness, rather than treating it
 // as a matching null). The caller holds td.mu.
-func (td *tableData) checkUniqueKeys(keys [][]string, writes []docWrite) error {
+func (m *Mock) checkUniqueKeys(td *tableData, keys [][]string, writes []docWrite) error {
 	final := make(map[string]map[string]any, len(writes))
 	for _, w := range writes {
 		final[w.key] = w.doc
@@ -234,7 +236,7 @@ func (td *tableData) checkUniqueKeys(keys [][]string, writes []docWrite) error {
 				continue
 			}
 
-			if taken[tuple] || td.holdsTuple(view, tuple, final) {
+			if taken[tuple] || m.holdsTuple(td, view, tuple, final) {
 				return cerrors.New(cerrors.AlreadyExists, "unique index constraint violation")
 			}
 
@@ -245,9 +247,9 @@ func (td *tableData) checkUniqueKeys(keys [][]string, writes []docWrite) error {
 	return nil
 }
 
-// holdsTuple reports whether a stored document that the writes leave alone has
+// holdsTuple reports whether a live document that the writes leave alone has
 // the tuple.
-func (td *tableData) holdsTuple(view, tuple string, writes map[string]map[string]any) bool {
+func (m *Mock) holdsTuple(td *tableData, view, tuple string, writes map[string]map[string]any) bool {
 	held := false
 
 	td.items.RangeViewFrom(view, tuple, uniqueRangeChunk, func(entry string, doc map[string]any) bool {
@@ -256,9 +258,9 @@ func (td *tableData) holdsTuple(view, tuple string, writes map[string]map[string
 		}
 
 		_, written := writes[itemKey(&td.config, doc)]
-		held = !written
+		held = !written && !m.isItemExpired(td, doc)
 
-		return written
+		return !held
 	})
 
 	return held

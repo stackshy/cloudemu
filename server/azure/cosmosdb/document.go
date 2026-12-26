@@ -1,7 +1,6 @@
 package cosmosdb
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,8 +67,6 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 		return
 	}
 
-	h.attrs.recordWrite(coll, cfg, stored)
-
 	// An upsert that replaced an existing document answers 200; a create (or an
 	// upsert that created) answers 201.
 	status := http.StatusCreated
@@ -80,85 +77,15 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 	writeDocument(w, status, stored, newDocLocation(coll, cfg))
 }
 
-// readDocument serves the GET case of documentResource: a point read that
-// also enforces per-item TTL, lazily reaping an expired document the same way
-// a real Cosmos TTL background sweep would already have removed it.
+// readDocument serves the GET case of documentResource.
 func (h *Handler) readDocument(w http.ResponseWriter, r *http.Request, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any) {
-	item, expired, err := h.pointRead(r.Context(), coll, cfg, keyMap)
+	item, err := h.db.GetItem(r.Context(), coll, keyMap)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if expired {
-		writeError(w, http.StatusNotFound, "NotFound", "item not found")
-		return
-	}
-
 	writeDocument(w, http.StatusOK, item, newDocLocation(coll, cfg))
-}
-
-// pointRead fetches a document and, when its TTL has elapsed, reaps it and
-// reports expired=true.
-func (h *Handler) pointRead(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any,
-) (item map[string]any, expired bool, err error) {
-	item, err = h.db.GetItem(ctx, coll, keyMap)
-	if err != nil {
-		return nil, false, err
-	}
-
-	if h.attrs.expired(coll, cfg, item) {
-		h.reapExpired(ctx, coll, cfg, item)
-		return nil, true, nil
-	}
-
-	return item, false, nil
-}
-
-// dropExpired filters out items whose TTL has elapsed AND reaps them from the
-// store (deleting the document and forgetting its TTL bookkeeping), matching a
-// real Cosmos TTL background sweep, which does not merely hide expired items but
-// removes them.
-func (h *Handler) dropExpired(ctx context.Context, coll string, items []map[string]any) []map[string]any {
-	cfg, err := h.db.DescribeTable(ctx, coll)
-	if err != nil || cfg == nil {
-		return items
-	}
-
-	out := make([]map[string]any, 0, len(items))
-
-	for _, it := range items {
-		if h.attrs.expired(coll, cfg, it) {
-			h.reapExpired(ctx, coll, cfg, it)
-			continue
-		}
-
-		out = append(out, it)
-	}
-
-	return out
-}
-
-// reapExpired deletes an expired document from the store and forgets its TTL
-// bookkeeping. It names the _etag that expired, so a document a concurrent
-// write just stored stays.
-func (h *Handler) reapExpired(ctx context.Context, coll string, cfg *dbdriver.TableConfig, item map[string]any) {
-	etag, _ := item["_etag"].(string)
-
-	if _, err := h.db.DeleteDocument(ctx, coll, docKey(cfg, item), etag); err == nil {
-		h.attrs.forget(coll, cfg, item)
-	}
-}
-
-// docKey builds the (partition key, id) lookup key for item.
-func docKey(cfg *dbdriver.TableConfig, item map[string]any) map[string]any {
-	key := map[string]any{idAttr: item[idAttr]}
-	if cfg != nil && cfg.PartitionKey != "" && cfg.PartitionKey != idAttr {
-		key[cfg.PartitionKey] = item[cfg.PartitionKey]
-	}
-
-	return key
 }
 
 func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, coll string) {
@@ -182,7 +109,7 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, coll str
 		return
 	}
 
-	items := h.dropExpired(r.Context(), coll, result.Items)
+	items := result.Items
 	cfg, _ := h.db.DescribeTable(r.Context(), coll)
 	loc := newDocLocation(coll, cfg)
 
@@ -224,13 +151,11 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 	case http.MethodPatch:
 		h.patchDocument(w, r, coll, cfg, keyMap)
 	case http.MethodDelete:
-		deleted, err := h.db.DeleteDocument(r.Context(), coll, keyMap, ifMatch(r))
-		if err != nil {
+		if _, err := h.db.DeleteDocument(r.Context(), coll, keyMap, ifMatch(r)); err != nil {
 			writeErr(w, err)
 			return
 		}
 
-		h.attrs.forget(coll, cfg, deleted)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
@@ -267,7 +192,6 @@ func (h *Handler) replaceDocument(w http.ResponseWriter, r *http.Request, coll s
 		return
 	}
 
-	h.attrs.recordWrite(coll, cfg, stored)
 	writeDocument(w, http.StatusOK, stored, newDocLocation(coll, cfg))
 }
 
@@ -281,19 +205,12 @@ func (h *Handler) patchDocument(w http.ResponseWriter, r *http.Request, coll str
 		return
 	}
 
-	// An expired document is gone before the patch looks for it.
-	if _, _, err := h.pointRead(r.Context(), coll, cfg, keyMap); err != nil && !cerrors.IsNotFound(err) {
-		writeErr(w, err)
-		return
-	}
-
 	stored, err := h.db.PatchDocument(r.Context(), coll, keyMap, &patch, ifMatch(r))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.attrs.recordWrite(coll, cfg, stored)
 	writeDocument(w, http.StatusOK, stored, newDocLocation(coll, cfg))
 }
 
