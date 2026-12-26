@@ -14186,6 +14186,20 @@
             "name": "SetSessionState"
           }
         ]
+      },
+      {
+        "name": "GCPExtras",
+        "doc": "GCPExtras is the optional Pub/Sub surface beyond the cross-cloud",
+        "operations": [
+          {
+            "name": "CheckDelivery",
+            "doc": "CheckDelivery refuses a subscription with more than one delivery config."
+          },
+          {
+            "name": "CheckPull",
+            "doc": "CheckPull refuses a pull from the subscription called name. sub is nil"
+          }
+        ]
       }
     ],
     "providers": {

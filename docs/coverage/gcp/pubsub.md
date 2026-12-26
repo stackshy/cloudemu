@@ -22,6 +22,19 @@ GCP's `messagequeue` service · portable interface `driver.MessageQueue` · [GCP
 | `SendMessageBatch` | Batch operations |
 | `SetQueueAttributes` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### GCPExtras
+
+GCPExtras is the optional Pub/Sub surface beyond the cross-cloud
+
+| Operation | Description |
+| --- | --- |
+| `CheckDelivery` | CheckDelivery refuses a subscription with more than one delivery config. |
+| `CheckPull` | CheckPull refuses a pull from the subscription called name. sub is nil |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
