@@ -246,7 +246,8 @@ func onAny(c *checkSet, op opID) bool {
 }
 
 // iamRules maps every operation the handler runs to its checks. Operations
-// absent here are the error paths, reported as unknown.
+// absent here are the error paths, reported as unknown, and the layer download,
+// which the gate never checks (see PublicRequest).
 //
 // The resource is always the one dispatch acts on. Operations that read or
 // act on the version or alias the request names (GetFunction, Invoke,
