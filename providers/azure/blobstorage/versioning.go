@@ -3,7 +3,6 @@ package blobstorage
 import (
 	"context"
 	"fmt"
-	"maps"
 	"sort"
 	"strings"
 
@@ -40,23 +39,26 @@ func (m *Mock) serviceProps(container string) driver.BlobServiceProperties {
 // storing a deep copy under the container's versions store so it survives a
 // later overwrite or base-blob delete. A no-op when versioning is disabled.
 //
-// The caller must have exclusive access to obj: either obj is a freshly built,
-// not-yet-published object (whole-blob write paths) or the caller holds obj.mu
-// (in-place metadata/properties/tier/append mutators).
+// obj must be private to the caller: a freshly built, not-yet-published object
+// (whole-blob write paths) or the copy mutateBlob hands its edit.
 func (m *Mock) recordVersion(ctr *containerMeta, obj *blobObject) {
 	if !m.versioningEnabled(ctr.Name) {
 		return
 	}
 
-	ctr.mu.Lock()
-	ctr.versionSeq++
-	seq := ctr.versionSeq
-	ctr.mu.Unlock()
+	var seq int
+
+	// A container deleted meanwhile keeps no versions, so a missing record is
+	// not an error here.
+	_ = m.mutateContainer(ctr.Name, func(c *containerMeta) {
+		c.versionSeq++
+		seq = c.versionSeq
+	})
 
 	versionID := m.opts.Clock.Now().UTC().Format(snapshotFormat) + fmt.Sprintf("%07dZ", seq)
 	obj.VersionID = versionID
 
-	ctr.versions.Set(versionKey(obj.Key, versionID), cloneBlobObject(obj))
+	ctr.versions.Set(versionKey(obj.Key, versionID), contentCopy(obj))
 }
 
 // versionKey namespaces a version by its blob so distinct blobs don't collide.
@@ -64,44 +66,17 @@ func versionKey(blob, versionID string) string {
 	return blob + "\x00" + versionID
 }
 
-// cloneBlobObject deep-copies a blob's content, metadata, and system properties
-// into a standalone immutable record for the versions store. The live lease
-// state and the object mutex are intentionally excluded: a version is a
-// point-in-time content snapshot, not a leasable live blob.
-func cloneBlobObject(obj *blobObject) *blobObject {
-	return &blobObject{
-		Key: obj.Key, Data: obj.Data, Size: obj.Size,
-		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
-		Metadata: maps.Clone(obj.Metadata), Tags: maps.Clone(obj.Tags),
-		BlobType: obj.BlobType, AccessTier: obj.AccessTier, VersionID: obj.VersionID,
-		ContentEncoding: obj.ContentEncoding, ContentLanguage: obj.ContentLanguage,
-		ContentDisposition: obj.ContentDisposition, CacheControl: obj.CacheControl,
-		CommittedBlocks: append([]driver.BlockInfo(nil), obj.CommittedBlocks...),
-		appendBlocks:    obj.appendBlocks,
-		pages:           maps.Clone(obj.pages),
-		// Immutable-storage state travels with the copy so a soft-deleted or
-		// restored blob keeps its WORM protection.
-		immutabilityMode:   obj.immutabilityMode,
-		immutabilityExpiry: obj.immutabilityExpiry,
-		legalHold:          obj.legalHold,
-	}
-}
+// contentCopy returns a standalone record of a blob for the versions and
+// soft-deleted stores. The live lease and the per-block bytes are left out: a
+// version is a point-in-time content snapshot, not a leasable live blob. The
+// immutable-storage state travels with it, so a restored blob keeps its WORM
+// protection.
+func contentCopy(obj *blobObject) *blobObject {
+	c := obj.Clone()
+	c.leaseRecord = leaseRecord{}
+	c.committedBlockData = nil
 
-// getContainerBlob fetches both a container and one of its live blobs, erroring
-// if either is absent. Used by the in-place mutators, which need the container
-// to record a new version.
-func (m *Mock) getContainerBlob(container, blob string) (*containerMeta, *blobObject, error) {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
-	}
-
-	obj, ok := ctr.objects.Get(blob)
-	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
-	}
-
-	return ctr, obj, nil
+	return c
 }
 
 // VersioningEnabled implements driver.AzureVersionedBlob.

@@ -84,3 +84,35 @@ func (x *namespaceState) Clone() *namespaceState {
 
 	return &c
 }
+
+// Clone returns a deep copy of x.
+func (x *queueData) Clone() *queueData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.info.Tags = maps.Clone(c.info.Tags)
+	if c.dlqConfig != nil {
+		p1 := *c.dlqConfig
+		c.dlqConfig = &p1
+	}
+	c.metadata = maps.Clone(c.metadata)
+	c.deadLetterSources = slices.Clone(c.deadLetterSources)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x queueRuntime) Clone() queueRuntime {
+	x.sessions = maps.Clone(x.sessions)
+	for k1, v2 := range x.sessions {
+		if v2 != nil {
+			p3 := *v2
+			v2 = &p3
+		}
+		x.sessions[k1] = v2
+	}
+
+	return x
+}

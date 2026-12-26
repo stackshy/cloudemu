@@ -47,7 +47,6 @@ type secretData struct {
 	versions       []secretVersion
 	deletedAt      time.Time
 	scheduledPurge time.Time
-	mu             sync.RWMutex
 }
 
 // vaultData is one Key Vault vault's isolated secrets/keys/certificates
@@ -63,9 +62,6 @@ type vaultData struct {
 	// configuration (certificates/issuers, certificates/contacts).
 	issuers  *memstore.Store[*driver.KVCertificateIssuer]
 	contacts *memstore.Store[*[]driver.KVCertificateContact]
-	// certMu serializes certificate writes (create, import, restore, delete,
-	// purge) so a certificate and its managed key and secret change together.
-	certMu sync.Mutex
 }
 
 func newVaultData() *vaultData {
@@ -108,7 +104,11 @@ type Mock struct {
 	// deletedVaults holds soft-deleted vaults (Microsoft.KeyVault/deletedVaults)
 	// keyed by name until they are recovered or purged.
 	deletedVaults *memstore.Store[*deletedVault]
-	opts          *config.Options
+	// certMu serializes certificate writes, and the creation of keys and
+	// secrets, so a certificate and its managed key and secret change together
+	// and a name is never taken by two owners. It is taken before any store lock.
+	certMu sync.Mutex
+	opts   *config.Options
 }
 
 // New creates a new Key Vault mock with the given configuration options.
@@ -178,12 +178,11 @@ func (m *Mock) CreateSecret(_ context.Context, cfg driver.SecretConfig, value []
 		return nil, errors.New(errors.InvalidArgument, "secret name is required")
 	}
 
-	if existing, ok := m.secrets.Get(cfg.Name); ok {
-		existing.mu.RLock()
-		deleted := !existing.deletedAt.IsZero()
-		existing.mu.RUnlock()
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
-		if deleted {
+	if existing, ok := m.secrets.Get(cfg.Name); ok {
+		if !existing.deletedAt.IsZero() {
 			// Real Key Vault returns 409 Conflict / ObjectIsDeletedButRecoverable:
 			// a soft-deleted name cannot be reused until Recover or Purge.
 			return nil, errors.Newf(errors.AlreadyExists, "secret %q is in a deleted but recoverable state", cfg.Name)
@@ -220,49 +219,56 @@ func (m *Mock) CreateSecret(_ context.Context, cfg driver.SecretConfig, value []
 
 	m.secrets.Set(cfg.Name, sd)
 
-	result := info
+	result := sd.Clone().info
 
 	return &result, nil
 }
 
 // liveSecret returns the stored secret if it exists and is not soft-deleted.
 func (m *Mock) liveSecret(name string) *secretData {
-	sd, ok := m.secrets.Get(name)
-	if !ok {
-		return nil
-	}
-
-	sd.mu.RLock()
-	deleted := !sd.deletedAt.IsZero()
-	sd.mu.RUnlock()
-
-	if deleted {
-		return nil
-	}
-
-	return sd
+	return liveVaultSecret(m.secrets, name)
 }
 
 // DeleteSecret soft-deletes a secret by name.
 func (m *Mock) DeleteSecret(_ context.Context, name string) error {
-	sd, ok := m.secrets.Get(name)
-	if !ok {
-		return errors.Newf(errors.NotFound, "secret %q not found", name)
+	found, err := m.secrets.Mutate(name, func(p **secretData) error {
+		if !(*p).deletedAt.IsZero() {
+			return errors.Newf(errors.NotFound, "secret %q is scheduled for deletion", name)
+		}
+
+		m.markDeleted(*p)
+
+		return nil
+	})
+	if !found {
+		return secretNotFound(name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	if !sd.deletedAt.IsZero() {
-		return errors.Newf(errors.NotFound, "secret %q is scheduled for deletion", name)
-	}
-
-	m.markDeletedLocked(sd)
-
-	return nil
+	return err
 }
 
-func (m *Mock) markDeletedLocked(sd *secretData) {
+func secretNotFound(name string) error {
+	return errors.Newf(errors.NotFound, "secret %q not found", name)
+}
+
+// editLiveSecret changes a stored secret. One that is missing or soft-deleted
+// is not found, and an error from fn leaves it as it was.
+func editLiveSecret(store *memstore.Store[*secretData], name string, fn func(*secretData) error) error {
+	found, err := store.Mutate(name, func(p **secretData) error {
+		if !(*p).deletedAt.IsZero() {
+			return secretNotFound(name)
+		}
+
+		return fn(*p)
+	})
+	if !found {
+		return secretNotFound(name)
+	}
+
+	return err
+}
+
+func (m *Mock) markDeleted(sd *secretData) {
 	now := m.opts.Clock.Now().UTC()
 	sd.deletedAt = now
 	sd.scheduledPurge = now.AddDate(0, 0, purgeWindowDays)
@@ -275,10 +281,7 @@ func (m *Mock) GetSecret(_ context.Context, name string) (*driver.SecretInfo, er
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
-	result := sd.info
+	result := sd.Clone().info
 
 	return &result, nil
 }
@@ -290,11 +293,9 @@ func (m *Mock) ListSecrets(_ context.Context) ([]driver.SecretInfo, error) {
 	secrets := make([]driver.SecretInfo, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if sd.deletedAt.IsZero() {
-			secrets = append(secrets, sd.info)
+			secrets = append(secrets, sd.Clone().info)
 		}
-		sd.mu.RUnlock()
 	}
 
 	return secrets, nil
@@ -302,19 +303,21 @@ func (m *Mock) ListSecrets(_ context.Context) ([]driver.SecretInfo, error) {
 
 // PutSecretValue stores a new version of a secret value.
 func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*driver.SecretVersion, error) {
-	sd := m.liveSecret(name)
-	if sd == nil {
-		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
-	}
-
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var v *secretVersion
 
 	// PutSecretValue is the shared cross-cloud rotate-value path. Like AWS
 	// Secrets Manager PutSecretValue and GCP AddSecretVersion, adding a version
 	// must not touch resource-level tags: those are managed by separate tag
 	// APIs. Preserve the secret's existing tags rather than clearing them.
-	v := m.appendVersionLocked(sd, driver.KVSetParams{Value: value, Attributes: driver.KVAttributes{Enabled: true}}, false)
+	params := driver.KVSetParams{Value: value, Attributes: driver.KVAttributes{Enabled: true}}
+
+	if err := editLiveSecret(m.secrets, name, func(sd *secretData) error {
+		v = m.appendVersion(sd, params, false)
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 
 	return &driver.SecretVersion{
 		VersionID: v.versionID,
@@ -324,12 +327,12 @@ func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*dr
 	}, nil
 }
 
-// appendVersionLocked adds a new current version from the given params. When
+// appendVersion adds a new current version from the given params. When
 // updateSecretTags is true the secret-level tags are replaced with the params'
 // tags (Azure Key Vault SetSecret semantics); otherwise the existing
-// secret-level tags are preserved (shared PutSecretValue semantics). The caller
-// must hold sd.mu.
-func (m *Mock) appendVersionLocked(sd *secretData, params driver.KVSetParams, updateSecretTags bool) *secretVersion {
+// secret-level tags are preserved (shared PutSecretValue semantics). sd is a
+// copy that is not stored yet.
+func (m *Mock) appendVersion(sd *secretData, params driver.KVSetParams, updateSecretTags bool) *secretVersion {
 	now := m.opts.Clock.Now().UTC()
 
 	for i := range sd.versions {
@@ -368,9 +371,6 @@ func (m *Mock) GetSecretValue(_ context.Context, name, versionID string) (*drive
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	v := findVersion(sd, versionID)
 	if v == nil {
 		return nil, errors.Newf(errors.NotFound, "version %q not found for secret %q", versionID, name)
@@ -385,7 +385,7 @@ func (m *Mock) GetSecretValue(_ context.Context, name, versionID string) (*drive
 }
 
 // findVersion returns the version with the given id, or the current version
-// when versionID is empty. The caller must hold sd.mu.
+// when versionID is empty.
 func findVersion(sd *secretData, versionID string) *secretVersion {
 	for i := range sd.versions {
 		v := &sd.versions[i]
@@ -407,9 +407,6 @@ func (m *Mock) ListSecretVersions(_ context.Context, name string) ([]driver.Secr
 	if sd == nil {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	versions := make([]driver.SecretVersion, len(sd.versions))
 	for i := range sd.versions {

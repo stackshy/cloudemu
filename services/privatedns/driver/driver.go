@@ -74,7 +74,7 @@ type RecordSet struct {
 	ResourceGroup string
 	RecordType    string
 	TTL           *int64
-	RecordData    map[string]any
+	RecordData    map[string]any //clonegen:tree
 	ETag          string
 }
 

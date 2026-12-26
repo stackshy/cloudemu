@@ -2,6 +2,7 @@ package servicebus
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -28,43 +29,50 @@ func (m *Mock) ReceiveSession(
 		return "", nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	if !qd.requiresSession {
 		return "", nil, cerrors.New(cerrors.InvalidArgument, "entity is not session-enabled")
 	}
-
-	qd.ensureSessions()
-
-	now := m.opts.Clock.Now()
 
 	if lockSecs <= 0 {
 		lockSecs = qd.visibilityTimeout
 	}
 
-	sid := sessionID
-	if sid == "" {
-		if sid = qd.nextAvailableSession(lockOwner, now); sid == "" {
-			return "", nil, nil // no session with a visible message is available
+	var (
+		sid     = sessionID
+		results []driver.Message
+		toDLQ   []deadLetter
+	)
+
+	now := m.opts.Clock.Now()
+	dlq := m.deadLetterStore(qd)
+
+	err := qd.rt.Mutate(func(r *queueRuntime) error {
+		if sid == "" {
+			if sid = r.nextAvailableSession(lockOwner, now); sid == "" {
+				return nil // no session with a visible message is available
+			}
 		}
+
+		if !r.acquireSessionLock(sid, lockOwner, now, lockSecs) {
+			return cerrors.Newf(cerrors.FailedPrecondition, "session %q is locked by another receiver", sid)
+		}
+
+		results, toDLQ = collectVisibleMessages(qd, r, &receiveRequest{
+			maxMessages: clampMaxMessages(maxMessages), visibilityTimeout: lockSecs, now: now,
+			accept: func(msg *sbMessage) bool { return msg.SessionID == sid }, hasDLQ: dlq != nil,
+		})
+
+		if !peekLock {
+			r.deleteMessagesByID(results)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", nil, err
 	}
 
-	if !qd.acquireSessionLock(sid, lockOwner, now, lockSecs) {
-		return "", nil, cerrors.Newf(cerrors.FailedPrecondition, "session %q is locked by another receiver", sid)
-	}
-
-	results, toRemove := m.collectVisibleMessages(qd, clampMaxMessages(maxMessages), lockSecs, now,
-		func(msg *sbMessage) bool { return msg.SessionID == sid })
-	removeByIndices(qd, toRemove)
-
-	if !peekLock {
-		deleteMessagesByID(qd, results)
-	}
-
-	if results == nil {
-		results = []driver.Message{}
-	}
+	m.moveToDLQ(dlq, toDLQ)
 
 	return sid, results, nil
 }
@@ -77,10 +85,7 @@ func (m *Mock) GetSessionState(_ context.Context, queueURL, sessionID string) (s
 		return "", cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	if s := qd.sessions[sessionID]; s != nil {
+	if s := qd.rt.Load().sessions[sessionID]; s != nil {
 		return s.State, nil
 	}
 
@@ -94,18 +99,15 @@ func (m *Mock) SetSessionState(_ context.Context, queueURL, sessionID, state str
 		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	if !qd.requiresSession {
 		return cerrors.New(cerrors.InvalidArgument, "entity is not session-enabled")
 	}
 
-	qd.ensureSessions()
+	return qd.rt.Mutate(func(r *queueRuntime) error {
+		r.session(sessionID).State = state
 
-	qd.session(sessionID).State = state
-
-	return nil
+		return nil
+	})
 }
 
 // RenewSessionLock extends the session lock held by lockOwner.
@@ -115,39 +117,34 @@ func (m *Mock) RenewSessionLock(_ context.Context, queueURL, sessionID, lockOwne
 		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	now := m.opts.Clock.Now()
-
-	s := qd.sessions[sessionID]
-	if s == nil || s.LockOwner != lockOwner || !s.LockedUntil.After(now) {
-		return cerrors.Newf(cerrors.FailedPrecondition, "session %q is not locked by this receiver", sessionID)
-	}
 
 	if lockSecs <= 0 {
 		lockSecs = qd.visibilityTimeout
 	}
 
-	s.LockedUntil = now.Add(seconds(lockSecs))
+	return qd.rt.Mutate(func(r *queueRuntime) error {
+		s := r.sessions[sessionID]
+		if s == nil || s.LockOwner != lockOwner || !s.LockedUntil.After(now) {
+			return cerrors.Newf(cerrors.FailedPrecondition, "session %q is not locked by this receiver", sessionID)
+		}
 
-	return nil
-}
+		s.LockedUntil = now.Add(seconds(lockSecs))
 
-// ensureSessions lazily allocates the session map (a restored session queue with
-// no sessions yet carries a nil map from the omitempty snapshot).
-func (qd *queueData) ensureSessions() {
-	if qd.sessions == nil {
-		qd.sessions = make(map[string]*sessionState)
-	}
+		return nil
+	})
 }
 
 // session returns the state for sid, creating an unlocked entry if absent.
-func (qd *queueData) session(sid string) *sessionState {
-	s := qd.sessions[sid]
+func (r *queueRuntime) session(sid string) *sessionState {
+	if r.sessions == nil {
+		r.sessions = make(map[string]*sessionState)
+	}
+
+	s := r.sessions[sid]
 	if s == nil {
 		s = &sessionState{}
-		qd.sessions[sid] = s
+		r.sessions[sid] = s
 	}
 
 	return s
@@ -156,13 +153,13 @@ func (qd *queueData) session(sid string) *sessionState {
 // nextAvailableSession returns the SessionId of the first message (in FIFO order)
 // that is currently visible and belongs to a session that is unlocked, has an
 // expired lock, or is already held by lockOwner. Empty when none is available.
-func (qd *queueData) nextAvailableSession(lockOwner string, now time.Time) string {
-	for _, msg := range qd.messages {
+func (r *queueRuntime) nextAvailableSession(lockOwner string, now time.Time) string {
+	for _, msg := range r.messages {
 		if msg.SessionID == "" || msg.VisibleAt.After(now) {
 			continue
 		}
 
-		if s := qd.sessions[msg.SessionID]; s != nil &&
+		if s := r.sessions[msg.SessionID]; s != nil &&
 			s.LockOwner != "" && s.LockOwner != lockOwner && s.LockedUntil.After(now) {
 			continue // locked by another receiver
 		}
@@ -175,8 +172,8 @@ func (qd *queueData) nextAvailableSession(lockOwner string, now time.Time) strin
 
 // acquireSessionLock grants or refreshes the session lock for lockOwner,
 // reporting false when another receiver already holds an unexpired lock.
-func (qd *queueData) acquireSessionLock(sid, lockOwner string, now time.Time, lockSecs int) bool {
-	s := qd.session(sid)
+func (r *queueRuntime) acquireSessionLock(sid, lockOwner string, now time.Time, lockSecs int) bool {
+	s := r.session(sid)
 	if s.LockOwner != "" && s.LockOwner != lockOwner && s.LockedUntil.After(now) {
 		return false
 	}
@@ -188,8 +185,8 @@ func (qd *queueData) acquireSessionLock(sid, lockOwner string, now time.Time, lo
 }
 
 // deleteMessagesByID drops the messages just returned by a receive-and-delete
-// (matched by id).
-func deleteMessagesByID(qd *queueData, msgs []driver.Message) {
+// (matched by id). The caller has called ownMessages.
+func (r *queueRuntime) deleteMessagesByID(msgs []driver.Message) {
 	if len(msgs) == 0 {
 		return
 	}
@@ -199,13 +196,5 @@ func deleteMessagesByID(qd *queueData, msgs []driver.Message) {
 		ids[msgs[i].MessageID] = true
 	}
 
-	kept := qd.messages[:0]
-
-	for _, msg := range qd.messages {
-		if !ids[msg.ID] {
-			kept = append(kept, msg)
-		}
-	}
-
-	qd.messages = kept
+	r.messages = slices.DeleteFunc(r.messages, func(msg *sbMessage) bool { return ids[msg.ID] })
 }

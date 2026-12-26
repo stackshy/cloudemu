@@ -83,7 +83,7 @@ func (m *Mock) CreateOrUpdatePrivateZone(
 
 	_, existed := m.zones.Get(zoneKey(rg, name))
 
-	stored := cloneZone(zone)
+	stored := zone.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 
@@ -170,7 +170,7 @@ func (m *Mock) seedSOA(rg, zone string) {
 			},
 		},
 	}
-	m.records.Set(recordKey(rg, zone, driver.RecordTypeSOA, "@"), cloneRecord(rs))
+	m.records.Set(recordKey(rg, zone, driver.RecordTypeSOA, "@"), rs.Clone())
 }
 
 // withCounts returns a copy of zone with the numberOf* counts computed from the
@@ -178,7 +178,7 @@ func (m *Mock) seedSOA(rg, zone string) {
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
-	out := cloneZone(zone)
+	out := zone.Clone()
 
 	for _, l := range m.links.SortedValues() {
 		if !sameZone(l.ResourceGroup, l.ZoneName, zone.ResourceGroup, zone.Name) {
@@ -220,14 +220,14 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 
 	_, existed := m.links.Get(linkKey(rg, zone, name))
 
-	stored := cloneLink(link)
+	stored := link.Clone()
 	stored.Name = name
 	stored.ZoneName = zone
 	stored.ResourceGroup = rg
 
 	m.links.Set(linkKey(rg, zone, name), stored)
 
-	out := cloneLink(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -239,7 +239,7 @@ func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (
 		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
-	out := cloneLink(link)
+	out := link.Clone()
 
 	return &out, nil
 }
@@ -261,7 +261,7 @@ func (m *Mock) ListVirtualNetworkLinks(_ context.Context, rg, zone string) ([]dr
 
 	for i := range all {
 		if sameZone(all[i].ResourceGroup, all[i].ZoneName, rg, zone) {
-			out = append(out, cloneLink(all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -290,7 +290,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 
 	_, existed := m.records.Get(recordKey(rg, zone, recordType, name))
 
-	stored := cloneRecord(rs)
+	stored := rs.Clone()
 	stored.Name = name
 	stored.ZoneName = zone
 	stored.ResourceGroup = rg
@@ -298,7 +298,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 
 	m.records.Set(recordKey(rg, zone, recordType, name), stored)
 
-	out := cloneRecord(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -310,7 +310,7 @@ func (m *Mock) GetRecordSet(_ context.Context, rg, zone, recordType, name string
 		return nil, cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
 	}
 
-	out := cloneRecord(rs)
+	out := rs.Clone()
 
 	return &out, nil
 }
@@ -349,7 +349,7 @@ func (m *Mock) filterRecords(rg, zone, recordType string) []driver.RecordSet {
 			continue
 		}
 
-		out = append(out, cloneRecord(all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out

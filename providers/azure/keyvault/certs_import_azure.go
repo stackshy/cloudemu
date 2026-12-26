@@ -203,42 +203,49 @@ func mergePolicy(base, patch []byte) ([]byte, error) {
 func (m *Mock) UpdateCertificate(
 	_ context.Context, vault, name, version string, patch *driver.KVCertificatePatch,
 ) (*driver.KVCertificate, error) {
-	cd := liveCert(m.vault(vault).certs, name)
-	if cd == nil {
-		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
-	}
+	vd := m.vault(vault)
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
-	v := findCertVersion(cd, version)
-	if v == nil {
-		return nil, errors.Newf(errors.NotFound, "version %q not found for certificate %q", version, name)
-	}
+	var kv driver.KVCertificate
 
-	if len(patch.PolicyRaw) > 0 {
-		cur := findCertVersion(cd, "")
-
-		merged, err := mergePolicy(cur.policyRaw, patch.PolicyRaw)
-		if err != nil {
-			return nil, err
+	if err := editLiveCert(vd.certs, name, func(cd *certData) error {
+		v := findCertVersion(cd, version)
+		if v == nil {
+			return errors.Newf(errors.NotFound, "version %q not found for certificate %q", version, name)
 		}
 
-		cur.policyRaw = merged
+		if len(patch.PolicyRaw) > 0 {
+			cur := findCertVersion(cd, "")
+
+			merged, err := mergePolicy(cur.policyRaw, patch.PolicyRaw)
+			if err != nil {
+				return err
+			}
+
+			cur.policyRaw = merged
+		}
+
+		if patch.Enabled != nil {
+			v.enabled = *patch.Enabled
+		}
+
+		if patch.SetTags {
+			v.tags = copyTags(patch.Tags)
+		}
+
+		v.updated = m.opts.Clock.Now().UTC()
+		kv = v.toKV(name)
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
 	if patch.Enabled != nil {
-		v.enabled = *patch.Enabled
-		m.setManagedEnabled(vault, name, v.versionID, v.enabled)
+		setManagedEnabled(vd, name, kv.Version, *patch.Enabled)
 	}
-
-	if patch.SetTags {
-		v.tags = copyTags(patch.Tags)
-	}
-
-	v.updated = m.opts.Clock.Now().UTC()
-
-	kv := v.toKV(name)
 
 	return &kv, nil
 }
@@ -246,51 +253,46 @@ func (m *Mock) UpdateCertificate(
 // UpdateCertificatePolicy merges policy into the current version's policy and
 // returns the result.
 func (m *Mock) UpdateCertificatePolicy(_ context.Context, vault, name string, policy []byte) ([]byte, error) {
-	cd := liveCert(m.vault(vault).certs, name)
-	if cd == nil {
-		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
-	}
+	var out []byte
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	if err := editLiveCert(m.vault(vault).certs, name, func(cd *certData) error {
+		cur := findCertVersion(cd, "")
+		if cur == nil {
+			return certNotFound(name)
+		}
 
-	cur := findCertVersion(cd, "")
-	if cur == nil {
-		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
-	}
+		merged, err := mergePolicy(cur.policyRaw, policy)
+		if err != nil {
+			return err
+		}
 
-	merged, err := mergePolicy(cur.policyRaw, policy)
-	if err != nil {
+		cur.policyRaw = merged
+		out = copyBytes(merged)
+
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	cur.policyRaw = merged
-
-	return copyBytes(merged), nil
+	return out, nil
 }
 
 // setManagedEnabled mirrors a certificate version's enabled flag onto the
 // managed key and secret version with the same id.
-func (m *Mock) setManagedEnabled(vault, name, versionID string, enabled bool) {
-	vd := m.vault(vault)
-
-	if sd, ok := vd.secrets.Get(name); ok {
-		sd.mu.Lock()
-		for i := range sd.versions {
-			if sv := &sd.versions[i]; sv.managed && sv.versionID == versionID {
-				sv.enabled = enabled
-			}
+func setManagedEnabled(vd *vaultData, name, versionID string, enabled bool) {
+	_, _ = vd.secrets.Mutate(name, func(p **secretData) error {
+		if sv := findVersion(*p, versionID); sv != nil && sv.managed {
+			sv.enabled = enabled
 		}
-		sd.mu.Unlock()
-	}
 
-	if kd, ok := vd.keys.Get(name); ok {
-		kd.mu.Lock()
-		for i := range kd.versions {
-			if kv := &kd.versions[i]; kv.managed && kv.versionID == versionID {
-				kv.enabled = enabled
-			}
+		return nil
+	})
+
+	_, _ = vd.keys.Mutate(name, func(p **keyData) error {
+		if kv := findKeyVersion(*p, versionID); kv != nil && kv.managed {
+			kv.enabled = enabled
 		}
-		kd.mu.Unlock()
-	}
+
+		return nil
+	})
 }

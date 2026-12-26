@@ -357,36 +357,41 @@ func seedInitialVersion(p *policyData, document, createdAt string) {
 
 // CreatePolicyVersion adds a new version to a managed policy, optionally as the default.
 func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionConfig) (*driver.PolicyVersionInfo, error) {
-	p, ok := m.policies.Get(cfg.PolicyARN)
-	if !ok {
+	var info driver.PolicyVersionInfo
+
+	found, err := m.policies.Mutate(cfg.PolicyARN, func(pp **policyData) error {
+		p := *pp
+
+		if len(p.versions) >= maxPolicyVersions {
+			return cerrors.Newf(cerrors.ResourceExhausted,
+				"policy %q already has the maximum of %d versions", cfg.PolicyARN, maxPolicyVersions)
+		}
+
+		p.versionCounter++
+		v := &policyVersionData{
+			VersionID:      fmt.Sprintf("v%d", p.versionCounter),
+			PolicyDocument: cfg.PolicyDocument,
+			IsDefault:      cfg.SetAsDefault,
+			CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
+		}
+
+		if cfg.SetAsDefault {
+			clearDefaults(p.versions)
+			p.PolicyDocument = cfg.PolicyDocument
+		}
+
+		p.versions = append(p.versions, v)
+		info = toPolicyVersionInfo(v)
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", cfg.PolicyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if len(p.versions) >= maxPolicyVersions {
-		return nil, cerrors.Newf(cerrors.ResourceExhausted,
-			"policy %q already has the maximum of %d versions", cfg.PolicyARN, maxPolicyVersions)
+	if err != nil {
+		return nil, err
 	}
-
-	p.versionCounter++
-	v := &policyVersionData{
-		VersionID:      fmt.Sprintf("v%d", p.versionCounter),
-		PolicyDocument: cfg.PolicyDocument,
-		IsDefault:      cfg.SetAsDefault,
-		CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
-	}
-
-	if cfg.SetAsDefault {
-		clearDefaults(p.versions)
-		p.PolicyDocument = cfg.PolicyDocument
-	}
-
-	p.versions = append(p.versions, v)
-	m.policies.Set(cfg.PolicyARN, p)
-
-	info := toPolicyVersionInfo(v)
 
 	return &info, nil
 }
@@ -397,9 +402,6 @@ func (m *Mock) GetPolicyVersion(_ context.Context, policyARN, versionID string) 
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 
 	for _, v := range p.versions {
 		if v.VersionID == versionID {
@@ -418,9 +420,6 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	result := make([]driver.PolicyVersionInfo, 0, len(p.versions))
 	for _, v := range p.versions {
 		result = append(result, toPolicyVersionInfo(v))
@@ -431,55 +430,55 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 
 // DeletePolicyVersion removes a non-default version of a managed policy.
 func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policyData) error {
+		p := *pp
+
+		for idx, v := range p.versions {
+			if v.VersionID != versionID {
+				continue
+			}
+
+			if v.IsDefault {
+				return cerrors.Newf(cerrors.FailedPrecondition,
+					"cannot delete the default version %q of policy %q", versionID, policyARN)
+			}
+
+			p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
+
+			return nil
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for idx, v := range p.versions {
-		if v.VersionID != versionID {
-			continue
-		}
-
-		if v.IsDefault {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"cannot delete the default version %q of policy %q", versionID, policyARN)
-		}
-
-		p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
-		m.policies.Set(policyARN, p)
-
-		return nil
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+	return err
 }
 
 // SetDefaultPolicyVersion marks an existing version as the default for a managed policy.
 func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policyData) error {
+		p := *pp
+
+		target := findVersion(p.versions, versionID)
+		if target == nil {
+			return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+		}
+
+		clearDefaults(p.versions)
+
+		target.IsDefault = true
+		p.PolicyDocument = target.PolicyDocument
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	target := findVersion(p.versions, versionID)
-	if target == nil {
-		return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
-	}
-
-	clearDefaults(p.versions)
-
-	target.IsDefault = true
-	p.PolicyDocument = target.PolicyDocument
-	m.policies.Set(policyARN, p)
-
-	return nil
+	return err
 }
 
 func clearDefaults(versions []*policyVersionData) {
@@ -1068,7 +1067,7 @@ func (m *Mock) CreateInstanceProfile(
 	}
 	m.instanceProfiles.Set(cfg.Name, info)
 
-	return copyProfileInfo(info), nil
+	return info.Clone(), nil
 }
 
 // DeleteInstanceProfile deletes the managed identity with the given name.
@@ -1097,7 +1096,7 @@ func (m *Mock) GetInstanceProfile(
 		)
 	}
 
-	return copyProfileInfo(p), nil
+	return p.Clone(), nil
 }
 
 // ListInstanceProfiles returns all managed identities.
@@ -1108,7 +1107,7 @@ func (m *Mock) ListInstanceProfiles(
 	result := make([]driver.InstanceProfileInfo, 0, len(all))
 
 	for _, p := range all {
-		result = append(result, *copyProfileInfo(p))
+		result = append(result, *p.Clone())
 	}
 
 	return result, nil
@@ -1118,69 +1117,64 @@ func (m *Mock) ListInstanceProfiles(
 func (m *Mock) AddRoleToInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	roleExists := m.roles.Has(roleName)
+
+	found, err := m.instanceProfiles.Mutate(profileName, func(pp **driver.InstanceProfileInfo) error {
+		p := *pp
+
+		if !roleExists {
+			return cerrors.Newf(
+				cerrors.NotFound, "role %q not found", roleName,
+			)
+		}
+
+		if p.RoleName != "" {
+			return cerrors.Newf(
+				cerrors.AlreadyExists,
+				"managed identity %q already has role %q",
+				profileName, p.RoleName,
+			)
+		}
+
+		p.RoleName = roleName
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"managed identity %q not found", profileName,
 		)
 	}
 
-	if !m.roles.Has(roleName) {
-		return cerrors.Newf(
-			cerrors.NotFound, "role %q not found", roleName,
-		)
-	}
-
-	if p.RoleName != "" {
-		return cerrors.Newf(
-			cerrors.AlreadyExists,
-			"managed identity %q already has role %q",
-			profileName, p.RoleName,
-		)
-	}
-
-	p.RoleName = roleName
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
+	return err
 }
 
 // RemoveRoleFromInstanceProfile removes a role from a managed identity.
 func (m *Mock) RemoveRoleFromInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	found, err := m.instanceProfiles.Mutate(profileName, func(pp **driver.InstanceProfileInfo) error {
+		if (*pp).RoleName != roleName {
+			return cerrors.Newf(
+				cerrors.NotFound,
+				"role %q is not associated with managed identity %q",
+				roleName, profileName,
+			)
+		}
+
+		(*pp).RoleName = ""
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"managed identity %q not found", profileName,
 		)
 	}
 
-	if p.RoleName != roleName {
-		return cerrors.Newf(
-			cerrors.NotFound,
-			"role %q is not associated with managed identity %q",
-			roleName, profileName,
-		)
-	}
-
-	p.RoleName = ""
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
-}
-
-func copyProfileInfo(p *driver.InstanceProfileInfo) *driver.InstanceProfileInfo {
-	return &driver.InstanceProfileInfo{
-		ID:        p.ID,
-		Name:      p.Name,
-		RoleName:  p.RoleName,
-		ARN:       p.ARN,
-		CreatedAt: p.CreatedAt,
-		Tags:      copyTags(p.Tags),
-	}
+	return err
 }
 
 // copyTags creates a shallow copy of a tags map.

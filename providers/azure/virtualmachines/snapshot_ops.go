@@ -13,28 +13,36 @@ var _ driver.AzureSnapshotController = (*Mock)(nil)
 // (resource-level tag updates replace, they do not merge) and a non-zero
 // sizeGB grows the snapshot. Shrinking is rejected like it is for disks.
 func (m *Mock) UpdateSnapshot(_ context.Context, id string, tags map[string]string, sizeGB int) (*driver.SnapshotInfo, error) {
-	snap, ok := m.snapshots.Get(id)
-	if !ok {
+	var result *driver.SnapshotInfo
+
+	found, err := m.snapshots.Mutate(id, func(p **driver.SnapshotInfo) error {
+		snap := *p
+
+		if err := validateDiskResize(snap.Size, sizeGB); err != nil {
+			return err
+		}
+
+		if sizeGB != 0 {
+			snap.Size = sizeGB
+		}
+
+		if tags != nil {
+			snap.Tags = copyTags(tags)
+		}
+
+		result = snap.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
 	}
 
-	if err := validateDiskResize(snap.Size, sizeGB); err != nil {
+	if err != nil {
 		return nil, err
 	}
 
-	if sizeGB != 0 {
-		snap.Size = sizeGB
-	}
-
-	if tags != nil {
-		snap.Tags = copyTags(tags)
-	}
-
-	m.snapshots.Set(id, snap)
-
-	result := *snap
-
-	return &result, nil
+	return result, nil
 }
 
 // GrantSnapshotAccess issues a time-bounded SAS URI for exporting a snapshot

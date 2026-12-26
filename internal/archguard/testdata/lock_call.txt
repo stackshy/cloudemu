@@ -11,10 +11,6 @@ providers/aws/redshift/redshift.go:Mock.RebootCluster	debt	I2	WS4-12
 providers/aws/redshift/redshift.go:Mock.RestoreClusterFromSnapshot	debt	I2	WS4-12
 providers/azure/acr/acr.go:Mock.PutImage	debt	I2	WS4-13
 providers/azure/aks/aks.go:Mock.CreateOrUpdateCluster	debt	I2	WS4-13
-providers/azure/blobstorage/blob_extensions.go:Mock.AppendBlockWithConditions	debt	I2	WS4-13
-providers/azure/blobstorage/pageblob.go:Mock.ClearPage	debt	I2	WS4-13
-providers/azure/blobstorage/pageblob.go:Mock.PutPage	debt	I2	WS4-13
-providers/azure/loganalytics/loganalytics.go:Mock.PutLogEvents	debt	I2	WS4-13
 providers/azure/mysqlflex/mysqlflex.go:Mock.RebootInstance	debt	I2	WS4-13
 providers/azure/mysqlflex/mysqlflex.go:Mock.RestoreInstanceFromSnapshot	debt	I2	WS4-13
 providers/azure/mysqlflex/mysqlflex.go:Mock.transitionInstance	debt	I2	WS4-13
@@ -22,10 +18,6 @@ providers/azure/mysqlflex/subresources.go:Mock.FailoverInstance	debt	I2	WS4-13
 providers/azure/postgresflex/postgresflex.go:Mock.RebootInstance	debt	I2	WS4-13
 providers/azure/postgresflex/postgresflex.go:Mock.RestoreInstanceFromSnapshot	debt	I2	WS4-13
 providers/azure/postgresflex/postgresflex.go:Mock.transitionInstance	debt	I2	WS4-13
-providers/azure/servicebus/queue_storage.go:Mock.DequeueMessages	debt	I2	WS4-13
-providers/azure/servicebus/servicebus.go:Mock.DeleteMessage	debt	I2	WS4-13
-providers/azure/servicebus/servicebus.go:Mock.ReceiveMessages	debt	I2	WS4-13
-providers/azure/servicebus/servicebus.go:Mock.ReceiveMessagesWithOptions	debt	I2	WS4-13
 providers/azure/sql/managed_instance.go:Mock.CreateManagedInstance	debt	I2	WS4-13
 providers/azure/sql/managed_instance.go:Mock.FailoverManagedInstance	debt	I2	WS4-13
 providers/azure/sql/sql.go:Mock.CreateInstance	debt	I2	WS4-13

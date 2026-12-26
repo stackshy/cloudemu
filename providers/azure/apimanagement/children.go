@@ -7,7 +7,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
-	"maps"
 	"sort"
 	"strings"
 
@@ -232,12 +231,14 @@ func (c *ChildResource) rotate() {
 	c.Etag = idgen.SyntheticGUID("apimanagement/child/" + c.Name + "/" + c.Etag + "/" + string(c.Properties))
 }
 
-// cloneChild deep-copies a child resource.
-func cloneChild(c *ChildResource) ChildResource {
-	out := *c
-	out.Properties = append(json.RawMessage(nil), c.Properties...)
+// editChildrenLocked changes the children of a service childrenLocked found.
+// The caller holds m.mu for writing.
+func (m *Mock) editChildrenLocked(sub, rg, name string, fn func(*Children)) {
+	_, _ = m.children.Mutate(serviceKey(sub, rg, name), func(p **Children) error {
+		fn(*p)
 
-	return out
+		return nil
+	})
 }
 
 // childrenLocked returns the live service at sub/rg/name and its children.
@@ -302,7 +303,7 @@ func (m *Mock) listChildren(sub, rg, svc, kind string) ([]ChildResource, error) 
 
 	out := make([]ChildResource, 0, len(collection(c, kind)))
 	for _, r := range collection(c, kind) {
-		out = append(out, cloneChild(r))
+		out = append(out, *r.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -329,7 +330,7 @@ func (m *Mock) getChild(sub, rg, svc, kind, name string) (ChildResource, error) 
 		return ChildResource{}, childNotFound(kind, name)
 	}
 
-	return cloneChild(r), nil
+	return *r.Clone(), nil
 }
 
 // deleteChild removes one member of a child collection, reporting whether it
@@ -347,9 +348,7 @@ func (m *Mock) deleteChild(sub, rg, svc, kind, name, ifMatch string) (bool, erro
 		return false, err
 	}
 
-	col := collection(c, kind)
-
-	r, ok := col[strings.ToLower(name)]
+	r, ok := collection(c, kind)[strings.ToLower(name)]
 	if !ok {
 		return false, nil
 	}
@@ -358,8 +357,10 @@ func (m *Mock) deleteChild(sub, rg, svc, kind, name, ifMatch string) (bool, erro
 		return false, err
 	}
 
-	delete(col, strings.ToLower(name))
-	dropNested(c, kind, name)
+	m.editChildrenLocked(sub, rg, svc, func(c *Children) {
+		delete(collection(c, kind), strings.ToLower(name))
+		dropNested(c, kind, name)
+	})
 
 	return true, nil
 }
@@ -409,7 +410,7 @@ func (m *Mock) GetPolicy(_ context.Context, sub, rg, svc string) (ChildResource,
 		return ChildResource{}, childNotFound("policy", "policy")
 	}
 
-	return cloneChild(c.Policy), nil
+	return *c.Policy.Clone(), nil
 }
 
 // PutPolicy sets the service-level policy from an inline XML document (format
@@ -431,11 +432,7 @@ func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch
 	}
 
 	created := c.Policy == nil
-
-	current := ""
-	if !created {
-		current = c.Policy.Etag
-	}
+	current := etagOf(c.Policy)
 
 	// A conditional write on a policy that does not exist yet fails: no etag
 	// can match it.
@@ -443,8 +440,9 @@ func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch
 		return ChildResource{}, false, mErr
 	}
 
+	policy := c.Policy.Clone()
 	if created {
-		c.Policy = &ChildResource{Name: "policy"}
+		policy = &ChildResource{Name: "policy"}
 	}
 
 	raw, err := json.Marshal(map[string]string{"value": value, "format": format})
@@ -452,10 +450,12 @@ func (m *Mock) PutPolicy(_ context.Context, sub, rg, svc, value, format, ifMatch
 		return ChildResource{}, false, cerrors.Newf(cerrors.Internal, "encode policy: %v", err)
 	}
 
-	c.Policy.Properties = raw
-	c.Policy.rotate()
+	policy.Properties = raw
+	policy.rotate()
 
-	return cloneChild(c.Policy), created, nil
+	m.editChildrenLocked(sub, rg, svc, func(c *Children) { c.Policy = policy })
+
+	return *policy.Clone(), created, nil
 }
 
 // validatePolicy checks the format (defaulting to xml) and the document, and
@@ -511,7 +511,7 @@ func (m *Mock) DeletePolicy(_ context.Context, sub, rg, svc, ifMatch string) (bo
 		return false, err
 	}
 
-	c.Policy = nil
+	m.editChildrenLocked(sub, rg, svc, func(c *Children) { c.Policy = nil })
 
 	return true, nil
 }
@@ -549,7 +549,7 @@ func (m *Mock) GetPortalSetting(_ context.Context, sub, rg, svc, name string) (C
 		return ChildResource{}, err
 	}
 
-	out := cloneChild(r)
+	out := *r.Clone()
 	out.Properties = withoutKey(out.Properties, delegationValidationKey)
 
 	return out, nil
@@ -567,19 +567,22 @@ func (m *Mock) PutPortalSetting(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	r, err := m.portalLocked(sub, rg, svc, name)
+	stored, err := m.portalLocked(sub, rg, svc, name)
 	if err != nil {
 		return ChildResource{}, err
 	}
 
-	if err := childIfMatch(r.Etag, ifMatch, "portal setting", name); err != nil {
+	if err := childIfMatch(stored.Etag, ifMatch, "portal setting", name); err != nil {
 		return ChildResource{}, err
 	}
 
+	r := stored.Clone()
 	r.Properties = append(json.RawMessage(nil), props...)
 	r.rotate()
 
-	out := cloneChild(r)
+	m.editChildrenLocked(sub, rg, svc, func(c *Children) { c.Portal[strings.ToLower(name)] = r })
+
+	out := *r.Clone()
 	out.Properties = withoutKey(out.Properties, delegationValidationKey)
 
 	return out, nil
@@ -668,69 +671,26 @@ func (m *Mock) UpdateTenantAccess(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.tenantLocked(sub, rg, svc, name)
+	stored, err := m.tenantLocked(sub, rg, svc, name)
 	if err != nil {
 		return TenantAccess{}, err
 	}
 
-	if err := childIfMatch(t.Etag, ifMatch, "tenant access", name); err != nil {
+	if err := childIfMatch(stored.Etag, ifMatch, "tenant access", name); err != nil {
 		return TenantAccess{}, err
 	}
 
+	t := *stored
 	if enabled != nil {
 		t.Enabled = *enabled
 	}
 
 	t.Etag = idgen.SyntheticGUID("apimanagement/tenant/" + t.Name + "/" + t.Etag)
 
-	return *t, nil
-}
+	m.editChildrenLocked(sub, rg, svc, func(c *Children) {
+		updated := t
+		c.Tenant[strings.ToLower(name)] = &updated
+	})
 
-// cloneChildren deep-copies a children set (for snapshots and soft delete).
-func cloneChildren(c *Children) *Children {
-	if c == nil {
-		return nil
-	}
-
-	out := &Children{
-		APIs:     cloneChildMap(c.APIs),
-		Products: cloneChildMap(c.Products),
-		Portal:   cloneChildMap(c.Portal),
-		Tenant:   maps.Clone(c.Tenant),
-	}
-
-	if c.Sub != nil {
-		out.Sub = make(map[string]map[string]*ChildResource, len(c.Sub))
-		for k, v := range c.Sub {
-			out.Sub[k] = cloneChildMap(v)
-		}
-	}
-
-	if c.Policy != nil {
-		p := cloneChild(c.Policy)
-		out.Policy = &p
-	}
-
-	for k, t := range out.Tenant {
-		cp := *t
-		out.Tenant[k] = &cp
-	}
-
-	return out
-}
-
-// cloneChildMap deep-copies a child collection.
-func cloneChildMap(in map[string]*ChildResource) map[string]*ChildResource {
-	if in == nil {
-		return nil
-	}
-
-	out := make(map[string]*ChildResource, len(in))
-
-	for k, v := range in {
-		c := cloneChild(v)
-		out[k] = &c
-	}
-
-	return out
+	return t, nil
 }

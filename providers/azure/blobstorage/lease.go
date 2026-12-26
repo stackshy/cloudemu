@@ -479,37 +479,38 @@ func (m *Mock) AcquireLease(
 		return nil, err
 	}
 
-	obj, err := m.getBlobObject(container, blob)
+	return m.mutateBlobLease(container, blob, func(obj *blobObject, now time.Time) (string, error) {
+		return obj.acquire(now, durationSeconds, proposedLeaseID, obj.LastModified)
+	})
+}
+
+// mutateBlobLease runs a lease action on a live blob. fn returns the lease id
+// the response reports.
+func (m *Mock) mutateBlobLease(
+	container, blob string, fn func(obj *blobObject, now time.Time) (string, error),
+) (*driver.BlobLeaseResult, error) {
+	var res *driver.BlobLeaseResult
+
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		id, err := fn(obj, m.opts.Clock.Now().UTC())
+		res = leaseResult(id, obj.ETag, obj.LastModified)
+
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	leaseID, err := obj.acquire(m.opts.Clock.Now().UTC(), durationSeconds, proposedLeaseID, obj.LastModified)
-	if err != nil {
-		return nil, err
-	}
-
-	return leaseResult(leaseID, obj.ETag, obj.LastModified), nil
+	return res, nil
 }
 
 // RenewLease renews the blob's current lease, resetting its duration clock.
 func (m *Mock) RenewLease(_ context.Context, container, blob, leaseID string) (*driver.BlobLeaseResult, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
+	return m.mutateBlobLease(container, blob, func(obj *blobObject, now time.Time) (string, error) {
+		err := obj.renew(now, leaseID, obj.LastModified)
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	if err := obj.renew(m.opts.Clock.Now().UTC(), leaseID, obj.LastModified); err != nil {
-		return nil, err
-	}
-
-	return leaseResult(obj.leaseID, obj.ETag, obj.LastModified), nil
+		return obj.leaseID, err
+	})
 }
 
 // ChangeLease changes the blob's lease id from leaseID to proposedLeaseID.
@@ -520,36 +521,16 @@ func (m *Mock) ChangeLease(
 		return nil, cerrors.New(cerrors.InvalidArgument, "x-ms-proposed-lease-id is required for change")
 	}
 
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	if err := obj.change(m.opts.Clock.Now().UTC(), leaseID, proposedLeaseID); err != nil {
-		return nil, err
-	}
-
-	return leaseResult(proposedLeaseID, obj.ETag, obj.LastModified), nil
+	return m.mutateBlobLease(container, blob, func(obj *blobObject, now time.Time) (string, error) {
+		return proposedLeaseID, obj.change(now, leaseID, proposedLeaseID)
+	})
 }
 
 // ReleaseLease releases the blob's current lease.
 func (m *Mock) ReleaseLease(_ context.Context, container, blob, leaseID string) (*driver.BlobLeaseResult, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	if err := obj.release(m.opts.Clock.Now().UTC(), leaseID); err != nil {
-		return nil, err
-	}
-
-	return leaseResult("", obj.ETag, obj.LastModified), nil
+	return m.mutateBlobLease(container, blob, func(obj *blobObject, now time.Time) (string, error) {
+		return "", obj.release(now, leaseID)
+	})
 }
 
 // BreakLease breaks the blob's current lease.
@@ -558,15 +539,16 @@ func (m *Mock) BreakLease(_ context.Context, container, blob string, breakPeriod
 		return 0, err
 	}
 
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return 0, err
-	}
+	var leaseTime int32
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		var err error
+		leaseTime, err = obj.breakLease(m.opts.Clock.Now().UTC(), breakPeriod)
 
-	return obj.breakLease(m.opts.Clock.Now().UTC(), breakPeriod)
+		return err
+	})
+
+	return leaseTime, err
 }
 
 // CheckBlobLease validates a write/delete request's x-ms-lease-id header
@@ -582,9 +564,6 @@ func (m *Mock) CheckBlobLease(_ context.Context, container, blob, headerLeaseID 
 		return nil
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
 	return obj.check(m.opts.Clock.Now().UTC(), headerLeaseID, leaseSubjectBlob, true)
 }
 
@@ -595,35 +574,24 @@ func (m *Mock) BlobLease(_ context.Context, container, blob string) (driver.Leas
 		return driver.LeaseProperties{}, err
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
 	return obj.properties(m.opts.Clock.Now().UTC()), nil
 }
 
-// withContainerLease runs fn on a container's lease under the container lock.
-func (m *Mock) withContainerLease(container string, fn func(c *containerMeta, now time.Time) error) error {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
-	}
-
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
-
-	return fn(ctr, m.opts.Clock.Now().UTC())
-}
-
-// mutateContainerLease is withContainerLease for the lease actions, which a
-// container being deleted refuses with 409 ContainerBeingDeleted.
+// mutateContainerLease edits a container's lease through the store. A
+// container being deleted refuses it with 409 ContainerBeingDeleted.
 func (m *Mock) mutateContainerLease(container string, fn func(c *containerMeta, now time.Time) error) error {
-	return m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
-		if c.deleting {
+	found, err := m.containers.Mutate(container, func(p **containerMeta) error {
+		if (*p).deleting {
 			return containerBeingDeleted()
 		}
 
-		return fn(c, now)
+		return fn(*p, m.opts.Clock.Now().UTC())
 	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
+	}
+
+	return err
 }
 
 // AcquireContainerLease acquires a lease on a container (Lease Container).
@@ -716,21 +684,20 @@ func (m *Mock) BreakContainerLease(_ context.Context, container string, breakPer
 
 // CheckContainerLease validates a container operation's x-ms-lease-id.
 func (m *Mock) CheckContainerLease(_ context.Context, container, headerLeaseID string, requireID bool) error {
-	return m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
-		return c.lease.check(now, headerLeaseID, leaseSubjectContainer, requireID)
-	})
+	ctr, ok := m.containers.Get(container)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
+	}
+
+	return ctr.lease.check(m.opts.Clock.Now().UTC(), headerLeaseID, leaseSubjectContainer, requireID)
 }
 
 // DeleteLeasedContainer deletes a container and its blobs once headerLeaseID
-// passes the lease check. The check and the deleting mark are taken under the
-// container lock, so a lease acquired after the check is refused with 409
+// passes the lease check. The check and the deleting mark are one edit of the
+// container, so a lease acquired after the check is refused with 409
 // ContainerBeingDeleted instead of being silently deleted.
 func (m *Mock) DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) error {
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
-		if c.deleting {
-			return containerBeingDeleted()
-		}
-
+	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		if err := c.lease.check(now, headerLeaseID, leaseSubjectContainer, true); err != nil {
 			return err
 		}
@@ -744,10 +711,7 @@ func (m *Mock) DeleteLeasedContainer(ctx context.Context, container, headerLease
 	}
 
 	if err := m.deleteContainerBlobs(ctx, container); err != nil {
-		_ = m.withContainerLease(container, func(c *containerMeta, _ time.Time) error {
-			c.deleting = false
-			return nil
-		})
+		_ = m.mutateContainer(container, func(c *containerMeta) { c.deleting = false })
 
 		return err
 	}
@@ -783,14 +747,12 @@ func containerBeingDeleted() error {
 
 // ContainerLease reports a container's lease state.
 func (m *Mock) ContainerLease(_ context.Context, container string) (driver.LeaseProperties, error) {
-	var props driver.LeaseProperties
+	ctr, ok := m.containers.Get(container)
+	if !ok {
+		return driver.LeaseProperties{}, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
+	}
 
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
-		props = c.lease.properties(now)
-		return nil
-	})
-
-	return props, err
+	return ctr.lease.properties(m.opts.Clock.Now().UTC()), nil
 }
 
 // carryOverLease copies an existing blob's lease onto the replacement object
@@ -801,9 +763,6 @@ func (m *Mock) carryOverLease(ctr *containerMeta, key string, next *blobObject) 
 	if !ok {
 		return
 	}
-
-	prev.mu.Lock()
-	defer prev.mu.Unlock()
 
 	next.leaseRecord = prev.leaseRecord
 

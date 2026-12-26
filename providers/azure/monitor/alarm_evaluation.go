@@ -38,9 +38,9 @@ func (m *Mock) evaluateDue(now time.Time) bool {
 			continue
 		}
 
-		old := a.State
-		fires = append(fires, m.evaluateLocked(a, now))
-		changed = changed || a.State != old
+		next, fire := m.evaluateStoredLocked(a, now)
+		fires = append(fires, fire)
+		changed = changed || next.State != a.State
 	}
 
 	m.alarmMu.Unlock()
@@ -61,7 +61,8 @@ func (m *Mock) evaluateMetricAlarms(keys map[metricKey]bool) {
 
 	for _, a := range m.alarms.All() {
 		if alarmReads(a, keys) {
-			fires = append(fires, m.evaluateLocked(a, now))
+			_, fire := m.evaluateStoredLocked(a, now)
+			fires = append(fires, fire)
 		}
 	}
 
@@ -98,7 +99,19 @@ func alarmReads(a *alarmData, keys map[metricKey]bool) bool {
 	return false
 }
 
-// evaluateLocked evaluates one alert rule at now and applies the result. The
+// evaluateStoredLocked evaluates the stored alert rule a at now on a copy, stores
+// the copy and returns it. The caller holds alarmMu, so nothing writes the
+// alert rule in between.
+func (m *Mock) evaluateStoredLocked(a *alarmData, now time.Time) (*alarmData, *alertFire) {
+	next := a.Clone()
+	fire := m.evaluateLocked(next, now)
+	m.alarms.Set(next.Name, next)
+
+	return next, fire
+}
+
+// evaluateLocked evaluates one alert rule at now and applies the result to
+// alarm, which is not stored yet. The
 // caller holds alarmMu.
 func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alertFire {
 	if len(alarm.Criteria) > 0 {

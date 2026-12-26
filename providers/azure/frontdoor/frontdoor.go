@@ -63,13 +63,13 @@ func (m *Mock) CreateOrUpdateProfile(
 
 	_, existed := m.profiles.Get(profileKey(rg, name))
 
-	stored := cloneProfile(p)
+	stored := p.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 
 	m.profiles.Set(profileKey(rg, name), stored)
 
-	out := cloneProfile(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -81,7 +81,7 @@ func (m *Mock) GetProfile(_ context.Context, rg, name string) (*driver.AzureFron
 		return nil, cerrors.Newf(cerrors.NotFound, "front door profile %q not found", name)
 	}
 
-	out := cloneProfile(p)
+	out := p.Clone()
 
 	return &out, nil
 }
@@ -124,7 +124,7 @@ func (m *Mock) ListProfiles(_ context.Context, rg string) ([]driver.AzureFrontDo
 			continue
 		}
 
-		out = append(out, cloneProfile(all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out, nil
@@ -146,14 +146,14 @@ func (m *Mock) CreateOrUpdateEndpoint(
 
 	_, existed := m.endpoints.Get(childKey(rg, profile, name))
 
-	stored := cloneEndpoint(e)
+	stored := e.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 	stored.Profile = profile
 
 	m.endpoints.Set(childKey(rg, profile, name), stored)
 
-	out := cloneEndpoint(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -165,7 +165,7 @@ func (m *Mock) GetEndpoint(_ context.Context, rg, profile, name string) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "front door endpoint %q not found", name)
 	}
 
-	out := cloneEndpoint(e)
+	out := e.Clone()
 
 	return &out, nil
 }
@@ -187,7 +187,7 @@ func (m *Mock) ListEndpoints(_ context.Context, rg, profile string) ([]driver.Az
 
 	for i := range all {
 		if strings.EqualFold(all[i].ResourceGroup, rg) && strings.EqualFold(all[i].Profile, profile) {
-			out = append(out, cloneEndpoint(all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -210,14 +210,14 @@ func (m *Mock) CreateOrUpdateOriginGroup(
 
 	_, existed := m.originGroups.Get(childKey(rg, profile, name))
 
-	stored := cloneOriginGroup(g)
+	stored := g.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 	stored.Profile = profile
 
 	m.originGroups.Set(childKey(rg, profile, name), stored)
 
-	out := cloneOriginGroup(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -229,7 +229,7 @@ func (m *Mock) GetOriginGroup(_ context.Context, rg, profile, name string) (*dri
 		return nil, cerrors.Newf(cerrors.NotFound, "front door origin group %q not found", name)
 	}
 
-	out := cloneOriginGroup(g)
+	out := g.Clone()
 
 	return &out, nil
 }
@@ -251,7 +251,7 @@ func (m *Mock) ListOriginGroups(_ context.Context, rg, profile string) ([]driver
 
 	for i := range all {
 		if strings.EqualFold(all[i].ResourceGroup, rg) && strings.EqualFold(all[i].Profile, profile) {
-			out = append(out, cloneOriginGroup(all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 

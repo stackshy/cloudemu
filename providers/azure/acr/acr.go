@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -42,8 +43,8 @@ type imageData struct {
 
 type repoData struct {
 	info          driver.Repository
-	images        *memstore.Store[*imageData]
-	scans         *memstore.Store[*driver.ScanResult]
+	images        *memstore.Store[*imageData]         //clonegen:share
+	scans         *memstore.Store[*driver.ScanResult] //clonegen:share
 	policy        *driver.LifecyclePolicy
 	scanOnPush    bool
 	tagMutability string
@@ -113,10 +114,6 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 		return nil, errors.New(errors.InvalidArgument, "repository name is required")
 	}
 
-	if m.repos.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
-	}
-
 	mutability := cfg.ImageTagMutability
 	if mutability == "" {
 		mutability = mutableTag
@@ -143,9 +140,11 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 		attrs:         defaultChangeableAttrs(),
 	}
 
-	m.repos.Set(cfg.Name, rd)
+	if !m.repos.SetIfAbsent(cfg.Name, rd) {
+		return nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
+	}
 
-	result := info
+	result := *info.Clone()
 
 	return &result, nil
 }
@@ -180,10 +179,10 @@ func (m *Mock) GetRepository(_ context.Context, name string) (*driver.Repository
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", name)
 	}
 
-	result := rd.info
+	result := rd.info.Clone()
 	result.ImageCount = rd.images.Len()
 
-	return &result, nil
+	return result, nil
 }
 
 // ListRepositories lists all ACR repositories whose listEnabled attribute is
@@ -202,9 +201,9 @@ func (m *Mock) ListRepositories(_ context.Context) ([]driver.Repository, error) 
 			continue
 		}
 
-		repo := rd.info
+		repo := rd.info.Clone()
 		repo.ImageCount = rd.images.Len()
-		repos = append(repos, repo)
+		repos = append(repos, *repo)
 	}
 
 	sort.Slice(repos, func(i, j int) bool { return repos[i].Name < repos[j].Name })
@@ -273,7 +272,7 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 		updateTagIndex(rd, digest, manifest.Tag)
 	}
 
-	rd.info.ImageCount = rd.images.Len()
+	m.setImageCount(manifest.Repository)
 
 	if rd.scanOnPush {
 		autoScan(rd, digest, manifest.Repository, m.opts.Clock.Now())
@@ -281,9 +280,17 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 
 	m.emitMetric(manifest.Repository, map[string]float64{"ImagePushCount": 1})
 
-	result := detail
+	return detail.Clone(), nil
+}
 
-	return &result, nil
+// setImageCount records the repository's current image count on its stored
+// record. Callers hold m.mu.
+func (m *Mock) setImageCount(repository string) {
+	_, _ = m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).info.ImageCount = (*p).images.Len()
+
+		return nil
+	})
 }
 
 // GetImage retrieves image details by repository and reference.
@@ -300,9 +307,7 @@ func (m *Mock) GetImage(_ context.Context, repository, reference string) (*drive
 
 	m.emitMetric(repository, map[string]float64{"ImagePullCount": 1})
 
-	result := img.detail
-
-	return &result, nil
+	return img.detail.Clone(), nil
 }
 
 // ListImages lists all images in an ACR repository whose listEnabled
@@ -326,7 +331,7 @@ func (m *Mock) ListImages(_ context.Context, repository string) ([]driver.ImageD
 			continue
 		}
 
-		images = append(images, img.detail)
+		images = append(images, *img.detail.Clone())
 	}
 
 	sort.Slice(images, func(i, j int) bool { return images[i].Digest < images[j].Digest })
@@ -355,11 +360,8 @@ func (m *Mock) DeleteImage(_ context.Context, repository, reference string) erro
 
 	rd.images.Delete(img.detail.Digest)
 	rd.scans.Delete(img.detail.Digest)
-	rd.info.ImageCount = rd.images.Len()
-
-	for _, tag := range img.detail.Tags {
-		forgetTag(rd, tag)
-	}
+	m.setImageCount(repository)
+	m.forgetTags(repository, img.detail.Tags)
 
 	return nil
 }
@@ -392,7 +394,7 @@ func (m *Mock) TagImage(_ context.Context, repository, sourceRef, targetTag stri
 	}
 
 	updateTagIndex(rd, img.detail.Digest, targetTag)
-	rd.info.ImageCount = rd.images.Len()
+	m.setImageCount(repository)
 
 	return nil
 }
@@ -429,9 +431,8 @@ func (m *Mock) DeleteTag(_ context.Context, repository, tag string) error {
 			continue
 		}
 
-		img.detail.Tags = removeTag(img.detail.Tags, tag)
-		rd.images.Set(d, img)
-		forgetTag(rd, tag)
+		setImageTags(rd, d, removeTag(img.detail.Tags, tag))
+		m.forgetTags(repository, []string{tag})
 
 		return nil
 	}
@@ -441,13 +442,15 @@ func (m *Mock) DeleteTag(_ context.Context, repository, tag string) error {
 
 // PutLifecyclePolicy sets a lifecycle policy on an ACR repository.
 func (m *Mock) PutLifecyclePolicy(_ context.Context, repository string, policy driver.LifecyclePolicy) error {
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	policyCopy := copyLifecyclePolicy(policy)
+
+	if found, _ := m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).policy = &policyCopy
+
+		return nil
+	}); !found {
 		return errors.Newf(errors.NotFound, "repository %q not found", repository)
 	}
-
-	policyCopy := copyLifecyclePolicy(policy)
-	rd.policy = &policyCopy
 
 	return nil
 }
@@ -471,17 +474,25 @@ func (m *Mock) GetLifecyclePolicy(_ context.Context, repository string) (*driver
 // DeleteLifecyclePolicy removes the lifecycle policy from an ACR repository and
 // returns the policy that was deleted.
 func (m *Mock) DeleteLifecyclePolicy(_ context.Context, repository string) (*driver.LifecyclePolicy, error) {
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	var result driver.LifecyclePolicy
+
+	found, err := m.repos.Mutate(repository, func(p **repoData) error {
+		rd := *p
+		if rd.policy == nil {
+			return errors.Newf(errors.NotFound, "no lifecycle policy for repository %q", repository)
+		}
+
+		result, rd.policy = *rd.policy, nil
+
+		return nil
+	})
+
+	switch {
+	case !found:
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+	case err != nil:
+		return nil, err
 	}
-
-	if rd.policy == nil {
-		return nil, errors.Newf(errors.NotFound, "no lifecycle policy for repository %q", repository)
-	}
-
-	result := copyLifecyclePolicy(*rd.policy)
-	rd.policy = nil
 
 	return &result, nil
 }
@@ -608,17 +619,23 @@ func updateTagIndex(rd *repoData, digest, tag string) {
 
 		filtered := removeTag(img.detail.Tags, tag)
 		if len(filtered) != len(img.detail.Tags) {
-			img.detail.Tags = filtered
-			rd.images.Set(d, img)
+			setImageTags(rd, d, filtered)
 		}
 	}
 
-	if img, ok := rd.images.Get(digest); ok {
-		if !hasTag(img.detail.Tags, tag) {
-			img.detail.Tags = append(img.detail.Tags, tag)
-			rd.images.Set(digest, img)
-		}
+	if img, ok := rd.images.Get(digest); ok && !hasTag(img.detail.Tags, tag) {
+		setImageTags(rd, digest, append(slices.Clone(img.detail.Tags), tag))
 	}
+}
+
+// setImageTags replaces the tags of a stored image. Callers hold the mock's
+// lock.
+func setImageTags(rd *repoData, digest string, tags []string) {
+	_, _ = rd.images.Mutate(digest, func(p **imageData) error {
+		(*p).detail.Tags = tags
+
+		return nil
+	})
 }
 
 // autoScan creates a scan result automatically when scanOnPush is enabled.

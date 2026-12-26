@@ -53,30 +53,38 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
 	}
 
-	ad, ok := fd.aliases.Get(cfg.Name)
-	if !ok {
+	var result driver.Alias
+
+	found, err := fd.aliases.Mutate(cfg.Name, func(p **aliasData) error {
+		alias := &(*p).alias
+
+		if cfg.FunctionVersion != "" {
+			if !m.versionExists(&fd, cfg.FunctionVersion) {
+				return cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
+			}
+
+			alias.FunctionVersion = cfg.FunctionVersion
+		}
+
+		if cfg.Description != "" {
+			alias.Description = cfg.Description
+		}
+
+		if cfg.RoutingConfig != nil {
+			alias.RoutingConfig = copyRoutingConfig(cfg.RoutingConfig)
+		}
+
+		result = (*p).Clone().alias
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "alias %s not found", cfg.Name)
 	}
 
-	if cfg.FunctionVersion != "" {
-		if !m.versionExists(&fd, cfg.FunctionVersion) {
-			return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
-		}
-
-		ad.alias.FunctionVersion = cfg.FunctionVersion
+	if err != nil {
+		return nil, err
 	}
-
-	if cfg.Description != "" {
-		ad.alias.Description = cfg.Description
-	}
-
-	if cfg.RoutingConfig != nil {
-		ad.alias.RoutingConfig = copyRoutingConfig(cfg.RoutingConfig)
-	}
-
-	fd.aliases.Set(cfg.Name, ad)
-
-	result := ad.alias
 
 	return &result, nil
 }
