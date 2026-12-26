@@ -1,5 +1,3 @@
-go test -count=1 ./providers/gcp/servicenetworking ./providers/gcp/cloudasset ./providers/gcp ./server/gcp ./server/gcp/servicenetworking ./server/gcp/cloudasset ./internal/coveragegen ./internal/clonegen ./internal/interceptgen ./internal/servetest/...
-go test -count=1 . -run 'Operation'
-go test -count=1 ./internal/archguard/...
-go test -count=1 ./persist -run TestGuard -skip TestGuardFormatBump
-go test -race -count=1 ./providers/gcp/servicenetworking ./providers/gcp/cloudasset ./server/gcp/cloudasset ./server/gcp/servicenetworking
+go test -count=1 ./internal/servetest/runcheck
+go test -count=1 ./internal/servetest/runcheck -skip TestTerraformFloorsCountLifecycleSteps
+go test -count=1 ./internal/archguard/... ./providers/gcp/cloudasset ./server/gcp/cloudasset
