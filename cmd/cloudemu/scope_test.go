@@ -62,6 +62,14 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/databricks/uc-schema", Run: dbxSchemaScope},
 		{Name: "azure/databricks/uc-metastore", Run: dbxMetastoreScope},
 		{Name: "azure/databricks/scim-user", Run: dbxIdentityScope},
+		{
+			Name: "azure/databricks/pipeline-isolation", Run: dbxPipelineScope,
+			Gap: &servetest.Gap{Issues: []string{"A5"}, Symptom: "pipeline visible"},
+		},
+		{
+			Name: "azure/databricks/serving-endpoint-isolation", Run: dbxServingScope,
+			Gap: &servetest.Gap{Issues: []string{"A5"}, Symptom: "serving endpoint visible"},
+		},
 	})
 }
 
