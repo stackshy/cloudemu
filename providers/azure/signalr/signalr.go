@@ -32,13 +32,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.SignalRService"
-	// resourceType is the ARM resource type segment.
-	resourceType = "signalR"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -50,8 +47,6 @@ const (
 	// defaultServerlessTimeout is the default serverless connection timeout in
 	// seconds real Azure applies when the client sends none.
 	defaultServerlessTimeout = 30
-	// defaultVersion is the reported SignalR service version.
-	defaultVersion = "1.0"
 	// publicNetworkAccessEnabled is the default public-network-access value.
 	publicNetworkAccessEnabled = "Enabled"
 	// firstOctet anchors the synthetic external IP in an Azure-looking range.
@@ -60,123 +55,10 @@ const (
 	octetMod = 254
 )
 
-// Sku is the pricing tier of a signalR resource. Name is required (e.g.
-// Free_F1, Standard_S1, Premium_P1); Tier and Size are derived from Name to
-// match what real Azure echoes back. Capacity is the unit count.
-type Sku struct {
-	Name     string `json:"name"`
-	Tier     string `json:"tier,omitempty"`
-	Size     string `json:"size,omitempty"`
-	Capacity int    `json:"capacity,omitempty"`
-}
-
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a signalR resource. Type is one of
-// SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned". PrincipalID and
-// TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Cors is the cross-origin configuration.
-type Cors struct {
-	AllowedOrigins []string `json:"allowedOrigins,omitempty"`
-}
-
-// Feature is one SignalR feature flag (ServiceMode, EnableConnectivityLogs,
-// EnableMessagingLogs, EnableLiveTrace, …). Stored verbatim so it round-trips.
-type Feature struct {
-	Flag       string            `json:"flag"`
-	Value      string            `json:"value"`
-	Properties map[string]string `json:"properties,omitempty"`
-}
-
-// UpstreamTemplate is one serverless upstream routing template.
-type UpstreamTemplate struct {
-	URLTemplate     string `json:"urlTemplate"`
-	HubPattern      string `json:"hubPattern,omitempty"`
-	EventPattern    string `json:"eventPattern,omitempty"`
-	CategoryPattern string `json:"categoryPattern,omitempty"`
-}
-
-// SignalR is a stored Microsoft.SignalRService/signalR resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type SignalR struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Kind          string            `json:"kind,omitempty"`
-	Sku           *Sku              `json:"sku,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-
-	Cors                 *Cors              `json:"cors,omitempty"`
-	Features             []Feature          `json:"features,omitempty"`
-	Upstream             []UpstreamTemplate `json:"upstream,omitempty"`
-	PublicNetworkAccess  string             `json:"publicNetworkAccess,omitempty"`
-	DisableLocalAuth     *bool              `json:"disableLocalAuth,omitempty"`
-	DisableAadAuth       *bool              `json:"disableAadAuth,omitempty"`
-	TLSClientCertEnabled *bool              `json:"tlsClientCertEnabled,omitempty"`
-	ServerlessTimeout    int                `json:"serverlessTimeout,omitempty"`
-
-	HostName          string `json:"hostName"`
-	ExternalIP        string `json:"externalIP"`
-	PublicPort        int    `json:"publicPort"`
-	ServerPort        int    `json:"serverPort"`
-	Version           string `json:"version"`
-	ProvisioningState string `json:"provisioningState"`
-	PrimaryKey        string `json:"primaryKey"`
-	SecondaryKey      string `json:"secondaryKey"`
-	CreatedAt         string `json:"createdAt,omitempty"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *SignalR) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// PrimaryConnectionString is the connection string built from the primary key.
-func (s *SignalR) PrimaryConnectionString() string {
-	return connectionString(s.HostName, s.PrimaryKey)
-}
-
-// SecondaryConnectionString is the connection string built from the secondary key.
-func (s *SignalR) SecondaryConnectionString() string {
-	return connectionString(s.HostName, s.SecondaryKey)
-}
-
-// Input carries the mutable fields of a create/update request.
-type Input struct {
-	Location             string
-	Tags                 map[string]string
-	Kind                 string
-	Sku                  *Sku
-	Identity             *Identity
-	Cors                 *Cors
-	Features             []Feature
-	Upstream             []UpstreamTemplate
-	PublicNetworkAccess  string
-	DisableLocalAuth     *bool
-	DisableAadAuth       *bool
-	TLSClientCertEnabled *bool
-	ServerlessTimeout    *int
-}
-
 // Mock is the in-memory backend for signalR resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*SignalR]
+	store *memstore.Store[*driver.SignalR]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -187,14 +69,14 @@ type Mock struct {
 // New creates an empty signalR mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[*SignalR](),
+		store:    memstore.New[*driver.SignalR](),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new signalR resource or updates an existing one. The
@@ -202,9 +84,9 @@ func key(sub, rg, name string) string {
 // once at create and preserved across updates, so they stay stable. Location is
 // immutable in real Azure and is preserved on update. It returns the stored
 // resource and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input) (SignalR, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.SignalR, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
-		return SignalR{}, false, err
+		return driver.SignalR{}, false, err
 	}
 
 	m.mu.Lock()
@@ -215,7 +97,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 	existing, existed := m.store.Get(k)
 	created := !existed
 
-	s := SignalR{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
+	s := driver.SignalR{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
 	if existed {
 		s = *existing
 	} else {
@@ -231,13 +113,13 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (SignalR, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.SignalR, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return SignalR{}, cerrors.Newf(cerrors.NotFound, "signalR %q not found", name)
+		return driver.SignalR{}, cerrors.Newf(cerrors.NotFound, "signalR %q not found", name)
 	}
 
 	return clone(s), nil
@@ -252,22 +134,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]SignalR, error) {
-	return m.filter(func(s *SignalR) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.SignalR, error) {
+	return m.filter(func(s *driver.SignalR) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]SignalR, error) {
-	return m.filter(func(s *SignalR) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.SignalR, error) {
+	return m.filter(func(s *driver.SignalR) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverSignalR returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverSignalR(_ context.Context) ([]SignalR, error) {
-	return m.filter(func(*SignalR) bool { return true }), nil
+func (m *Mock) DiscoverSignalR(_ context.Context) ([]driver.SignalR, error) {
+	return m.filter(func(*driver.SignalR) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every signalR resource under sub/rg, so a
@@ -286,11 +168,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*SignalR) bool) []SignalR {
+func (m *Mock) filter(pred func(*driver.SignalR) bool) []driver.SignalR {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []SignalR
+	var out []driver.SignalR
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -305,7 +187,7 @@ func (m *Mock) filter(pred func(*SignalR) bool) []SignalR {
 
 // applyInput overlays the mutable request fields onto s, leaving the computed
 // fields untouched. ServerlessTimeout defaults to 30 when the client sends none.
-func applyInput(s *SignalR, in *Input) {
+func applyInput(s *driver.SignalR, in *driver.Input) {
 	s.Tags = maps.Clone(in.Tags)
 	s.Kind = in.Kind
 	s.Sku = resolveSku(in.Sku)
@@ -328,13 +210,13 @@ func applyInput(s *SignalR, in *Input) {
 }
 
 // mintComputed fills the stable, service-minted fields once, at create.
-func mintComputed(s *SignalR, sub, rg, name string) {
-	id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+func mintComputed(s *driver.SignalR, sub, rg, name string) {
+	id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 	s.HostName = strings.ToLower(name) + "." + hostNameSuffix
 	s.ExternalIP = syntheticIP(id)
 	s.PublicPort = defaultPort
 	s.ServerPort = defaultPort
-	s.Version = defaultVersion
+	s.Version = driver.DefaultVersion
 	s.ProvisioningState = stateSucceeded
 	s.PrimaryKey = mintKey("primary/" + id)
 	s.SecondaryKey = mintKey("secondary/" + id)
@@ -342,12 +224,12 @@ func mintComputed(s *SignalR, sub, rg, name string) {
 
 // resolveSku derives tier and size from the sku name so a read echoes the same
 // fields real Azure computes. A nil sku resolves to nil.
-func resolveSku(in *Sku) *Sku {
+func resolveSku(in *driver.Sku) *driver.Sku {
 	if in == nil || in.Name == "" {
 		return nil
 	}
 
-	out := &Sku{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
+	out := &driver.Sku{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
 	if out.Capacity == 0 {
 		out.Capacity = 1
 	}
@@ -387,23 +269,23 @@ func sizeFromName(name string) string {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -411,11 +293,6 @@ func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
 	}
 
 	return out
-}
-
-// connectionString builds the SignalR connection string for a host and key.
-func connectionString(host, accessKey string) string {
-	return "Endpoint=https://" + host + ";AccessKey=" + accessKey + ";Version=" + defaultVersion + ";"
 }
 
 // mintKey derives a stable 64-hex-character access key from a seed.
@@ -445,7 +322,7 @@ func octet(hexPair string) string {
 }
 
 // validate rejects a create/update with missing required fields.
-func validate(sub, rg, name string, in *Input) error {
+func validate(sub, rg, name string, in *driver.Input) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -461,7 +338,7 @@ func validate(sub, rg, name string, in *Input) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *SignalR) SignalR {
+func clone(s *driver.SignalR) driver.SignalR {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Sku = clonePtrSku(s.Sku)
@@ -481,7 +358,7 @@ func clone(s *SignalR) SignalR {
 	return out
 }
 
-func clonePtrSku(in *Sku) *Sku {
+func clonePtrSku(in *driver.Sku) *driver.Sku {
 	if in == nil {
 		return nil
 	}
@@ -491,12 +368,12 @@ func clonePtrSku(in *Sku) *Sku {
 	return &out
 }
 
-func cloneCors(in *Cors) *Cors {
+func cloneCors(in *driver.Cors) *driver.Cors {
 	if in == nil {
 		return nil
 	}
 
-	return &Cors{AllowedOrigins: slices.Clone(in.AllowedOrigins)}
+	return &driver.Cors{AllowedOrigins: slices.Clone(in.AllowedOrigins)}
 }
 
 func clonePtrBool(in *bool) *bool {

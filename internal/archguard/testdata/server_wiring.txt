@@ -14,7 +14,6 @@ server/azure/monitor/handler.go:New:providers/azure/insights.New	debt	G1	G1-def-
 server/azure/providers/handler.go:New:providers/azure/rpregistration.New	debt	G1	G1-def-server-rules
 server/azure/resourcegraph/resources.go:NewResources:providers/azure/predefinedtags.New	debt	G1	G1-def-server-rules
 server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.New	debt	G1	G1-def-server-rules
-server/azure/tags/handler.go:New:providers/azure/tagsatscope.New	debt	G1	G1-def-server-rules
 server/gcp/artifactregistry/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
 server/gcp/bigquery/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules
 server/gcp/cloudbilling/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-server-rules

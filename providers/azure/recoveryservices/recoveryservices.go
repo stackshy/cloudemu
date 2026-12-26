@@ -37,14 +37,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.RecoveryServices"
-	// vaultType is the ARM vault resource-type segment.
-	vaultType = "vaults"
-
 	// stateSucceeded is the terminal provisioningState a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -59,64 +55,14 @@ const (
 	emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 )
 
-// ManagedIdentity is a vault's top-level managed identity. For a system-assigned
-// identity the PrincipalID/TenantID are synthesized once (as Azure mints them on
-// assignment) and stay stable; UserAssignedIDs holds the assigned user-identity
-// resource ids, whose per-identity principal/client ids are synthesized on the
-// wire.
-type ManagedIdentity struct {
-	Type            string   `json:"type"`
-	PrincipalID     string   `json:"principalId,omitempty"`
-	TenantID        string   `json:"tenantId,omitempty"`
-	UserAssignedIDs []string `json:"userAssignedIds,omitempty"`
-}
-
-// Vault is a stored Microsoft.RecoveryServices/vaults resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read. Properties holds the
-// writable vault properties block and round-trips verbatim.
-type Vault struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-
-	SkuName  string           `json:"skuName"`
-	SkuTier  string           `json:"skuTier,omitempty"`
-	Identity *ManagedIdentity `json:"identity,omitempty"`
-
-	Properties json.RawMessage `json:"properties,omitempty"`
-
-	// Computed, stable fields.
-	ProvisioningState string `json:"provisioningState"`
-	Etag              string `json:"etag"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the vault.
-func (v *Vault) ARMID() string {
-	return idgen.AzureID(v.Subscription, v.ResourceGroup, providerNamespace, vaultType, v.Name)
-}
-
-// VaultInput carries the mutable fields of a vault create/update request. A nil
-// pointer/map means "not supplied": on a PATCH the stored value is preserved, so
-// the request overlays only what it names.
-type VaultInput struct {
-	Tags       map[string]string
-	SkuName    *string
-	SkuTier    *string
-	Identity   *ManagedIdentity
-	Properties json.RawMessage
-}
-
 // Mock is the in-memory backend for vaults, their backup policies and their
 // backup vault/storage configs.
 type Mock struct {
 	mu       sync.RWMutex
 	clock    config.Clock
-	vaults   *memstore.Store[*Vault]
-	policies *memstore.Store[*BackupPolicy]
-	configs  *memstore.Store[*Config]
+	vaults   *memstore.Store[*driver.Vault]
+	policies *memstore.Store[*driver.BackupPolicy]
+	configs  *memstore.Store[*driver.Config]
 }
 
 // New creates an empty Recovery Services mock. The clock is retained for parity
@@ -130,15 +76,15 @@ func New(opts *config.Options) *Mock {
 
 	return &Mock{
 		clock:    clock,
-		vaults:   memstore.New[*Vault](),
-		policies: memstore.New[*BackupPolicy](),
-		configs:  memstore.New[*Config](),
+		vaults:   memstore.New[*driver.Vault](),
+		policies: memstore.New[*driver.BackupPolicy](),
+		configs:  memstore.New[*driver.Config](),
 	}
 }
 
 // vaultKey is the case-insensitive store key for a vault.
 func vaultKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, vaultType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.VaultType, name))
 }
 
 // CreateOrUpdateVault creates a new vault or replaces an existing one (ARM PUT
@@ -148,10 +94,10 @@ func vaultKey(sub, rg, name string) string {
 // immutable in real Azure and is preserved on update. It returns the stored
 // vault and whether it was newly created.
 func (m *Mock) CreateOrUpdateVault(
-	_ context.Context, sub, rg, name, location string, in *VaultInput,
-) (Vault, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.VaultInput,
+) (driver.Vault, bool, error) {
 	if err := validateVault(sub, rg, name, location); err != nil {
-		return Vault{}, false, err
+		return driver.Vault{}, false, err
 	}
 
 	m.mu.Lock()
@@ -162,7 +108,7 @@ func (m *Mock) CreateOrUpdateVault(
 	existing, existed := m.vaults.Get(k)
 	created := !existed
 
-	var v Vault
+	var v driver.Vault
 	if existed {
 		v = *existing
 	} else {
@@ -184,13 +130,13 @@ func (m *Mock) CreateOrUpdateVault(
 // PATCH tags semantics), sku/identity are re-resolved only when supplied, and
 // the properties block is merged key-by-key onto the stored block. A PATCH on a
 // missing vault is a NotFound.
-func (m *Mock) UpdateVault(_ context.Context, sub, rg, name string, in *VaultInput) (Vault, error) {
+func (m *Mock) UpdateVault(_ context.Context, sub, rg, name string, in *driver.VaultInput) (driver.Vault, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	existing, ok := m.vaults.Get(vaultKey(sub, rg, name))
 	if !ok {
-		return Vault{}, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", name)
+		return driver.Vault{}, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", name)
 	}
 
 	v := *existing
@@ -208,10 +154,10 @@ func (m *Mock) UpdateVault(_ context.Context, sub, rg, name string, in *VaultInp
 // newVault seeds a fresh vault with its immutable identity, default SKU and its
 // computed, stable fields (provisioningState, etag). The etag derives
 // deterministically from the resource id so it is stable yet distinct per vault.
-func newVault(sub, rg, name, location string) Vault {
+func newVault(sub, rg, name, location string) driver.Vault {
 	id := vaultKey(sub, rg, name)
 
-	return Vault{
+	return driver.Vault{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
@@ -223,13 +169,13 @@ func newVault(sub, rg, name, location string) Vault {
 }
 
 // GetVault returns the vault, or a NotFound error.
-func (m *Mock) GetVault(_ context.Context, sub, rg, name string) (Vault, error) {
+func (m *Mock) GetVault(_ context.Context, sub, rg, name string) (driver.Vault, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, ok := m.vaults.Get(vaultKey(sub, rg, name))
 	if !ok {
-		return Vault{}, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", name)
+		return driver.Vault{}, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", name)
 	}
 
 	return cloneVault(v), nil
@@ -261,23 +207,23 @@ func (m *Mock) DeleteVault(_ context.Context, sub, rg, name string) (bool, error
 }
 
 // ListVaultsByResourceGroup returns every vault in the group, sorted by name.
-func (m *Mock) ListVaultsByResourceGroup(_ context.Context, sub, rg string) ([]Vault, error) {
-	return m.filterVaults(func(v *Vault) bool {
+func (m *Mock) ListVaultsByResourceGroup(_ context.Context, sub, rg string) ([]driver.Vault, error) {
+	return m.filterVaults(func(v *driver.Vault) bool {
 		return strings.EqualFold(v.Subscription, sub) && strings.EqualFold(v.ResourceGroup, rg)
 	}), nil
 }
 
 // ListVaultsBySubscription returns every vault in the subscription, sorted by
 // name.
-func (m *Mock) ListVaultsBySubscription(_ context.Context, sub string) ([]Vault, error) {
-	return m.filterVaults(func(v *Vault) bool {
+func (m *Mock) ListVaultsBySubscription(_ context.Context, sub string) ([]driver.Vault, error) {
+	return m.filterVaults(func(v *driver.Vault) bool {
 		return strings.EqualFold(v.Subscription, sub)
 	}), nil
 }
 
 // DiscoverVaults returns every stored vault, for the inventory walk.
-func (m *Mock) DiscoverVaults(_ context.Context) ([]Vault, error) {
-	return m.filterVaults(func(*Vault) bool { return true }), nil
+func (m *Mock) DiscoverVaults(_ context.Context) ([]driver.Vault, error) {
+	return m.filterVaults(func(*driver.Vault) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every vault, policy and config under sub/rg, so a
@@ -314,11 +260,11 @@ func (m *Mock) purgeChildStores(sub, rg string) {
 }
 
 // filterVaults returns the vaults matching pred, sorted by name.
-func (m *Mock) filterVaults(pred func(*Vault) bool) []Vault {
+func (m *Mock) filterVaults(pred func(*driver.Vault) bool) []driver.Vault {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Vault
+	var out []driver.Vault
 
 	for _, v := range m.vaults.All() {
 		if pred(v) {
@@ -334,7 +280,7 @@ func (m *Mock) filterVaults(pred func(*Vault) bool) []Vault {
 // applyVaultIdentity overlays the tags/sku/identity request fields onto v,
 // leaving the immutable location and computed fields untouched. A nil
 // pointer/map preserves the stored value.
-func applyVaultIdentity(v *Vault, in *VaultInput, rg, name string) {
+func applyVaultIdentity(v *driver.Vault, in *driver.VaultInput, rg, name string) {
 	if in.Tags != nil {
 		v.Tags = maps.Clone(in.Tags)
 	}
@@ -359,12 +305,12 @@ func applyVaultIdentity(v *Vault, in *VaultInput, rg, name string) {
 // resolveIdentity normalizes an incoming managed identity: for a system-assigned
 // identity it synthesizes deterministic principal/tenant GUIDs (as Azure does on
 // assignment); a nil or "None" identity resolves to nil.
-func resolveIdentity(in *ManagedIdentity, rg, name string) *ManagedIdentity {
+func resolveIdentity(in *driver.ManagedIdentity, rg, name string) *driver.ManagedIdentity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &ManagedIdentity{
+	out := &driver.ManagedIdentity{
 		Type:            in.Type,
 		UserAssignedIDs: append([]string(nil), in.UserAssignedIDs...),
 	}
@@ -398,7 +344,7 @@ func validateVault(sub, rg, name, location string) error {
 }
 
 // cloneVault deep-copies a stored vault so callers never alias the backing store.
-func cloneVault(v *Vault) Vault {
+func cloneVault(v *driver.Vault) driver.Vault {
 	out := *v
 	out.Tags = maps.Clone(v.Tags)
 	out.Identity = cloneIdentity(v.Identity)
@@ -411,7 +357,7 @@ func cloneVault(v *Vault) Vault {
 }
 
 // cloneIdentity deep-copies a managed identity, or returns nil.
-func cloneIdentity(id *ManagedIdentity) *ManagedIdentity {
+func cloneIdentity(id *driver.ManagedIdentity) *driver.ManagedIdentity {
 	if id == nil {
 		return nil
 	}

@@ -3,7 +3,7 @@ package webpubsub
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
 // webPubSubRequest is the ARM PUT/PATCH body. location, tags, kind, sku and
@@ -116,7 +116,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *webpubsub.WebPubSub) webPubSubResponse {
+func toResponse(s *driver.WebPubSub) webPubSubResponse {
 	return webPubSubResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -130,7 +130,7 @@ func toResponse(s *webpubsub.WebPubSub) webPubSubResponse {
 	}
 }
 
-func toPropertiesResponse(s *webpubsub.WebPubSub) propertiesResponse {
+func toPropertiesResponse(s *driver.WebPubSub) propertiesResponse {
 	return propertiesResponse{
 		ProvisioningState:   s.ProvisioningState,
 		ExternalIP:          s.ExternalIP,
@@ -146,7 +146,7 @@ func toPropertiesResponse(s *webpubsub.WebPubSub) propertiesResponse {
 	}
 }
 
-func toKeysResponse(s *webpubsub.WebPubSub) keysResponse {
+func toKeysResponse(s *driver.WebPubSub) keysResponse {
 	return keysResponse{
 		PrimaryKey:                s.PrimaryKey,
 		SecondaryKey:              s.SecondaryKey,
@@ -155,7 +155,7 @@ func toKeysResponse(s *webpubsub.WebPubSub) keysResponse {
 	}
 }
 
-func toSkuWire(in *webpubsub.Sku) *skuWire {
+func toSkuWire(in *driver.Sku) *skuWire {
 	if in == nil {
 		return nil
 	}
@@ -163,7 +163,7 @@ func toSkuWire(in *webpubsub.Sku) *skuWire {
 	return &skuWire{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
 }
 
-func toIdentityResponse(in *webpubsub.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -188,7 +188,7 @@ func toTLSWire(clientCertEnabled *bool) *tlsWire {
 	return &tlsWire{ClientCertEnabled: clientCertEnabled}
 }
 
-func toLiveTraceWire(in *webpubsub.LiveTrace) *liveTraceWire {
+func toLiveTraceWire(in *driver.LiveTrace) *liveTraceWire {
 	if in == nil {
 		return nil
 	}
@@ -209,17 +209,17 @@ func toLiveTraceWire(in *webpubsub.LiveTrace) *liveTraceWire {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *webpubsub.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &webpubsub.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]webpubsub.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = webpubsub.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -228,25 +228,25 @@ func toDriverIdentity(in *identityRequest) *webpubsub.Identity {
 
 // toDriverSku maps a wire sku onto the driver sku (name and capacity only; the
 // mock derives tier and size).
-func toDriverSku(in *skuWire) *webpubsub.Sku {
+func toDriverSku(in *skuWire) *driver.Sku {
 	if in == nil {
 		return nil
 	}
 
-	return &webpubsub.Sku{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
+	return &driver.Sku{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
 }
 
 // toDriverLiveTrace maps a wire live-trace block onto the driver type.
-func toDriverLiveTrace(in *liveTraceWire) *webpubsub.LiveTrace {
+func toDriverLiveTrace(in *liveTraceWire) *driver.LiveTrace {
 	if in == nil {
 		return nil
 	}
 
-	out := &webpubsub.LiveTrace{Enabled: in.Enabled}
+	out := &driver.LiveTrace{Enabled: in.Enabled}
 	if len(in.Categories) > 0 {
-		out.Categories = make([]webpubsub.LiveTraceCategory, 0, len(in.Categories))
+		out.Categories = make([]driver.LiveTraceCategory, 0, len(in.Categories))
 		for i := range in.Categories {
-			out.Categories = append(out.Categories, webpubsub.LiveTraceCategory{
+			out.Categories = append(out.Categories, driver.LiveTraceCategory{
 				Name:    in.Categories[i].Name,
 				Enabled: in.Categories[i].Enabled,
 			})
