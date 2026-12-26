@@ -1,0 +1,11 @@
+# https://api.openshift.com/?urls.primaryName=Cluster%20management
+status: 404
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-404",
+  "href": "/api/clusters_mgmt/v1/errors/404",
+  "id": "404",
+  "kind": "Error",
+  "reason": "Cluster 'nope' not found"
+}
