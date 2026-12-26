@@ -30,6 +30,8 @@ const (
 
 // CreateOrUpdateCluster creates a cluster, or replaces the settings of an
 // existing one.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateOrUpdateCluster(
 	_ context.Context, ref driver.ClusterRef, in driver.ClusterInput,
 ) (cluster *driver.Cluster, created bool, err error) {
@@ -47,7 +49,7 @@ func (m *Mock) CreateOrUpdateCluster(
 			return locationChange(d.Cluster.Location, in.Location)
 		}
 
-		m.configure(&d.Cluster, in)
+		m.configure(&d.Cluster, &in)
 		out = d.Cluster
 
 		return nil
@@ -69,7 +71,7 @@ func (m *Mock) CreateOrUpdateCluster(
 		Subscription: ref.Subscription, ResourceGroup: ref.ResourceGroup, Name: ref.Name,
 		State: driver.StateRunning,
 	}
-	m.configure(&out, in)
+	m.configure(&out, &in)
 	out.CreatedAt = out.UpdatedAt
 	m.clusters.Set(clusterKey(ref), clusterData{Cluster: out})
 
@@ -77,12 +79,12 @@ func (m *Mock) CreateOrUpdateCluster(
 }
 
 // configure replaces the settable part of c with in, filled with defaults.
-func (m *Mock) configure(c *driver.Cluster, in driver.ClusterInput) {
+func (m *Mock) configure(c *driver.Cluster, in *driver.ClusterInput) {
 	c.Location = in.Location
 	c.Tags = maps.Clone(in.Tags)
 	c.Zones = slices.Clone(in.Zones)
 	c.SKU = withSKUDefaults(in.SKU)
-	c.Settings = withDefaults(in.Settings)
+	c.Settings = withDefaults(&in.Settings)
 	c.URI = "https://" + c.Name + "." + c.Location + queryHostSuffix
 	c.DataIngestionURI = "https://" + ingestPrefix + c.Name + "." + c.Location + queryHostSuffix
 	c.UpdatedAt = m.now()
@@ -98,6 +100,8 @@ func (m *Mock) nameTaken(name, location string) bool {
 
 // UpdateCluster replaces the settings in given. ARM replaces the tags as a
 // whole.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateCluster(_ context.Context, ref driver.ClusterRef, in driver.ClusterInput) (*driver.Cluster, error) {
 	return m.mutateCluster(ref, func(c *driver.Cluster) error {
 		if in.Location != "" && !sameLocation(c.Location, in.Location) {
@@ -116,7 +120,7 @@ func (m *Mock) UpdateCluster(_ context.Context, ref driver.ClusterRef, in driver
 			c.SKU = withSKUDefaults(in.SKU)
 		}
 
-		c.Settings = overlay(c.Settings, in.Settings)
+		c.Settings = overlay(&c.Settings, &in.Settings)
 		c.UpdatedAt = m.now()
 
 		return nil
@@ -138,7 +142,9 @@ func (m *Mock) GetCluster(_ context.Context, ref driver.ClusterRef) (*driver.Clu
 func (m *Mock) ListClusters(_ context.Context, subscription, resourceGroup string) ([]driver.Cluster, error) {
 	out := []driver.Cluster{}
 
-	for _, d := range m.clusters.SortedValues() {
+	clusters := m.clusters.SortedValues()
+	for i := range clusters {
+		d := &clusters[i]
 		if !strings.EqualFold(d.Cluster.Subscription, subscription) {
 			continue
 		}
@@ -179,7 +185,7 @@ func (m *Mock) setState(ref driver.ClusterRef, state string) error {
 
 // PurgeResourceGroup deletes every cluster of a resource group.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	for key, d := range m.clusters.All() {
+	for key, d := range m.clusters.All() { //nolint:gocritic // rangeValCopy: a map of a few clusters
 		sc := scope.Scope{Subscription: d.Cluster.Subscription, ResourceGroup: d.Cluster.ResourceGroup}
 		if sc.InResourceGroup(subscription, resourceGroup) {
 			m.clusters.Delete(key)
@@ -253,10 +259,10 @@ func withSKUDefaults(in *driver.SKU) driver.SKU {
 	return out
 }
 
-func withDefaults(in driver.ClusterSettings) driver.ClusterSettings {
+func withDefaults(in *driver.ClusterSettings) driver.ClusterSettings {
 	yes, no := true, false
 
-	return overlay(driver.ClusterSettings{
+	return overlay(&driver.ClusterSettings{
 		EngineType:             defaultEngineType,
 		PublicNetworkAccess:    defaultPublicNetworkAccess,
 		PublicIPType:           defaultPublicIPType,
@@ -270,7 +276,7 @@ func withDefaults(in driver.ClusterSettings) driver.ClusterSettings {
 }
 
 // overlay returns base with the fields in sets replaced.
-func overlay(base, in driver.ClusterSettings) driver.ClusterSettings {
+func overlay(base, in *driver.ClusterSettings) driver.ClusterSettings {
 	return driver.ClusterSettings{
 		EngineType:             orString(in.EngineType, base.EngineType),
 		PublicNetworkAccess:    orString(in.PublicNetworkAccess, base.PublicNetworkAccess),
