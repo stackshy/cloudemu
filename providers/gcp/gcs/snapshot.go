@@ -15,7 +15,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // by name with its metadata, configuration sub-resources, and current objects,
 // plus the mock-level object-generation and notification-id counters so a
 // restore keeps minting past the restored maxima, and the open resumable upload
-// sessions. In-progress multipart uploads are not captured.
+// sessions.
 type gcsSnapshot struct {
 	Buckets  map[string]*bucketSnapshot `json:"buckets,omitempty"`
 	Gen      int64                      `json:"gen,omitempty"`
@@ -60,6 +60,17 @@ type bucketSnapshot struct {
 	ObjectRetention        bool                                    `json:"objectRetention,omitempty"`
 	DefaultEventBasedHold  bool                                    `json:"defaultEventBasedHold,omitempty"`
 	Extras                 map[string]json.RawMessage              `json:"extras,omitempty"`
+	// Multiparts are the uploads in progress, by upload id.
+	Multiparts map[string]*multipartSnapshot `json:"multiparts,omitempty"`
+}
+
+// multipartSnapshot is an upload in progress. Parts holds the bytes by part
+// number, only when the snapshot includes bodies.
+type multipartSnapshot struct {
+	Key         string                       `json:"key"`
+	ContentType string                       `json:"contentType,omitempty"`
+	Parts       map[string]*snapshot.BodyRef `json:"parts,omitempty"`
+	CreatedAt   string                       `json:"createdAt,omitempty"`
 }
 
 // objectSnapshot mirrors gcsObject (all exported already). Body is nil when the
@@ -159,7 +170,25 @@ func (m *Mock) snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketS
 		bs.Objects[key] = objectToSnapshot(obj, bodies)
 	}
 
+	bs.Multiparts = snapshotMultiparts(bkt, bodies)
+
 	return bs
+}
+
+func snapshotMultiparts(bkt *bucketMeta, bodies *snapshot.Bodies) map[string]*multipartSnapshot {
+	if bkt.multiparts.Len() == 0 {
+		return nil
+	}
+
+	out := make(map[string]*multipartSnapshot, bkt.multiparts.Len())
+
+	for id, mp := range bkt.multiparts.All() {
+		out[id] = &multipartSnapshot{
+			Key: mp.key, ContentType: mp.contentType, Parts: bodies.Pieces(mp.parts), CreatedAt: mp.createdAt,
+		}
+	}
+
+	return out
 }
 
 // snapshotChains serializes per-key generation chains, nil when there are none.
@@ -290,7 +319,22 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 		}
 	}
 
-	return bkt, nil
+	return bkt, restoreMultiparts(seg, bkt, bs)
+}
+
+func restoreMultiparts(seg snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot) error {
+	for id, mp := range bs.Multiparts {
+		parts, err := seg.Pieces(mp.Parts)
+		if err != nil {
+			return fmt.Errorf("upload %s: %w", id, err)
+		}
+
+		bkt.multiparts.Set(id, &gcsMultipartUpload{
+			id: id, key: mp.Key, contentType: mp.ContentType, parts: parts, createdAt: mp.CreatedAt,
+		})
+	}
+
+	return nil
 }
 
 // snapshotToObject reconstructs a stored gcsObject from its serialized form. An
