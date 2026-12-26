@@ -6,9 +6,6 @@ features/inject.Injector.mu	interceptor	-	runtime state of an interceptor featur
 features/inject.Injector.rules	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/metrics.Collector.metrics	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/metrics.Collector.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
-features/quota.Registry.history	debt	A2	WS2-54
-features/quota.Registry.mu	debt	A2	WS2-54
-features/quota.Registry.seq	debt	A2	WS2-54
 features/ratelimit.Limiter.lastRefill	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/ratelimit.Limiter.mu	interceptor	-	runtime state of an interceptor feature, cleared by reset
 features/ratelimit.Limiter.tokens	interceptor	-	runtime state of an interceptor feature, cleared by reset
@@ -60,7 +57,6 @@ server/aws.RegionMux.mu	process	-	cache of per-region servers, rebuilt from the 
 server/aws.regionHolder.once	process	-	cache of per-region servers, rebuilt from the providers
 server/aws/aoss.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/apprunner.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/aws.go:DriversFrom:quota.NewAWSDefaults	debt	A2	WS2-54
 server/aws/codeartifact.Handler.paths	static	-	route table built once when the handler is assembled
 server/aws/codeartifact.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/globalaccelerator.Handler.routes	static	-	route table built once when the handler is assembled

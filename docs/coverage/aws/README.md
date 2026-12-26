@@ -76,7 +76,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [SavingsPlans](./savingsplans.md) | `savingsplans` | 10 |
 | [Scheduler](./scheduler.md) | `eventbridgescheduler` | 12 |
 | [SecretsManager](./secretsmanager.md) | `secrets` | 7 |
-| [ServiceQuotas](./servicequotas.md) | (provider-native) | 6 |
+| [ServiceQuotas](./servicequotas.md) | `servicequotas` | 7 |
 | [TimestreamWrite](./timestreamwrite.md) | `timestreamwrite` | 18 |
 | [Transfer](./transfer.md) | `transfer` | 26 |
 | [VPC](./vpc.md) | `networking` | 57 |
