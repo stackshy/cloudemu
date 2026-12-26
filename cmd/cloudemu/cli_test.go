@@ -663,20 +663,13 @@ func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 	for _, sc := range []struct {
 		name string
 		run  func(context.Context, *testing.T, cli) error
-		gap  *servetest.Gap
 	}{
-		{name: "apply-deploy-yaml", run: cliKubectlApply},
-		{
-			name: "explain-deployment", run: cliKubectlExplain,
-			gap: &servetest.Gap{Issues: []string{"def-kubectl-explain"}, Symptom: "Resource=deployments\\) not found in OpenAPI schema"},
-		},
-		{
-			name: "explain-crd", run: cliKubectlExplainCRD,
-			gap: &servetest.Gap{Issues: []string{"def-kubectl-explain"}, Symptom: `couldn't find resource for "example.com/v1, Resource=widgets"`},
-		},
+		{"apply-deploy-yaml", cliKubectlApply},
+		{"explain-deployment", cliKubectlExplain},
+		{"explain-crd", cliKubectlExplainCRD},
 	} {
 		t.Run(sc.name, func(t *testing.T) {
-			servetest.Expect(t, sc.gap, "CL2/"+sc.name, func() error { return sc.run(t.Context(), t, kubectl) })
+			servetest.Expect(t, nil, "CL2/"+sc.name, func() error { return sc.run(t.Context(), t, kubectl) })
 
 			if t.Failed() {
 				failed = append(failed, sc.name)
