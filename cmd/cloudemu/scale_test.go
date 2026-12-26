@@ -3,7 +3,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +59,15 @@ const (
 	// j09Nightly how many every night.
 	j09Snapshots = 100
 	j09Nightly   = 1000
+
+	// j08StateMB is the state J08 saves and J10 restores, j08NightlyMB the one
+	// of every night, both in objects of j08ObjectMB. Peak memory may be
+	// j08MaxRatio times the state over an idle serve.
+	j08StateMB   = 40
+	j08NightlyMB = 100
+	j08ObjectMB  = 4
+	j08MaxRatio  = 2.5
+	mebibyte     = 1 << 20
 )
 
 // TestServeScale holds the scale rows: what serve keeps, and how fast it
@@ -72,6 +83,16 @@ func TestServeScale(t *testing.T) {
 		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 		{Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState},
 		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
+		{
+			Name: "J08", Leg: servetest.LegOther, Run: scaleSaveMemory,
+			Gap:  &servetest.Gap{Issues: []string{"B5"}, Symptom: "over budget"},
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS), servetest.WithPersist("on-request")},
+		},
+		{
+			Name: "J10", Leg: servetest.LegOther, Run: scaleRestoreMemory,
+			Gap:  &servetest.Gap{Issues: []string{"B5"}, Symptom: "over budget"},
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS), servetest.WithPersist("on-shutdown")},
+		},
 		{
 			Name: "J09", Leg: servetest.LegOther, Run: snapshotsUnderChurn(j09Snapshots, j09Nightly),
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure)},
@@ -548,4 +569,98 @@ func exportSegment(ctx context.Context, inst *servetest.Instance, cloud, service
 
 func awsCloudWatch(inst *servetest.Instance) *cloudwatch.Client {
 	return cloudwatch.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], awsRegion, "test", "test", ""))
+}
+
+// scaleSaveMemory is J08: saving a state of large objects takes little memory
+// beyond the state itself.
+func scaleSaveMemory(t *testing.T, inst *servetest.Instance) error {
+	idle := peakRSS(t, inst)
+	since := time.Now()
+
+	size, err := putRandomObjects(t.Context(), inst)
+	if err != nil {
+		return err
+	}
+
+	inst.WaitSaved(since)
+
+	return memoryWithinBudget(t, "a save", idle, peakRSS(t, inst), size)
+}
+
+// scaleRestoreMemory is J10: so does the start from the saved state.
+func scaleRestoreMemory(t *testing.T, inst *servetest.Instance) error {
+	idle := peakRSS(t, inst)
+
+	size, err := putRandomObjects(t.Context(), inst)
+	if err != nil {
+		return err
+	}
+
+	inst.Restart(servetest.StopGraceful)
+
+	last := aws.String(randomObjectKey(size/(j08ObjectMB*mebibyte) - 1))
+	if _, err := awsS3(inst).HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String(scaleBucket), Key: last}); err != nil {
+		return fmt.Errorf("the last object after the restart: %w", err)
+	}
+
+	return memoryWithinBudget(t, "a restore at start", idle, peakRSS(t, inst), size)
+}
+
+func memoryWithinBudget(t *testing.T, what string, idle, peak int64, size int) error {
+	t.Helper()
+
+	budget := idle + int64(j08MaxRatio*float64(size))
+	t.Logf("%s of %d MiB: peak %d MiB, idle %d MiB, budget %d MiB",
+		what, size/mebibyte, peak/mebibyte, idle/mebibyte, budget/mebibyte)
+
+	if peak > budget {
+		return fmt.Errorf("%w: over budget: %s of %d MiB peaks at %d MiB, want at most %d",
+			errUnexpected, what, size/mebibyte, peak/mebibyte, budget/mebibyte)
+	}
+
+	return nil
+}
+
+// peakRSS returns the peak memory of serve. It skips where there is no /proc.
+func peakRSS(t *testing.T, inst *servetest.Instance) int64 {
+	t.Helper()
+
+	rss, err := inst.PeakRSS(t.Context())
+	if errors.Is(err, errors.ErrUnsupported) {
+		servetest.ToolUnusable(t, "procfs", "the peak memory of serve is read from /proc")
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return rss
+}
+
+func randomObjectKey(i int) string { return fmt.Sprintf("random-%d", i) }
+
+// putRandomObjects fills scaleBucket with objects that share no content and
+// returns their total size.
+func putRandomObjects(ctx context.Context, inst *servetest.Instance) (int, error) {
+	c := awsS3(inst)
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(scaleBucket)}); err != nil {
+		return 0, fmt.Errorf("CreateBucket: %w", err)
+	}
+
+	size := servetest.Size(j08StateMB, j08NightlyMB) * mebibyte
+	body := make([]byte, j08ObjectMB*mebibyte)
+
+	for i := range size / len(body) {
+		if _, err := rand.Read(body); err != nil {
+			return 0, err
+		}
+
+		if _, err := c.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String(scaleBucket), Key: aws.String(randomObjectKey(i)), Body: bytes.NewReader(body),
+		}); err != nil {
+			return 0, fmt.Errorf("PutObject: %w", err)
+		}
+	}
+
+	return size, nil
 }
