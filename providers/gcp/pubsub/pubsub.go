@@ -90,6 +90,7 @@ type FunctionTrigger func(queueURL string, message driver.Message)
 type Mock struct {
 	queues  *memstore.Store[*queueData]
 	logs    topicLogs
+	subs    subscriptions
 	schemas *memstore.Store[*schemaState]
 	// schemaUse is held for writing while a schema is deleted, so no topic
 	// takes it up meanwhile.
@@ -99,8 +100,8 @@ type Mock struct {
 	triggers   map[string]FunctionTrigger // subscriptionURL -> trigger
 	monitoring mondriver.Monitoring
 
-	// wire is the Pub/Sub-native state the REST handler keeps (subscriptions
-	// and snapshots), which the SQS-style driver cannot express. Snapshot and Restore carry it so serve --persist keeps it.
+	// wire is the REST handler, which keeps the Pub/Sub snapshots and delivers
+	// to push endpoints and triggers. Snapshot and Restore carry its state.
 	// pendingWire holds restored wire state until a handler attaches.
 	wire        WireState
 	pendingWire json.RawMessage
@@ -111,6 +112,9 @@ type Mock struct {
 type WireState interface {
 	ExportWire() (json.RawMessage, error)
 	ImportWire(data json.RawMessage) error
+	// DeliverAdded delivers messages the provider added to a topic's log to the
+	// topic's push subscriptions, triggers and functions.
+	DeliverAdded(ctx context.Context, project, topic string, added *driver.PubSubTopicLog)
 }
 
 // Close stops the background work of the attached handler, such as Eventarc
@@ -180,6 +184,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		queues:   memstore.New[*queueData](),
 		logs:     topicLogs{logs: make(map[string]*topicLog)},
+		subs:     subscriptions{byKey: make(map[string]*subscriptionState)},
 		schemas:  memstore.New[*schemaState](),
 		opts:     opts,
 		triggers: make(map[string]FunctionTrigger),
@@ -285,11 +290,23 @@ func (qd *queueData) queueInfo() driver.QueueInfo {
 
 // DeleteQueue deletes a Pub/Sub topic and subscription pair by URL.
 func (m *Mock) DeleteQueue(_ context.Context, url string) error {
-	if !m.queues.Delete(url) {
+	if !m.deleteQueue(url) {
 		return cerrors.Newf(cerrors.NotFound, "topic %q not found", url)
 	}
 
 	return nil
+}
+
+// deleteQueue deletes a topic and ends its subscriptions. It reports whether
+// the topic existed.
+func (m *Mock) deleteQueue(url string) bool {
+	if !m.queues.Delete(url) {
+		return false
+	}
+
+	m.orphanSubscriptions(scope.Key(scope.FromPath(url), shortName(url)))
+
+	return true
 }
 
 // GetQueueInfo retrieves information about a Pub/Sub topic/subscription by URL.
@@ -805,18 +822,20 @@ func countMessages(messages []*pubsubMessage, now time.Time) (visible, notVisibl
 	return visible, notVisible
 }
 
-// Clock is the configured time source. The REST handler shares it, so retention
-// and ack deadlines follow a FakeClock in the library and the server alike.
+// Clock is the configured time source. The REST handler shares it for the
+// lifetime of snapshots and the retries of triggers.
 func (m *Mock) Clock() config.Clock {
 	return m.opts.Clock
 }
 
-// Tick runs the attached handler's time-driven work, such as dead lettering
-// lapsed deliveries. It does nothing until a handler attaches.
+// Tick forwards the messages whose last delivery attempt lapsed by now to their
+// dead letter topics, and runs the attached handler's trigger retries.
 func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	lapsed := m.expireLeases(ctx, now)
+
 	m.mu.RLock()
 	t, ok := m.wire.(config.Tickable)
 	m.mu.RUnlock()
 
-	return ok && t.Tick(ctx, now)
+	return (ok && t.Tick(ctx, now)) || lapsed
 }

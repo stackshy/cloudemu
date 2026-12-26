@@ -61,7 +61,6 @@ server/gcp/memorystore/handler.go:New	debt	G1	WS2-07
 server/gcp/oauth/authenticator.go:NewAuthenticator	debt	G1	WS2-40
 server/gcp/oauth/handler.go:NewHandler	debt	G1	WS2-40
 server/gcp/oauth/store.go:NewStore	debt	G1	WS2-40
-server/gcp/pubsub/model.go:New	debt	G1	WS2-48..51
 server/gcp/servicenetworking/handler.go:Handler.writeDoneOperation	debt	G1	WS2-26
 server/wire/gcprest/gcprest.go:NewDoneOperation	debt	G1	WS2-12	2
 server/wire/gcprest/gcprest.go:newOpName	debt	G1	WS2-12	2
