@@ -4,7 +4,8 @@
 # The Real-user and nightly minimums were counted on 579a7b31 with the cloud
 # CLIs and tofu off PATH, so the rows that need them are not in the count and
 # the minimums sit below what CI runs. The Terraform minimums are the rows of
-# TestTerraformLifecycle times their steps (10 on serve, 8 in process), as
+# TestTerraformLifecycle times their steps (10 on serve, 8 in process, one
+# less for a fixture that cannot import), as
 # CI run 51803638312 measured them. For the terraform and realuser-terraform
 # steps runcheck counts only TestTerraformLifecycle rows (countedTests), so
 # the module's guard and unit tests cannot hide a fixture that lost steps.
