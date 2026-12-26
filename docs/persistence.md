@@ -159,7 +159,9 @@ guarantee on darwin.
 ### Kubernetes data-plane
 
 The shared Kubernetes data plane is persisted too, as the service `dataplane` of
-the provider `kubernetes`, next to the clouds under `providers`. Everything a client created
+the provider `kubernetes`, next to the clouds under `providers`. The service `pki`
+holds the CA the clusters advertise and its private key, so a kubeconfig works
+after a restart or a restore. A reset makes a new CA. Everything a client created
 through an EKS/AKS/GKE cluster's kubeconfig endpoint survives a stop/start and a
 crash: Namespaces, Pods, Deployments, Services and their Endpoints,
 ConfigMaps/Secrets, every registry-backed kind (ReplicaSets, Jobs, Ingresses, …),

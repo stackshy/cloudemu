@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -193,18 +194,17 @@ func ociIdentity(inst *servetest.Instance) (identity.IdentityClient, error) {
 	return c, err
 }
 
-// k8sClient trusts the chain the Kubernetes listener presents. Build a new
-// one after every restart: the serving CA changes on each start until A12 is
-// fixed.
+// k8sClient trusts the CA the clusters of inst advertise, for requests that
+// name no cluster. It creates an EKS cluster to read the CA from.
 func k8sClient(t *testing.T, inst *servetest.Instance) *http.Client {
 	t.Helper()
 
-	ca, err := inst.K8sPresentedCA(t.Context())
+	cfg, err := eksCluster(t.Context(), inst, "ca-of-"+path.Base(t.Name()))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	hc, err := k8sHTTPClient(inst.URL[servetest.K8s], ca, "")
+	hc, err := k8sHTTPClient(inst.URL[servetest.K8s], cfg.CAData, "")
 	if err != nil {
 		t.Fatal(err)
 	}

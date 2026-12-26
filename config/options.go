@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +25,13 @@ const (
 	// DefaultTenancyOCID is the built-in tenancy, and the root compartment.
 	DefaultTenancyOCID = "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
 )
+
+// ClusterCA is the certificate authority the Kubernetes data plane is served
+// with and every managed cluster advertises.
+type ClusterCA interface {
+	// CertPEM returns the CA certificate in PEM.
+	CertPEM() []byte
+}
 
 // Options holds configuration for cloudemu services.
 type Options struct {
@@ -91,6 +99,11 @@ type Options struct {
 	// instant. Nil (the default, and the library) makes entering a no-op.
 	StateGate *snapshot.Gate
 
+	// ClusterCA is the CA the clusters of EKS, AKS, ARO, ROSA and GKE
+	// advertise. Without WithClusterCA the first of these services makes one
+	// for its provider.
+	ClusterCA ClusterCA
+
 	// Interceptors wrap every driver call (see WithInterceptors). Nil runs
 	// each call straight on the provider.
 	Interceptors []Interceptor
@@ -109,6 +122,16 @@ func (o *Options) SettleDuration(d time.Duration) time.Duration {
 	}
 
 	return 0
+}
+
+// ClusterCAData returns the cluster CA the way the cloud APIs and kubeconfigs
+// carry it: base64 of the PEM certificate. It is empty without a ClusterCA.
+func (o *Options) ClusterCAData() string {
+	if o == nil || o.ClusterCA == nil {
+		return ""
+	}
+
+	return base64.StdEncoding.EncodeToString(o.ClusterCA.CertPEM())
 }
 
 // OCIRegion returns the region OCI services should use, substituting an OCI
@@ -207,6 +230,14 @@ func WithClock(c Clock) Option {
 func WithStateGate(g *snapshot.Gate) Option {
 	return func(o *Options) {
 		o.StateGate = g
+	}
+}
+
+// WithClusterCA sets the CA managed Kubernetes clusters advertise. Without it
+// each provider makes a CA of its own.
+func WithClusterCA(ca ClusterCA) Option {
+	return func(o *Options) {
+		o.ClusterCA = ca
 	}
 }
 

@@ -40,6 +40,7 @@ const keysWithoutRow = "testdata/snapshot_keys_without_row.txt"
 // (persist/testdata/snapshot_keys.golden) whose segment did not change must
 // be in keysWithoutRow, and a listed key that changed fails until it is
 // removed. It needs every row of the leg, so it runs in the Real-user legs.
+// A key of serverMadeKeys never changes: its rows must exist instead.
 func TestGuardStateRowsCoverSnapshotKeys(t *testing.T) {
 	servetest.SkipInShort(t, "builds and execs a binary")
 
@@ -67,6 +68,10 @@ func TestGuardStateRowsCoverSnapshotKeys(t *testing.T) {
 			for _, k := range keys {
 				switch {
 				case keyLeg(k) != leg:
+				case serverMadeKeys()[k] != "":
+					if !hasRow(serverMadeKeys()[k]) {
+						t.Errorf("snapshot key %s: no state row %s*", k, serverMadeKeys()[k])
+					}
 				case changed[k] && listed[k]:
 					t.Errorf("snapshot key %s now has a state row: remove it from %s", k, keysWithoutRow)
 				case !changed[k] && !listed[k]:
@@ -75,6 +80,17 @@ func TestGuardStateRowsCoverSnapshotKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+// serverMadeKeys are the snapshot keys the server writes by itself before the
+// first request, with the name prefix of the state rows that check them. The
+// cluster CA is made once, and a create only reads it.
+func serverMadeKeys() map[string]string {
+	return map[string]string{"kubernetes/pki": "k8s/cluster-ca/"}
+}
+
+func hasRow(prefix string) bool {
+	return slices.ContainsFunc(stateRows(), func(c servetest.Case) bool { return strings.HasPrefix(c.Name, prefix) })
 }
 
 // keyLeg is the CI leg whose rows write snapshot key k.

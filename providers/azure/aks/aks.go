@@ -21,7 +21,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
@@ -102,6 +101,8 @@ type Mock struct {
 
 // New creates a new AKS mock.
 func New(opts *config.Options) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
 		clusters:    memstore.New[driver.ManagedCluster](),
 		pools:       memstore.New[driver.AgentPool](),
@@ -1070,7 +1071,7 @@ func (m *Mock) Kubeconfig(rg, name string) []byte {
 		key := clusterKey(rg, name)
 		if uid, ok := m.k8sUIDs[key]; ok {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid))
+				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid), m.opts.ClusterCAData())
 			}
 		}
 	}
@@ -1096,7 +1097,7 @@ users:
 - name: clusterUser_%s_%s
   user:
     token: cloudemu-stub-token
-`, name, k8spki.CertificatePEM(), name, name, rg, name, name, rg, name)
+`, name, m.opts.ClusterCAData(), name, name, rg, name, name, rg, name)
 }
 
 func defaultIfEmpty(v, def string) string {

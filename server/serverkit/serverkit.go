@@ -41,10 +41,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
+	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	eksprov "github.com/stackshy/cloudemu/v2/providers/aws/eks"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -262,6 +262,9 @@ type providerSet struct {
 	// k8s is the shared Kubernetes data plane, nil when it is off. The
 	// progression ticker reads it each tick.
 	k8s *kubernetes.APIServer
+	// pki is the CA the Kubernetes listener serves with and every cluster
+	// advertises. It is there also when the data plane is off.
+	pki *kubernetes.PKI
 	// running holds one Backend per listener: the selected clouds in Config
 	// order, then the Kubernetes data plane when it is on.
 	running     []*Backend
@@ -565,9 +568,17 @@ func (a *App) closeEngines(ctx context.Context, set *engineSet) {
 }
 
 // newDataPlane builds a fresh shared Kubernetes data-plane API server for a
-// provider set, applying the opt-in staged-lifecycle and multi-node settings.
-func (a *App) newDataPlane() *kubernetes.APIServer {
-	k8s := kubernetes.NewAPIServer(a.baseOpts...)
+// provider set, applying the opt-in staged-lifecycle and multi-node settings, and
+// the CA it is served with. DataPlane is nil when on is false: the clusters still
+// advertise the CA then.
+func (a *App) newDataPlane(on bool) kubernetes.Targets {
+	fresh := kubernetes.NewTargets(on, a.baseOpts...)
+
+	k8s := fresh.DataPlane
+	if k8s == nil {
+		return fresh
+	}
+
 	// Tell the data plane the address it is reachable on, so the
 	// managed-Kubernetes control planes can advertise an endpoint that actually
 	// answers. https, because the listener is served with a cert signed by the CA
@@ -586,7 +597,17 @@ func (a *App) newDataPlane() *kubernetes.APIServer {
 		k8s.SetNodeCount(a.cfg.K8sNodes)
 	}
 
-	return k8s
+	return fresh
+}
+
+// k8sCertificate returns the certificate the Kubernetes listener presents for
+// hosts and serverName, signed by the CA of the current provider set.
+func (a *App) k8sCertificate(hosts []string, serverName string) (*tls.Certificate, error) {
+	a.rebuildMu.Lock()
+	pki := a.pki
+	a.rebuildMu.Unlock()
+
+	return pki.ServingCertificate(hosts, serverName)
 }
 
 // k8sHandler is the Kubernetes listener's handler: the data plane, behind the
@@ -864,8 +885,8 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 func (s *providerSet) persistTargets() (map[string]persist.Services, error) {
 	out := maps.Clone(s.snapTargets)
 
-	if s.k8s != nil {
-		_, services, err := snapshot.Discover(kubernetes.Targets{DataPlane: s.k8s})
+	if s.pki != nil {
+		services, err := kubernetes.Targets{DataPlane: s.k8s, PKI: s.pki}.Services()
 		if err != nil {
 			return nil, err
 		}
@@ -1227,19 +1248,22 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 		addr := net.JoinHostPort(a.cfg.Host, a.k8sPort)
 
 		// The cert must certify the advertised host (what clients dial), plus the
-		// loopback names, plus any extra --tls-host SANs. k8s uses its own eksprov
-		// cert; the --tls-cert override applies only to the Azure listener.
-		k8sTLS, err := eksprov.ServingTLSConfig(k8sCertHosts(a.advertiseHost, a.cfg.TLSHosts))
-		if err != nil {
+		// loopback names, plus any extra --tls-host SANs. It is signed by the
+		// cluster CA; the --tls-cert override applies only to the Azure listener.
+		// Making the first one now reports a CA that cannot be made at the start.
+		hosts := k8sCertHosts(a.advertiseHost, a.cfg.TLSHosts)
+		if _, err := a.k8sCertificate(hosts, ""); err != nil {
 			return nil, eps, fmt.Errorf("kubernetes data-plane TLS: %w", err)
 		}
 
 		servers = append(servers, &httpServer{
 			label: backendK8s,
 			srv: &http.Server{
-				Addr:              addr,
-				Handler:           a.handlerFor(a.k8sBackend, nil),
-				TLSConfig:         k8sTLS,
+				Addr:    addr,
+				Handler: a.handlerFor(a.k8sBackend, nil),
+				TLSConfig: k8spki.TLSConfig(func(serverName string) (*tls.Certificate, error) {
+					return a.k8sCertificate(hosts, serverName)
+				}),
 				ReadHeaderTimeout: serverReadHeaderTimeout,
 			},
 			tls: true,

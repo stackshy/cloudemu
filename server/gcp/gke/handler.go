@@ -101,6 +101,7 @@ type Backend interface {
 	UpdateCluster(ctx context.Context, location, name string, req *gke.UpdateClusterInput) (*gke.Operation, error)
 	DeleteCluster(ctx context.Context, location, name string) (*gke.Operation, error)
 	Endpoint(location, name string) string
+	ClusterCA() string
 
 	SetAddons(ctx context.Context, location, name string, addons map[string]json.RawMessage) (*gke.Operation, error)
 	SetClusterLogging(ctx context.Context, location, name, service string) (*gke.Operation, error)
