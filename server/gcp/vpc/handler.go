@@ -1427,10 +1427,35 @@ func (h *Handler) networkRef(ctx context.Context, vpcID string) string {
 
 // mergeFirewallPatch overwrites only the spec fields the patch actually
 // carries. Scalars merge when non-empty; slices and pointers merge when
-// present (non-nil), matching GCP's JSON merge-patch handling.
+// present (non-nil); a null clears the field, matching GCP's JSON merge-patch
+// handling.
 func mergeFirewallPatch(spec *firewallSpec, req *firewallRequest) {
 	mergeFirewallScalars(spec, req)
 	mergeFirewallCollections(spec, req)
+	clearNullFirewallFields(spec, req.nulls)
+}
+
+// clearNullFirewallFields resets the mutable fields a patch sets to null to
+// their unset values. A null for the immutable network or direction is ignored.
+func clearNullFirewallFields(spec *firewallSpec, nulls map[string]bool) {
+	for name, reset := range map[string]func(){
+		"description":           func() { spec.Description = new(string) },
+		"priority":              func() { spec.Priority = defaultFirewallPriority },
+		"allowed":               func() { spec.Allowed = nil },
+		"denied":                func() { spec.Denied = nil },
+		"sourceRanges":          func() { spec.SourceRanges = nil },
+		"destinationRanges":     func() { spec.DestinationRanges = nil },
+		"sourceTags":            func() { spec.SourceTags = nil },
+		"targetTags":            func() { spec.TargetTags = nil },
+		"sourceServiceAccounts": func() { spec.SourceServiceAccounts = nil },
+		"targetServiceAccounts": func() { spec.TargetServiceAccounts = nil },
+		"logConfig":             func() { spec.LogConfig = nil },
+		"disabled":              func() { spec.Disabled = nil },
+	} {
+		if nulls[name] {
+			reset()
+		}
+	}
 }
 
 // mergeFirewallScalars merges the scalar and single-value firewall fields.

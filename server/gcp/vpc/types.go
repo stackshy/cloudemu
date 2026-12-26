@@ -177,6 +177,33 @@ type firewallRequest struct {
 	TargetServiceAccounts []string           `json:"targetServiceAccounts,omitempty"`
 	LogConfig             *firewallLogConfig `json:"logConfig,omitempty"`
 	Disabled              *bool              `json:"disabled,omitempty"`
+	// nulls holds the names of the fields the body sets to null, which a merge
+	// patch clears. The typed fields cannot tell null from absent.
+	nulls map[string]bool
+}
+
+// UnmarshalJSON decodes a firewall body and records its null fields.
+func (f *firewallRequest) UnmarshalJSON(b []byte) error {
+	type plain firewallRequest
+
+	if err := json.Unmarshal(b, (*plain)(f)); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+
+	f.nulls = map[string]bool{}
+
+	for name, raw := range fields {
+		if string(raw) == "null" {
+			f.nulls[name] = true
+		}
+	}
+
+	return nil
 }
 
 type firewallRule struct {

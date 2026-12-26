@@ -309,3 +309,66 @@ func TestFirewallWriteValidation(t *testing.T) {
 		t.Fatalf("direction after PUT without one = %v, want EGRESS", b["direction"])
 	}
 }
+
+// TestFirewallPatchNullClearsField (GCP-124): firewalls.patch is a JSON merge
+// patch, so a null field goes back to its unset value and an omitted one stays.
+func TestFirewallPatchNullClearsField(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"fw","network":"global/networks/n1","description":"keepme",
+		"priority":7,"allowed":[{"IPProtocol":"icmp"}],"sourceRanges":["10.0.0.0/8"],"destinationRanges":["10.1.0.0/16"],
+		"sourceTags":["s"],"targetTags":["t"],"sourceServiceAccounts":["a@b.c"],"targetServiceAccounts":["d@e.f"],
+		"logConfig":{"enable":true},"disabled":true}`)
+	wantCode(t, "seed rule", st, 200, b)
+
+	patch := func(body string) map[string]any {
+		t.Helper()
+
+		st, b := rawCall(t, ts, "PATCH", "global/firewalls/fw", body)
+		wantCode(t, "patch "+body, st, 200, b)
+
+		st, b = rawCall(t, ts, "GET", "global/firewalls/fw", "")
+		wantCode(t, "get", st, 200, b)
+
+		return b
+	}
+
+	b = patch(`{"description":null}`)
+	if d, ok := b["description"]; ok {
+		t.Fatalf("description after null = %v, want none", d)
+	}
+
+	if b["priority"] != float64(7) || b["disabled"] != true || b["sourceRanges"] == nil {
+		t.Fatalf("null description changed omitted fields: %v", b)
+	}
+
+	cleared := []string{"sourceRanges", "destinationRanges", "sourceTags", "targetTags",
+		"sourceServiceAccounts", "targetServiceAccounts", "logConfig", "disabled"}
+
+	b = patch(`{"priority":null,"` + strings.Join(cleared, `":null,"`) + `":null}`)
+	if b["priority"] != float64(1000) {
+		t.Errorf("priority after null = %v, want the default 1000", b["priority"])
+	}
+
+	for _, field := range cleared {
+		if v, ok := b[field]; ok {
+			t.Errorf("%s after null = %v, want none", field, v)
+		}
+	}
+
+	b = patch(`{"allowed":null,"denied":[{"IPProtocol":"tcp"}]}`)
+	if b["allowed"] != nil || b["denied"] == nil {
+		t.Errorf("allowed=%v denied=%v, want only denied", b["allowed"], b["denied"])
+	}
+
+	b = patch(`{"denied":null,"allowed":[{"IPProtocol":"tcp"}]}`)
+	if b["denied"] != nil || b["allowed"] == nil {
+		t.Errorf("allowed=%v denied=%v, want only allowed", b["allowed"], b["denied"])
+	}
+
+	st, b = rawCall(t, ts, "PATCH", "global/firewalls/fw", `{"allowed":null}`)
+	wantCode(t, "patch that leaves no rules", st, 400, b)
+}
