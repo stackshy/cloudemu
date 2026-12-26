@@ -90,6 +90,10 @@ func azureRows() []servetest.Case {
 			Create: azSynapseCreate, Read: azSynapseRead,
 			Want: azSynapseWant(),
 		},
+		{
+			Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant(),
+			Gap: &servetest.Gap{Issues: []string{"def-synapse-msi-sql-control"}, Symptom: `InvalidResourceType`},
+		},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
@@ -1697,6 +1701,76 @@ func azSynapseRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	}
 
 	return observeAll(reads)
+}
+
+const (
+	sqlControlGroup     = "rt-rg-synapse-sqlctl"
+	sqlControlWorkspace = "rtsqlctlws"
+)
+
+// azSQLControlCreate makes a workspace and lets its managed identity control
+// the SQL pools, which a new workspace does not.
+func azSQLControlCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, sqlControlGroup, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ws, err := f.NewWorkspacesClient().BeginCreateOrUpdate(ctx, sqlControlGroup, sqlControlWorkspace, armsynapse.Workspace{
+		Location: to.Ptr(azLocation),
+		Identity: &armsynapse.ManagedIdentity{Type: to.Ptr(armsynapse.ResourceIdentityTypeSystemAssigned)},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ws.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	set, err := f.NewWorkspaceManagedIdentitySQLControlSettingsClient().BeginCreateOrUpdate(ctx, sqlControlGroup, sqlControlWorkspace,
+		armsynapse.ManagedIdentitySQLControlSettingsModel{
+			Properties: &armsynapse.ManagedIdentitySQLControlSettingsModelProperties{
+				GrantSQLControlToManagedIdentity: &armsynapse.ManagedIdentitySQLControlSettingsModelPropertiesGrantSQLControlToManagedIdentity{
+					DesiredState: to.Ptr(armsynapse.DesiredStateEnabled),
+				},
+			},
+		}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := set.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": sqlControlGroup, "workspace": sqlControlWorkspace}, nil
+}
+
+// azSQLControlWant is what azSQLControlCreate wrote, as azSQLControlRead
+// reports it. The actual state follows the desired one.
+func azSQLControlWant() servetest.Observed {
+	return servetest.Observed{
+		"setting.name": `"default"`,
+		"setting.properties.grantSqlControlToManagedIdentity.actualState":  `"Enabled"`,
+		"setting.properties.grantSqlControlToManagedIdentity.desiredState": `"Enabled"`,
+	}
+}
+
+func azSQLControlRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	return observeAll([]modelRead{{"setting", func() (any, error) {
+		v, err := f.NewWorkspaceManagedIdentitySQLControlSettingsClient().Get(ctx, r["group"], r["workspace"], nil)
+		return v.ManagedIdentitySQLControlSettingsModel, err
+	}}})
 }
 
 const (
