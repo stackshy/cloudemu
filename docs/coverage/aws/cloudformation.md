@@ -3,7 +3,7 @@
 
 provider-native `cloudformation` wire service (AWS-only) · no portable driver · [AWS index](./README.md)
 
-## Operations (26)
+## Operations (27)
 
 | Operation | Description |
 | --- | --- |
@@ -30,6 +30,7 @@ provider-native `cloudformation` wire service (AWS-only) · no portable driver �
 | `ListStacks` |  |
 | `RollbackStack` |  |
 | `SetStackPolicy` |  |
+| `TickPhase` |  |
 | `UpdateStack` |  |
 | `UpdateTerminationProtection` |  |
 | `ValidateTemplate` |  |

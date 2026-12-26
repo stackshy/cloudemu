@@ -1290,6 +1290,7 @@ services/compute/driver.ImageCopier.CopyImage(context.Context, CopyImageInput) (
 services/compute/driver.ImageRegistrar.RegisterImage(context.Context, RegisterImageInput) (*ImageInfo, error)
 services/compute/driver.ImageTagUpdater.UpdateImageTags(context.Context, string, map[string]string) (*ImageInfo, error)
 services/compute/driver.InstanceMetadataModifier.ModifyInstanceMetadataOptions(context.Context, string, MetadataOptions) (*MetadataOptions, error)
+services/compute/driver.InstanceResolver.ResolveInstance(context.Context, string) (string, error)
 services/compute/driver.KeyPairGenerator.GenerateKeyPair(context.Context, string) (*KeyPairInfo, error)
 services/compute/driver.KeyPairImporter.ImportKeyPair(context.Context, ImportKeyPairInput) (*KeyPairInfo, error)
 services/compute/driver.LaunchTemplateModifier.ModifyLaunchTemplate(context.Context, ModifyLaunchTemplateInput) (*LaunchTemplate, error)
