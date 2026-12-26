@@ -2107,6 +2107,10 @@ services/healthlake/driver.HealthLake.TagResource(context.Context, string, []Tag
 services/healthlake/driver.HealthLake.UntagResource(context.Context, string, []string) error
 services/iam/driver.AccessKeyImporter.ImportAccessKey(context.Context, string, string, string) error
 services/iam/driver.AccessKeyResolver.AccessKeyByID(context.Context, string) (AccessKeyAuth, bool)
+services/iam/driver.AccessTokens.AccessToken(context.Context, string) (*AccessToken, error)
+services/iam/driver.AccessTokens.IssueAccessToken(context.Context, string, time.Duration) (*AccessToken, error)
+services/iam/driver.AccessTokens.RevokeAccessToken(context.Context, string)
+services/iam/driver.AccessTokens.RevokeAccountTokens(context.Context, string)
 services/iam/driver.AzureRoleDefinitions.DeleteRoleDefinition(context.Context, string) (*AzureRoleDefinition, error)
 services/iam/driver.AzureRoleDefinitions.GetRoleDefinition(context.Context, string, string) (*AzureRoleDefinition, error)
 services/iam/driver.AzureRoleDefinitions.ListRoleDefinitions(context.Context, string, AzureRoleDefinitionFilter) ([]AzureRoleDefinition, error)

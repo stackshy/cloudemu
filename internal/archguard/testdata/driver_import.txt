@@ -21,7 +21,6 @@ server/azure/kusto/kql	allow	-	Kusto column, table and scalar-type values: a cod
 server/azure/subscriptions	debt	G1	WS3-36
 server/azure/tenants	debt	G1	WS3-36
 server/gcp/lro	debt	G1	WS2-06a
-server/gcp/oauth	debt	G1	WS2-40
 server/gcp/opmeta	allow	-	builds google.longrunning.Operation pieces: a codec with no state
 server/gcp/sharedpath	allow	-	an API hint for shared GCP REST paths: a codec with no state
 server/grpc	allow	-	the gRPC transport foundation: no service state
