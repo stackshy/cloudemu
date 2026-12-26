@@ -45,7 +45,7 @@ func overlapsSubnet(ctx context.Context, n netdriver.Networking, vpcID, cidr str
 			continue
 		}
 
-		if err := conflictWith(&subnets[i], []candidate{{want, cidr, true}}); err != nil {
+		if err := conflictWith(&subnets[i], []candidate{{want, cidr, true}}, ""); err != nil {
 			return err
 		}
 	}
