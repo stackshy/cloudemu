@@ -11,6 +11,9 @@ import (
 // engine call on the interceptor chain.
 const interceptName = "kubernetes"
 
+// clusterArg names the cluster UID among the arguments of a call.
+const clusterArg = "cluster"
+
 // Do runs one request against a cluster. Errors are *cerrors.Error with the
 // apiserver's StatusReason as Reason and StatusDetails as Details.
 //
@@ -55,7 +58,7 @@ func engineOp(operation string) config.Op {
 // callArgs names the arguments as the methods do. Discovery has no request.
 func callArgs(cluster string, req any) func() map[string]any {
 	return func() map[string]any {
-		args := map[string]any{"cluster": cluster}
+		args := map[string]any{clusterArg: cluster}
 		if req != nil {
 			args["req"] = req
 		}

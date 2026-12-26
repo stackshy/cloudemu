@@ -846,8 +846,12 @@ func importID(typ string, values map[string]any) (string, error) {
 	return id, nil
 }
 
-// reimport forgets every managed resource and imports it again; the plan
-// after it must be empty.
+// notImportable lists the resource types whose provider has no importer:
+// "tofu import" refuses them on the real cloud too.
+func notImportable() []string { return []string{"google_workflows_workflow"} }
+
+// reimport forgets every managed resource its provider can import and imports
+// it again; the plan after it must be empty.
 func (w *workdir) reimport(ctx context.Context) error {
 	rs, err := w.managed(ctx)
 	if err != nil {
@@ -859,6 +863,10 @@ func (w *workdir) reimport(ctx context.Context) error {
 	}
 
 	for _, r := range rs {
+		if slices.Contains(notImportable(), r.Type) {
+			continue
+		}
+
 		if err := w.tf.StateRm(ctx, r.Address); err != nil {
 			return fmt.Errorf("state rm %s: %w", r.Address, err)
 		}
@@ -893,7 +901,6 @@ func importIgnore() map[string][]string {
 		"google_firestore_database":        {"deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
-		"google_workflows_workflow":        {"deletion_protection"},
 		"kubernetes_deployment_v1":         {"wait_for_rollout"},
 		"oci_identity_compartment":         {"enable_delete"},
 	}
