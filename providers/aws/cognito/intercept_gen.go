@@ -8,12 +8,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/jwtsign"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddCustomAttributes(ctx context.Context, userPoolID string, attrs []driver.SchemaAttribute) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddCustomAttributes(ctx, userPoolID, attrs)
 	}
@@ -37,6 +41,9 @@ func (a *API) AddCustomAttributes(ctx context.Context, userPoolID string, attrs 
 }
 
 func (a *API) AdminAddUserToGroup(ctx context.Context, userPoolID string, username string, groupName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminAddUserToGroup(ctx, userPoolID, username, groupName)
 	}
@@ -51,6 +58,9 @@ func (a *API) AdminAddUserToGroup(ctx context.Context, userPoolID string, userna
 }
 
 func (a *API) AdminConfirmSignUp(ctx context.Context, userPoolID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminConfirmSignUp(ctx, userPoolID, username)
 	}
@@ -61,6 +71,9 @@ func (a *API) AdminConfirmSignUp(ctx context.Context, userPoolID string, usernam
 }
 
 func (a *API) AdminCreateUser(ctx context.Context, in driver.AdminCreateUserInput) (*driver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminCreateUser(ctx, in)
 	}
@@ -71,6 +84,9 @@ func (a *API) AdminCreateUser(ctx context.Context, in driver.AdminCreateUserInpu
 }
 
 func (a *API) AdminDeleteUser(ctx context.Context, userPoolID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminDeleteUser(ctx, userPoolID, username)
 	}
@@ -81,6 +97,9 @@ func (a *API) AdminDeleteUser(ctx context.Context, userPoolID string, username s
 }
 
 func (a *API) AdminDeleteUserAttributes(ctx context.Context, userPoolID string, username string, names []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminDeleteUserAttributes(ctx, userPoolID, username, names)
 	}
@@ -95,6 +114,9 @@ func (a *API) AdminDeleteUserAttributes(ctx context.Context, userPoolID string, 
 }
 
 func (a *API) AdminDisableUser(ctx context.Context, userPoolID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminDisableUser(ctx, userPoolID, username)
 	}
@@ -105,6 +127,9 @@ func (a *API) AdminDisableUser(ctx context.Context, userPoolID string, username 
 }
 
 func (a *API) AdminEnableUser(ctx context.Context, userPoolID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminEnableUser(ctx, userPoolID, username)
 	}
@@ -115,6 +140,9 @@ func (a *API) AdminEnableUser(ctx context.Context, userPoolID string, username s
 }
 
 func (a *API) AdminGetUser(ctx context.Context, userPoolID string, username string) (*driver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminGetUser(ctx, userPoolID, username)
 	}
@@ -125,6 +153,9 @@ func (a *API) AdminGetUser(ctx context.Context, userPoolID string, username stri
 }
 
 func (a *API) AdminInitiateAuth(ctx context.Context, in driver.InitiateAuthInput) (*driver.AuthResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminInitiateAuth(ctx, in)
 	}
@@ -135,6 +166,9 @@ func (a *API) AdminInitiateAuth(ctx context.Context, in driver.InitiateAuthInput
 }
 
 func (a *API) AdminListGroupsForUser(ctx context.Context, userPoolID string, username string, page driver.Pagination) ([]driver.Group, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminListGroupsForUser(ctx, userPoolID, username, page)
 	}
@@ -149,6 +183,9 @@ func (a *API) AdminListGroupsForUser(ctx context.Context, userPoolID string, use
 }
 
 func (a *API) AdminRemoveUserFromGroup(ctx context.Context, userPoolID string, username string, groupName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminRemoveUserFromGroup(ctx, userPoolID, username, groupName)
 	}
@@ -163,6 +200,9 @@ func (a *API) AdminRemoveUserFromGroup(ctx context.Context, userPoolID string, u
 }
 
 func (a *API) AdminResetUserPassword(ctx context.Context, userPoolID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminResetUserPassword(ctx, userPoolID, username)
 	}
@@ -173,6 +213,9 @@ func (a *API) AdminResetUserPassword(ctx context.Context, userPoolID string, use
 }
 
 func (a *API) AdminRespondToAuthChallenge(ctx context.Context, in driver.RespondToAuthChallengeInput) (*driver.AuthResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminRespondToAuthChallenge(ctx, in)
 	}
@@ -185,6 +228,9 @@ func (a *API) AdminRespondToAuthChallenge(ctx context.Context, in driver.Respond
 }
 
 func (a *API) AdminSetUserPassword(ctx context.Context, userPoolID string, username string, password string, permanent bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminSetUserPassword(ctx, userPoolID, username, password, permanent)
 	}
@@ -199,6 +245,9 @@ func (a *API) AdminSetUserPassword(ctx context.Context, userPoolID string, usern
 }
 
 func (a *API) AdminUpdateUserAttributes(ctx context.Context, userPoolID string, username string, attrs []driver.Attribute) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminUpdateUserAttributes(ctx, userPoolID, username, attrs)
 	}
@@ -213,6 +262,9 @@ func (a *API) AdminUpdateUserAttributes(ctx context.Context, userPoolID string, 
 }
 
 func (a *API) AdminUserGlobalSignOut(ctx context.Context, userPoolID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AdminUserGlobalSignOut(ctx, userPoolID, username)
 	}
@@ -223,6 +275,9 @@ func (a *API) AdminUserGlobalSignOut(ctx context.Context, userPoolID string, use
 }
 
 func (a *API) ConfirmSignUp(ctx context.Context, in driver.ConfirmSignUpInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ConfirmSignUp(ctx, in)
 	}
@@ -233,6 +288,9 @@ func (a *API) ConfirmSignUp(ctx context.Context, in driver.ConfirmSignUpInput) e
 }
 
 func (a *API) ConfirmationCode(ctx context.Context, userPoolID string, username string) (*driver.IssuedCode, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ConfirmationCode(ctx, userPoolID, username)
 	}
@@ -245,6 +303,9 @@ func (a *API) ConfirmationCode(ctx context.Context, userPoolID string, username 
 }
 
 func (a *API) CreateGroup(ctx context.Context, in driver.CreateGroupInput) (*driver.Group, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGroup(ctx, in)
 	}
@@ -255,6 +316,9 @@ func (a *API) CreateGroup(ctx context.Context, in driver.CreateGroupInput) (*dri
 }
 
 func (a *API) CreateUserPool(ctx context.Context, in driver.CreateUserPoolInput) (*driver.UserPool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUserPool(ctx, in)
 	}
@@ -265,6 +329,9 @@ func (a *API) CreateUserPool(ctx context.Context, in driver.CreateUserPoolInput)
 }
 
 func (a *API) CreateUserPoolClient(ctx context.Context, in driver.CreateUserPoolClientInput) (*driver.UserPoolClient, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUserPoolClient(ctx, in)
 	}
@@ -275,6 +342,9 @@ func (a *API) CreateUserPoolClient(ctx context.Context, in driver.CreateUserPool
 }
 
 func (a *API) CreateUserPoolDomain(ctx context.Context, in driver.CreateUserPoolDomainInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUserPoolDomain(ctx, in)
 	}
@@ -285,6 +355,9 @@ func (a *API) CreateUserPoolDomain(ctx context.Context, in driver.CreateUserPool
 }
 
 func (a *API) DeleteGroup(ctx context.Context, userPoolID string, groupName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGroup(ctx, userPoolID, groupName)
 	}
@@ -295,6 +368,9 @@ func (a *API) DeleteGroup(ctx context.Context, userPoolID string, groupName stri
 }
 
 func (a *API) DeleteUserPool(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUserPool(ctx, id)
 	}
@@ -305,6 +381,9 @@ func (a *API) DeleteUserPool(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteUserPoolClient(ctx context.Context, userPoolID string, clientID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUserPoolClient(ctx, userPoolID, clientID)
 	}
@@ -315,6 +394,9 @@ func (a *API) DeleteUserPoolClient(ctx context.Context, userPoolID string, clien
 }
 
 func (a *API) DeleteUserPoolDomain(ctx context.Context, domain string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUserPoolDomain(ctx, domain, arg2)
 	}
@@ -325,6 +407,9 @@ func (a *API) DeleteUserPoolDomain(ctx context.Context, domain string, arg2 stri
 }
 
 func (a *API) DescribeUserPool(ctx context.Context, id string) (*driver.UserPool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUserPool(ctx, id)
 	}
@@ -335,6 +420,9 @@ func (a *API) DescribeUserPool(ctx context.Context, id string) (*driver.UserPool
 }
 
 func (a *API) DescribeUserPoolClient(ctx context.Context, userPoolID string, clientID string) (*driver.UserPoolClient, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUserPoolClient(ctx, userPoolID, clientID)
 	}
@@ -347,6 +435,9 @@ func (a *API) DescribeUserPoolClient(ctx context.Context, userPoolID string, cli
 }
 
 func (a *API) DescribeUserPoolDomain(ctx context.Context, domain string) (*driver.UserPoolDomain, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUserPoolDomain(ctx, domain)
 	}
@@ -359,6 +450,9 @@ func (a *API) DescribeUserPoolDomain(ctx context.Context, domain string) (*drive
 }
 
 func (a *API) GetGroup(ctx context.Context, userPoolID string, groupName string) (*driver.Group, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGroup(ctx, userPoolID, groupName)
 	}
@@ -369,6 +463,9 @@ func (a *API) GetGroup(ctx context.Context, userPoolID string, groupName string)
 }
 
 func (a *API) GetUser(ctx context.Context, accessToken string) (*driver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUser(ctx, accessToken)
 	}
@@ -379,6 +476,9 @@ func (a *API) GetUser(ctx context.Context, accessToken string) (*driver.User, er
 }
 
 func (a *API) GetUserPoolMfaConfig(ctx context.Context, id string) (*driver.UserPoolMfaConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUserPoolMfaConfig(ctx, id)
 	}
@@ -391,6 +491,9 @@ func (a *API) GetUserPoolMfaConfig(ctx context.Context, id string) (*driver.User
 }
 
 func (a *API) GlobalSignOut(ctx context.Context, accessToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GlobalSignOut(ctx, accessToken)
 	}
@@ -401,6 +504,9 @@ func (a *API) GlobalSignOut(ctx context.Context, accessToken string) error {
 }
 
 func (a *API) InitiateAuth(ctx context.Context, in driver.InitiateAuthInput) (*driver.AuthResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InitiateAuth(ctx, in)
 	}
@@ -411,6 +517,9 @@ func (a *API) InitiateAuth(ctx context.Context, in driver.InitiateAuthInput) (*d
 }
 
 func (a *API) ListGroups(ctx context.Context, userPoolID string, page driver.Pagination) ([]driver.Group, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGroups(ctx, userPoolID, page)
 	}
@@ -423,6 +532,9 @@ func (a *API) ListGroups(ctx context.Context, userPoolID string, page driver.Pag
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -435,6 +547,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) ListUserPoolClients(ctx context.Context, userPoolID string, page driver.Pagination) ([]driver.UserPoolClientDescription, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUserPoolClients(ctx, userPoolID, page)
 	}
@@ -447,6 +562,9 @@ func (a *API) ListUserPoolClients(ctx context.Context, userPoolID string, page d
 }
 
 func (a *API) ListUserPools(ctx context.Context, page driver.Pagination) ([]driver.UserPoolDescription, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUserPools(ctx, page)
 	}
@@ -459,6 +577,9 @@ func (a *API) ListUserPools(ctx context.Context, page driver.Pagination) ([]driv
 }
 
 func (a *API) ListUsers(ctx context.Context, in driver.ListUsersInput) ([]driver.User, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsers(ctx, in)
 	}
@@ -469,6 +590,9 @@ func (a *API) ListUsers(ctx context.Context, in driver.ListUsersInput) ([]driver
 }
 
 func (a *API) ListUsersInGroup(ctx context.Context, userPoolID string, groupName string, page driver.Pagination) ([]driver.User, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsersInGroup(ctx, userPoolID, groupName, page)
 	}
@@ -483,6 +607,9 @@ func (a *API) ListUsersInGroup(ctx context.Context, userPoolID string, groupName
 }
 
 func (a *API) ResendConfirmationCode(ctx context.Context, in driver.ClientUserInput) (*driver.CodeDeliveryDetails, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResendConfirmationCode(ctx, in)
 	}
@@ -495,6 +622,9 @@ func (a *API) ResendConfirmationCode(ctx context.Context, in driver.ClientUserIn
 }
 
 func (a *API) RespondToAuthChallenge(ctx context.Context, in driver.RespondToAuthChallengeInput) (*driver.AuthResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RespondToAuthChallenge(ctx, in)
 	}
@@ -505,6 +635,9 @@ func (a *API) RespondToAuthChallenge(ctx context.Context, in driver.RespondToAut
 }
 
 func (a *API) RevokeToken(ctx context.Context, in driver.RevokeTokenInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RevokeToken(ctx, in)
 	}
@@ -515,6 +648,9 @@ func (a *API) RevokeToken(ctx context.Context, in driver.RevokeTokenInput) error
 }
 
 func (a *API) SetUserPoolMfaConfig(ctx context.Context, in driver.SetUserPoolMfaConfigInput) (*driver.UserPoolMfaConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetUserPoolMfaConfig(ctx, in)
 	}
@@ -527,6 +663,9 @@ func (a *API) SetUserPoolMfaConfig(ctx context.Context, in driver.SetUserPoolMfa
 }
 
 func (a *API) SignUp(ctx context.Context, in driver.SignUpInput) (*driver.SignUpOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SignUp(ctx, in)
 	}
@@ -537,6 +676,9 @@ func (a *API) SignUp(ctx context.Context, in driver.SignUpInput) (*driver.SignUp
 }
 
 func (a *API) SigningKeys(ctx context.Context, userPoolID string) (string, jwtsign.JWKSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SigningKeys(ctx, userPoolID)
 	}
@@ -547,6 +689,9 @@ func (a *API) SigningKeys(ctx context.Context, userPoolID string) (string, jwtsi
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -557,6 +702,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -567,6 +715,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateGroup(ctx context.Context, in driver.UpdateGroupInput) (*driver.Group, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGroup(ctx, in)
 	}
@@ -577,6 +728,9 @@ func (a *API) UpdateGroup(ctx context.Context, in driver.UpdateGroupInput) (*dri
 }
 
 func (a *API) UpdateUserPool(ctx context.Context, in driver.UpdateUserPoolInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUserPool(ctx, in)
 	}
@@ -587,6 +741,9 @@ func (a *API) UpdateUserPool(ctx context.Context, in driver.UpdateUserPoolInput)
 }
 
 func (a *API) UpdateUserPoolClient(ctx context.Context, in driver.CreateUserPoolClientInput) (*driver.UserPoolClient, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUserPoolClient(ctx, in)
 	}

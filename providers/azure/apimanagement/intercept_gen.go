@@ -8,11 +8,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CheckNameAvailability(ctx context.Context, name string) NameAvailability {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckNameAvailability(ctx, name)
 	}
@@ -36,6 +40,9 @@ func (a *API) CheckNameAvailability(ctx context.Context, name string) NameAvaila
 }
 
 func (a *API) CreateOrUpdateService(ctx context.Context, sub string, rg string, name string, location string, in *ServiceInput) (Service, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateService(ctx, sub, rg, name, location, in)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateService(ctx context.Context, sub string, rg string, 
 }
 
 func (a *API) DelegationValidationKey(ctx context.Context, sub string, rg string, svc string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DelegationValidationKey(ctx, sub, rg, svc)
 	}
@@ -60,6 +70,9 @@ func (a *API) DelegationValidationKey(ctx context.Context, sub string, rg string
 }
 
 func (a *API) DeleteAPI(ctx context.Context, sub string, rg string, svc string, apiID string, ifMatch string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPI(ctx, sub, rg, svc, apiID, ifMatch)
 	}
@@ -72,6 +85,9 @@ func (a *API) DeleteAPI(ctx context.Context, sub string, rg string, svc string, 
 }
 
 func (a *API) DeletePolicy(ctx context.Context, sub string, rg string, svc string, ifMatch string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePolicy(ctx, sub, rg, svc, ifMatch)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeletePolicy(ctx context.Context, sub string, rg string, svc strin
 }
 
 func (a *API) DeleteProduct(ctx context.Context, sub string, rg string, svc string, productID string, ifMatch string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteProduct(ctx, sub, rg, svc, productID, ifMatch)
 	}
@@ -96,6 +115,9 @@ func (a *API) DeleteProduct(ctx context.Context, sub string, rg string, svc stri
 }
 
 func (a *API) DeleteResource(ctx context.Context, sub string, rg string, svc string, key string, name string, ifMatch string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResource(ctx, sub, rg, svc, key, name, ifMatch)
 	}
@@ -110,6 +132,9 @@ func (a *API) DeleteResource(ctx context.Context, sub string, rg string, svc str
 }
 
 func (a *API) DeleteService(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteService(ctx, sub, rg, name)
 	}
@@ -120,6 +145,9 @@ func (a *API) DeleteService(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) DeleteServiceIfMatch(ctx context.Context, sub string, rg string, name string, ifMatch string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServiceIfMatch(ctx, sub, rg, name, ifMatch)
 	}
@@ -132,6 +160,9 @@ func (a *API) DeleteServiceIfMatch(ctx context.Context, sub string, rg string, n
 }
 
 func (a *API) DiscoverServices(ctx context.Context) ([]Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverServices(ctx)
 	}
@@ -142,6 +173,9 @@ func (a *API) DiscoverServices(ctx context.Context) ([]Service, error) {
 }
 
 func (a *API) GetAPI(ctx context.Context, sub string, rg string, svc string, apiID string) (ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPI(ctx, sub, rg, svc, apiID)
 	}
@@ -152,6 +186,9 @@ func (a *API) GetAPI(ctx context.Context, sub string, rg string, svc string, api
 }
 
 func (a *API) GetDeletedService(ctx context.Context, sub string, location string, name string) (DeletedService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDeletedService(ctx, sub, location, name)
 	}
@@ -164,6 +201,9 @@ func (a *API) GetDeletedService(ctx context.Context, sub string, location string
 }
 
 func (a *API) GetPolicy(ctx context.Context, sub string, rg string, svc string) (ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, sub, rg, svc)
 	}
@@ -174,6 +214,9 @@ func (a *API) GetPolicy(ctx context.Context, sub string, rg string, svc string) 
 }
 
 func (a *API) GetPortalSetting(ctx context.Context, sub string, rg string, svc string, name string) (ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPortalSetting(ctx, sub, rg, svc, name)
 	}
@@ -186,6 +229,9 @@ func (a *API) GetPortalSetting(ctx context.Context, sub string, rg string, svc s
 }
 
 func (a *API) GetProduct(ctx context.Context, sub string, rg string, svc string, productID string) (ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetProduct(ctx, sub, rg, svc, productID)
 	}
@@ -198,6 +244,9 @@ func (a *API) GetProduct(ctx context.Context, sub string, rg string, svc string,
 }
 
 func (a *API) GetResource(ctx context.Context, sub string, rg string, svc string, key string, name string) (ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResource(ctx, sub, rg, svc, key, name)
 	}
@@ -212,6 +261,9 @@ func (a *API) GetResource(ctx context.Context, sub string, rg string, svc string
 }
 
 func (a *API) GetService(ctx context.Context, sub string, rg string, name string) (Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetService(ctx, sub, rg, name)
 	}
@@ -222,6 +274,9 @@ func (a *API) GetService(ctx context.Context, sub string, rg string, name string
 }
 
 func (a *API) GetTenantAccess(ctx context.Context, sub string, rg string, svc string, name string) (TenantAccess, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTenantAccess(ctx, sub, rg, svc, name)
 	}
@@ -234,6 +289,9 @@ func (a *API) GetTenantAccess(ctx context.Context, sub string, rg string, svc st
 }
 
 func (a *API) ListAPIs(ctx context.Context, sub string, rg string, svc string) ([]ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIs(ctx, sub, rg, svc)
 	}
@@ -244,6 +302,9 @@ func (a *API) ListAPIs(ctx context.Context, sub string, rg string, svc string) (
 }
 
 func (a *API) ListDeletedServices(ctx context.Context, sub string) ([]DeletedService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDeletedServices(ctx, sub)
 	}
@@ -254,6 +315,9 @@ func (a *API) ListDeletedServices(ctx context.Context, sub string) ([]DeletedSer
 }
 
 func (a *API) ListProducts(ctx context.Context, sub string, rg string, svc string) ([]ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListProducts(ctx, sub, rg, svc)
 	}
@@ -264,6 +328,9 @@ func (a *API) ListProducts(ctx context.Context, sub string, rg string, svc strin
 }
 
 func (a *API) ListResources(ctx context.Context, sub string, rg string, svc string, key string) ([]ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResources(ctx, sub, rg, svc, key)
 	}
@@ -276,6 +343,9 @@ func (a *API) ListResources(ctx context.Context, sub string, rg string, svc stri
 }
 
 func (a *API) ListServicesByResourceGroup(ctx context.Context, sub string, rg string) ([]Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServicesByResourceGroup(ctx, sub, rg)
 	}
@@ -286,6 +356,9 @@ func (a *API) ListServicesByResourceGroup(ctx context.Context, sub string, rg st
 }
 
 func (a *API) ListServicesBySubscription(ctx context.Context, sub string) ([]Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServicesBySubscription(ctx, sub)
 	}
@@ -296,6 +369,9 @@ func (a *API) ListServicesBySubscription(ctx context.Context, sub string) ([]Ser
 }
 
 func (a *API) PurgeDeletedService(ctx context.Context, sub string, location string, name string) (DeletedService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeDeletedService(ctx, sub, location, name)
 	}
@@ -308,6 +384,9 @@ func (a *API) PurgeDeletedService(ctx context.Context, sub string, location stri
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -318,6 +397,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 }
 
 func (a *API) PutPolicy(ctx context.Context, sub string, rg string, svc string, value string, format string, ifMatch string) (ChildResource, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPolicy(ctx, sub, rg, svc, value, format, ifMatch)
 	}
@@ -332,6 +414,9 @@ func (a *API) PutPolicy(ctx context.Context, sub string, rg string, svc string, 
 }
 
 func (a *API) PutPortalSetting(ctx context.Context, sub string, rg string, svc string, name string, props json.RawMessage, ifMatch string) (ChildResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPortalSetting(ctx, sub, rg, svc, name, props, ifMatch)
 	}
@@ -346,6 +431,9 @@ func (a *API) PutPortalSetting(ctx context.Context, sub string, rg string, svc s
 }
 
 func (a *API) PutResource(ctx context.Context, sub string, rg string, svc string, key string, name string, props json.RawMessage, ifMatch string, merge bool) (ChildResource, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResource(ctx, sub, rg, svc, key, name, props, ifMatch, merge)
 	}
@@ -360,6 +448,9 @@ func (a *API) PutResource(ctx context.Context, sub string, rg string, svc string
 }
 
 func (a *API) ResourceSecrets(ctx context.Context, sub string, rg string, svc string, key string, name string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResourceSecrets(ctx, sub, rg, svc, key, name)
 	}
@@ -374,6 +465,9 @@ func (a *API) ResourceSecrets(ctx context.Context, sub string, rg string, svc st
 }
 
 func (a *API) UpdateService(ctx context.Context, sub string, rg string, name string, in *ServiceInput) (Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateService(ctx, sub, rg, name, in)
 	}
@@ -384,6 +478,9 @@ func (a *API) UpdateService(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) UpdateTenantAccess(ctx context.Context, sub string, rg string, svc string, name string, enabled *bool, ifMatch string) (TenantAccess, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTenantAccess(ctx, sub, rg, svc, name, enabled, ifMatch)
 	}

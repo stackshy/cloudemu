@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBucket(ctx context.Context, project string, location string, bucket *driver.LogBucket) (*driver.LogBucket, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBucket(ctx, project, location, bucket)
 	}
@@ -41,6 +45,9 @@ func (a *API) CreateBucket(ctx context.Context, project string, location string,
 }
 
 func (a *API) CreateExclusion(ctx context.Context, parent string, e *driver.LogExclusion) (*driver.LogExclusion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateExclusion(ctx, parent, e)
 	}
@@ -51,6 +58,9 @@ func (a *API) CreateExclusion(ctx context.Context, parent string, e *driver.LogE
 }
 
 func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogGroup(ctx, cfg)
 	}
@@ -61,6 +71,9 @@ func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*d
 }
 
 func (a *API) CreateLogMetric(ctx context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogMetric(ctx, project, metric)
 	}
@@ -73,6 +86,9 @@ func (a *API) CreateLogMetric(ctx context.Context, project string, metric *drive
 }
 
 func (a *API) CreateLogStream(ctx context.Context, arg1 string, streamName string) (*driver.LogStreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLogStream(ctx, arg1, streamName)
 	}
@@ -85,6 +101,9 @@ func (a *API) CreateLogStream(ctx context.Context, arg1 string, streamName strin
 }
 
 func (a *API) CreateSink(ctx context.Context, parent string, sink *driver.LogSink) (*driver.LogSink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSink(ctx, parent, sink)
 	}
@@ -95,6 +114,9 @@ func (a *API) CreateSink(ctx context.Context, parent string, sink *driver.LogSin
 }
 
 func (a *API) CreateView(ctx context.Context, project string, location string, bucket string, view *driver.LogView) (*driver.LogView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateView(ctx, project, location, bucket, view)
 	}
@@ -109,6 +131,9 @@ func (a *API) CreateView(ctx context.Context, project string, location string, b
 }
 
 func (a *API) DeleteBucket(ctx context.Context, project string, location string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBucket(ctx, project, location, name)
 	}
@@ -119,6 +144,9 @@ func (a *API) DeleteBucket(ctx context.Context, project string, location string,
 }
 
 func (a *API) DeleteExclusion(ctx context.Context, parent string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteExclusion(ctx, parent, name)
 	}
@@ -129,6 +157,9 @@ func (a *API) DeleteExclusion(ctx context.Context, parent string, name string) e
 }
 
 func (a *API) DeleteLog(ctx context.Context, parent string, logID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLog(ctx, parent, logID)
 	}
@@ -139,6 +170,9 @@ func (a *API) DeleteLog(ctx context.Context, parent string, logID string) error 
 }
 
 func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogGroup(ctx, name)
 	}
@@ -149,6 +183,9 @@ func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteLogMetric(ctx context.Context, project string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogMetric(ctx, project, name)
 	}
@@ -159,6 +196,9 @@ func (a *API) DeleteLogMetric(ctx context.Context, project string, name string) 
 }
 
 func (a *API) DeleteLogStream(ctx context.Context, arg1 string, streamName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLogStream(ctx, arg1, streamName)
 	}
@@ -169,6 +209,9 @@ func (a *API) DeleteLogStream(ctx context.Context, arg1 string, streamName strin
 }
 
 func (a *API) DeleteMetricFilter(ctx context.Context, arg1 string, filterName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMetricFilter(ctx, arg1, filterName)
 	}
@@ -179,6 +222,9 @@ func (a *API) DeleteMetricFilter(ctx context.Context, arg1 string, filterName st
 }
 
 func (a *API) DeleteSink(ctx context.Context, parent string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSink(ctx, parent, name)
 	}
@@ -189,6 +235,9 @@ func (a *API) DeleteSink(ctx context.Context, parent string, name string) error 
 }
 
 func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, filterName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubscriptionFilter(ctx, arg1, filterName)
 	}
@@ -199,6 +248,9 @@ func (a *API) DeleteSubscriptionFilter(ctx context.Context, arg1 string, filterN
 }
 
 func (a *API) DeleteView(ctx context.Context, project string, location string, bucket string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteView(ctx, project, location, bucket, name)
 	}
@@ -211,6 +263,9 @@ func (a *API) DeleteView(ctx context.Context, project string, location string, b
 }
 
 func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.MetricFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMetricFilters(ctx, arg1)
 	}
@@ -223,6 +278,9 @@ func (a *API) DescribeMetricFilters(ctx context.Context, arg1 string) ([]driver.
 }
 
 func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]driver.SubscriptionFilterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSubscriptionFilters(ctx, arg1)
 	}
@@ -235,6 +293,9 @@ func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]d
 }
 
 func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEventsInput) ([]driver.FilteredLogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FilterLogEvents(ctx, input)
 	}
@@ -247,6 +308,9 @@ func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEvents
 }
 
 func (a *API) GetBucket(ctx context.Context, project string, location string, name string) (*driver.LogBucket, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBucket(ctx, project, location, name)
 	}
@@ -259,6 +323,9 @@ func (a *API) GetBucket(ctx context.Context, project string, location string, na
 }
 
 func (a *API) GetExclusion(ctx context.Context, parent string, name string) (*driver.LogExclusion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExclusion(ctx, parent, name)
 	}
@@ -269,6 +336,9 @@ func (a *API) GetExclusion(ctx context.Context, parent string, name string) (*dr
 }
 
 func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogEvents(ctx, input)
 	}
@@ -279,6 +349,9 @@ func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]
 }
 
 func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogGroup(ctx, name)
 	}
@@ -289,6 +362,9 @@ func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInf
 }
 
 func (a *API) GetLogMetric(ctx context.Context, project string, name string) (*driver.LogBasedMetric, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLogMetric(ctx, project, name)
 	}
@@ -301,6 +377,9 @@ func (a *API) GetLogMetric(ctx context.Context, project string, name string) (*d
 }
 
 func (a *API) GetSink(ctx context.Context, parent string, name string) (*driver.LogSink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSink(ctx, parent, name)
 	}
@@ -311,6 +390,9 @@ func (a *API) GetSink(ctx context.Context, parent string, name string) (*driver.
 }
 
 func (a *API) GetView(ctx context.Context, project string, location string, bucket string, name string) (*driver.LogView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetView(ctx, project, location, bucket, name)
 	}
@@ -325,6 +407,9 @@ func (a *API) GetView(ctx context.Context, project string, location string, buck
 }
 
 func (a *API) ListBuckets(ctx context.Context, project string, location string) ([]driver.LogBucket, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBuckets(ctx, project, location)
 	}
@@ -337,6 +422,9 @@ func (a *API) ListBuckets(ctx context.Context, project string, location string) 
 }
 
 func (a *API) ListEntries(ctx context.Context, req *driver.ListEntriesRequest) ([]driver.GCPLogEntry, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEntries(ctx, req)
 	}
@@ -347,6 +435,9 @@ func (a *API) ListEntries(ctx context.Context, req *driver.ListEntriesRequest) (
 }
 
 func (a *API) ListExclusions(ctx context.Context, parent string) ([]driver.LogExclusion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExclusions(ctx, parent)
 	}
@@ -357,6 +448,9 @@ func (a *API) ListExclusions(ctx context.Context, parent string) ([]driver.LogEx
 }
 
 func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogGroups(ctx, filter)
 	}
@@ -367,6 +461,9 @@ func (a *API) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.L
 }
 
 func (a *API) ListLogMetrics(ctx context.Context, project string) ([]driver.LogBasedMetric, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogMetrics(ctx, project)
 	}
@@ -377,6 +474,9 @@ func (a *API) ListLogMetrics(ctx context.Context, project string) ([]driver.LogB
 }
 
 func (a *API) ListLogNames(ctx context.Context, parent string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogNames(ctx, parent)
 	}
@@ -387,6 +487,9 @@ func (a *API) ListLogNames(ctx context.Context, parent string) ([]string, error)
 }
 
 func (a *API) ListLogStreams(ctx context.Context, arg1 string) ([]driver.LogStreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLogStreams(ctx, arg1)
 	}
@@ -397,6 +500,9 @@ func (a *API) ListLogStreams(ctx context.Context, arg1 string) ([]driver.LogStre
 }
 
 func (a *API) ListSinks(ctx context.Context, parent string) ([]driver.LogSink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSinks(ctx, parent)
 	}
@@ -407,6 +513,9 @@ func (a *API) ListSinks(ctx context.Context, parent string) ([]driver.LogSink, e
 }
 
 func (a *API) ListViews(ctx context.Context, project string, location string, bucket string) ([]driver.LogView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListViews(ctx, project, location, bucket)
 	}
@@ -421,6 +530,9 @@ func (a *API) ListViews(ctx context.Context, project string, location string, bu
 }
 
 func (a *API) PutLogEvents(ctx context.Context, groupName string, streamName string, events []driver.LogEvent) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLogEvents(ctx, groupName, streamName, events)
 	}
@@ -433,6 +545,9 @@ func (a *API) PutLogEvents(ctx context.Context, groupName string, streamName str
 }
 
 func (a *API) PutMetricFilter(ctx context.Context, cfg *driver.MetricFilterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutMetricFilter(ctx, cfg)
 	}
@@ -443,6 +558,9 @@ func (a *API) PutMetricFilter(ctx context.Context, cfg *driver.MetricFilterConfi
 }
 
 func (a *API) PutSubscriptionFilter(ctx context.Context, cfg *driver.SubscriptionFilterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSubscriptionFilter(ctx, cfg)
 	}
@@ -453,6 +571,9 @@ func (a *API) PutSubscriptionFilter(ctx context.Context, cfg *driver.Subscriptio
 }
 
 func (a *API) UpdateBucket(ctx context.Context, project string, location string, name string, update *driver.BucketUpdate) (*driver.LogBucket, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBucket(ctx, project, location, name, update)
 	}
@@ -467,6 +588,9 @@ func (a *API) UpdateBucket(ctx context.Context, project string, location string,
 }
 
 func (a *API) UpdateExclusion(ctx context.Context, parent string, name string, u *driver.ExclusionUpdate) (*driver.LogExclusion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateExclusion(ctx, parent, name, u)
 	}
@@ -479,6 +603,9 @@ func (a *API) UpdateExclusion(ctx context.Context, parent string, name string, u
 }
 
 func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLogGroup(ctx, cfg)
 	}
@@ -489,6 +616,9 @@ func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*d
 }
 
 func (a *API) UpdateLogMetric(ctx context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLogMetric(ctx, project, metric)
 	}
@@ -501,6 +631,9 @@ func (a *API) UpdateLogMetric(ctx context.Context, project string, metric *drive
 }
 
 func (a *API) UpdateSink(ctx context.Context, parent string, name string, update *driver.SinkUpdate) (*driver.LogSink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSink(ctx, parent, name, update)
 	}
@@ -513,6 +646,9 @@ func (a *API) UpdateSink(ctx context.Context, parent string, name string, update
 }
 
 func (a *API) UpdateView(ctx context.Context, project string, location string, bucket string, name string, view *driver.LogView, mask []string) (*driver.LogView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateView(ctx, project, location, bucket, name, view, mask)
 	}
@@ -527,6 +663,9 @@ func (a *API) UpdateView(ctx context.Context, project string, location string, b
 }
 
 func (a *API) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.WriteEntries(ctx, req)
 	}

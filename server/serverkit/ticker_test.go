@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // countingTickable counts its calls and reports changed when told to.
@@ -250,5 +251,57 @@ func TestRunOnceRecoversPanickingTick(t *testing.T) {
 
 	if good.calls.Load() != 1 {
 		t.Fatalf("healthy Tickable called %d times, want 1", good.calls.Load())
+	}
+}
+
+// deferringTickable defers an effect and notes whether it ran before or after
+// its Tick returned.
+type deferringTickable struct {
+	returned, ranInside, ran bool
+	inEffect                 func()
+}
+
+func (d *deferringTickable) Tick(ctx context.Context, _ time.Time) bool {
+	defer func() { d.returned = true }()
+
+	lifecycle.Defer(ctx, func(context.Context) {
+		d.ran, d.ranInside = true, !d.returned
+
+		if d.inEffect != nil {
+			d.inEffect()
+		}
+	})
+
+	return true
+}
+
+// TestTickBoundary: an effect a Tick defers runs after the Tick returned and
+// before the next Tickable, and a panic in it is recovered.
+func TestTickBoundary(t *testing.T) {
+	first := &deferringTickable{}
+	broken := &deferringTickable{inEffect: func() { panic("boom") }}
+	last := &countingTickable{}
+	ranBeforeNext := false
+
+	next := tickFunc(func(context.Context, time.Time) bool {
+		ranBeforeNext = first.ran
+
+		return false
+	})
+
+	s := &scheduler{clock: config.RealClock{}}
+
+	changed := s.runOnce(t.Context(), func() []config.Tickable { return []config.Tickable{first, next, broken, last} })
+	if !changed {
+		t.Error("runOnce = false, want the change the first Tick reported")
+	}
+
+	if !first.ran || first.ranInside || !ranBeforeNext {
+		t.Errorf("effect ran=%v inside its Tick=%v before the next Tick=%v, want true, false, true",
+			first.ran, first.ranInside, ranBeforeNext)
+	}
+
+	if !broken.ran || last.calls.Load() != 1 {
+		t.Errorf("panicking effect ran=%v, later Ticks=%d; want true, 1", broken.ran, last.calls.Load())
 	}
 }

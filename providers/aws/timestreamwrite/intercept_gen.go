@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/timestreamwrite/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBatchLoadTask(ctx context.Context, in *driver.CreateBatchLoadTaskInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBatchLoadTask(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateBatchLoadTask(ctx context.Context, in *driver.CreateBatchLoa
 }
 
 func (a *API) CreateDatabase(ctx context.Context, in *driver.CreateDatabaseInput) (*driver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDatabase(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateDatabase(ctx context.Context, in *driver.CreateDatabaseInput
 }
 
 func (a *API) CreateTable(ctx context.Context, in *driver.CreateTableInput) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateTable(ctx context.Context, in *driver.CreateTableInput) (*dr
 }
 
 func (a *API) DeleteDatabase(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDatabase(ctx, name)
 	}
@@ -66,6 +79,9 @@ func (a *API) DeleteDatabase(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteTable(ctx context.Context, databaseName string, tableName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, databaseName, tableName)
 	}
@@ -76,6 +92,9 @@ func (a *API) DeleteTable(ctx context.Context, databaseName string, tableName st
 }
 
 func (a *API) DescribeBatchLoadTask(ctx context.Context, taskID string) (*driver.BatchLoadTaskDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeBatchLoadTask(ctx, taskID)
 	}
@@ -88,6 +107,9 @@ func (a *API) DescribeBatchLoadTask(ctx context.Context, taskID string) (*driver
 }
 
 func (a *API) DescribeDatabase(ctx context.Context, name string) (*driver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDatabase(ctx, name)
 	}
@@ -98,6 +120,9 @@ func (a *API) DescribeDatabase(ctx context.Context, name string) (*driver.Databa
 }
 
 func (a *API) DescribeTable(ctx context.Context, databaseName string, tableName string) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTable(ctx, databaseName, tableName)
 	}
@@ -110,6 +135,9 @@ func (a *API) DescribeTable(ctx context.Context, databaseName string, tableName 
 }
 
 func (a *API) ListBatchLoadTasks(ctx context.Context, status string, page driver.Page) ([]driver.BatchLoadTask, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBatchLoadTasks(ctx, status, page)
 	}
@@ -122,6 +150,9 @@ func (a *API) ListBatchLoadTasks(ctx context.Context, status string, page driver
 }
 
 func (a *API) ListDatabases(ctx context.Context, page driver.Page) ([]driver.Database, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatabases(ctx, page)
 	}
@@ -132,6 +163,9 @@ func (a *API) ListDatabases(ctx context.Context, page driver.Page) ([]driver.Dat
 }
 
 func (a *API) ListTables(ctx context.Context, databaseName string, page driver.Page) ([]driver.Table, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx, databaseName, page)
 	}
@@ -144,6 +178,9 @@ func (a *API) ListTables(ctx context.Context, databaseName string, page driver.P
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -154,6 +191,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]dr
 }
 
 func (a *API) ResumeBatchLoadTask(ctx context.Context, taskID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResumeBatchLoadTask(ctx, taskID)
 	}
@@ -164,6 +204,9 @@ func (a *API) ResumeBatchLoadTask(ctx context.Context, taskID string) error {
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -174,6 +217,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -184,6 +230,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateDatabase(ctx context.Context, in *driver.UpdateDatabaseInput) (*driver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDatabase(ctx, in)
 	}
@@ -194,6 +243,9 @@ func (a *API) UpdateDatabase(ctx context.Context, in *driver.UpdateDatabaseInput
 }
 
 func (a *API) UpdateTable(ctx context.Context, in *driver.UpdateTableInput) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTable(ctx, in)
 	}
@@ -204,6 +256,9 @@ func (a *API) UpdateTable(ctx context.Context, in *driver.UpdateTableInput) (*dr
 }
 
 func (a *API) WriteRecords(ctx context.Context, in *driver.WriteRecordsInput) (*driver.RecordsIngested, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.WriteRecords(ctx, in)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchGetCollection(ctx context.Context, ids []string, names []string) ([]driver.Collection, []driver.CollectionError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetCollection(ctx, ids, names)
 	}
@@ -38,6 +42,9 @@ func (a *API) BatchGetCollection(ctx context.Context, ids []string, names []stri
 }
 
 func (a *API) BatchGetEffectiveLifecyclePolicy(ctx context.Context, resources []string) ([]driver.EffectiveLifecyclePolicy, []driver.EffectiveLifecyclePolicyError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetEffectiveLifecyclePolicy(ctx, resources)
 	}
@@ -50,6 +57,9 @@ func (a *API) BatchGetEffectiveLifecyclePolicy(ctx context.Context, resources []
 }
 
 func (a *API) BatchGetLifecyclePolicy(ctx context.Context, ids []driver.LifecyclePolicyIdentifier) ([]driver.Policy, []driver.LifecyclePolicyError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetLifecyclePolicy(ctx, ids)
 	}
@@ -62,6 +72,9 @@ func (a *API) BatchGetLifecyclePolicy(ctx context.Context, ids []driver.Lifecycl
 }
 
 func (a *API) BatchGetVpcEndpoint(ctx context.Context, ids []string) ([]driver.VpcEndpoint, []driver.VpcEndpointError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetVpcEndpoint(ctx, ids)
 	}
@@ -74,6 +87,9 @@ func (a *API) BatchGetVpcEndpoint(ctx context.Context, ids []string) ([]driver.V
 }
 
 func (a *API) CreateAccessPolicy(ctx context.Context, in *driver.CreatePolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessPolicy(ctx, in)
 	}
@@ -84,6 +100,9 @@ func (a *API) CreateAccessPolicy(ctx context.Context, in *driver.CreatePolicyInp
 }
 
 func (a *API) CreateCollection(ctx context.Context, in *driver.CreateCollectionInput) (*driver.Collection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCollection(ctx, in)
 	}
@@ -94,6 +113,9 @@ func (a *API) CreateCollection(ctx context.Context, in *driver.CreateCollectionI
 }
 
 func (a *API) CreateLifecyclePolicy(ctx context.Context, in *driver.CreatePolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLifecyclePolicy(ctx, in)
 	}
@@ -104,6 +126,9 @@ func (a *API) CreateLifecyclePolicy(ctx context.Context, in *driver.CreatePolicy
 }
 
 func (a *API) CreateSecurityPolicy(ctx context.Context, in *driver.CreatePolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSecurityPolicy(ctx, in)
 	}
@@ -114,6 +139,9 @@ func (a *API) CreateSecurityPolicy(ctx context.Context, in *driver.CreatePolicyI
 }
 
 func (a *API) CreateVpcEndpoint(ctx context.Context, in *driver.CreateVpcEndpointInput) (*driver.VpcEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVpcEndpoint(ctx, in)
 	}
@@ -124,6 +152,9 @@ func (a *API) CreateVpcEndpoint(ctx context.Context, in *driver.CreateVpcEndpoin
 }
 
 func (a *API) DeleteAccessPolicy(ctx context.Context, policyType string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessPolicy(ctx, policyType, name)
 	}
@@ -134,6 +165,9 @@ func (a *API) DeleteAccessPolicy(ctx context.Context, policyType string, name st
 }
 
 func (a *API) DeleteCollection(ctx context.Context, id string) (*driver.Collection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCollection(ctx, id)
 	}
@@ -144,6 +178,9 @@ func (a *API) DeleteCollection(ctx context.Context, id string) (*driver.Collecti
 }
 
 func (a *API) DeleteLifecyclePolicy(ctx context.Context, policyType string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLifecyclePolicy(ctx, policyType, name)
 	}
@@ -154,6 +191,9 @@ func (a *API) DeleteLifecyclePolicy(ctx context.Context, policyType string, name
 }
 
 func (a *API) DeleteSecurityPolicy(ctx context.Context, policyType string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSecurityPolicy(ctx, policyType, name)
 	}
@@ -164,6 +204,9 @@ func (a *API) DeleteSecurityPolicy(ctx context.Context, policyType string, name 
 }
 
 func (a *API) DeleteVpcEndpoint(ctx context.Context, id string) (*driver.VpcEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVpcEndpoint(ctx, id)
 	}
@@ -174,6 +217,9 @@ func (a *API) DeleteVpcEndpoint(ctx context.Context, id string) (*driver.VpcEndp
 }
 
 func (a *API) GetAccessPolicy(ctx context.Context, policyType string, name string) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccessPolicy(ctx, policyType, name)
 	}
@@ -186,6 +232,9 @@ func (a *API) GetAccessPolicy(ctx context.Context, policyType string, name strin
 }
 
 func (a *API) GetSecurityPolicy(ctx context.Context, policyType string, name string) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecurityPolicy(ctx, policyType, name)
 	}
@@ -198,6 +247,9 @@ func (a *API) GetSecurityPolicy(ctx context.Context, policyType string, name str
 }
 
 func (a *API) ListAccessPolicies(ctx context.Context, policyType string, page driver.Page) ([]driver.Policy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessPolicies(ctx, policyType, page)
 	}
@@ -210,6 +262,9 @@ func (a *API) ListAccessPolicies(ctx context.Context, policyType string, page dr
 }
 
 func (a *API) ListCollections(ctx context.Context, filterName string, filterStatus string, page driver.Page) ([]driver.Collection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCollections(ctx, filterName, filterStatus, page)
 	}
@@ -224,6 +279,9 @@ func (a *API) ListCollections(ctx context.Context, filterName string, filterStat
 }
 
 func (a *API) ListLifecyclePolicies(ctx context.Context, policyType string, resources []string, page driver.Page) ([]driver.Policy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLifecyclePolicies(ctx, policyType, resources, page)
 	}
@@ -238,6 +296,9 @@ func (a *API) ListLifecyclePolicies(ctx context.Context, policyType string, reso
 }
 
 func (a *API) ListSecurityPolicies(ctx context.Context, policyType string, page driver.Page) ([]driver.Policy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecurityPolicies(ctx, policyType, page)
 	}
@@ -250,6 +311,9 @@ func (a *API) ListSecurityPolicies(ctx context.Context, policyType string, page 
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -260,6 +324,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) ([]dr
 }
 
 func (a *API) ListVpcEndpoints(ctx context.Context, filterStatus string, page driver.Page) ([]driver.VpcEndpoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVpcEndpoints(ctx, filterStatus, page)
 	}
@@ -272,6 +339,9 @@ func (a *API) ListVpcEndpoints(ctx context.Context, filterStatus string, page dr
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -282,6 +352,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags []driver
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -292,6 +365,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateAccessPolicy(ctx context.Context, in *driver.UpdatePolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccessPolicy(ctx, in)
 	}
@@ -302,6 +378,9 @@ func (a *API) UpdateAccessPolicy(ctx context.Context, in *driver.UpdatePolicyInp
 }
 
 func (a *API) UpdateCollection(ctx context.Context, in *driver.UpdateCollectionInput) (*driver.Collection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCollection(ctx, in)
 	}
@@ -312,6 +391,9 @@ func (a *API) UpdateCollection(ctx context.Context, in *driver.UpdateCollectionI
 }
 
 func (a *API) UpdateLifecyclePolicy(ctx context.Context, in *driver.UpdatePolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLifecyclePolicy(ctx, in)
 	}
@@ -322,6 +404,9 @@ func (a *API) UpdateLifecyclePolicy(ctx context.Context, in *driver.UpdatePolicy
 }
 
 func (a *API) UpdateSecurityPolicy(ctx context.Context, in *driver.UpdatePolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSecurityPolicy(ctx, in)
 	}
@@ -332,6 +417,9 @@ func (a *API) UpdateSecurityPolicy(ctx context.Context, in *driver.UpdatePolicyI
 }
 
 func (a *API) UpdateVpcEndpoint(ctx context.Context, in *driver.UpdateVpcEndpointInput) (*driver.VpcEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVpcEndpoint(ctx, in)
 	}

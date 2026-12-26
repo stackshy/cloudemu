@@ -86,6 +86,8 @@ func TestInterceptgenGoldenShape(t *testing.T) {
 		"func (a *API) Unnamed(ctx context.Context, arg1 string, arg2 int) error",
 		`map[string]any{"arg1": arg1, "a": arg2, "arg2": arg3}`,
 		`map[string]any{"intercept": arg1, "Item": arg2}`,
+		"func (a *API) Finish(ctx context.Context, arg1 bool) error",
+		`map[string]any{"done": arg1}`,
 		"func (a *API) Buckets(ctx context.Context) ([]driver.BucketInfo, error)",
 		"func (a *API) Table(ctx context.Context, cfg driver2.TableConfig) error",
 		"func (a *API) ByValue(ctx context.Context) error",
@@ -94,6 +96,11 @@ func TestInterceptgenGoldenShape(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("golden lacks %q", want)
 		}
+	}
+
+	methods := strings.Count(text, "\nfunc (a *API) ")
+	if n := strings.Count(text, "{\n\tctx, done := lifecycle.Boundary(ctx)\n\tdefer done()\n"); n != methods || n == 0 {
+		t.Errorf("%d of %d methods set a boundary first", n, methods)
 	}
 
 	for _, absent := range []string{

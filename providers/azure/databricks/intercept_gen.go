@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AllClusterLibraryStatuses(ctx context.Context) ([]driver.ClusterLibraryStatuses, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AllClusterLibraryStatuses(ctx)
 	}
@@ -38,6 +42,9 @@ func (a *API) AllClusterLibraryStatuses(ctx context.Context) ([]driver.ClusterLi
 }
 
 func (a *API) CancelAllRuns(ctx context.Context, jobID int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelAllRuns(ctx, jobID)
 	}
@@ -48,6 +55,9 @@ func (a *API) CancelAllRuns(ctx context.Context, jobID int64) error {
 }
 
 func (a *API) CancelRun(ctx context.Context, runID int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelRun(ctx, runID)
 	}
@@ -58,6 +68,9 @@ func (a *API) CancelRun(ctx context.Context, runID int64) error {
 }
 
 func (a *API) ClusterLibraryStatuses(ctx context.Context, clusterID string) ([]driver.LibraryStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ClusterLibraryStatuses(ctx, clusterID)
 	}
@@ -70,6 +83,9 @@ func (a *API) ClusterLibraryStatuses(ctx context.Context, clusterID string) ([]d
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg driver.ClusterConfig) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, cfg)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateCluster(ctx context.Context, cfg driver.ClusterConfig) (*dri
 }
 
 func (a *API) CreateClusterPolicy(ctx context.Context, cfg driver.ClusterPolicyConfig) (*driver.ClusterPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateClusterPolicy(ctx, cfg)
 	}
@@ -90,6 +109,9 @@ func (a *API) CreateClusterPolicy(ctx context.Context, cfg driver.ClusterPolicyC
 }
 
 func (a *API) CreateInstancePool(ctx context.Context, cfg driver.InstancePoolConfig) (*driver.InstancePool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstancePool(ctx, cfg)
 	}
@@ -100,6 +122,9 @@ func (a *API) CreateInstancePool(ctx context.Context, cfg driver.InstancePoolCon
 }
 
 func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateJob(ctx, cfg)
 	}
@@ -110,6 +135,9 @@ func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (int64, error
 }
 
 func (a *API) CreateOrUpdateAccessConnector(ctx context.Context, cfg driver.AccessConnectorConfig) (*driver.AccessConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateAccessConnector(ctx, cfg)
 	}
@@ -122,6 +150,9 @@ func (a *API) CreateOrUpdateAccessConnector(ctx context.Context, cfg driver.Acce
 }
 
 func (a *API) CreateOrUpdateVNetPeering(ctx context.Context, resourceGroup string, workspace string, name string, cfg driver.VirtualNetworkPeeringConfig) (*driver.VirtualNetworkPeering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateVNetPeering(ctx, resourceGroup, workspace, name, cfg)
 	}
@@ -136,6 +167,9 @@ func (a *API) CreateOrUpdateVNetPeering(ctx context.Context, resourceGroup strin
 }
 
 func (a *API) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkspace(ctx, cfg)
 	}
@@ -146,6 +180,9 @@ func (a *API) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) (
 }
 
 func (a *API) CurrentUser(ctx context.Context, workspaceHost string) (*driver.CurrentUserInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CurrentUser(ctx, workspaceHost)
 	}
@@ -158,6 +195,9 @@ func (a *API) CurrentUser(ctx context.Context, workspaceHost string) (*driver.Cu
 }
 
 func (a *API) DeleteAccessConnector(ctx context.Context, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessConnector(ctx, resourceGroup, name)
 	}
@@ -168,6 +208,9 @@ func (a *API) DeleteAccessConnector(ctx context.Context, resourceGroup string, n
 }
 
 func (a *API) DeleteCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, id)
 	}
@@ -178,6 +221,9 @@ func (a *API) DeleteCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteClusterPolicy(ctx context.Context, policyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteClusterPolicy(ctx, policyID)
 	}
@@ -188,6 +234,9 @@ func (a *API) DeleteClusterPolicy(ctx context.Context, policyID string) error {
 }
 
 func (a *API) DeleteInstancePool(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstancePool(ctx, id)
 	}
@@ -198,6 +247,9 @@ func (a *API) DeleteInstancePool(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteJob(ctx context.Context, id int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteJob(ctx, id)
 	}
@@ -208,6 +260,9 @@ func (a *API) DeleteJob(ctx context.Context, id int64) error {
 }
 
 func (a *API) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup string, workspace string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePrivateEndpointConnection(ctx, resourceGroup, workspace, name)
 	}
@@ -222,6 +277,9 @@ func (a *API) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup
 }
 
 func (a *API) DeleteRun(ctx context.Context, runID int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRun(ctx, runID)
 	}
@@ -232,6 +290,9 @@ func (a *API) DeleteRun(ctx context.Context, runID int64) error {
 }
 
 func (a *API) DeleteVNetPeering(ctx context.Context, resourceGroup string, workspace string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVNetPeering(ctx, resourceGroup, workspace, name)
 	}
@@ -244,6 +305,9 @@ func (a *API) DeleteVNetPeering(ctx context.Context, resourceGroup string, works
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspace(ctx, resourceGroup, name)
 	}
@@ -254,6 +318,9 @@ func (a *API) DeleteWorkspace(ctx context.Context, resourceGroup string, name st
 }
 
 func (a *API) EditCluster(ctx context.Context, id string, cfg driver.ClusterConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EditCluster(ctx, id, cfg)
 	}
@@ -264,6 +331,9 @@ func (a *API) EditCluster(ctx context.Context, id string, cfg driver.ClusterConf
 }
 
 func (a *API) EditClusterPolicy(ctx context.Context, policyID string, cfg driver.ClusterPolicyConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EditClusterPolicy(ctx, policyID, cfg)
 	}
@@ -274,6 +344,9 @@ func (a *API) EditClusterPolicy(ctx context.Context, policyID string, cfg driver
 }
 
 func (a *API) EditInstancePool(ctx context.Context, id string, cfg driver.InstancePoolConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EditInstancePool(ctx, id, cfg)
 	}
@@ -284,6 +357,9 @@ func (a *API) EditInstancePool(ctx context.Context, id string, cfg driver.Instan
 }
 
 func (a *API) GetAccessConnector(ctx context.Context, resourceGroup string, name string) (*driver.AccessConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccessConnector(ctx, resourceGroup, name)
 	}
@@ -296,6 +372,9 @@ func (a *API) GetAccessConnector(ctx context.Context, resourceGroup string, name
 }
 
 func (a *API) GetCluster(ctx context.Context, id string) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, id)
 	}
@@ -306,6 +385,9 @@ func (a *API) GetCluster(ctx context.Context, id string) (*driver.Cluster, error
 }
 
 func (a *API) GetClusterPolicy(ctx context.Context, policyID string) (*driver.ClusterPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClusterPolicy(ctx, policyID)
 	}
@@ -318,6 +400,9 @@ func (a *API) GetClusterPolicy(ctx context.Context, policyID string) (*driver.Cl
 }
 
 func (a *API) GetInstancePool(ctx context.Context, id string) (*driver.InstancePool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstancePool(ctx, id)
 	}
@@ -328,6 +413,9 @@ func (a *API) GetInstancePool(ctx context.Context, id string) (*driver.InstanceP
 }
 
 func (a *API) GetJob(ctx context.Context, id int64) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJob(ctx, id)
 	}
@@ -338,6 +426,9 @@ func (a *API) GetJob(ctx context.Context, id int64) (*driver.Job, error) {
 }
 
 func (a *API) GetPermissions(ctx context.Context, objectType string, objectID string) (*driver.ObjectPermissions, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPermissions(ctx, objectType, objectID)
 	}
@@ -350,6 +441,9 @@ func (a *API) GetPermissions(ctx context.Context, objectType string, objectID st
 }
 
 func (a *API) GetPrivateEndpointConnection(ctx context.Context, resourceGroup string, workspace string, name string) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrivateEndpointConnection(ctx, resourceGroup, workspace, name)
 	}
@@ -364,6 +458,9 @@ func (a *API) GetPrivateEndpointConnection(ctx context.Context, resourceGroup st
 }
 
 func (a *API) GetPrivateLinkResource(ctx context.Context, resourceGroup string, workspace string, groupID string) (*driver.GroupIDInformation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrivateLinkResource(ctx, resourceGroup, workspace, groupID)
 	}
@@ -378,6 +475,9 @@ func (a *API) GetPrivateLinkResource(ctx context.Context, resourceGroup string, 
 }
 
 func (a *API) GetRun(ctx context.Context, runID int64) (*driver.Run, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRun(ctx, runID)
 	}
@@ -388,6 +488,9 @@ func (a *API) GetRun(ctx context.Context, runID int64) (*driver.Run, error) {
 }
 
 func (a *API) GetRunOutput(ctx context.Context, runID int64) (*driver.RunOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRunOutput(ctx, runID)
 	}
@@ -398,6 +501,9 @@ func (a *API) GetRunOutput(ctx context.Context, runID int64) (*driver.RunOutput,
 }
 
 func (a *API) GetVNetPeering(ctx context.Context, resourceGroup string, workspace string, name string) (*driver.VirtualNetworkPeering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVNetPeering(ctx, resourceGroup, workspace, name)
 	}
@@ -412,6 +518,9 @@ func (a *API) GetVNetPeering(ctx context.Context, resourceGroup string, workspac
 }
 
 func (a *API) GetWorkspace(ctx context.Context, resourceGroup string, name string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkspace(ctx, resourceGroup, name)
 	}
@@ -424,6 +533,9 @@ func (a *API) GetWorkspace(ctx context.Context, resourceGroup string, name strin
 }
 
 func (a *API) InstallLibraries(ctx context.Context, clusterID string, libs []driver.LibrarySpec) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InstallLibraries(ctx, clusterID, libs)
 	}
@@ -434,6 +546,9 @@ func (a *API) InstallLibraries(ctx context.Context, clusterID string, libs []dri
 }
 
 func (a *API) ListAccessConnectors(ctx context.Context) ([]driver.AccessConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessConnectors(ctx)
 	}
@@ -444,6 +559,9 @@ func (a *API) ListAccessConnectors(ctx context.Context) ([]driver.AccessConnecto
 }
 
 func (a *API) ListAccessConnectorsByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.AccessConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessConnectorsByResourceGroup(ctx, resourceGroup)
 	}
@@ -456,6 +574,9 @@ func (a *API) ListAccessConnectorsByResourceGroup(ctx context.Context, resourceG
 }
 
 func (a *API) ListClusterPolicies(ctx context.Context) ([]driver.ClusterPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusterPolicies(ctx)
 	}
@@ -466,6 +587,9 @@ func (a *API) ListClusterPolicies(ctx context.Context) ([]driver.ClusterPolicy, 
 }
 
 func (a *API) ListClusters(ctx context.Context) ([]driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx)
 	}
@@ -476,6 +600,9 @@ func (a *API) ListClusters(ctx context.Context) ([]driver.Cluster, error) {
 }
 
 func (a *API) ListInstancePools(ctx context.Context) ([]driver.InstancePool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstancePools(ctx)
 	}
@@ -486,6 +613,9 @@ func (a *API) ListInstancePools(ctx context.Context) ([]driver.InstancePool, err
 }
 
 func (a *API) ListJobs(ctx context.Context) ([]driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListJobs(ctx)
 	}
@@ -496,6 +626,9 @@ func (a *API) ListJobs(ctx context.Context) ([]driver.Job, error) {
 }
 
 func (a *API) ListNodeTypes(ctx context.Context) ([]driver.NodeType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNodeTypes(ctx)
 	}
@@ -506,6 +639,9 @@ func (a *API) ListNodeTypes(ctx context.Context) ([]driver.NodeType, error) {
 }
 
 func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOperations(ctx)
 	}
@@ -516,6 +652,9 @@ func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
 }
 
 func (a *API) ListOutboundNetworkDependencies(ctx context.Context, resourceGroup string, workspace string) ([]driver.OutboundEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOutboundNetworkDependencies(ctx, resourceGroup, workspace)
 	}
@@ -528,6 +667,9 @@ func (a *API) ListOutboundNetworkDependencies(ctx context.Context, resourceGroup
 }
 
 func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup string, workspace string) ([]driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrivateEndpointConnections(ctx, resourceGroup, workspace)
 	}
@@ -540,6 +682,9 @@ func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup 
 }
 
 func (a *API) ListPrivateLinkResources(ctx context.Context, resourceGroup string, workspace string) ([]driver.GroupIDInformation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrivateLinkResources(ctx, resourceGroup, workspace)
 	}
@@ -552,6 +697,9 @@ func (a *API) ListPrivateLinkResources(ctx context.Context, resourceGroup string
 }
 
 func (a *API) ListRuns(ctx context.Context, jobID int64) ([]driver.Run, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRuns(ctx, jobID)
 	}
@@ -562,6 +710,9 @@ func (a *API) ListRuns(ctx context.Context, jobID int64) ([]driver.Run, error) {
 }
 
 func (a *API) ListSparkVersions(ctx context.Context) ([]driver.SparkVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSparkVersions(ctx)
 	}
@@ -572,6 +723,9 @@ func (a *API) ListSparkVersions(ctx context.Context) ([]driver.SparkVersion, err
 }
 
 func (a *API) ListVNetPeerings(ctx context.Context, resourceGroup string, workspace string) ([]driver.VirtualNetworkPeering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVNetPeerings(ctx, resourceGroup, workspace)
 	}
@@ -584,6 +738,9 @@ func (a *API) ListVNetPeerings(ctx context.Context, resourceGroup string, worksp
 }
 
 func (a *API) ListWorkspaces(ctx context.Context) ([]driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspaces(ctx)
 	}
@@ -594,6 +751,9 @@ func (a *API) ListWorkspaces(ctx context.Context) ([]driver.Workspace, error) {
 }
 
 func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspacesByResourceGroup(ctx, resourceGroup)
 	}
@@ -606,6 +766,9 @@ func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, resourceGroup s
 }
 
 func (a *API) ListZones(ctx context.Context) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListZones(ctx)
 	}
@@ -616,6 +779,9 @@ func (a *API) ListZones(ctx context.Context) ([]string, string, error) {
 }
 
 func (a *API) PermanentDeleteCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PermanentDeleteCluster(ctx, id)
 	}
@@ -626,6 +792,9 @@ func (a *API) PermanentDeleteCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) PinCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PinCluster(ctx, id)
 	}
@@ -636,6 +805,9 @@ func (a *API) PinCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -648,6 +820,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup string, workspace string, name string, status string, description string) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPrivateEndpointConnection(ctx, resourceGroup, workspace, name, status, description)
 	}
@@ -662,6 +837,9 @@ func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup st
 }
 
 func (a *API) RepairRun(ctx context.Context, runID int64) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RepairRun(ctx, runID)
 	}
@@ -672,6 +850,9 @@ func (a *API) RepairRun(ctx context.Context, runID int64) (int64, error) {
 }
 
 func (a *API) ResetJob(ctx context.Context, id int64, cfg driver.JobConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResetJob(ctx, id, cfg)
 	}
@@ -682,6 +863,9 @@ func (a *API) ResetJob(ctx context.Context, id int64, cfg driver.JobConfig) erro
 }
 
 func (a *API) ResizeCluster(ctx context.Context, id string, numWorkers int32, autoscaleMin int32, autoscaleMax int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResizeCluster(ctx, id, numWorkers, autoscaleMin, autoscaleMax)
 	}
@@ -696,6 +880,9 @@ func (a *API) ResizeCluster(ctx context.Context, id string, numWorkers int32, au
 }
 
 func (a *API) RestartCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestartCluster(ctx, id)
 	}
@@ -706,6 +893,9 @@ func (a *API) RestartCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) RunJobNow(ctx context.Context, id int64) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunJobNow(ctx, id)
 	}
@@ -716,6 +906,9 @@ func (a *API) RunJobNow(ctx context.Context, id int64) (int64, error) {
 }
 
 func (a *API) SetPermissions(ctx context.Context, objectType string, objectID string, acl []driver.AccessControl) (*driver.ObjectPermissions, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetPermissions(ctx, objectType, objectID, acl)
 	}
@@ -730,6 +923,9 @@ func (a *API) SetPermissions(ctx context.Context, objectType string, objectID st
 }
 
 func (a *API) StartCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartCluster(ctx, id)
 	}
@@ -740,6 +936,9 @@ func (a *API) StartCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) SubmitRun(ctx context.Context, runName string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SubmitRun(ctx, runName)
 	}
@@ -750,6 +949,9 @@ func (a *API) SubmitRun(ctx context.Context, runName string) (int64, error) {
 }
 
 func (a *API) UninstallLibraries(ctx context.Context, clusterID string, libs []driver.LibrarySpec) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UninstallLibraries(ctx, clusterID, libs)
 	}
@@ -760,6 +962,9 @@ func (a *API) UninstallLibraries(ctx context.Context, clusterID string, libs []d
 }
 
 func (a *API) UnpinCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UnpinCluster(ctx, id)
 	}
@@ -770,6 +975,9 @@ func (a *API) UnpinCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) UpdateAccessConnector(ctx context.Context, resourceGroup string, name string, tags map[string]string, identity *driver.ManagedIdentity) (*driver.AccessConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccessConnector(ctx, resourceGroup, name, tags, identity)
 	}
@@ -784,6 +992,9 @@ func (a *API) UpdateAccessConnector(ctx context.Context, resourceGroup string, n
 }
 
 func (a *API) UpdateJob(ctx context.Context, id int64, cfg driver.JobConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateJob(ctx, id, cfg)
 	}
@@ -794,6 +1005,9 @@ func (a *API) UpdateJob(ctx context.Context, id int64, cfg driver.JobConfig) err
 }
 
 func (a *API) UpdatePermissions(ctx context.Context, objectType string, objectID string, acl []driver.AccessControl) (*driver.ObjectPermissions, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePermissions(ctx, objectType, objectID, acl)
 	}
@@ -808,6 +1022,9 @@ func (a *API) UpdatePermissions(ctx context.Context, objectType string, objectID
 }
 
 func (a *API) UpdateWorkspaceTags(ctx context.Context, resourceGroup string, name string, tags map[string]string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkspaceTags(ctx, resourceGroup, name, tags)
 	}

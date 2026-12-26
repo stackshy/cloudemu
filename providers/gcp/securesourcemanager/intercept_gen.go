@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBranchRule(ctx context.Context, cfg *ssmdriver.Config) (*ssmdriver.Resource, *ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBranchRule(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateBranchRule(ctx context.Context, cfg *ssmdriver.Config) (*ssm
 }
 
 func (a *API) CreateInstance(ctx context.Context, cfg *ssmdriver.Config) (*ssmdriver.Resource, *ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstance(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateInstance(ctx context.Context, cfg *ssmdriver.Config) (*ssmdr
 }
 
 func (a *API) CreateRepository(ctx context.Context, cfg *ssmdriver.Config) (*ssmdriver.Resource, *ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepository(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateRepository(ctx context.Context, cfg *ssmdriver.Config) (*ssm
 }
 
 func (a *API) DeleteBranchRule(ctx context.Context, project string, location string, repo string, id string, allowMissing bool) (*ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBranchRule(ctx, project, location, repo, id, allowMissing)
 	}
@@ -76,6 +89,9 @@ func (a *API) DeleteBranchRule(ctx context.Context, project string, location str
 }
 
 func (a *API) DeleteInstance(ctx context.Context, project string, location string, id string, force bool) (*ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstance(ctx, project, location, id, force)
 	}
@@ -90,6 +106,9 @@ func (a *API) DeleteInstance(ctx context.Context, project string, location strin
 }
 
 func (a *API) DeleteRepository(ctx context.Context, project string, location string, id string) (*ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepository(ctx, project, location, id)
 	}
@@ -102,6 +121,9 @@ func (a *API) DeleteRepository(ctx context.Context, project string, location str
 }
 
 func (a *API) GetBranchRule(ctx context.Context, project string, location string, repo string, id string) (*ssmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBranchRule(ctx, project, location, repo, id)
 	}
@@ -116,6 +138,9 @@ func (a *API) GetBranchRule(ctx context.Context, project string, location string
 }
 
 func (a *API) GetInstance(ctx context.Context, project string, location string, id string) (*ssmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstance(ctx, project, location, id)
 	}
@@ -128,6 +153,9 @@ func (a *API) GetInstance(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -138,6 +166,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*ssmdriver.Operati
 }
 
 func (a *API) GetRepository(ctx context.Context, project string, location string, id string) (*ssmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepository(ctx, project, location, id)
 	}
@@ -150,6 +181,9 @@ func (a *API) GetRepository(ctx context.Context, project string, location string
 }
 
 func (a *API) ListBranchRules(ctx context.Context, project string, location string, repo string) ([]ssmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBranchRules(ctx, project, location, repo)
 	}
@@ -162,6 +196,9 @@ func (a *API) ListBranchRules(ctx context.Context, project string, location stri
 }
 
 func (a *API) ListInstances(ctx context.Context, project string, location string) ([]ssmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstances(ctx, project, location)
 	}
@@ -174,6 +211,9 @@ func (a *API) ListInstances(ctx context.Context, project string, location string
 }
 
 func (a *API) ListRepositories(ctx context.Context, project string, location string) ([]ssmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositories(ctx, project, location)
 	}
@@ -186,6 +226,9 @@ func (a *API) ListRepositories(ctx context.Context, project string, location str
 }
 
 func (a *API) PatchBranchRule(ctx context.Context, cfg *ssmdriver.Config, mask []string, validateOnly bool) (*ssmdriver.Resource, *ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchBranchRule(ctx, cfg, mask, validateOnly)
 	}
@@ -198,6 +241,9 @@ func (a *API) PatchBranchRule(ctx context.Context, cfg *ssmdriver.Config, mask [
 }
 
 func (a *API) PatchRepository(ctx context.Context, cfg *ssmdriver.Config, mask []string) (*ssmdriver.Resource, *ssmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchRepository(ctx, cfg, mask)
 	}

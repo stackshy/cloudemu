@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelUpdateStack(ctx context.Context, in *cfn.CancelUpdateStackInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelUpdateStack(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CancelUpdateStack(ctx context.Context, in *cfn.CancelUpdateStackIn
 }
 
 func (a *API) ContinueUpdateRollback(ctx context.Context, in *cfn.ContinueUpdateRollbackInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ContinueUpdateRollback(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) ContinueUpdateRollback(ctx context.Context, in *cfn.ContinueUpdate
 }
 
 func (a *API) CreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput) (*cfn.ChangeSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateChangeSet(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateChangeSet(ctx context.Context, in *cfn.CreateChangeSetInput)
 }
 
 func (a *API) CreateStack(ctx context.Context, in *cfn.CreateStackInput) (*cfn.Stack, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStack(ctx, in)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateStack(ctx context.Context, in *cfn.CreateStackInput) (*cfn.S
 }
 
 func (a *API) DeleteChangeSet(ctx context.Context, in *cfn.DeleteChangeSetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteChangeSet(ctx, in)
 	}
@@ -76,6 +92,9 @@ func (a *API) DeleteChangeSet(ctx context.Context, in *cfn.DeleteChangeSetInput)
 }
 
 func (a *API) DeleteStack(ctx context.Context, in *cfn.DeleteStackInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStack(ctx, in)
 	}
@@ -86,6 +105,9 @@ func (a *API) DeleteStack(ctx context.Context, in *cfn.DeleteStackInput) error {
 }
 
 func (a *API) DescribeAccountLimits(ctx context.Context, arg1 string) ([]cfn.AccountLimit, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccountLimits(ctx, arg1)
 	}
@@ -96,6 +118,9 @@ func (a *API) DescribeAccountLimits(ctx context.Context, arg1 string) ([]cfn.Acc
 }
 
 func (a *API) DescribeChangeSet(ctx context.Context, in *cfn.DescribeChangeSetInput) (*cfn.ChangeSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeChangeSet(ctx, in)
 	}
@@ -106,6 +131,9 @@ func (a *API) DescribeChangeSet(ctx context.Context, in *cfn.DescribeChangeSetIn
 }
 
 func (a *API) DescribeStackEvents(ctx context.Context, name string) ([]cfn.StackEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStackEvents(ctx, name)
 	}
@@ -116,6 +144,9 @@ func (a *API) DescribeStackEvents(ctx context.Context, name string) ([]cfn.Stack
 }
 
 func (a *API) DescribeStackResources(ctx context.Context, name string) ([]cfn.StackResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStackResources(ctx, name)
 	}
@@ -128,6 +159,9 @@ func (a *API) DescribeStackResources(ctx context.Context, name string) ([]cfn.St
 }
 
 func (a *API) DescribeStacks(ctx context.Context, name string) ([]cfn.Stack, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStacks(ctx, name)
 	}
@@ -138,6 +172,9 @@ func (a *API) DescribeStacks(ctx context.Context, name string) ([]cfn.Stack, err
 }
 
 func (a *API) EstimateTemplateCost(ctx context.Context, in *cfn.EstimateTemplateCostInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EstimateTemplateCost(ctx, in)
 	}
@@ -148,6 +185,9 @@ func (a *API) EstimateTemplateCost(ctx context.Context, in *cfn.EstimateTemplate
 }
 
 func (a *API) ExecuteChangeSet(ctx context.Context, in *cfn.ExecuteChangeSetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExecuteChangeSet(ctx, in)
 	}
@@ -158,6 +198,9 @@ func (a *API) ExecuteChangeSet(ctx context.Context, in *cfn.ExecuteChangeSetInpu
 }
 
 func (a *API) GetStackPolicy(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStackPolicy(ctx, name)
 	}
@@ -168,6 +211,9 @@ func (a *API) GetStackPolicy(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) GetTemplate(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTemplate(ctx, name)
 	}
@@ -178,6 +224,9 @@ func (a *API) GetTemplate(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) GetTemplateSummary(ctx context.Context, in *cfn.GetTemplateSummaryInput) (*cfn.TemplateSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTemplateSummary(ctx, in)
 	}
@@ -188,6 +237,9 @@ func (a *API) GetTemplateSummary(ctx context.Context, in *cfn.GetTemplateSummary
 }
 
 func (a *API) ListChangeSets(ctx context.Context, in *cfn.ListChangeSetsInput) (*cfn.ChangeSetList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListChangeSets(ctx, in)
 	}
@@ -198,6 +250,9 @@ func (a *API) ListChangeSets(ctx context.Context, in *cfn.ListChangeSetsInput) (
 }
 
 func (a *API) ListExports(ctx context.Context, nextToken string) (*cfn.ExportList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExports(ctx, nextToken)
 	}
@@ -208,6 +263,9 @@ func (a *API) ListExports(ctx context.Context, nextToken string) (*cfn.ExportLis
 }
 
 func (a *API) ListImports(ctx context.Context, in *cfn.ListImportsInput) (*cfn.ImportList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImports(ctx, in)
 	}
@@ -218,6 +276,9 @@ func (a *API) ListImports(ctx context.Context, in *cfn.ListImportsInput) (*cfn.I
 }
 
 func (a *API) ListStackResources(ctx context.Context, name string) ([]cfn.StackResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStackResources(ctx, name)
 	}
@@ -228,6 +289,9 @@ func (a *API) ListStackResources(ctx context.Context, name string) ([]cfn.StackR
 }
 
 func (a *API) ListStacks(ctx context.Context, statusFilter []string) ([]cfn.StackSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStacks(ctx, statusFilter)
 	}
@@ -238,6 +302,9 @@ func (a *API) ListStacks(ctx context.Context, statusFilter []string) ([]cfn.Stac
 }
 
 func (a *API) RollbackStack(ctx context.Context, in *cfn.RollbackStackInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RollbackStack(ctx, in)
 	}
@@ -248,6 +315,9 @@ func (a *API) RollbackStack(ctx context.Context, in *cfn.RollbackStackInput) (st
 }
 
 func (a *API) SetStackPolicy(ctx context.Context, in *cfn.SetStackPolicyInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetStackPolicy(ctx, in)
 	}
@@ -258,6 +328,9 @@ func (a *API) SetStackPolicy(ctx context.Context, in *cfn.SetStackPolicyInput) e
 }
 
 func (a *API) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.Stack, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStack(ctx, in)
 	}
@@ -268,6 +341,9 @@ func (a *API) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.S
 }
 
 func (a *API) UpdateTerminationProtection(ctx context.Context, in *cfn.UpdateTerminationProtectionInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTerminationProtection(ctx, in)
 	}
@@ -278,6 +354,9 @@ func (a *API) UpdateTerminationProtection(ctx context.Context, in *cfn.UpdateTer
 }
 
 func (a *API) ValidateTemplate(ctx context.Context, in *cfn.ValidateTemplateInput) (*cfn.TemplateSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ValidateTemplate(ctx, in)
 	}

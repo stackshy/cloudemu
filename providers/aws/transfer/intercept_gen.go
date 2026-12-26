@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/transfer/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAccess(ctx context.Context, in driver.Access) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccess(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateAccess(ctx context.Context, in driver.Access) error {
 }
 
 func (a *API) CreateServer(ctx context.Context, in driver.Server) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateServer(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateServer(ctx context.Context, in driver.Server) (string, error
 }
 
 func (a *API) CreateUser(ctx context.Context, in driver.User) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUser(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateUser(ctx context.Context, in driver.User) error {
 }
 
 func (a *API) CreateWorkflow(ctx context.Context, in driver.Workflow) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkflow(ctx, in)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateWorkflow(ctx context.Context, in driver.Workflow) (string, e
 }
 
 func (a *API) DeleteAccess(ctx context.Context, serverID string, externalID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccess(ctx, serverID, externalID)
 	}
@@ -76,6 +92,9 @@ func (a *API) DeleteAccess(ctx context.Context, serverID string, externalID stri
 }
 
 func (a *API) DeleteSSHPublicKey(ctx context.Context, serverID string, userName string, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSSHPublicKey(ctx, serverID, userName, keyID)
 	}
@@ -88,6 +107,9 @@ func (a *API) DeleteSSHPublicKey(ctx context.Context, serverID string, userName 
 }
 
 func (a *API) DeleteServer(ctx context.Context, serverID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServer(ctx, serverID)
 	}
@@ -98,6 +120,9 @@ func (a *API) DeleteServer(ctx context.Context, serverID string) error {
 }
 
 func (a *API) DeleteUser(ctx context.Context, serverID string, userName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, serverID, userName)
 	}
@@ -108,6 +133,9 @@ func (a *API) DeleteUser(ctx context.Context, serverID string, userName string) 
 }
 
 func (a *API) DeleteWorkflow(ctx context.Context, workflowID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkflow(ctx, workflowID)
 	}
@@ -118,6 +146,9 @@ func (a *API) DeleteWorkflow(ctx context.Context, workflowID string) error {
 }
 
 func (a *API) DescribeAccess(ctx context.Context, serverID string, externalID string) (*driver.Access, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccess(ctx, serverID, externalID)
 	}
@@ -130,6 +161,9 @@ func (a *API) DescribeAccess(ctx context.Context, serverID string, externalID st
 }
 
 func (a *API) DescribeServer(ctx context.Context, serverID string) (*driver.Server, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeServer(ctx, serverID)
 	}
@@ -140,6 +174,9 @@ func (a *API) DescribeServer(ctx context.Context, serverID string) (*driver.Serv
 }
 
 func (a *API) DescribeUser(ctx context.Context, serverID string, userName string) (*driver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUser(ctx, serverID, userName)
 	}
@@ -150,6 +187,9 @@ func (a *API) DescribeUser(ctx context.Context, serverID string, userName string
 }
 
 func (a *API) DescribeWorkflow(ctx context.Context, workflowID string) (*driver.Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeWorkflow(ctx, workflowID)
 	}
@@ -160,6 +200,9 @@ func (a *API) DescribeWorkflow(ctx context.Context, workflowID string) (*driver.
 }
 
 func (a *API) ImportSSHPublicKey(ctx context.Context, serverID string, userName string, body string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportSSHPublicKey(ctx, serverID, userName, body)
 	}
@@ -172,6 +215,9 @@ func (a *API) ImportSSHPublicKey(ctx context.Context, serverID string, userName 
 }
 
 func (a *API) ListAccesses(ctx context.Context, serverID string, page driver.Pagination) ([]driver.ListedAccess, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccesses(ctx, serverID, page)
 	}
@@ -184,6 +230,9 @@ func (a *API) ListAccesses(ctx context.Context, serverID string, page driver.Pag
 }
 
 func (a *API) ListServers(ctx context.Context, page driver.Pagination) ([]driver.ListedServer, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServers(ctx, page)
 	}
@@ -194,6 +243,9 @@ func (a *API) ListServers(ctx context.Context, page driver.Pagination) ([]driver
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -204,6 +256,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) ListUsers(ctx context.Context, serverID string, page driver.Pagination) ([]driver.ListedUser, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsers(ctx, serverID, page)
 	}
@@ -216,6 +271,9 @@ func (a *API) ListUsers(ctx context.Context, serverID string, page driver.Pagina
 }
 
 func (a *API) ListWorkflows(ctx context.Context, page driver.Pagination) ([]driver.ListedWorkflow, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkflows(ctx, page)
 	}
@@ -228,6 +286,9 @@ func (a *API) ListWorkflows(ctx context.Context, page driver.Pagination) ([]driv
 }
 
 func (a *API) StartServer(ctx context.Context, serverID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartServer(ctx, serverID)
 	}
@@ -238,6 +299,9 @@ func (a *API) StartServer(ctx context.Context, serverID string) error {
 }
 
 func (a *API) StopServer(ctx context.Context, serverID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopServer(ctx, serverID)
 	}
@@ -248,6 +312,9 @@ func (a *API) StopServer(ctx context.Context, serverID string) error {
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -258,6 +325,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, tagKeys)
 	}
@@ -268,6 +338,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) e
 }
 
 func (a *API) UpdateAccess(ctx context.Context, serverID string, externalID string, upd driver.AccessUpdate) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccess(ctx, serverID, externalID, upd)
 	}
@@ -280,6 +353,9 @@ func (a *API) UpdateAccess(ctx context.Context, serverID string, externalID stri
 }
 
 func (a *API) UpdateServer(ctx context.Context, serverID string, upd driver.ServerUpdate) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateServer(ctx, serverID, upd)
 	}
@@ -290,6 +366,9 @@ func (a *API) UpdateServer(ctx context.Context, serverID string, upd driver.Serv
 }
 
 func (a *API) UpdateUser(ctx context.Context, serverID string, userName string, upd driver.UserUpdate) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUser(ctx, serverID, userName, upd)
 	}

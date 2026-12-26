@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	gdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateFeature(ctx context.Context, cfg *gdriver.Config) (*gdriver.Resource, *gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeature(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateFeature(ctx context.Context, cfg *gdriver.Config) (*gdriver.
 }
 
 func (a *API) CreateFleet(ctx context.Context, cfg *gdriver.Config) (*gdriver.Resource, *gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFleet(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateFleet(ctx context.Context, cfg *gdriver.Config) (*gdriver.Re
 }
 
 func (a *API) CreateMembership(ctx context.Context, cfg *gdriver.Config) (*gdriver.Resource, *gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMembership(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateMembership(ctx context.Context, cfg *gdriver.Config) (*gdriv
 }
 
 func (a *API) DeleteFeature(ctx context.Context, project string, location string, id string) (*gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeature(ctx, project, location, id)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeleteFeature(ctx context.Context, project string, location string
 }
 
 func (a *API) DeleteFleet(ctx context.Context, project string, location string, id string) (*gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFleet(ctx, project, location, id)
 	}
@@ -86,6 +102,9 @@ func (a *API) DeleteFleet(ctx context.Context, project string, location string, 
 }
 
 func (a *API) DeleteMembership(ctx context.Context, project string, location string, id string) (*gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMembership(ctx, project, location, id)
 	}
@@ -98,6 +117,9 @@ func (a *API) DeleteMembership(ctx context.Context, project string, location str
 }
 
 func (a *API) GetFeature(ctx context.Context, project string, location string, id string) (*gdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeature(ctx, project, location, id)
 	}
@@ -110,6 +132,9 @@ func (a *API) GetFeature(ctx context.Context, project string, location string, i
 }
 
 func (a *API) GetFleet(ctx context.Context, project string, location string, id string) (*gdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFleet(ctx, project, location, id)
 	}
@@ -122,6 +147,9 @@ func (a *API) GetFleet(ctx context.Context, project string, location string, id 
 }
 
 func (a *API) GetMembership(ctx context.Context, project string, location string, id string) (*gdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMembership(ctx, project, location, id)
 	}
@@ -134,6 +162,9 @@ func (a *API) GetMembership(ctx context.Context, project string, location string
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -144,6 +175,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*gdriver.Operation
 }
 
 func (a *API) ListFeatures(ctx context.Context, project string, location string) ([]gdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeatures(ctx, project, location)
 	}
@@ -156,6 +190,9 @@ func (a *API) ListFeatures(ctx context.Context, project string, location string)
 }
 
 func (a *API) ListFleets(ctx context.Context, project string, location string) ([]gdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFleets(ctx, project, location)
 	}
@@ -168,6 +205,9 @@ func (a *API) ListFleets(ctx context.Context, project string, location string) (
 }
 
 func (a *API) ListMemberships(ctx context.Context, project string, location string) ([]gdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMemberships(ctx, project, location)
 	}
@@ -180,6 +220,9 @@ func (a *API) ListMemberships(ctx context.Context, project string, location stri
 }
 
 func (a *API) PatchFeature(ctx context.Context, cfg *gdriver.Config, mask []string) (*gdriver.Resource, *gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchFeature(ctx, cfg, mask)
 	}
@@ -192,6 +235,9 @@ func (a *API) PatchFeature(ctx context.Context, cfg *gdriver.Config, mask []stri
 }
 
 func (a *API) PatchFleet(ctx context.Context, cfg *gdriver.Config, mask []string) (*gdriver.Resource, *gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchFleet(ctx, cfg, mask)
 	}
@@ -204,6 +250,9 @@ func (a *API) PatchFleet(ctx context.Context, cfg *gdriver.Config, mask []string
 }
 
 func (a *API) PatchMembership(ctx context.Context, cfg *gdriver.Config, mask []string) (*gdriver.Resource, *gdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchMembership(ctx, cfg, mask)
 	}
