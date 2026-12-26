@@ -668,8 +668,8 @@ func writeAdminList(
 	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
-// parsePageSize parses a pageSize query parameter, an int32. Absent or zero
-// means def.
+// parsePageSize parses the pageSize of a query parameter or JSON body, an int32.
+// Absent or zero means def.
 func parsePageSize(raw string, def int) (int, error) {
 	if raw == "" {
 		return def, nil

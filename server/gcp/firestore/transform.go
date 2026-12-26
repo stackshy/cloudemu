@@ -1,86 +1,48 @@
 package firestore
 
 import (
-	"fmt"
 	"reflect"
 	"strconv"
 	"time"
+
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // serverValueRequestTime is the SERVER_VALUE enum the SDK sends for a
 // ServerTimestamp sentinel.
 const serverValueRequestTime serverValue = "REQUEST_TIME"
 
-// validateTransforms rejects the field transforms Firestore refuses, so
-// applyTransforms only sees ones it can apply.
-func validateTransforms(transforms []fieldTransform) *apiError {
-	for i := range transforms {
-		if err := transforms[i].validate(); err != nil {
-			return err
-		}
+// native converts a field transform to its driver form, with one operation per
+// transform type it sets.
+func (ft *fieldTransform) native() dbdriver.FieldTransform {
+	out := dbdriver.FieldTransform{Path: ft.FieldPath, Segments: splitFieldPath(ft.FieldPath)}
+	add := func(kind string, operand any) {
+		out.Ops = append(out.Ops, dbdriver.FieldTransformOp{Kind: kind, Operand: operand})
 	}
 
-	return nil
-}
-
-func (ft *fieldTransform) validate() *apiError {
-	for _, seg := range splitFieldPath(ft.FieldPath) {
-		if err := validateFieldName("", seg); err != nil {
-			return err
-		}
+	if ft.SetToServerValue != "" {
+		add("setToServerValue", string(ft.SetToServerValue))
 	}
 
-	if n := ft.kinds(); n != 1 {
-		return invalidArgument(fmt.Sprintf("The transform of field %q must set exactly one transform type, got %d.", ft.FieldPath, n))
-	}
-
-	if ft.SetToServerValue != "" && ft.SetToServerValue != serverValueRequestTime {
-		return invalidArgument(fmt.Sprintf("The transform of field %q has an invalid setToServerValue %q; it must be %s.",
-			ft.FieldPath, ft.SetToServerValue, serverValueRequestTime))
-	}
-
-	for _, arr := range []*arrayValue{ft.AppendMissingElements, ft.RemoveAllFromArray} {
-		if arr != nil {
-			return validateElements(ft.FieldPath, arr)
-		}
-	}
-
-	return ft.validateNumericOperand()
-}
-
-// kinds counts the transform types ft sets.
-func (ft *fieldTransform) kinds() int {
-	n := 0
-
-	for _, set := range []bool{
-		ft.SetToServerValue != "", ft.Increment != nil, ft.Maximum != nil, ft.Minimum != nil,
-		ft.AppendMissingElements != nil, ft.RemoveAllFromArray != nil,
-	} {
-		if set {
-			n++
-		}
-	}
-
-	return n
-}
-
-// validateNumericOperand checks that the operand of an increment, maximum or
-// minimum is a number.
-func (ft *fieldTransform) validateNumericOperand() *apiError {
 	for _, o := range []struct {
 		kind    string
 		operand *value
 	}{{"increment", ft.Increment}, {"maximum", ft.Maximum}, {"minimum", ft.Minimum}} {
-		if o.operand == nil {
-			continue
-		}
-
-		if _, _, _, ok := wireNumber(o.operand); !ok {
-			return invalidArgument(fmt.Sprintf("The %s transform of field %q must be an integer or a double value.", o.kind, ft.FieldPath))
+		if o.operand != nil {
+			add(o.kind, firestoreValueToGo(*o.operand))
 		}
 	}
 
-	return nil
+	for _, o := range []struct {
+		kind    string
+		operand *arrayValue
+	}{{"appendMissingElements", ft.AppendMissingElements}, {"removeAllFromArray", ft.RemoveAllFromArray}} {
+		if o.operand != nil {
+			add(o.kind, firestoreValueToGo(value{ArrayValue: o.operand}))
+		}
+	}
+
+	return out
 }
 
 // applyTransforms mutates base in place, applying each field transform against

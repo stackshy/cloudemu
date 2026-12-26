@@ -48,20 +48,20 @@ func (op *writeOp) target() string {
 }
 
 // validateContents checks the fields and transforms a write carries.
-func (op *writeOp) validateContents() *apiError {
+func (h *Handler) validateContents(op *writeOp) *apiError {
 	switch {
 	case op.Update != nil:
-		if aerr := validateFields("", op.Update.Fields); aerr != nil {
+		if aerr := h.validateDocument(fieldsToMap(op.Update.Fields)); aerr != nil {
 			return aerr
 		}
 
-		return validateTransforms(op.UpdateTransforms)
+		return h.validateTransforms(op.UpdateTransforms)
 	case op.Transform != nil:
 		if len(op.Transform.FieldTransforms) == 0 {
 			return invalidArgument("a transform must list at least one field transform")
 		}
 
-		return validateTransforms(op.Transform.FieldTransforms)
+		return h.validateTransforms(op.Transform.FieldTransforms)
 	default:
 		return nil
 	}
@@ -244,7 +244,7 @@ func (h *Handler) stage(
 		}
 	}
 
-	if aerr := op.validateContents(); aerr != nil {
+	if aerr := h.validateContents(op); aerr != nil {
 		return nil, writeResult{}, aerr
 	}
 

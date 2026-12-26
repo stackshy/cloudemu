@@ -3,6 +3,7 @@ package firestore
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
@@ -187,8 +188,8 @@ func newTransactionID() string {
 
 // listCollectionIDsRequest mirrors the paging fields of ListCollectionIdsRequest.
 type listCollectionIDsRequest struct {
-	PageSize  int32  `json:"pageSize"`
-	PageToken string `json:"pageToken"`
+	PageSize  json.Number `json:"pageSize"`
+	PageToken string      `json:"pageToken"`
 }
 
 // listCollectionIDsResponse mirrors ListCollectionIdsResponse.
@@ -213,8 +214,9 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 		return
 	}
 
-	if aerr := validatePageSize(req.PageSize); aerr != nil {
-		aerr.write(w)
+	size, err := parsePageSize(req.PageSize.String(), 0) // 0 is the paginator's default page
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -233,7 +235,7 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 	ids := immediateCollectionIDs(names, parent.namespacePrefix(), parent.parentPath())
 	sort.Strings(ids)
 
-	page, pgerr := pagination.Paginate(ids, req.PageToken, int(req.PageSize))
+	page, pgerr := pagination.Paginate(ids, req.PageToken, size)
 	if pgerr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return

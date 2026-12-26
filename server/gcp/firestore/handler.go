@@ -1347,7 +1347,8 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	if aerr := validateFields("", inDoc.Fields); aerr != nil {
+	item := fieldsToMap(inDoc.Fields)
+	if aerr := h.validateDocument(item); aerr != nil {
 		aerr.write(w)
 		return
 	}
@@ -1363,7 +1364,6 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		}
 	}
 
-	item := fieldsToMap(inDoc.Fields)
 	item[fieldID] = docID
 	stampTimes(item, nil, h.commitTime())
 
@@ -1555,7 +1555,8 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		}
 	}
 
-	if aerr := validateFields("", inDoc.Fields); aerr != nil {
+	item := fieldsToMap(inDoc.Fields)
+	if aerr := h.validateDocument(item); aerr != nil {
 		aerr.write(w)
 		return
 	}
@@ -1588,7 +1589,6 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	item := fieldsToMap(inDoc.Fields)
 	item[fieldID] = p.documentID
 
 	// With an updateMask, real Firestore merges: only the masked field paths are

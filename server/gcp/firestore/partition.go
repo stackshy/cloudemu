@@ -1,6 +1,7 @@
 package firestore
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -10,7 +11,7 @@ import (
 type partitionQueryRequest struct {
 	StructuredQuery structuredQuery `json:"structuredQuery"`
 	PartitionCount  aggInt64        `json:"partitionCount"`
-	PageSize        int32           `json:"pageSize"`
+	PageSize        json.Number     `json:"pageSize"`
 	PageToken       string          `json:"pageToken"`
 }
 
@@ -39,6 +40,12 @@ func (h *Handler) partitionQuery(w http.ResponseWriter, r *http.Request, base st
 		return
 	}
 
+	size, err := parsePageSize(req.PageSize.String(), 0) // 0 is the paginator's default page
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	items, serr := h.scanCollectionGroup(r.Context(), p, req.StructuredQuery.From[0].CollectionID)
 	if serr != nil {
 		writeErr(w, serr)
@@ -47,7 +54,7 @@ func (h *Handler) partitionQuery(w http.ResponseWriter, r *http.Request, base st
 
 	sort.Slice(items, func(i, j int) bool { return compareNames(itemName(items[i]), itemName(items[j])) < 0 })
 
-	page, perr := pagination.Paginate(splitPoints(items, p, int(req.PartitionCount)), req.PageToken, int(req.PageSize))
+	page, perr := pagination.Paginate(splitPoints(items, p, int(req.PartitionCount)), req.PageToken, size)
 	if perr != nil {
 		invalidArgument("invalid pageToken").write(w)
 		return
@@ -74,7 +81,7 @@ func validatePartitionQuery(req *partitionQueryRequest) *apiError {
 		}
 	}
 
-	return validatePageSize(req.PageSize)
+	return nil
 }
 
 func hasUnpartitionableClause(q *structuredQuery) bool {
