@@ -62,8 +62,7 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+	if !checkSnapshotName(w, req.Name) {
 		return
 	}
 

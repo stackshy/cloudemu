@@ -231,3 +231,37 @@ func TestGCESnapshotSourceDiskProjectAndZone(t *testing.T) {
 		}
 	}
 }
+
+// TestGCESnapshotNameValidation verifies snapshots.insert and
+// disks.createSnapshot enforce RFC 1035 snapshot naming rules.
+func TestGCESnapshotNameValidation(t *testing.T) {
+	ts := newGCPServer(t)
+
+	expectCode(t, ts, http.StatusOK, http.MethodPost,
+		"/compute/v1/projects/cloudemu/zones/us-central1-a/disks",
+		`{"name":"b16-d","sizeGb":"10"}`)
+
+	for _, bad := range []string{"BAD_SNAP!", "INVALID_SNAP_2!", "1starts-with-digit", "ends-with-dash-", "has_underscore"} {
+		out := expectCode(t, ts, http.StatusBadRequest, http.MethodPost,
+			"/compute/v1/projects/cloudemu/global/snapshots",
+			`{"name":"`+bad+`","sourceDisk":"projects/cloudemu/zones/us-central1-a/disks/b16-d"}`)
+		if msg := errorMessage(out); !strings.Contains(msg, "'resource.name': '"+bad+"'") {
+			t.Errorf("snapshots.insert(%q): message=%q, want field and value", bad, msg)
+		}
+
+		out = expectCode(t, ts, http.StatusBadRequest, http.MethodPost,
+			"/compute/v1/projects/cloudemu/zones/us-central1-a/disks/b16-d/createSnapshot",
+			`{"name":"`+bad+`"}`)
+		if msg := errorMessage(out); !strings.Contains(msg, "'resource.name': '"+bad+"'") {
+			t.Errorf("disks.createSnapshot(%q): message=%q, want field and value", bad, msg)
+		}
+	}
+
+	// Valid RFC 1035 names (1-char and normal hyphenated) still succeed.
+	expectCode(t, ts, http.StatusOK, http.MethodPost,
+		"/compute/v1/projects/cloudemu/global/snapshots",
+		`{"name":"a","sourceDisk":"projects/cloudemu/zones/us-central1-a/disks/b16-d"}`)
+	expectCode(t, ts, http.StatusOK, http.MethodPost,
+		"/compute/v1/projects/cloudemu/zones/us-central1-a/disks/b16-d/createSnapshot",
+		`{"name":"valid-snap-1"}`)
+}

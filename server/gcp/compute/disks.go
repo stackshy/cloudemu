@@ -357,8 +357,7 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+	if !checkSnapshotName(w, req.Name) {
 		return
 	}
 

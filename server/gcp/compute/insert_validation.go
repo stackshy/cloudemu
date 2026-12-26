@@ -44,6 +44,22 @@ func requiredField(field string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
 }
 
+// checkSnapshotName rejects a missing or malformed name of a new snapshot,
+// writing the 400.
+func checkSnapshotName(w http.ResponseWriter, name string) bool {
+	if name == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+		return false
+	}
+
+	if err := gcecompute.ValidateResourceName(name); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
 // checkZone rejects a zone that does not exist, writing the 404.
 func checkZone(w http.ResponseWriter, project, zone string) bool {
 	if zoneKnown(zone) {
