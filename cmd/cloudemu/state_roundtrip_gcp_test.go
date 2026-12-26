@@ -71,11 +71,10 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
-			Gap: runOpsLost(),
 		},
 		{
 			Name: "gcp/operation/cancel-delete", Create: cancelDeleteCreate, Read: cancelDeleteRead, Check: cancelDeleteCheck,
-			Want: cancelDeleteWant(), Gap: runOpsLost(),
+			Want: cancelDeleteWant(),
 		},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
@@ -942,11 +941,6 @@ func crmOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "operation", op)
-}
-
-// Cloud Run keeps its operations in serve's handler, so no snapshot has them.
-func runOpsLost() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`}
 }
 
 const (
