@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*OpenShiftCluster, error) {
+func (a *API) CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.OpenShiftCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -35,7 +36,9 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*O
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aro", Native: a.native, Operation: "CreateOrUpdateCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
-		func(ctx context.Context) (*OpenShiftCluster, error) { return a.Mock.CreateOrUpdateCluster(ctx, input) })
+		func(ctx context.Context) (*driver.OpenShiftCluster, error) {
+			return a.Mock.CreateOrUpdateCluster(ctx, input)
+		})
 }
 
 func (a *API) DeleteCluster(ctx context.Context, subscription string, rg string, name string) error {
@@ -51,7 +54,7 @@ func (a *API) DeleteCluster(ctx context.Context, subscription string, rg string,
 		func(ctx context.Context) error { return a.Mock.DeleteCluster(ctx, subscription, rg, name) })
 }
 
-func (a *API) GetCluster(ctx context.Context, subscription string, rg string, name string) (*OpenShiftCluster, error) {
+func (a *API) GetCluster(ctx context.Context, subscription string, rg string, name string) (*driver.OpenShiftCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -61,12 +64,12 @@ func (a *API) GetCluster(ctx context.Context, subscription string, rg string, na
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aro", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"subscription": subscription, "rg": rg, "name": name} },
-		func(ctx context.Context) (*OpenShiftCluster, error) {
+		func(ctx context.Context) (*driver.OpenShiftCluster, error) {
 			return a.Mock.GetCluster(ctx, subscription, rg, name)
 		})
 }
 
-func (a *API) ListAllClusters(ctx context.Context) []OpenShiftCluster {
+func (a *API) ListAllClusters(ctx context.Context) []driver.OpenShiftCluster {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -76,10 +79,10 @@ func (a *API) ListAllClusters(ctx context.Context) []OpenShiftCluster {
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "aro", Native: a.native, Operation: "ListAllClusters"},
 		nil,
-		func(ctx context.Context) []OpenShiftCluster { return a.Mock.ListAllClusters(ctx) })
+		func(ctx context.Context) []driver.OpenShiftCluster { return a.Mock.ListAllClusters(ctx) })
 }
 
-func (a *API) ListClusters(ctx context.Context, subscription string) []OpenShiftCluster {
+func (a *API) ListClusters(ctx context.Context, subscription string) []driver.OpenShiftCluster {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -89,10 +92,10 @@ func (a *API) ListClusters(ctx context.Context, subscription string) []OpenShift
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "aro", Native: a.native, Operation: "ListClusters"},
 		func() map[string]any { return map[string]any{"subscription": subscription} },
-		func(ctx context.Context) []OpenShiftCluster { return a.Mock.ListClusters(ctx, subscription) })
+		func(ctx context.Context) []driver.OpenShiftCluster { return a.Mock.ListClusters(ctx, subscription) })
 }
 
-func (a *API) ListClustersByResourceGroup(ctx context.Context, subscription string, rg string) []OpenShiftCluster {
+func (a *API) ListClustersByResourceGroup(ctx context.Context, subscription string, rg string) []driver.OpenShiftCluster {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -102,7 +105,7 @@ func (a *API) ListClustersByResourceGroup(ctx context.Context, subscription stri
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "aro", Native: a.native, Operation: "ListClustersByResourceGroup"},
 		func() map[string]any { return map[string]any{"subscription": subscription, "rg": rg} },
-		func(ctx context.Context) []OpenShiftCluster {
+		func(ctx context.Context) []driver.OpenShiftCluster {
 			return a.Mock.ListClustersByResourceGroup(ctx, subscription, rg)
 		})
 }
@@ -122,7 +125,7 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
 }
 
-func (a *API) UpdateCluster(ctx context.Context, subscription string, rg string, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
+func (a *API) UpdateCluster(ctx context.Context, subscription string, rg string, name string, upd driver.ClusterUpdate) (*driver.OpenShiftCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -134,7 +137,7 @@ func (a *API) UpdateCluster(ctx context.Context, subscription string, rg string,
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "rg": rg, "name": name, "upd": upd}
 		},
-		func(ctx context.Context) (*OpenShiftCluster, error) {
+		func(ctx context.Context) (*driver.OpenShiftCluster, error) {
 			return a.Mock.UpdateCluster(ctx, subscription, rg, name, upd)
 		})
 }

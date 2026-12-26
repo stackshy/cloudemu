@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 func dataPlaneVersion(t *testing.T, api *kubernetes.APIServer, uid string) (gitVersion, minor string) {
@@ -34,7 +35,7 @@ func TestK8sVersion_FollowsKubernetesVersion(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	m.SetK8sAPI(api)
 
-	in := ClusterInput{
+	in := driver.ClusterInput{
 		Subscription: "sub-1", ResourceGroup: "rg-1", Name: "c1", Location: "eastus",
 		KubernetesVersion: "1.31.2",
 	}
@@ -73,7 +74,7 @@ func TestK8sVersion_DefaultsToAKSDefault(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription: "sub-1", ResourceGroup: "rg-1", Name: "c1", Location: "eastus",
 	}); err != nil {
 		t.Fatalf("create: %v", err)

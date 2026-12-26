@@ -3,11 +3,10 @@
 
 provider-native `chaosstudio` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (8)
+## Operations (7)
 
 | Operation | Description |
 | --- | --- |
-| `ARMID` |  |
 | `CreateOrUpdate` |  |
 | `Delete` |  |
 | `DiscoverExperiments` |  |

@@ -49,14 +49,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.ApiManagement"
-	// serviceType is the ARM service resource-type segment.
-	serviceType = "service"
-
 	// stateSucceeded is the terminal provisioningState a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -65,100 +61,17 @@ const (
 	// system-assigned identities in this emulator belong to.
 	emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 
-	// hostSuffix is the DNS suffix every API Management endpoint lives under.
-	hostSuffix = ".azure-api.net"
-
 	// wildcardETag is the If-Match value that matches any current version.
 	wildcardETag = "*"
 )
-
-// ManagedIdentity is a service's top-level managed identity. For a
-// system-assigned identity the PrincipalID/TenantID are synthesized once (as
-// Azure mints them on assignment) and stay stable; UserAssignedIDs holds the
-// assigned user-identity resource ids.
-type ManagedIdentity struct {
-	Type            string   `json:"type"`
-	PrincipalID     string   `json:"principalId,omitempty"`
-	TenantID        string   `json:"tenantId,omitempty"`
-	UserAssignedIDs []string `json:"userAssignedIds,omitempty"`
-}
-
-// Service is a stored Microsoft.ApiManagement/service resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing. Properties is the full
-// properties block as Azure returns it: the caller's writable properties,
-// Azure's defaults for the unset ones and the computed read-only fields.
-type Service struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Zones         []string          `json:"zones,omitempty"`
-
-	SkuName     string           `json:"skuName"`
-	SkuCapacity int32            `json:"skuCapacity"`
-	Identity    *ManagedIdentity `json:"identity,omitempty"`
-
-	Properties json.RawMessage `json:"properties,omitempty"`
-
-	// Computed fields. Etag changes on every write; the rest are stable.
-	ProvisioningState string    `json:"provisioningState"`
-	Etag              string    `json:"etag"`
-	CreatedAt         time.Time `json:"createdAt"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the service.
-func (s *Service) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, serviceType, s.Name)
-}
-
-// Endpoints are the host URLs Azure derives from a service name.
-type Endpoints struct {
-	Gateway         string // https://<name>.azure-api.net (the proxy)
-	Portal          string // legacy publisher portal
-	DeveloperPortal string // developer portal
-	ManagementAPI   string // direct management REST endpoint
-	Scm             string // git configuration (SCM) endpoint
-}
-
-// Endpoints returns the service's endpoint URLs.
-func (s *Service) Endpoints() Endpoints {
-	return Endpoints{
-		Gateway:         s.endpoint(""),
-		Portal:          s.endpoint(".portal"),
-		DeveloperPortal: s.endpoint(".developer"),
-		ManagementAPI:   s.endpoint(".management"),
-		Scm:             s.endpoint(".scm"),
-	}
-}
-
-// endpoint renders https://<name><infix>.azure-api.net. Azure host names are
-// lowercase whatever casing the caller used for the service name.
-func (s *Service) endpoint(infix string) string {
-	return "https://" + strings.ToLower(s.Name) + infix + hostSuffix
-}
-
-// ServiceInput carries the mutable fields of a service create/update request.
-// A nil pointer/map/slice means "not supplied": on a PATCH the stored value is
-// preserved, so the request overlays only what it names. IfMatch, when set to
-// anything but "*", makes the write conditional on the stored etag.
-type ServiceInput struct {
-	Tags        map[string]string
-	Zones       []string
-	SkuName     *string
-	SkuCapacity *int32
-	Identity    *ManagedIdentity
-	Properties  json.RawMessage
-	IfMatch     string
-}
 
 // Mock is the in-memory backend for API Management services.
 type Mock struct {
 	mu       sync.RWMutex
 	clock    config.Clock
-	services *memstore.Store[*Service]
-	children *memstore.Store[*Children]
-	deleted  *memstore.Store[*DeletedService]
+	services *memstore.Store[*driver.Service]
+	children *memstore.Store[*driver.Children]
+	deleted  *memstore.Store[*driver.DeletedService]
 }
 
 // New creates an empty API Management mock. It falls back to the real clock
@@ -171,15 +84,15 @@ func New(opts *config.Options) *Mock {
 
 	return &Mock{
 		clock:    clock,
-		services: memstore.New[*Service](),
-		children: memstore.New[*Children](),
-		deleted:  memstore.New[*DeletedService](),
+		services: memstore.New[*driver.Service](),
+		children: memstore.New[*driver.Children](),
+		deleted:  memstore.New[*driver.DeletedService](),
 	}
 }
 
 // serviceKey is the case-insensitive store key for a service.
 func serviceKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, serviceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ServiceType, name))
 }
 
 // CreateOrUpdateService creates a new service or replaces an existing one (ARM
@@ -192,14 +105,14 @@ func serviceKey(sub, rg, name string) string {
 // the etag changes on every write. It returns the stored service and whether it
 // was newly created.
 func (m *Mock) CreateOrUpdateService(
-	_ context.Context, sub, rg, name, location string, in *ServiceInput,
-) (Service, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.ServiceInput,
+) (driver.Service, bool, error) {
 	if restoreRequested(in.Properties) {
 		return m.restoreService(sub, rg, name, location, in.IfMatch)
 	}
 
 	if err := validateCreate(sub, rg, name, location, in); err != nil {
-		return Service{}, false, err
+		return driver.Service{}, false, err
 	}
 
 	m.mu.Lock()
@@ -209,14 +122,14 @@ func (m *Mock) CreateOrUpdateService(
 
 	existing, existed := m.services.Get(k)
 	if err := checkIfMatch(existed, existing, in.IfMatch, name); err != nil {
-		return Service{}, false, err
+		return driver.Service{}, false, err
 	}
 
-	var s Service
+	var s driver.Service
 
 	if existed {
-		if normalizeLocation(existing.Location) != normalizeLocation(location) {
-			return Service{}, false, coded(ErrLocationMismatch, cerrors.Newf(cerrors.AlreadyExists,
+		if driver.NormalizeLocation(existing.Location) != driver.NormalizeLocation(location) {
+			return driver.Service{}, false, coded(driver.ErrLocationMismatch, cerrors.Newf(cerrors.AlreadyExists,
 				"the resource %q already exists in location %q; a resource cannot be moved to %q",
 				name, existing.Location, location))
 		}
@@ -224,7 +137,7 @@ func (m *Mock) CreateOrUpdateService(
 		s = *existing
 	} else {
 		if err := m.nameTakenLocked(name); err != nil {
-			return Service{}, false, err
+			return driver.Service{}, false, err
 		}
 
 		s = m.newService(sub, rg, name, location)
@@ -247,8 +160,8 @@ func (m *Mock) CreateOrUpdateService(
 
 // commitLocked re-materializes the full properties block, rotates the etag and
 // stores the service. The caller holds m.mu.
-func (m *Mock) commitLocked(k string, s *Service) {
-	s.materializeProperties()
+func (m *Mock) commitLocked(k string, s *driver.Service) {
+	materializeProperties(s)
 	s.Etag = nextETag(k, s)
 	m.services.Set(k, s)
 }
@@ -258,13 +171,13 @@ func (m *Mock) commitLocked(k string, s *Service) {
 // concurrency works) while the sequence stays deterministic and survives a
 // snapshot round trip. Seeding with the creation time keeps a re-created
 // service from reusing the etags of an earlier one with the same name.
-func nextETag(k string, s *Service) string {
+func nextETag(k string, s *driver.Service) string {
 	return idgen.SyntheticGUID("apimanagement/etag/" + k + "/" + s.CreatedAt.String() + "/" + s.Etag)
 }
 
 // checkIfMatch enforces a conditional write: an If-Match other than "*" must
 // equal the stored etag, and a conditional write on a missing resource fails.
-func checkIfMatch(existed bool, s *Service, ifMatch, name string) error {
+func checkIfMatch(existed bool, s *driver.Service, ifMatch, name string) error {
 	if ifMatch == "" || ifMatch == wildcardETag {
 		return nil
 	}
@@ -293,13 +206,13 @@ func etagMatches(stored, given string) bool {
 func (m *Mock) nameTakenLocked(name string) error {
 	for _, s := range m.services.All() {
 		if strings.EqualFold(s.Name, name) {
-			return coded(ErrNameNotAvailable, cerrors.Newf(cerrors.AlreadyExists,
-				"API Management service name %q is already in use: %s%s is taken", name, strings.ToLower(name), hostSuffix))
+			return coded(driver.ErrNameNotAvailable, cerrors.Newf(cerrors.AlreadyExists,
+				"API Management service name %q is already in use: %s%s is taken", name, strings.ToLower(name), driver.HostSuffix))
 		}
 	}
 
 	if d := m.deletedByNameLocked(name); d != nil {
-		return coded(ErrSoftDeleted, cerrors.Newf(cerrors.AlreadyExists,
+		return coded(driver.ErrSoftDeleted, cerrors.Newf(cerrors.AlreadyExists,
 			"API Management service %q is soft-deleted in location %q; recover it (properties.restore = true) "+
 				"or purge it before reusing the name", name, d.Service.Location))
 	}
@@ -313,7 +226,7 @@ func (m *Mock) nameTakenLocked(name string) error {
 // result is re-validated, so a PATCH cannot blank the publisher fields or leave
 // an invalid SKU/capacity/zones combination. A PATCH on a missing service is a
 // NotFound.
-func (m *Mock) UpdateService(_ context.Context, sub, rg, name string, in *ServiceInput) (Service, error) {
+func (m *Mock) UpdateService(_ context.Context, sub, rg, name string, in *driver.ServiceInput) (driver.Service, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -321,26 +234,26 @@ func (m *Mock) UpdateService(_ context.Context, sub, rg, name string, in *Servic
 
 	existing, ok := m.services.Get(k)
 	if !ok {
-		return Service{}, notFound(name)
+		return driver.Service{}, notFound(name)
 	}
 
 	if err := checkIfMatch(true, existing, in.IfMatch, name); err != nil {
-		return Service{}, err
+		return driver.Service{}, err
 	}
 
 	s := *existing
 	applyPatch(&s, in, sub, rg, name)
 
 	if err := validateSKU(s.SkuName, s.SkuCapacity); err != nil {
-		return Service{}, err
+		return driver.Service{}, err
 	}
 
 	if err := validateZones(s.SkuName, s.Zones); err != nil {
-		return Service{}, err
+		return driver.Service{}, err
 	}
 
 	if err := validatePublisher(s.Properties); err != nil {
-		return Service{}, err
+		return driver.Service{}, err
 	}
 
 	m.commitLocked(k, &s)
@@ -350,7 +263,7 @@ func (m *Mock) UpdateService(_ context.Context, sub, rg, name string, in *Servic
 
 // applyPatch overlays the supplied PATCH fields onto s. A nil pointer/map/slice
 // preserves the stored value.
-func applyPatch(s *Service, in *ServiceInput, sub, rg, name string) {
+func applyPatch(s *driver.Service, in *driver.ServiceInput, sub, rg, name string) {
 	if in.Tags != nil {
 		s.Tags = maps.Clone(in.Tags)
 	}
@@ -378,8 +291,8 @@ func applyPatch(s *Service, in *ServiceInput, sub, rg, name string) {
 
 // newService seeds a fresh service with its immutable identity and its
 // computed, stable fields.
-func (m *Mock) newService(sub, rg, name, location string) Service {
-	return Service{
+func (m *Mock) newService(sub, rg, name, location string) driver.Service {
+	return driver.Service{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
@@ -390,13 +303,13 @@ func (m *Mock) newService(sub, rg, name, location string) Service {
 }
 
 // GetService returns the service, or a NotFound error.
-func (m *Mock) GetService(_ context.Context, sub, rg, name string) (Service, error) {
+func (m *Mock) GetService(_ context.Context, sub, rg, name string) (driver.Service, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.services.Get(serviceKey(sub, rg, name))
 	if !ok {
-		return Service{}, notFound(name)
+		return driver.Service{}, notFound(name)
 	}
 
 	return cloneService(s), nil
@@ -439,23 +352,23 @@ func (m *Mock) DeleteServiceIfMatch(_ context.Context, sub, rg, name, ifMatch st
 
 // ListServicesByResourceGroup returns every service in the group, sorted by
 // name.
-func (m *Mock) ListServicesByResourceGroup(_ context.Context, sub, rg string) ([]Service, error) {
-	return m.filterServices(func(s *Service) bool {
+func (m *Mock) ListServicesByResourceGroup(_ context.Context, sub, rg string) ([]driver.Service, error) {
+	return m.filterServices(func(s *driver.Service) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListServicesBySubscription returns every service in the subscription, sorted
 // by name.
-func (m *Mock) ListServicesBySubscription(_ context.Context, sub string) ([]Service, error) {
-	return m.filterServices(func(s *Service) bool {
+func (m *Mock) ListServicesBySubscription(_ context.Context, sub string) ([]driver.Service, error) {
+	return m.filterServices(func(s *driver.Service) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverServices returns every stored service, for the inventory walk.
-func (m *Mock) DiscoverServices(_ context.Context) ([]Service, error) {
-	return m.filterServices(func(*Service) bool { return true }), nil
+func (m *Mock) DiscoverServices(_ context.Context) ([]driver.Service, error) {
+	return m.filterServices(func(*driver.Service) bool { return true }), nil
 }
 
 // PurgeResourceGroup soft-deletes every service under sub/rg, so a
@@ -474,37 +387,30 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 	return nil
 }
 
-// NameAvailability is the checkNameAvailability verdict.
-type NameAvailability struct {
-	Available bool
-	Reason    string // "Valid", "Invalid" or "AlreadyExists"
-	Message   string
-}
-
 // CheckNameAvailability reports whether name can be used for a new service. The
 // name is a global DNS label, so any live or soft-deleted service holding it,
 // in any subscription, makes it unavailable.
-func (m *Mock) CheckNameAvailability(_ context.Context, name string) NameAvailability {
+func (m *Mock) CheckNameAvailability(_ context.Context, name string) driver.NameAvailability {
 	if !validName(name) {
-		return NameAvailability{Reason: "Invalid", Message: cerrors.Message(validateName(name))}
+		return driver.NameAvailability{Reason: "Invalid", Message: cerrors.Message(validateName(name))}
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.nameTakenLocked(name); err != nil {
-		return NameAvailability{Reason: "AlreadyExists", Message: cerrors.Message(err)}
+		return driver.NameAvailability{Reason: "AlreadyExists", Message: cerrors.Message(err)}
 	}
 
-	return NameAvailability{Available: true, Reason: "Valid"}
+	return driver.NameAvailability{Available: true, Reason: "Valid"}
 }
 
 // filterServices returns the services matching pred, sorted by name.
-func (m *Mock) filterServices(pred func(*Service) bool) []Service {
+func (m *Mock) filterServices(pred func(*driver.Service) bool) []driver.Service {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Service
+	var out []driver.Service
 
 	for _, s := range m.services.All() {
 		if pred(s) {
@@ -520,12 +426,12 @@ func (m *Mock) filterServices(pred func(*Service) bool) []Service {
 // resolveIdentity normalizes an incoming managed identity: for a
 // system-assigned identity it synthesizes deterministic principal/tenant GUIDs
 // (as Azure does on assignment); a nil or "None" identity resolves to nil.
-func resolveIdentity(in *ManagedIdentity, sub, rg, name string) *ManagedIdentity {
+func resolveIdentity(in *driver.ManagedIdentity, sub, rg, name string) *driver.ManagedIdentity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &ManagedIdentity{
+	out := &driver.ManagedIdentity{
 		Type:            in.Type,
 		UserAssignedIDs: append([]string(nil), in.UserAssignedIDs...),
 	}
@@ -548,7 +454,7 @@ func notFound(name string) error {
 }
 
 // cloneService deep-copies a stored service so callers never alias the store.
-func cloneService(s *Service) Service {
+func cloneService(s *driver.Service) driver.Service {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Zones = append([]string(nil), s.Zones...)
@@ -562,7 +468,7 @@ func cloneService(s *Service) Service {
 }
 
 // cloneIdentity deep-copies a managed identity, or returns nil.
-func cloneIdentity(id *ManagedIdentity) *ManagedIdentity {
+func cloneIdentity(id *driver.ManagedIdentity) *driver.ManagedIdentity {
 	if id == nil {
 		return nil
 	}

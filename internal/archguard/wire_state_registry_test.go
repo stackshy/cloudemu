@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-const handlerStateImport = modulePath + "/providers/azure/handlerstate"
+const handlerStateImport = modulePath + "/internal/snapshot"
 
 // TestGuardWireStateRegistries finds the side doors that let a handler's own
 // state into a provider snapshot: a persistHandlerState registration (keyed
-// by its name), a declaration that takes a handlerstate.Persister, and
+// by its name), a declaration that takes a snapshot.Persister, and
 // calls to AttachWireState and RegisterAdminState. State belongs in the
 // provider; each line is removed by the commit that moves it there.
 func TestGuardWireStateRegistries(t *testing.T) {
@@ -20,7 +20,7 @@ func TestGuardWireStateRegistries(t *testing.T) {
 
 	var sites []site
 
-	for _, needle := range []string{"persistHandlerState(", "handlerstate.Persister", ".AttachWireState(", ".RegisterAdminState("} {
+	for _, needle := range []string{"persistHandlerState(", "snapshot.Persister", ".AttachWireState(", ".RegisterAdminState("} {
 		sites = append(sites, s.ruleSites(t, files, needle, wireStateSites)...)
 	}
 
@@ -71,7 +71,7 @@ func wireStateSites(fset *token.FileSet, rel string, f *ast.File) []site {
 	return out
 }
 
-// takesPersister reports whether a function has a handlerstate.Persister
+// takesPersister reports whether a function has a snapshot.Persister
 // parameter.
 func takesPersister(fn *ast.FuncDecl, pkg string) bool {
 	for _, p := range fn.Type.Params.List {
