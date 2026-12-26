@@ -70,6 +70,17 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 | `TouchBucket` | TouchBucket bumps the bucket's metageneration and updated timestamp, |
 | `UpdateObjectGCS` | UpdateObjectGCS mutates an existing object's system properties and/or |
 
+### ResumableUploads
+
+ResumableUploads holds objects sent in several requests over a session.
+
+| Operation | Description |
+| --- | --- |
+| `AppendResumableUpload` | AppendResumableUpload adds data and returns how many bytes the session holds. |
+| `CancelResumableUpload` | CancelResumableUpload closes the session and drops its bytes. |
+| `StartResumableUpload` | StartResumableUpload opens a session and returns its ID. |
+| `TakeResumableUpload` | TakeResumableUpload closes the session and returns the object and its bytes. |
+
 ## Not in scope
 
 - Azure: on the bare emulator host (such as `https://127.0.0.1:4568/`), Blob, Queue and Table share one endpoint, and the account-root calls (`GET /?comp=list`, `?restype=service`, `?restype=account`) look the same for each service. They go to Blob unless the User-Agent carries an Azure SDK Queue or Table product token (`azsdk-go-azqueue`, `azsdk-python-storage-queue`, `azsdk-java-azure-storage-queue`, `azsdk-js-storage-queue`, `azsdk-net-Storage.Queues`, and the matching `data-tables` clients). Other Queue and Table clients should use the `{account}.queue.core.windows.net` or `{account}.table.core.windows.net` host, or the path-style `/{account}/` form.

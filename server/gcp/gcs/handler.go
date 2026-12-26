@@ -31,11 +31,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -61,13 +59,6 @@ const (
 
 	kindObjects = "storage#objects"
 	altMedia    = "media"
-
-	// statusResumeIncomplete (308) tells a resumable client the server has the
-	// bytes so far and expects more chunks.
-	statusResumeIncomplete = http.StatusPermanentRedirect
-
-	// rangeTotalUnknown marks a Content-Range whose total ("*") isn't yet known.
-	rangeTotalUnknown = -1
 
 	// maxPutBodyBytes caps single-request uploads. Real GCS supports up to
 	// 5 TiB but we use 5 GiB to mirror our S3 cap.
@@ -175,29 +166,9 @@ type Handler struct {
 	// no-op, so object writes/deletes still succeed without it wired.
 	functionInvoker FunctionInvoker
 
-	// resumable holds in-progress resumable-upload sessions keyed by upload id.
-	// A session buffers the object's bytes as Content-Range chunks arrive over
-	// successive requests, committed through the normal object-write path on the
-	// final chunk.
-	// This is a pure wire-protocol concern (Content-Range chunking, 308 replies,
-	// session URIs) with no analog in the portable driver, so it lives here.
-	resumableMu sync.Mutex
-	resumable   map[string]*resumableSession
-}
-
-// resumableSession is one in-progress resumable upload: the target and the
-// captured insert-time metadata plus the bytes accumulated so far.
-type resumableSession struct {
-	bucket      string
-	name        string
-	contentType string
-	metadata    map[string]string
-	attrs       *storagedriver.GCSObjectAttrs
-	// pre holds the write preconditions sent when the session was started.
-	pre storagedriver.GCSPrecondition
-
-	mu  sync.Mutex
-	buf []byte
+	// resumable is the optional capability holding resumable upload sessions;
+	// nil makes the resumable endpoints report not-implemented.
+	resumable storagedriver.ResumableUploads
 }
 
 // New returns a GCS handler backed by b. clock stamps notification event
@@ -216,6 +187,7 @@ func New(b storagedriver.Bucket, clock config.Clock) *Handler {
 	composer, _ := b.(attrComposer)
 	settings, _ := b.(settingsStore)
 	keys, _ := b.(keyVerifier)
+	resumable, _ := b.(storagedriver.ResumableUploads)
 
 	return &Handler{
 		softDelete: softDelete,
@@ -233,7 +205,7 @@ func New(b storagedriver.Bucket, clock config.Clock) *Handler {
 		retention: retention,
 		acl:       acl,
 		owner:     owner,
-		resumable: make(map[string]*resumableSession),
+		resumable: resumable,
 	}
 }
 
@@ -1182,12 +1154,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	// Content-Range). Route those to the chunk handler before dispatching on
 	// uploadType (which the client echoes as "resumable").
 	if uploadID := q.Get("upload_id"); uploadID != "" {
-		if r.Method == http.MethodDelete {
-			h.cancelResumable(w, uploadID)
-			return
-		}
-
-		h.uploadResumableChunk(w, r, uploadID)
+		h.resumeUpload(w, r, uploadID)
 		return
 	}
 
@@ -1199,228 +1166,11 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	case uploadTypeMultipart:
 		h.uploadMultipart(w, r, bucket)
 	case uploadTypeResumable:
-		h.initResumable(w, r, bucket)
+		h.startResumable(w, r, bucket)
 	default:
 		writeError(w, http.StatusBadRequest, "invalid",
 			"only uploadType=media, multipart or resumable supported (got "+uploadType+")")
 	}
-}
-
-// initResumable starts a resumable upload session: it captures the object name
-// and insert-time metadata from the POST (JSON body and/or query + upload
-// headers), mints a session id, and returns 200 with a Location header giving
-// the session URI the client PUTs chunks to.
-func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket string) {
-	meta := h.readResumableInitMetadata(r)
-
-	// The `name` query parameter overrides the metadata name when both are
-	// present (GCS Objects: insert contract), and is the sole source when the
-	// init body carries no metadata name.
-	name := firstNonEmpty(r.URL.Query().Get("name"), meta.Name)
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "name required for resumable upload")
-		return
-	}
-
-	contentType := firstNonEmpty(meta.ContentType, r.Header.Get("X-Upload-Content-Type"), contentTypeBinary)
-
-	sessionID := idgen.GenerateID("resumable-")
-
-	attrs := uploadAttrs(&meta)
-	if err := withCustomerKey(r, attrs); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.resumableMu.Lock()
-	h.resumable[sessionID] = &resumableSession{
-		bucket:      bucket,
-		name:        name,
-		contentType: contentType,
-		metadata:    meta.Metadata,
-		attrs:       objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL),
-		pre:         parsePrecondition(r.URL.Query()),
-	}
-	h.resumableMu.Unlock()
-
-	location := selfLink(r, r.URL.Path) + "?uploadType=resumable&upload_id=" + url.QueryEscape(sessionID)
-	w.Header().Set("Location", location)
-	w.WriteHeader(http.StatusOK)
-}
-
-// readResumableInitMetadata parses the optional JSON object metadata carried in
-// the resumable init POST body. A missing or unparseable body yields a zero
-// value (name/content-type then come from the query and upload headers).
-func (*Handler) readResumableInitMetadata(r *http.Request) uploadMetadata {
-	if r.Body == nil {
-		return uploadMetadata{}
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPutBodyBytes))
-	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
-		return uploadMetadata{}
-	}
-
-	var meta uploadMetadata
-	if uErr := json.Unmarshal(raw, &meta); uErr != nil {
-		return uploadMetadata{}
-	}
-
-	return meta
-}
-
-// uploadResumableChunk appends one Content-Range chunk to its session's buffer.
-// Until the final chunk it replies 308 Resume Incomplete with a Range header; on
-// the final chunk it commits the assembled object through the normal write path
-// and replies 200 with the object resource.
-func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, sessionID string) {
-	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "upload_id required")
-		return
-	}
-
-	h.resumableMu.Lock()
-	sess := h.resumable[sessionID]
-	h.resumableMu.Unlock()
-
-	if sess == nil {
-		writeError(w, http.StatusNotFound, "notFound", "resumable upload session not found")
-		return
-	}
-
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read chunk body")
-		return
-	}
-
-	// end is intentionally ignored: finality is decided by the buffered length
-	// reaching the declared total, never by a chunk claiming to carry the last
-	// byte (which could arrive after a gap and truncate the object).
-	start, _, total, ok := parseContentRange(r.Header.Get("Content-Range"))
-	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed Content-Range")
-		return
-	}
-
-	buffered, contiguous := sess.appendChunk(start, data)
-
-	// The upload commits only once the buffer holds the full declared size and no
-	// gap was left behind. Gating finality on a chunk claiming the last byte would
-	// wrongly commit a short object when that chunk arrives after a gap.
-	if !contiguous || total == rangeTotalUnknown || buffered < total {
-		writeResumeIncomplete(w, r, buffered)
-		return
-	}
-
-	h.commitResumable(w, r, sessionID, sess)
-}
-
-// appendChunk appends a contiguous chunk's bytes and reports the resulting
-// buffered length. contiguous is false when a bytes-carrying chunk begins past
-// the current buffer length (a gap). Nothing is appended in that case. A
-// status-probe (no bytes) or an already-buffered replay no-ops but stays
-// contiguous.
-func (s *resumableSession) appendChunk(start int64, data []byte) (buffered int64, contiguous bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if len(data) > 0 && start > int64(len(s.buf)) {
-		return int64(len(s.buf)), false
-	}
-
-	if len(data) > 0 && start == int64(len(s.buf)) {
-		s.buf = append(s.buf, data...)
-	}
-
-	return int64(len(s.buf)), true
-}
-
-// writeResumeIncomplete signals the client that the bytes so far are stored and
-// more chunks are expected. The Go SDK sets "X-GUploader-No-308: yes" asking the
-// server to convey this as a 200 carrying an "X-Http-Status-Code-Override: 308"
-// header (some HTTP stacks mishandle a bare 308); otherwise a real 308 is sent.
-func writeResumeIncomplete(w http.ResponseWriter, r *http.Request, buffered int64) {
-	// No Range header means nothing has been stored yet.
-	if buffered > 0 {
-		w.Header().Set("Range", "bytes=0-"+strconv.FormatInt(buffered-1, 10))
-	}
-
-	if strings.EqualFold(r.Header.Get("X-Guploader-No-308"), "yes") {
-		w.Header().Set("X-Http-Status-Code-Override", "308")
-		w.WriteHeader(http.StatusOK)
-
-		return
-	}
-
-	w.WriteHeader(statusResumeIncomplete)
-}
-
-// commitResumable writes the fully-assembled session buffer through the normal
-// object-write path and drops the session.
-func (h *Handler) commitResumable(w http.ResponseWriter, r *http.Request, sessionID string, sess *resumableSession) {
-	h.resumableMu.Lock()
-	delete(h.resumable, sessionID)
-	h.resumableMu.Unlock()
-
-	sess.mu.Lock()
-	data := sess.buf
-	sess.mu.Unlock()
-
-	attrs := *sess.attrs
-	withDeclaredHashes(r, &attrs)
-
-	h.storeObject(w, r, sess.bucket, sess.name, sess.contentType, data, sess.metadata, &attrs, sess.pre)
-}
-
-// parseContentRange parses a resumable-upload Content-Range: "bytes start-end/
-// total", "bytes start-end/*" (total unknown), or "bytes */total" (a size probe
-// with no bytes). total is rangeTotalUnknown for "*"; end is -1 when the range
-// numerator is "*". ok is false on a malformed header.
-func parseContentRange(header string) (start, end, total int64, ok bool) {
-	const prefix = "bytes "
-
-	if !strings.HasPrefix(header, prefix) {
-		return 0, 0, 0, false
-	}
-
-	spec := strings.TrimPrefix(header, prefix)
-
-	slash := strings.IndexByte(spec, '/')
-	if slash < 0 {
-		return 0, 0, 0, false
-	}
-
-	rangePart, totalPart := spec[:slash], spec[slash+1:]
-
-	total = rangeTotalUnknown
-	if totalPart != "*" {
-		total, ok = parseNonNegInt64(totalPart)
-		if !ok {
-			return 0, 0, 0, false
-		}
-	}
-
-	if rangePart == "*" {
-		return 0, rangeTotalUnknown, total, true
-	}
-
-	dash := strings.IndexByte(rangePart, '-')
-	if dash < 0 {
-		return 0, 0, 0, false
-	}
-
-	start, ok = parseNonNegInt64(rangePart[:dash])
-	if !ok {
-		return 0, 0, 0, false
-	}
-
-	end, ok = parseNonNegInt64(rangePart[dash+1:])
-	if !ok || end < start {
-		return 0, 0, 0, false
-	}
-
-	return start, end, total, true
 }
 
 func parseNonNegInt64(s string) (int64, bool) {

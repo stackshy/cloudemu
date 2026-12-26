@@ -91,7 +91,6 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/gcs/resumable-session", Create: resumableCreate, Read: resumableRead, Check: resumableCheck,
 			Want: resumableWant(),
-			Gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "404"},
 		},
 	}
 }

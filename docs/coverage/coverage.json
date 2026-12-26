@@ -22670,6 +22670,28 @@
         ]
       },
       {
+        "name": "ResumableUploads",
+        "doc": "ResumableUploads holds objects sent in several requests over a session.",
+        "operations": [
+          {
+            "name": "AppendResumableUpload",
+            "doc": "AppendResumableUpload adds data and returns how many bytes the session holds."
+          },
+          {
+            "name": "CancelResumableUpload",
+            "doc": "CancelResumableUpload closes the session and drops its bytes."
+          },
+          {
+            "name": "StartResumableUpload",
+            "doc": "StartResumableUpload opens a session and returns its ID."
+          },
+          {
+            "name": "TakeResumableUpload",
+            "doc": "TakeResumableUpload closes the session and returns the object and its bytes."
+          }
+        ]
+      },
+      {
         "name": "StorageAccountKeys",
         "doc": "StorageAccountKeys is an OPTIONAL Azure-specific capability, discovered by",
         "operations": [
