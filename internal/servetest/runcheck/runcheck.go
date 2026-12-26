@@ -151,7 +151,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *update != "" {
-		if err := updateRows(*update, filepath.FromSlash(path.Dir(rowsDir)), floors, stdout); err != nil {
+		if err = updateRows(*update, filepath.FromSlash(path.Dir(rowsDir)), floors, stdout); err != nil {
 			fmt.Fprintf(stderr, "runcheck: %v\n", err)
 
 			return exitUsage
@@ -180,7 +180,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // checkFile checks the go test -json output in file against the minimum and
 // the listed rows of key.
 func checkFile(file, key string, minimum int, listed []string, stdout, stderr io.Writer) int {
-	f, err := os.Open(file) //nolint:gosec // a file the caller named
+	f, err := os.Open(file)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %v\n", err)
 

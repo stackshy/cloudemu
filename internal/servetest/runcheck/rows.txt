@@ -10,8 +10,8 @@
 # the module's guard and unit tests cannot hide a fixture that lost steps.
 # The names of the rows are in rows/<step>/<leg>.txt, and runcheck wants exactly
 # those to pass, so a new row needs a line there and no change here. A minimum
-# catches rows that nobody listed yet. It never goes below the number of listed
-# rows: TestGuardRowFloorsOnlyRise compares both with the base branch.
+# catches rows that nobody listed yet. It may go down only as far as the number
+# of listed rows: TestGuardRowFloorsOnlyRise compares it with the base branch.
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
 realuser-binary/aws 534

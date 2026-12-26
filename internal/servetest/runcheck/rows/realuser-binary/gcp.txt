@@ -55,6 +55,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/certificatemanager/certif
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/cloudasset/feed
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/cloudbilling/account+budget+project
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/clouddeploy/pipeline+target
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/cloudfunctions/upload-url
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/cloudids/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/cloudtasks/queue+task
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/composer/environment
@@ -107,6 +108,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/certificatemanager/certificate+ma
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/cloudasset/feed
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/cloudbilling/account+budget+project
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/clouddeploy/pipeline+target
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/cloudfunctions/upload-url
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/cloudids/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/cloudtasks/queue+task
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/composer/environment
@@ -159,6 +161,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/certificatemanage
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/cloudasset/feed
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/cloudbilling/account+budget+project
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/clouddeploy/pipeline+target
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/cloudfunctions/upload-url
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/cloudids/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/cloudtasks/queue+task
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/composer/environment
@@ -211,6 +214,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/certificatemanager/certificate
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/cloudasset/feed
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/cloudbilling/account+budget+project
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/clouddeploy/pipeline+target
+cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/cloudfunctions/upload-url
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/cloudids/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/cloudtasks/queue+task
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/composer/environment
@@ -263,6 +267,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/certificatemanager/certificate+m
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/cloudasset/feed
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/cloudbilling/account+budget+project
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/clouddeploy/pipeline+target
+cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/cloudfunctions/upload-url
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/cloudids/endpoint
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/cloudtasks/queue+task
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/composer/environment

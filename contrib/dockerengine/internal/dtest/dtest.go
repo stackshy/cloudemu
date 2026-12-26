@@ -17,9 +17,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 
 	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // dockerInfoTimeout bounds the `docker info` daemon probe.

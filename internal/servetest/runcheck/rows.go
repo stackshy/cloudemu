@@ -75,7 +75,7 @@ func listedRows(lists fs.FS, key string) ([]string, error) {
 		return nil, err
 	}
 
-	rows := append(own, again...)
+	rows := slices.Concat(own, again)
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("%w for %s: add %s/%s%s", errNoRows, key, rowsDir, key, rowsExt)
 	}
@@ -300,7 +300,7 @@ func updateRows(dir, root string, floors map[string]int, w io.Writer) error {
 
 // updateList adds the rows that passed in file to the list of key.
 func updateList(root, key, file string, w io.Writer) error {
-	f, err := os.Open(file) //nolint:gosec // a file the caller named
+	f, err := os.Open(file)
 	if err != nil {
 		return err
 	}
