@@ -35,6 +35,9 @@ type Route struct {
 	// serves the request. A member without Probe serves every request its
 	// keys and Owns accept, so it is the group's fallback.
 	Probe func(*http.Request) bool
+	// DataPlane names the scope.DataPlaneKind that finds the parent resource
+	// of the route's requests. Empty for a route whose path names it.
+	DataPlane string
 }
 
 // Match holds the request keys a route matches on.

@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const dpMaxBodyBytes = 5 << 20
@@ -137,7 +138,8 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 
 	for _, res := range resources {
 		routes = append(routes, server.Route{
-			Service: providerName, Match: server.Match{Template: "/api/{version}/" + res + "/**"}, Owns: h.claims,
+			Service: providerName, DataPlane: scope.DataPlaneDatabricks,
+			Match: server.Match{Template: "/api/{version}/" + res + "/**"}, Owns: h.claims,
 		})
 	}
 

@@ -3,6 +3,7 @@ package azurearm
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -110,6 +111,10 @@ func StorageHostPatterns(service string) []string {
 
 	return hosts
 }
+
+// StorageHostSuffixes returns the DNS suffixes of the storage endpoints in
+// every cloud, each with its leading dot.
+func StorageHostSuffixes() []string { return slices.Clone(storageSuffixes) }
 
 // OffStorageHost reports whether r is addressed to a host that is not a
 // storage account endpoint.

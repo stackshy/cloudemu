@@ -33,6 +33,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -146,10 +147,12 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{
 		{
-			Service: storageService, Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
-			Owns: azurearm.OutsideSubscriptions,
+			Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
+			Owns:  azurearm.OutsideSubscriptions,
 		},
-		{Service: storageService, Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
 	}
 }
 

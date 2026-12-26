@@ -16,6 +16,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // metadataPath is the discovery endpoint the SDK fetches at {host}/...
@@ -44,7 +45,8 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the host metadata document.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{{
-		Service: "Microsoft.Databricks", Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+		Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
 	}}
 }
 

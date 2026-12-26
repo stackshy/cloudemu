@@ -1,0 +1,39 @@
+server/azure/aad/aad.go:baseURL	allow	-	writes the host into a URL of the response
+server/azure/ai/dataplane.go:DataPlaneHandler.ServeHTTP	debt	A5	WS2-28g
+server/azure/ai/dataplane.go:DataPlaneHandler.score	debt	A5	WS2-28g
+server/azure/authgate.go:newAuthGate	allow	-	checks the audience of the bearer token against the host
+server/azure/blobstorage/findblobs.go:serviceEndpoint	allow	-	writes the host into a URL of the response
+server/azure/blobstorage/handler.go:Handler.ServeHTTP	allow	-	reads the storage account with azurearm.StorageHost, the parser of the storage kind
+server/azure/cosmosaccount/handler.go:requestBaseURL	allow	-	writes the host into a URL of the response
+server/azure/cosmosdb/handler.go:Handler.ServeHTTP	debt	A5	WS2-28e
+server/azure/cosmosdb/handler.go:Handler.accountProperties	allow	-	writes the host into a URL of the response
+server/azure/cosmosdb/handler.go:Handler.claims	debt	A5	WS2-28e
+server/azure/databricks/hostmeta/hostmeta.go:Handler.ServeHTTP	allow	-	writes the host into a URL of the response
+server/azure/databricks/hostmeta/hostmeta.go:Handler.workspaceID	debt	A5	WS2-30
+server/azure/databricks/scim/scim_me.go:Handler.serveMe	debt	A5	WS2-30
+server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	A5	WS2-28f
+server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.claims	debt	A5	WS2-28f
+server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	A5	WS2-28f
+server/azure/eventhub/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/keyvault/handler.go:vaultScope	debt	A5	WS2-28b
+server/azure/keyvault/types.go:vaultBaseURL	allow	-	writes the host into a URL of the response
+server/azure/kusto/dataplane_mgmt.go:DataPlaneHandler.serveMgmt	debt	A5	WS2-29
+server/azure/kusto/dataplane_query.go:DataPlaneHandler.serveQuery	debt	A5	WS2-29
+server/azure/kusto/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/logic/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/monitor/test_notifications.go:Handler.createNotifications	allow	-	writes the host into a URL of the response	2
+server/azure/notificationhubs/registrations.go:RegistrationHandler.ServeHTTP	debt	A5	WS2-28h
+server/azure/notificationhubs/registrations.go:RegistrationHandler.claims	debt	A5	WS2-28h
+server/azure/queue/list_queues.go:serviceEndpoint	allow	-	writes the host into a URL of the response
+server/azure/search/dataplane.go:DataPlaneHandler.ServeHTTP	debt	A5	WS2-28d
+server/azure/servicebus/dataplane.go:Handler.serveDataPlane	debt	A5	WS2-28c
+server/azure/servicebus/dataplane.go:requestBaseURL	allow	-	writes the host into a URL of the response
+server/azure/servicebus/handler.go:Handler.claimsDataPlane	debt	A5	WS2-28c
+server/azure/servicebus/namespace.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.createTable	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.getEntity	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.getTable	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.insertEntity	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.listTables	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.queryEntities	allow	-	writes the host into a URL of the response
+server/azure/virtualmachines/instances.go:serialConsoleLogURI	allow	-	writes the host into a URL of the response

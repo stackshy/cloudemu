@@ -18,6 +18,8 @@ type Request struct {
 	Project string
 	// Cluster is the Kubernetes cluster a data-plane call targets.
 	Cluster string
+	// DataPlane is the parent resource of an Azure data-plane call.
+	DataPlane DataPlaneParent
 
 	allProjects bool
 }

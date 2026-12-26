@@ -39,6 +39,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -115,8 +116,10 @@ func (*Handler) claims(r *http.Request) bool {
 // of another Azure service.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{
-		{Service: storageService, Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
-		{Service: storageService, Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
 	}
 }
 

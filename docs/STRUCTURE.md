@@ -178,6 +178,7 @@ server.go  router.go  route.go   # server/: the dispatcher, the router, the rout
 gates.go                         # the cloud's gates (AWS: authgate.go, authzgate.go; the rest follow)
 <stage>.go                       # one file per request stage, for example lockgate.go, normalize.go
 not_implemented.go               # the answer for a request no route claims
+data_plane_scope.go              # Azure: how a data-plane request names its parent (kinds of `services/scope/data_plane_scope.go`)
 ```
 
 `server/kubernetes` is the HTTP layer of the Kubernetes data plane. Every cloud's

@@ -29,6 +29,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 5 << 20
@@ -92,7 +93,8 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the DBFS API.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{{
-		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resDbfs + "/**"}, Owns: h.claims,
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+		Match: server.Match{Template: "/api/{version}/" + resDbfs + "/**"}, Owns: h.claims,
 	}}
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Kusto query data-plane wire paths.
@@ -59,7 +60,8 @@ func (*DataPlaneHandler) claims(r *http.Request) bool {
 func (h *DataPlaneHandler) Routes() []server.Route {
 	routes := make([]server.Route, 0, len(dataPaths))
 	for _, p := range dataPaths {
-		routes = append(routes, server.Route{Service: providerName, Match: server.Match{Template: p}, Owns: h.claims})
+		routes = append(routes, server.Route{Service: providerName, DataPlane: scope.DataPlaneKusto,
+			Match: server.Match{Template: p}, Owns: h.claims})
 	}
 
 	return routes

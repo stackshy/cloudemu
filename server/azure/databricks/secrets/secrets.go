@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	reqscope "github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 5 << 20
@@ -104,7 +105,8 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the Secrets API.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{{
-		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resSecrets + "/**"}, Owns: h.claims,
+		Service: "Microsoft.Databricks", DataPlane: reqscope.DataPlaneDatabricks,
+		Match: server.Match{Template: "/api/{version}/" + resSecrets + "/**"}, Owns: h.claims,
 	}}
 }
 

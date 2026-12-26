@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 5 << 20
@@ -145,7 +146,8 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the SQL warehouses API.
 func (h *Handler) Routes() []server.Route {
 	return []server.Route{{
-		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/sql/warehouses/**"}, Owns: h.claims,
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+		Match: server.Match{Template: "/api/{version}/sql/warehouses/**"}, Owns: h.claims,
 	}}
 }
 
