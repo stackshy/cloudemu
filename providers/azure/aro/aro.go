@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -50,6 +51,8 @@ const (
 
 // Mock is the ARO control-plane emulator.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	// clusters key = "{subscription}/{rg}/{name}".
@@ -319,7 +322,9 @@ func (m *Mock) ListClusters(_ context.Context, subscription string) []driver.Ope
 }
 
 // DeleteCluster removes a cluster and deregisters its data plane.
-func (m *Mock) DeleteCluster(_ context.Context, subscription, rg, name string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, subscription, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, rg, "Microsoft.RedHatOpenShift/openShiftClusters", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

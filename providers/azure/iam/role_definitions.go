@@ -268,7 +268,9 @@ func filterMatches(f *driver.AzureRoleDefinitionFilter, d *driver.AzureRoleDefin
 
 // DeleteRoleDefinition removes the custom role and returns it. Azure keeps a
 // built-in role and a role that role assignments still use.
-func (m *Mock) DeleteRoleDefinition(_ context.Context, id string) (*driver.AzureRoleDefinition, error) {
+func (m *Mock) DeleteRoleDefinition(ctx context.Context, id string) (_ *driver.AzureRoleDefinition, err error) {
+	defer m.DeletedID(ctx, &err, id)
+
 	if _, ok := builtInRole(id); ok {
 		return nil, builtInReadOnly(id, "deleted")
 	}

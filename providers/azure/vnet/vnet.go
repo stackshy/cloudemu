@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -50,6 +51,8 @@ type sgData struct {
 
 // Mock is an in-memory mock implementation of the Azure Virtual Network service.
 type Mock struct {
+	containers.Reporter
+
 	vpcs           *memstore.Store[*vpcData]
 	subnets        *memstore.Store[*subnetData]
 	securityGroups *memstore.Store[*sgData]
@@ -236,7 +239,9 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 // resolvable.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteVPC(_ context.Context, id string) error {
+func (m *Mock) DeleteVPC(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.vnetID(ctx, id))
+
 	if !m.vpcs.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "vnet %q not found", id)
 	}
@@ -294,7 +299,9 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 // DeleteSubnet deletes the subnet with the given ID.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
+func (m *Mock) DeleteSubnet(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.subnetID(ctx, id))
+
 	if !m.subnets.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
 	}
@@ -353,7 +360,9 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 // DeleteSecurityGroup deletes the network security group with the given ID.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteSecurityGroup(_ context.Context, id string) error {
+func (m *Mock) DeleteSecurityGroup(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.nsgID(ctx, id))
+
 	if !m.securityGroups.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "network security group %q not found", id)
 	}

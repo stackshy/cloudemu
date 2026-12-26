@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -77,6 +78,8 @@ type FunctionInvoker interface {
 
 // Mock is an in-memory mock implementation of Azure Event Grid.
 type Mock struct {
+	containers.Reporter
+
 	buses *memstore.Store[*busData]
 	// systemBuses holds the delivery buses of event sources: what system topics
 	// and scope-bound event subscriptions listen to. It is apart from buses, the
@@ -253,7 +256,9 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 }
 
 // DeleteEventBus deletes an Event Grid topic.
-func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
+func (m *Mock) DeleteEventBus(ctx context.Context, name string) (err error) {
+	defer m.DeletedID(ctx, &err, m.topicID(name))
+
 	if !m.buses.Delete(name) {
 		return errors.Newf(errors.NotFound, "topic %q not found", name)
 	}

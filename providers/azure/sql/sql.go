@@ -29,6 +29,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -62,6 +63,8 @@ var (
 
 // Mock is the in-memory Azure SQL implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	// clusters key = server name
@@ -618,7 +621,10 @@ func (m *Mock) ModifyCluster(
 
 // DeleteCluster removes a server. Real Azure cascade-deletes child databases;
 // the mock matches that behavior so tests don't have to manually clean up.
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, id string) (err error) {
+	at := m.serverScope(id)
+	defer m.Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers", id)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

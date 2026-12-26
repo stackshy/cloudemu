@@ -89,7 +89,9 @@ func (m *Mock) GetAzurePublicIPPrefix(
 // DeleteAzurePublicIPPrefix removes the prefix, reporting whether it existed.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteAzurePublicIPPrefix(_ context.Context, resourceGroup, name string) bool {
+func (m *Mock) DeleteAzurePublicIPPrefix(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/publicIPPrefixes", name)
+
 	return m.azurePrefixes.Delete(prefixKey(resourceGroup, name))
 }
 

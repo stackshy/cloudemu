@@ -30,7 +30,6 @@ type propertyOverlay struct {
 type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
-	EvictTree(id string)
 	MoveTree(mv scope.Move)
 }
 
@@ -86,21 +85,6 @@ func normalizeOverlayKey(id string) string {
 	return id[:start] + strings.ToLower(id[start:end]) + id[end:]
 }
 
-// evictTree drops the entry for id and every entry nested under it. Called when
-// a resource is deleted, so a resource recreated with the same name does not
-// inherit the deleted one's unmodeled properties: deleting a resource group
-// clears every resource in it, and deleting a resource clears its
-// sub-resources. The comparison is fully lowercased and bounded by a trailing
-// slash, so deleting rg1 never touches rg10. normalizeOverlayKey is not used
-// because its marker is case-sensitive and would miss a /resourcegroups/ path.
-func (o *propertyOverlay) evictTree(id string) {
-	if id == "" {
-		return
-	}
-
-	o.store.EvictTree(id)
-}
-
 // moveTree re-keys the entries of a resource that moved to another group, so
 // its unmodeled properties answer at the new id. The new root is normalized
 // the way capture keys entries.
@@ -114,21 +98,11 @@ func (o *propertyOverlay) moveTree(mv scope.Move) {
 // paths (which begin with /subscriptions/) so the storage/table/queue
 // data-plane handlers (which return XML or binary) are never buffered or
 // rewritten. Non-JSON responses, error responses, and responses without a
-// top-level id/properties pair pass through untouched. A successful DELETE also
-// clears what the evicters keep at and under the deleted id (the tags-at-scope
-// sets, Event Grid extension subscriptions), so a resource recreated with the
-// same id starts clean. Every successful write is reported to observers.
-func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, evicters []treeEvicter,
-	observers []resourceWriteObserver,
-) http.Handler {
-	return &overlayHandler{next: next, overlay: overlay, evicters: evicters, observers: observers}
-}
-
-// treeEvicter drops every entry at or under an ARM id. Handlers that keep state
-// attached to other resources by id (Event Grid extension subscriptions)
-// implement it so that state goes away with the resource.
-type treeEvicter interface {
-	EvictTree(id string)
+// top-level id/properties pair pass through untouched. The provider drops the
+// entries of a deleted resource (containers.Registry.PurgeExtensions). Every
+// successful write is reported to observers.
+func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, observers []resourceWriteObserver) http.Handler {
+	return &overlayHandler{next: next, overlay: overlay, observers: observers}
 }
 
 // resourceWriteObserver is told about every ARM write (PUT, PATCH, DELETE,
@@ -143,7 +117,6 @@ type resourceWriteObserver interface {
 type overlayHandler struct {
 	next      http.Handler
 	overlay   *propertyOverlay
-	evicters  []treeEvicter
 	observers []resourceWriteObserver
 }
 
@@ -155,7 +128,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// API Management models its whole resource shape, so its responses are
-	// never rewritten, but a delete still clears the overlay and scope tags.
+	// never rewritten.
 	echo := !isAPIManagement(r.URL.Path)
 
 	var reqProps map[string]any
@@ -168,17 +141,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	succeeded := rec.status >= 200 && rec.status < 300
 
-	if r.Method == http.MethodDelete && succeeded {
-		id := deletedIDFromPath(r.URL.Path)
-		h.overlay.evictTree(id)
-
-		if id != "" {
-			for _, e := range h.evicters {
-				e.EvictTree(id)
-			}
-		}
-	}
-
+	debugEvict(r, succeeded)
 	if succeeded && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		for _, o := range h.observers {
 			o.ObserveResourceWrite(r)

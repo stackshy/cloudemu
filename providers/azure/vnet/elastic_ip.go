@@ -224,8 +224,10 @@ func clearEIPAssociation(e *eipData) *eipData {
 //
 //cloudemu:operation arm
 func (m *Mock) ReleaseAddress(
-	_ context.Context, allocationID string,
-) error {
+	ctx context.Context, allocationID string,
+) (err error) {
+	defer m.DeletedID(ctx, &err, m.publicIPID(ctx, allocationID))
+
 	var associated bool
 
 	found := m.eips.UpdateOrDelete(allocationID, func(e *eipData) (*eipData, bool) {

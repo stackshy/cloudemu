@@ -98,7 +98,9 @@ func (m *Mock) GetScopedSubscription(_ context.Context, scopeID, name string) (*
 }
 
 // DeleteScopedSubscription deletes an event subscription.
-func (m *Mock) DeleteScopedSubscription(_ context.Context, scopeID, name string) (bool, error) {
+func (m *Mock) DeleteScopedSubscription(ctx context.Context, scopeID, name string) (_ bool, err error) {
+	defer m.DeletedID(ctx, &err, scopeID+"/providers/Microsoft.EventGrid/eventSubscriptions/"+name)
+
 	m.resourceMu.Lock()
 	defer m.resourceMu.Unlock()
 
@@ -156,6 +158,14 @@ func (m *Mock) dropScopedWhere(match func(scopeID string) bool) {
 			m.dropScoped(key)
 		}
 	}
+}
+
+// PurgeTree deletes the event subscriptions on a deleted resource and on what
+// is under it, as Azure does.
+//
+//cloudemu:nointercept part of the delete of a resource, not an event subscription operation
+func (m *Mock) PurgeTree(ctx context.Context, armID string) error {
+	return m.DeleteScopedSubscriptionsUnder(ctx, armID)
 }
 
 // MoveScopedSubscriptions moves the event subscriptions of a resource that

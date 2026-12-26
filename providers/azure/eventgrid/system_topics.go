@@ -107,7 +107,9 @@ func (m *Mock) GetSystemTopic(_ context.Context, ref driver.EventGridRef) (*driv
 }
 
 // DeleteSystemTopic deletes a system topic with its event subscriptions.
-func (m *Mock) DeleteSystemTopic(_ context.Context, ref driver.EventGridRef) (bool, error) {
+func (m *Mock) DeleteSystemTopic(ctx context.Context, ref driver.EventGridRef) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.EventGrid/systemTopics", ref.Name)
+
 	m.resourceMu.Lock()
 	defer m.resourceMu.Unlock()
 
@@ -183,7 +185,9 @@ func (m *Mock) GetSystemTopicSubscription(
 }
 
 // DeleteSystemTopicSubscription deletes an event subscription.
-func (m *Mock) DeleteSystemTopicSubscription(_ context.Context, topic driver.EventGridRef, name string) (bool, error) {
+func (m *Mock) DeleteSystemTopicSubscription(ctx context.Context, topic driver.EventGridRef, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, topic.Subscription, topic.ResourceGroup, "Microsoft.EventGrid/systemTopics/eventSubscriptions", topic.Name, name)
+
 	m.resourceMu.Lock()
 	defer m.resourceMu.Unlock()
 

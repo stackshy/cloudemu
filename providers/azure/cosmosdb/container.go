@@ -1,6 +1,7 @@
 package cosmosdb
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -20,10 +21,10 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 
 // Purge deletes every account in the resource group in with its databases and
 // containers.
-func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for _, account := range m.accountsIn(in) {
 		m.meta.PurgeAccount(account)
-		m.PurgeAccount(account)
+		m.PurgeAccount(ctx, account)
 	}
 
 	return nil
@@ -47,4 +48,18 @@ func (m *Mock) accountsIn(in scope.Scope) []string {
 	slices.Sort(out)
 
 	return out
+}
+
+// accountID is the ARM id of the account name, or "".
+func (m *Mock) accountID(ctx context.Context, name string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	a, ok := m.accountAttrs[name]
+	if !ok || a.ResourceGroup == "" {
+		return ""
+	}
+
+	return idgen.AzureID(cmp.Or(a.Subscription, scope.SubscriptionOr(ctx, m.opts.AccountID)), a.ResourceGroup,
+		"Microsoft.DocumentDB", "databaseAccounts", name)
 }

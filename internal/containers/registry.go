@@ -35,6 +35,7 @@ type Registry struct {
 	mu         sync.RWMutex
 	members    []scope.Member
 	validators []scope.Validator
+	extensions []scope.ExtensionMember
 	owner      scope.Containers
 }
 
@@ -42,7 +43,8 @@ type Registry struct {
 func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
 
 // Register adds m in every role it implements: the owner of the containers
-// (scope.Containers), a scope.Member or a scope.Validator.
+// (scope.Containers), a scope.Member, a scope.ExtensionMember or a
+// scope.Validator.
 func (r *Registry) Register(m any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -53,6 +55,10 @@ func (r *Registry) Register(m any) {
 
 	if v, ok := m.(scope.Validator); ok {
 		r.validators = append(r.validators, v)
+	}
+
+	if e, ok := m.(scope.ExtensionMember); ok {
+		r.extensions = append(r.extensions, e)
 	}
 
 	if mb, ok := m.(scope.Member); ok {
@@ -102,17 +108,26 @@ func (r *Registry) Delete(ctx context.Context, s scope.Scope, mark func(scope.St
 	return mark(scope.StateDeleted)
 }
 
-// purge runs every member, also after one fails: what can be deleted is.
+// purge runs every member, also after one fails: what can be deleted is. What
+// other services keep on the deleted resources and on the group goes too.
 func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
+	collecting, purgeExtensions := r.collectDeleted(ctx)
+
 	var errs []error
 
 	for _, m := range r.list() {
-		if err := m.Purge(ctx, s); err != nil {
+		if err := m.Purge(collecting, s); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
-	return errors.Join(errs...)
+	errs = append(errs, purgeExtensions())
+
+	if err := errors.Join(errs...); err != nil || s.ResourceGroup == "" {
+		return err
+	}
+
+	return r.PurgeExtensions(ctx, "/subscriptions/"+s.Subscription+"/resourceGroups/"+s.ResourceGroup)
 }
 
 func (r *Registry) empty(ctx context.Context, s scope.Scope) error {

@@ -14,3 +14,12 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 		return v.Scope, v.Name
 	}), nil
 }
+
+// vaultScope is the subscription and resource group of the vault name.
+func (m *Mock) vaultScope(name string) scope.Scope {
+	if v, ok := m.armVaults.Get(name); ok {
+		return v.Scope
+	}
+
+	return scope.Scope{}
+}

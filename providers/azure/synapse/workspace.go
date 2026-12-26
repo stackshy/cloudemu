@@ -169,7 +169,9 @@ func (m *Mock) GetWorkspace(_ context.Context, ref driver.WorkspaceRef) (*driver
 // DeleteWorkspace deletes a workspace with its pools and integration runtimes.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteWorkspace(_ context.Context, ref driver.WorkspaceRef) (bool, error) {
+func (m *Mock) DeleteWorkspace(ctx context.Context, ref driver.WorkspaceRef) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.Synapse/workspaces", ref.Name)
+
 	return m.workspaces.Delete(workspaceKey(ref)), nil
 }
 

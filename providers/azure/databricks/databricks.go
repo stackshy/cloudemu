@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
@@ -42,6 +43,8 @@ const (
 // Mock is an in-memory mock implementation of the Azure Databricks service,
 // covering both ARM workspace management and the workspace data plane.
 type Mock struct {
+	containers.Reporter
+
 	workspaces  *memstore.Store[*driver.Workspace]
 	pools       *memstore.Store[*driver.InstancePool]
 	clusters    *memstore.Store[*driver.Cluster]
@@ -170,7 +173,9 @@ func (m *Mock) GetWorkspace(_ context.Context, resourceGroup, name string) (*dri
 }
 
 // DeleteWorkspace deletes a workspace by resource group and name.
-func (m *Mock) DeleteWorkspace(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteWorkspace(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/workspaces", name)
+
 	if !m.workspaces.Delete(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}

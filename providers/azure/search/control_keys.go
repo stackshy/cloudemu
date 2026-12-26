@@ -143,7 +143,9 @@ func (m *Mock) GetSharedPrivateLink(_ context.Context, resourceGroup, name, link
 	return &out, nil
 }
 
-func (m *Mock) DeleteSharedPrivateLink(_ context.Context, resourceGroup, name, linkName string) error {
+func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name, linkName string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources", name, linkName)
+
 	if !m.sharedLinks.Delete(key(resourceGroup, name, "spl", linkName)) {
 		return errors.Newf(errors.NotFound, "shared private link %q not found", linkName)
 	}
@@ -203,7 +205,9 @@ func (m *Mock) GetPrivateEndpointConnection(
 	return &out, nil
 }
 
-func (m *Mock) DeletePrivateEndpointConnection(_ context.Context, resourceGroup, name, connName string) error {
+func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/privateEndpointConnections", name, connName)
+
 	if !m.privateConns.Delete(key(resourceGroup, name, "pec", connName)) {
 		return errors.Newf(errors.NotFound, "private endpoint connection %q not found", connName)
 	}

@@ -15,3 +15,10 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 			return v.Scope, v.ID
 		}), nil
 }
+
+// serverScope is the subscription and resource group of the server id.
+func (m *Mock) serverScope(id string) scope.Scope {
+	inst, _ := m.instances.Get(id)
+
+	return inst.Scope
+}

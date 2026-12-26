@@ -76,7 +76,9 @@ func (m *Mock) GetPolicy(_ context.Context, sub, rg, vault, name string) (driver
 // Azure a policy bound to a protected item cannot be deleted; the emulator does
 // not model protected items (data plane, deferred), so a policy is always
 // deletable.
-func (m *Mock) DeletePolicy(_ context.Context, sub, rg, vault, name string) (bool, error) {
+func (m *Mock) DeletePolicy(ctx context.Context, sub, rg, vault, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.RecoveryServices/vaults/backupPolicies", vault, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

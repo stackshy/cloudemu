@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )
@@ -19,6 +20,8 @@ var _ driver.AzureApplicationGateways = (*Mock)(nil)
 
 // Mock is an in-memory Azure Application Gateway store.
 type Mock struct {
+	containers.Reporter
+
 	gws  *memstore.Store[driver.AzureAppGateway]
 	opts *config.Options
 }
@@ -107,7 +110,9 @@ func (m *Mock) SetAzureApplicationGatewayOperationalState(
 }
 
 // DeleteAzureApplicationGateway removes the stored gateway.
-func (m *Mock) DeleteAzureApplicationGateway(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteAzureApplicationGateway(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/applicationGateways", name)
+
 	if !m.gws.Delete(gwKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "application gateway %q not found", name)
 	}

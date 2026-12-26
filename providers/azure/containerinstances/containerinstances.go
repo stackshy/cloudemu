@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
@@ -63,6 +64,8 @@ type groupData struct {
 
 // Mock is an in-memory Azure Container Instances implementation.
 type Mock struct {
+	containers.Reporter
+
 	groups *memstore.Store[*groupData]
 	opts   *config.Options
 	mu     sync.Mutex // guards the read and write back of a stored group
@@ -244,7 +247,9 @@ func (m *Mock) GetContainerGroup(_ context.Context, subscription, resourceGroup,
 
 // DeleteContainerGroup removes the group scoped to subscription and
 // resourceGroup, tearing down any engine workload.
-func (m *Mock) DeleteContainerGroup(ctx context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteContainerGroup(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.ContainerInstance/containerGroups", name)
+
 	if !m.removeGroup(ctx, groupKey(subscription, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "container group %q not found", name)
 	}

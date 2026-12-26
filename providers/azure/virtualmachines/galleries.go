@@ -136,7 +136,9 @@ func (m *Mock) ListGalleries(_ context.Context, subscription, resourceGroup stri
 // DeleteGallery removes a gallery that has no image definitions.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteGallery(_ context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteGallery(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/galleries", name)
+
 	key := scopedKey(subscription, resourceGroup, name)
 
 	m.treeMu.Lock()
@@ -332,7 +334,9 @@ func (m *Mock) ListGalleryImages(
 // DeleteGalleryImage removes an image definition that has no versions.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteGalleryImage(_ context.Context, subscription, resourceGroup, gallery, name string) error {
+func (m *Mock) DeleteGalleryImage(ctx context.Context, subscription, resourceGroup, gallery, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/galleries/images", gallery, name)
+
 	key := childKey(subscription, resourceGroup, gallery, name)
 
 	m.treeMu.Lock()
@@ -524,7 +528,9 @@ func (m *Mock) ListGalleryImageVersions(
 // DeleteGalleryImageVersion removes an image version.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteGalleryImageVersion(_ context.Context, subscription, resourceGroup, gallery, image, name string) error {
+func (m *Mock) DeleteGalleryImageVersion(ctx context.Context, subscription, resourceGroup, gallery, image, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/galleries/images/versions", gallery, image, name)
+
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 

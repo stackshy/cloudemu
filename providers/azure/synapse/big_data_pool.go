@@ -38,7 +38,9 @@ func (m *Mock) GetBigDataPool(_ context.Context, ws driver.WorkspaceRef, name st
 // DeleteBigDataPool deletes a Spark pool.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteBigDataPool(_ context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
+func (m *Mock) DeleteBigDataPool(ctx context.Context, ws driver.WorkspaceRef, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ws.Subscription, ws.ResourceGroup, "Microsoft.Synapse/workspaces/bigDataPools", ws.Name, name)
+
 	return deleteChild(m, bigDataPools(), ws, name)
 }
 

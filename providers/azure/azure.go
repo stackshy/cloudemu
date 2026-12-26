@@ -374,6 +374,13 @@ func New(opts ...config.Option) *Provider {
 		m.list(drivers)
 	}
 
+	registry.Register(p.ManagementLocks.Mock)
+	registry.Register(p.PropertyOverlay)
+
+	for _, r := range p.reporters() {
+		r.ReportTo(registry, o.AccountID)
+	}
+
 	p.ResourceGroups.SetMembers(registry)
 	p.ResourceDiscovery = resourcediscovery.New(resourcediscovery.ProviderAzure, o.AccountID, o.Region, drivers)
 
@@ -486,6 +493,23 @@ func (p *Provider) members() []member {
 		{p.ScopeTags.Mock, unlisted},
 		{p.IAM.Mock, func(d *resourcediscovery.Drivers) { d.IAM = p.IAM.Mock }},
 	}
+}
+
+// reporter is a service that tells the registry which ARM resources it deletes.
+type reporter interface {
+	ReportTo(registry *containers.Registry, subscription string)
+}
+
+func (p *Provider) reporters() []reporter {
+	out := []reporter{p.ManagementLocks.Mock}
+
+	for _, m := range p.members() {
+		if r, ok := m.Member.(reporter); ok {
+			out = append(out, r)
+		}
+	}
+
+	return out
 }
 
 // wireCrossService connects the inter-service dependencies (auto-metrics, log

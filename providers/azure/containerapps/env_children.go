@@ -128,7 +128,9 @@ func (m *Mock) GetDaprComponent(_ context.Context, sub, rg, env, name string) (d
 }
 
 // DeleteDaprComponent removes a Dapr component, reporting whether it existed.
-func (m *Mock) DeleteDaprComponent(_ context.Context, sub, rg, env, name string) (bool, error) {
+func (m *Mock) DeleteDaprComponent(ctx context.Context, sub, rg, env, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.App/managedEnvironments/daprComponents", env, name)
+
 	return deleteEnvChild(m, m.dapr, sub, rg, env, name), nil
 }
 
@@ -184,7 +186,9 @@ func (m *Mock) GetEnvStorage(_ context.Context, sub, rg, env, name string) (driv
 }
 
 // DeleteEnvStorage removes an environment storage, reporting whether it existed.
-func (m *Mock) DeleteEnvStorage(_ context.Context, sub, rg, env, name string) (bool, error) {
+func (m *Mock) DeleteEnvStorage(ctx context.Context, sub, rg, env, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.App/managedEnvironments/storages", env, name)
+
 	return deleteEnvChild(m, m.storages, sub, rg, env, name), nil
 }
 

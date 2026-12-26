@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -21,6 +22,8 @@ const defaultIdleTimeoutSec = 60
 
 // Mock is an in-memory mock implementation of the Azure Load Balancer service.
 type Mock struct {
+	containers.Reporter
+
 	lbs       *memstore.Store[driver.LBInfo]
 	tgs       *memstore.Store[driver.TargetGroupInfo]
 	listeners *memstore.Store[driver.ListenerInfo]

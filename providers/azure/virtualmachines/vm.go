@@ -22,6 +22,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
@@ -201,6 +202,8 @@ type asgData struct {
 
 // Mock is an in-memory mock implementation of the Azure Virtual Machines service.
 type Mock struct {
+	containers.Reporter
+
 	instances    *memstore.Store[*instanceData]
 	asgs         *memstore.Store[*asgData]
 	spotRequests *memstore.Store[*driver.SpotInstanceRequest]
@@ -990,8 +993,12 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 	// Cascade the attached managed disks per each attachment's ARM deleteOption
 	// (recorded as VolumeInfo.DeleteOnTermination): a disk with the flag set is
 	// deleted with the VM, one without it is detached (returned to Unattached).
-	m.cascadeTerminatedVolumes(instanceIDs)
+	m.cascadeTerminatedVolumes(ctx, instanceIDs)
 	m.dropExtensions(instanceIDs)
+
+	for _, id := range instanceIDs {
+		m.DeletedID(ctx, nil, m.vmID(ctx, id))
+	}
 
 	// Tear down the real backing for any engine-backed instances. Every id is now
 	// Terminated (transitionInstances verified they exist), so this is best-effort:
@@ -1055,19 +1062,23 @@ func (m *Mock) releaseBacking(ctx context.Context, id string) error {
 // the mutation happen under one store-lock span (UpdateOrDelete re-reads the
 // attachment at mutation time) so a concurrent DetachVolume that cleared the
 // attachment first is observed here and the disk is not wrongly deleted.
-func (m *Mock) cascadeTerminatedVolumes(instanceIDs []string) {
+func (m *Mock) cascadeTerminatedVolumes(ctx context.Context, instanceIDs []string) {
 	terminated := make(map[string]bool, len(instanceIDs))
 	for _, id := range instanceIDs {
 		terminated[id] = true
 	}
 
 	for _, volID := range m.volumes.Keys() {
+		armID := m.volumeID(ctx, volID)
+		deleted := false
+
 		m.volumes.UpdateOrDelete(volID, func(v *driver.VolumeInfo) (*driver.VolumeInfo, bool) {
 			if v.AttachedTo == "" || !terminated[v.AttachedTo] {
 				return v, true
 			}
 
 			if v.DeleteOnTermination {
+				deleted = true
 				return v, false
 			}
 
@@ -1079,6 +1090,10 @@ func (m *Mock) cascadeTerminatedVolumes(instanceIDs []string) {
 
 			return &cp, true
 		})
+
+		if deleted {
+			m.DeletedID(ctx, nil, armID)
+		}
 	}
 }
 
@@ -1358,7 +1373,9 @@ func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
 }
 
 //cloudemu:operation arm
-func (m *Mock) DeleteVolume(_ context.Context, id string) error {
+func (m *Mock) DeleteVolume(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.volumeID(ctx, id))
+
 	vol, ok := m.volumes.Get(id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
@@ -1538,7 +1555,9 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*dr
 }
 
 //cloudemu:operation arm
-func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
+func (m *Mock) DeleteSnapshot(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.snapshotID(ctx, id))
+
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
 	}
@@ -1605,7 +1624,9 @@ func (m *Mock) UpdateImageTags(_ context.Context, id string, tags map[string]str
 }
 
 //cloudemu:operation arm
-func (m *Mock) DeregisterImage(_ context.Context, id string) error {
+func (m *Mock) DeregisterImage(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.imageID(ctx, id))
+
 	if !m.images.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "image %q not found", id)
 	}
@@ -1742,7 +1763,9 @@ func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[str
 }
 
 // DeleteKeyPair deletes a key pair by name.
-func (m *Mock) DeleteKeyPair(_ context.Context, name string) error {
+func (m *Mock) DeleteKeyPair(ctx context.Context, name string) (err error) {
+	defer m.DeletedID(ctx, &err, m.keyPairID(ctx, name))
+
 	key, _, ok := m.findKeyPair(name)
 	if !ok || !m.keyPairs.Delete(key) {
 		return cerrors.Newf(cerrors.NotFound, "key pair %q not found", name)

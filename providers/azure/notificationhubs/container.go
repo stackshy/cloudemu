@@ -14,3 +14,12 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 			return v.info.Scope, v.info.Name
 		}), nil
 }
+
+// armID is the ARM id of the namespace or hub name, or "".
+func (m *Mock) armID(name string) string {
+	if td, ok := m.getTopic(name); ok {
+		return m.topicResourceID(td)
+	}
+
+	return ""
+}

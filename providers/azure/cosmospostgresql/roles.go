@@ -78,7 +78,9 @@ func roleKey(role *cpgdriver.Role) string {
 }
 
 // DeleteRole removes a role.
-func (m *Mock) DeleteRole(_ context.Context, rg, cluster, name string) error {
+func (m *Mock) DeleteRole(ctx context.Context, rg, cluster, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/roles", cluster, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -25,6 +26,8 @@ var (
 // Mock is the deployment store, keyed case-insensitively by (subscription,
 // resource group, name), as ARM resolves them.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.Mutex
 	store *memstore.Store[driver.Deployment]
 }
@@ -79,7 +82,9 @@ func (m *Mock) Recorded(sub, rg, name string) (*driver.Deployment, bool) {
 // DeleteDeployment removes a deployment, reporting whether it existed.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteDeployment(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteDeployment(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.Resources/deployments", name)
+
 	return m.store.Delete(key(sub, rg, name)), nil
 }
 

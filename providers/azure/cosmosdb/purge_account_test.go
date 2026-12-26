@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // TestPurgeAccount verifies the account-delete teardown drops the account's own
@@ -26,7 +27,7 @@ func TestPurgeAccount(t *testing.T) {
 	m.SetTableAttributes("acct2", driver.AccountAttributes{Kind: "MongoDB"})
 	require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: "acct2/db1/coll1", PartitionKey: "pk"}))
 
-	m.PurgeAccount("acct1")
+	m.PurgeAccount(context.Background(), "acct1")
 
 	// acct1 is gone: not listed as an account, its own table and its container
 	// table no longer describe.
@@ -66,7 +67,7 @@ func TestPurgeAccountPrefixSubset(t *testing.T) {
 	require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: "foobar/db1/coll1", PartitionKey: "pk"}))
 	require.NoError(t, m.PutItem(ctx, "foobar/db1/coll1", map[string]any{"pk": "a", "v": "foobar-item"}))
 
-	m.PurgeAccount("foo")
+	m.PurgeAccount(context.Background(), "foo")
 
 	// foo and its data are gone.
 	assert.NotContains(t, m.AccountTables(), "foo", "purged account must not linger")
@@ -100,7 +101,7 @@ func TestPurgeAccountEmpty(t *testing.T) {
 	m.SetTableAttributes("acct1", driver.AccountAttributes{Kind: "GlobalDocumentDB"})
 	require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: "acct1/db1/coll1", PartitionKey: "pk"}))
 
-	m.PurgeAccount("")
+	m.PurgeAccount(context.Background(), "")
 
 	assert.Contains(t, m.AccountTables(), "acct1", "empty-account purge must not drop real accounts")
 
@@ -120,7 +121,7 @@ func TestPurgeAccountUnknown(t *testing.T) {
 	require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: "acct1"}))
 	m.SetTableAttributes("acct1", driver.AccountAttributes{Kind: "GlobalDocumentDB"})
 
-	m.PurgeAccount("does-not-exist")
+	m.PurgeAccount(context.Background(), "does-not-exist")
 
 	assert.Contains(t, m.AccountTables(), "acct1")
 

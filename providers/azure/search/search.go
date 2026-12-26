@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
@@ -31,6 +32,8 @@ const (
 
 // Mock is the in-memory Azure AI Search service.
 type Mock struct {
+	containers.Reporter
+
 	services     *memstore.Store[*driver.Service]
 	adminKeys    *memstore.Store[*driver.AdminKeys]
 	queryKeys    *memstore.Store[*driver.QueryKey]
@@ -208,7 +211,9 @@ func (m *Mock) GetService(_ context.Context, resourceGroup, name string) (*drive
 // private links, private endpoint connections and every data-plane object
 // (indexes, documents, indexers, data sources, skillsets, synonym maps and
 // aliases), so a same-name recreate starts empty.
-func (m *Mock) DeleteService(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices", name)
+
 	if !m.services.Has(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "search service %q not found", name)
 	}

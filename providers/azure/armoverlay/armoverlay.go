@@ -7,6 +7,7 @@
 package armoverlay
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -56,13 +57,13 @@ func (m *Mock) Lookup(id string) map[string]any {
 	return clone(props)
 }
 
-// EvictTree drops the entry for id and every entry nested under it, compared
-// case-insensitively and bounded by a slash, so evicting rg1 never touches
+// PurgeTree drops the entry for id and every entry nested under it, compared
+// case-insensitively and bounded by a slash, so purging rg1 never touches
 // rg10.
-func (m *Mock) EvictTree(id string) {
+func (m *Mock) PurgeTree(_ context.Context, id string) error {
 	target := strings.ToLower(strings.TrimRight(id, "/"))
 	if target == "" {
-		return
+		return nil
 	}
 
 	prefix := target + "/"
@@ -76,6 +77,8 @@ func (m *Mock) EvictTree(id string) {
 			m.store.Delete(key)
 		}
 	}
+
+	return nil
 }
 
 // clone deep-copies a JSON-shaped property set so callers never share the

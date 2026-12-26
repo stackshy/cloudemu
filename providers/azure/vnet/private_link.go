@@ -66,6 +66,8 @@ func (m *Mock) GetAzurePrivateEndpoint(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateEndpoints", name)
+
 	// Serialized with the endpoint's other writers so a concurrent DNS zone
 	// group put cannot write a deleted endpoint back.
 	key := privateLinkKey(resourceGroup, name)
@@ -128,7 +130,9 @@ func (m *Mock) GetAzurePrivateLinkService(
 // DeleteAzurePrivateLinkService removes the service, reporting whether it existed.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteAzurePrivateLinkService(_ context.Context, resourceGroup, name string) bool {
+func (m *Mock) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateLinkServices", name)
+
 	return m.azurePrivateLinkServices.Delete(privateLinkKey(resourceGroup, name))
 }
 

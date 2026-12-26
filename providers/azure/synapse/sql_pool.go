@@ -70,7 +70,9 @@ func (m *Mock) GetSQLPool(_ context.Context, ws driver.WorkspaceRef, name string
 // DeleteSQLPool deletes a SQL pool.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteSQLPool(_ context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
+func (m *Mock) DeleteSQLPool(ctx context.Context, ws driver.WorkspaceRef, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ws.Subscription, ws.ResourceGroup, "Microsoft.Synapse/workspaces/sqlPools", ws.Name, name)
+
 	return deleteChild(m, sqlPools(), ws, name)
 }
 

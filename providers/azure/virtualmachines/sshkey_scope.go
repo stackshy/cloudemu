@@ -72,7 +72,9 @@ func (m *Mock) GenerateKeyPairScoped(_ context.Context, subscription, resourceGr
 
 // DeleteKeyPairScoped deletes the key of that name in the given resource group,
 // leaving same-named keys in other resource groups alone.
-func (m *Mock) DeleteKeyPairScoped(_ context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/sshPublicKeys", name)
+
 	if !m.keyPairs.Delete(m.keyPairKey(subscription, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
 	}

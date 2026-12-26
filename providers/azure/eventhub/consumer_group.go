@@ -57,10 +57,12 @@ func (m *Mock) GetConsumerGroup(_ context.Context, ref driver.HubRef, name strin
 }
 
 // DeleteConsumerGroup deletes a consumer group. $Default cannot be deleted.
-func (m *Mock) DeleteConsumerGroup(_ context.Context, ref driver.HubRef, name string) (bool, error) {
+func (m *Mock) DeleteConsumerGroup(ctx context.Context, ref driver.HubRef, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Namespace.Subscription, ref.Namespace.ResourceGroup, "Microsoft.EventHub/namespaces/eventhubs/consumergroups", ref.Namespace.Name, ref.Name, name)
+
 	existed := false
 
-	err := m.mutateHub(ref, func(hub *hubData) error {
+	err = m.mutateHub(ref, func(hub *hubData) error {
 		if equal(name, defaultConsumerGroup) {
 			return cerrors.New(cerrors.InvalidArgument, "The default consumer group '$Default' cannot be deleted.")
 		}

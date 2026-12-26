@@ -157,6 +157,8 @@ func (m *Mock) ListNamespaceQueues(ctx context.Context, ns driver.AzureNamespace
 
 // DeleteNamespaceQueue deletes a queue with its messages.
 func (m *Mock) DeleteNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string) (existed bool, err error) {
+	defer m.Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup, "Microsoft.ServiceBus/namespaces/queues", ns.Name, name)
+
 	err = m.editNamespace(ns, func(st *namespaceState) error {
 		rec, ok := st.Queues[name]
 		if !ok {

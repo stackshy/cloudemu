@@ -87,7 +87,9 @@ func (m *Mock) GetEndpoint(_ context.Context, resourceGroup, workspace, kind, na
 	return cloneEndpoint(e), nil
 }
 
-func (m *Mock) DeleteEndpoint(_ context.Context, resourceGroup, workspace, kind, name string) error {
+func (m *Mock) DeleteEndpoint(ctx context.Context, resourceGroup, workspace, kind, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/"+kind, workspace, name)
+
 	if !m.mlEndpoints.Delete(key(resourceGroup, workspace, endpointCollection(kind), name)) {
 		return errors.Newf(errors.NotFound, "endpoint %q not found", name)
 	}
@@ -144,7 +146,9 @@ func (m *Mock) GetEndpointDeployment(
 	return &out, nil
 }
 
-func (m *Mock) DeleteEndpointDeployment(_ context.Context, resourceGroup, workspace, kind, endpoint, name string) error {
+func (m *Mock) DeleteEndpointDeployment(ctx context.Context, resourceGroup, workspace, kind, endpoint, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/"+kind+"/deployments", workspace, endpoint, name)
+
 	if !m.mlDeploys.Delete(key(resourceGroup, workspace, endpointCollection(kind), endpoint, "deployments", name)) {
 		return errors.Newf(errors.NotFound, "deployment %q not found", name)
 	}
@@ -281,7 +285,9 @@ func (m *Mock) GetAsset(_ context.Context, resourceGroup, workspace, assetType, 
 	return cloneAsset(a), nil
 }
 
-func (m *Mock) DeleteAsset(_ context.Context, resourceGroup, workspace, assetType, name, version string) error {
+func (m *Mock) DeleteAsset(ctx context.Context, resourceGroup, workspace, assetType, name, version string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/"+assetType+"/versions", workspace, name, version)
+
 	if !m.assets.Delete(key(resourceGroup, workspace, assetType, name, version)) {
 		return errors.Newf(errors.NotFound, "%s %q version %q not found", assetType, name, version)
 	}
@@ -357,7 +363,9 @@ func (m *Mock) GetDatastore(_ context.Context, resourceGroup, workspace, name st
 	return &out, nil
 }
 
-func (m *Mock) DeleteDatastore(_ context.Context, resourceGroup, workspace, name string) error {
+func (m *Mock) DeleteDatastore(ctx context.Context, resourceGroup, workspace, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/datastores", workspace, name)
+
 	if !m.datastores.Delete(key(resourceGroup, workspace, "datastores", name)) {
 		return errors.Newf(errors.NotFound, "datastore %q not found", name)
 	}
@@ -412,7 +420,9 @@ func (m *Mock) GetConnection(_ context.Context, resourceGroup, workspace, name s
 	return &out, nil
 }
 
-func (m *Mock) DeleteConnection(_ context.Context, resourceGroup, workspace, name string) error {
+func (m *Mock) DeleteConnection(ctx context.Context, resourceGroup, workspace, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/connections", workspace, name)
+
 	if !m.connections.Delete(key(resourceGroup, workspace, "connections", name)) {
 		return errors.Newf(errors.NotFound, "connection %q not found", name)
 	}
@@ -467,7 +477,9 @@ func (m *Mock) GetMLSchedule(_ context.Context, resourceGroup, workspace, name s
 	return &out, nil
 }
 
-func (m *Mock) DeleteMLSchedule(_ context.Context, resourceGroup, workspace, name string) error {
+func (m *Mock) DeleteMLSchedule(ctx context.Context, resourceGroup, workspace, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/schedules", workspace, name)
+
 	if !m.mlSchedules.Delete(key(resourceGroup, workspace, "schedules", name)) {
 		return errors.Newf(errors.NotFound, "schedule %q not found", name)
 	}
@@ -526,7 +538,9 @@ func (m *Mock) GetRegistry(_ context.Context, resourceGroup, name string) (*driv
 	return cloneRegistry(r), nil
 }
 
-func (m *Mock) DeleteRegistry(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteRegistry(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/registries", name)
+
 	if !m.registries.Delete(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "registry %q not found", name)
 	}

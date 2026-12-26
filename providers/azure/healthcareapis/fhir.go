@@ -181,7 +181,9 @@ func (m *Mock) GetFhir(_ context.Context, sub, rg, workspace, name string) (Fhir
 }
 
 // DeleteFhir removes the FHIR service, reporting whether it existed.
-func (m *Mock) DeleteFhir(_ context.Context, sub, rg, workspace, name string) (bool, error) {
+func (m *Mock) DeleteFhir(ctx context.Context, sub, rg, workspace, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.HealthcareApis/workspaces/fhirservices", workspace, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

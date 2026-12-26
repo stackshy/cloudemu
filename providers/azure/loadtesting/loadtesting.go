@@ -26,6 +26,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -112,6 +113,8 @@ type Input struct {
 
 // Mock is the in-memory backend for load-test resources.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.RWMutex
 	store *memstore.Store[*LoadTest]
 
@@ -184,7 +187,9 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (LoadTest, error) {
 }
 
 // Delete removes the resource, reporting whether it existed.
-func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.LoadTestService/loadTests", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

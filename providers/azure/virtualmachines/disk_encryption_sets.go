@@ -84,7 +84,9 @@ func (m *Mock) ListDiskEncryptionSets(
 }
 
 // DeleteDiskEncryptionSet removes a disk encryption set.
-func (m *Mock) DeleteDiskEncryptionSet(_ context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteDiskEncryptionSet(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/diskEncryptionSets", name)
+
 	if !m.diskEncryptionSets.Delete(scopedKey(subscription, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "disk encryption set %q not found", name)
 	}

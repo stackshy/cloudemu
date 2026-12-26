@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
@@ -24,6 +25,8 @@ var (
 
 // Mock is the Azure Data Explorer of one subscription set.
 type Mock struct {
+	containers.Reporter
+
 	clock config.Clock
 
 	// createMu makes the check that a cluster name is free in its location and

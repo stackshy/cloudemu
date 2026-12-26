@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -137,7 +138,9 @@ func (m *Mock) UpsertAzureNSGRule(_ context.Context, id string, rule driver.Azur
 // atomic read-modify-write, leaving every sibling rule untouched.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteAzureNSGRule(_ context.Context, id, ruleName string) error {
+func (m *Mock) DeleteAzureNSGRule(ctx context.Context, id, ruleName string) (err error) {
+	defer m.DeletedID(ctx, &err, containers.ChildID(m.nsgID(ctx, id), "securityRules", ruleName))
+
 	ruleMissing := false
 
 	ok := m.azureNSGMeta.Update(id, func(meta driver.AzureNSGMetadata) driver.AzureNSGMetadata {
@@ -241,7 +244,9 @@ func (m *Mock) UpsertAzureRoute(_ context.Context, id string, route driver.Azure
 // read-modify-write, leaving every sibling route untouched.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteAzureRoute(_ context.Context, id, routeName string) error {
+func (m *Mock) DeleteAzureRoute(ctx context.Context, id, routeName string) (err error) {
+	defer m.DeletedID(ctx, &err, containers.ChildID(m.routeTableID(ctx, id), "routes", routeName))
+
 	routeMissing := false
 
 	ok := m.azureRouteTableMeta.Update(id, func(meta driver.AzureRouteTableMetadata) driver.AzureRouteTableMetadata {

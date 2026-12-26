@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
 )
@@ -28,6 +29,8 @@ var _ mcdriver.ManagedCassandra = (*Mock)(nil)
 
 // Mock is the in-memory Azure Managed Cassandra implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	clusters    *memstore.Store[mcdriver.Cluster]    // key = "rg/name"
@@ -257,7 +260,9 @@ func (m *Mock) UpdateCluster(_ context.Context, rg, name string, patch mcdriver.
 }
 
 // DeleteCluster removes a cluster and cascade-deletes its datacenters.
-func (m *Mock) DeleteCluster(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.DocumentDB/cassandraClusters", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

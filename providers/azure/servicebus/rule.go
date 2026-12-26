@@ -95,7 +95,9 @@ func (m *Mock) ListRules(_ context.Context, sub *driver.AzureSubscriptionRef) ([
 }
 
 // DeleteRule deletes a rule.
-func (m *Mock) DeleteRule(_ context.Context, sub *driver.AzureSubscriptionRef, name string) (existed bool, err error) {
+func (m *Mock) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) (existed bool, err error) {
+	defer m.Deleted(ctx, &err, sub.Namespace.Subscription, sub.Namespace.ResourceGroup, "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules", sub.Namespace.Name, sub.Topic, sub.Name, name)
+
 	err = m.editSubscription(sub, func(rec *subscriptionRecord) {
 		_, existed = rec.Rules[name]
 		delete(rec.Rules, name)

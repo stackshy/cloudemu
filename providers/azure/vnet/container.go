@@ -22,6 +22,13 @@ const (
 	tagNATGatewayGroup = "cloudemu:azureNatGatewayResourceGroup"
 )
 
+// The tags that record the ARM name of such a resource.
+const (
+	tagNSGName        = "cloudemu:azureNSGName"
+	tagPublicIPName   = "cloudemu:azurePublicIP"
+	tagNATGatewayName = "cloudemu:azureNatGatewayName"
+)
+
 // PurgePhase implements scope.PurgePhaser.
 func (*Mock) PurgePhase() int { return scope.PurgePhaseNetwork }
 
@@ -192,4 +199,69 @@ func (m *Mock) purgeNative(ctx context.Context, rg string) {
 // groups and service endpoint policies, for the resource inventory.
 func (m *Mock) AllNetworkResources() []driver.AzureNetworkResource {
 	return m.azureNetResources.SortedValues()
+}
+
+// taggedID is the ARM id of a resource whose group and name are in its tags, or
+// "" when it was not created through ARM.
+func (m *Mock) taggedID(ctx context.Context, tags map[string]string, groupTag, nameTag, kind string) string {
+	rg, name := tags[groupTag], tags[nameTag]
+	if rg == "" || name == "" {
+		return ""
+	}
+
+	return m.resourceID(ctx, rg, kind, name)
+}
+
+func (m *Mock) vnetID(ctx context.Context, id string) string {
+	v, ok := m.vpcs.Get(id)
+	if !ok {
+		return ""
+	}
+
+	return m.taggedID(ctx, v.Tags, armVNetRGTag, armVNetNameTag, "virtualNetworks")
+}
+
+func (m *Mock) subnetID(ctx context.Context, id string) string {
+	s, ok := m.subnets.Get(id)
+	if !ok || s.Tags[armSubnetNameTag] == "" {
+		return ""
+	}
+
+	return containers.ChildID(m.vnetID(ctx, s.VPCID), "subnets", s.Tags[armSubnetNameTag])
+}
+
+func (m *Mock) nsgID(ctx context.Context, id string) string {
+	sg, ok := m.securityGroups.Get(id)
+	if !ok {
+		return ""
+	}
+
+	return m.taggedID(ctx, sg.Tags, tagNSGGroup, tagNSGName, "networkSecurityGroups")
+}
+
+func (m *Mock) routeTableID(ctx context.Context, id string) string {
+	rt, ok := m.routeTables.Get(id)
+	if !ok {
+		return ""
+	}
+
+	return m.taggedID(ctx, rt.Tags, tagRouteTableGroup, armRouteTableNameTag, "routeTables")
+}
+
+func (m *Mock) natGatewayID(ctx context.Context, id string) string {
+	n, ok := m.natGateways.Get(id)
+	if !ok {
+		return ""
+	}
+
+	return m.taggedID(ctx, n.Tags, tagNATGatewayGroup, tagNATGatewayName, "natGateways")
+}
+
+func (m *Mock) publicIPID(ctx context.Context, id string) string {
+	e, ok := m.eips.Get(id)
+	if !ok {
+		return ""
+	}
+
+	return m.taggedID(ctx, e.Tags, tagPublicIPGroup, tagPublicIPName, "publicIPAddresses")
 }

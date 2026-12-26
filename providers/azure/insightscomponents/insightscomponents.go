@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
@@ -40,6 +41,8 @@ var _ driver.Components = (*Mock)(nil)
 // (subscription, resourceGroup, name) scope: a component name is unique only
 // within its resource group.
 type Mock struct {
+	containers.Reporter
+
 	store *memstore.Store[driver.Component]
 	clock config.Clock
 }
@@ -173,7 +176,9 @@ func (m *Mock) GetComponent(_ context.Context, ref driver.ComponentRef) (*driver
 }
 
 // DeleteComponent removes a component, reporting whether it existed.
-func (m *Mock) DeleteComponent(_ context.Context, ref driver.ComponentRef) (bool, error) {
+func (m *Mock) DeleteComponent(ctx context.Context, ref driver.ComponentRef) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.Insights/components", ref.Name)
+
 	return m.store.Delete(key(ref)), nil
 }
 

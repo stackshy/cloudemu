@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -37,6 +38,8 @@ type topicData struct {
 
 // Mock is an in-memory mock implementation of Azure Notification Hubs.
 type Mock struct {
+	containers.Reporter
+
 	// mu guards the topic lifecycle: which topics exist and every topicData.info.
 	// It also makes read-modify-write updates of the Azure stores atomic.
 	mu         sync.RWMutex
@@ -171,7 +174,9 @@ func (m *Mock) resourceID(cfg *driver.TopicConfig) string {
 
 // DeleteTopic deletes a hub, or a namespace with every hub under it, along
 // with their authorization rules, PNS credentials and device registrations.
-func (m *Mock) DeleteTopic(_ context.Context, id string) error {
+func (m *Mock) DeleteTopic(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, m.armID(id))
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

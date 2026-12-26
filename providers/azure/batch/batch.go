@@ -34,6 +34,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
@@ -77,6 +78,8 @@ const (
 
 // Mock is the in-memory backend for batch accounts and their pools.
 type Mock struct {
+	containers.Reporter
+
 	mu       sync.RWMutex
 	accounts *memstore.Store[*driver.Account]
 	pools    *memstore.Store[*driver.Pool]
@@ -166,7 +169,9 @@ func (m *Mock) GetAccount(_ context.Context, sub, rg, name string) (driver.Accou
 
 // DeleteAccount removes the account and cascades to every pool under it,
 // reporting whether the account existed.
-func (m *Mock) DeleteAccount(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteAccount(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.Batch/batchAccounts", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

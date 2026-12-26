@@ -54,8 +54,11 @@ func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error 
 	// the VM in place so the caller can retry.
 	for _, id := range instanceIDs {
 		if inst, ok := m.instances.Get(id); ok && inst.State == driver.StateTerminated {
+			armID := m.vmID(ctx, id)
+
 			m.instances.Delete(id)
 			m.sm.Remove(id)
+			m.DeletedID(ctx, nil, armID)
 		}
 	}
 

@@ -96,7 +96,9 @@ func pecKey(pec *cpgdriver.PrivateEndpointConnection) string {
 }
 
 // DeletePrivateEndpointConnection removes a connection.
-func (m *Mock) DeletePrivateEndpointConnection(_ context.Context, rg, cluster, name string) error {
+func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, rg, cluster, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/privateEndpointConnections", cluster, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

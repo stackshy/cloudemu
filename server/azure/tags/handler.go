@@ -52,14 +52,13 @@ type Handler struct {
 }
 
 // Backend is the tags-at-scope store: the handler's reads and writes, plus the
-// move and delete cascades of the server. The provider's *tagsatscope.API
+// move cascade of the server. The provider's *tagsatscope.API
 // satisfies it.
 type Backend interface {
 	driver.TagsAtScope
 	Get(scope string) map[string]string
 	Delete(scope string)
 	MoveTree(mv scope.Move)
-	EvictTree(id string)
 }
 
 // New returns a tags-at-scope handler over store.
@@ -71,11 +70,6 @@ func New(store Backend) *Handler {
 // resource-group tags through. Without one, every scope uses the store.
 func (h *Handler) SetRouter(router http.Handler) {
 	h.router = router
-}
-
-// EvictTree drops the tag sets at and under a deleted ARM id.
-func (h *Handler) EvictTree(id string) {
-	h.store.EvictTree(id)
 }
 
 // MoveTree re-keys the tag sets of a resource that moved to another group.

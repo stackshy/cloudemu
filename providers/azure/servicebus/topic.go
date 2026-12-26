@@ -107,6 +107,8 @@ func (m *Mock) ListTopics(_ context.Context, ns driver.AzureNamespaceRef) ([]dri
 
 // DeleteTopic deletes a topic with its subscriptions and their messages.
 func (m *Mock) DeleteTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string) (existed bool, err error) {
+	defer m.Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup, "Microsoft.ServiceBus/namespaces/topics", ns.Name, name)
+
 	err = m.editNamespace(ns, func(st *namespaceState) error {
 		rec, ok := st.Topics[name]
 		if !ok {

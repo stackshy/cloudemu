@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -63,6 +64,8 @@ type funcData struct {
 
 // Mock is an in-memory mock implementation of Azure Functions.
 type Mock struct {
+	containers.Reporter
+
 	funcs      *memstore.Store[funcData]
 	layers     *memstore.Store[*layerData]
 	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
@@ -170,7 +173,9 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 }
 
 // DeleteFunction deletes an Azure Function by name.
-func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
+func (m *Mock) DeleteFunction(ctx context.Context, name string) (err error) {
+	defer m.DeletedID(ctx, &err, m.siteID(name))
+
 	release := m.engineOps.HoldKeys(ctx, name)
 	defer release()
 

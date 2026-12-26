@@ -104,7 +104,9 @@ func (m *Mock) GetDomain(_ context.Context, ref driver.EventGridRef) (*driver.Ev
 }
 
 // DeleteDomain deletes a domain with its topics.
-func (m *Mock) DeleteDomain(_ context.Context, ref driver.EventGridRef) (bool, error) {
+func (m *Mock) DeleteDomain(ctx context.Context, ref driver.EventGridRef) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.EventGrid/domains", ref.Name)
+
 	m.resourceMu.Lock()
 	defer m.resourceMu.Unlock()
 
@@ -192,7 +194,9 @@ func (m *Mock) GetDomainTopic(_ context.Context, domain driver.EventGridRef, top
 }
 
 // DeleteDomainTopic deletes a topic of a domain.
-func (m *Mock) DeleteDomainTopic(_ context.Context, domain driver.EventGridRef, topic string) (bool, error) {
+func (m *Mock) DeleteDomainTopic(ctx context.Context, domain driver.EventGridRef, topic string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, domain.Subscription, domain.ResourceGroup, "Microsoft.EventGrid/domains/topics", domain.Name, topic)
+
 	existed := false
 
 	_, _ = m.domains.Mutate(refKey(domain), func(d **domainData) error {

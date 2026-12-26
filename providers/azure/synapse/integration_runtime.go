@@ -40,7 +40,9 @@ func (m *Mock) GetIntegrationRuntime(
 // DeleteIntegrationRuntime deletes an integration runtime.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteIntegrationRuntime(_ context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
+func (m *Mock) DeleteIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ws.Subscription, ws.ResourceGroup, "Microsoft.Synapse/workspaces/integrationRuntimes", ws.Name, name)
+
 	return deleteChild(m, integrationRuntimes(), ws, name)
 }
 

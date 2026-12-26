@@ -82,7 +82,9 @@ func (m *Mock) GetChild(_ context.Context, sub, rg, job, kind, name string) (dri
 }
 
 // DeleteChild removes the named child, reporting whether it existed.
-func (m *Mock) DeleteChild(_ context.Context, sub, rg, job, kind, name string) (bool, error) {
+func (m *Mock) DeleteChild(ctx context.Context, sub, rg, job, kind, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.StreamAnalytics/streamingjobs/"+kind, job, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -227,7 +227,9 @@ func (m *Mock) GetScaleSetVM(_ context.Context, subscription, resourceGroup, vms
 // effective capacity, so a follow-up list reports one fewer VM.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteScaleSetVM(_ context.Context, subscription, resourceGroup, vmssName, instanceID string) error {
+func (m *Mock) DeleteScaleSetVM(ctx context.Context, subscription, resourceGroup, vmssName, instanceID string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/virtualMachineScaleSets/virtualMachines", vmssName, instanceID)
+
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, vmssName)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %q not found", vmssName)
@@ -434,7 +436,9 @@ func powerStateForAction(action string) (string, error) {
 // NotFound when no scale set with that name exists.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteScaleSet(_ context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteScaleSet(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/virtualMachineScaleSets", name)
+
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, name)
 	if !ok || !m.scaleSets.Delete(key) {
 		return cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %q not found", name)

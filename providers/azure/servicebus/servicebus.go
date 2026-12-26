@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -167,6 +168,8 @@ type TopicFunctionTriggerSink interface {
 
 // Mock is an in-memory mock implementation of the Azure Service Bus service.
 type Mock struct {
+	containers.Reporter
+
 	queues *memstore.Store[*queueData]
 	// namespaces are keyed by namespaceKey. Their queues and subscriptions name
 	// stores in queues.

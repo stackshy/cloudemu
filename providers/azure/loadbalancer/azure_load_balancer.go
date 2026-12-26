@@ -79,7 +79,9 @@ func (m *Mock) DeleteAzureLoadBalancer(ctx context.Context, rg, name string) err
 
 // PurgeAzureLoadBalancer removes the stored ARM load balancer whether or not a
 // network interface references it.
-func (m *Mock) PurgeAzureLoadBalancer(_ context.Context, rg, name string) error {
+func (m *Mock) PurgeAzureLoadBalancer(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/loadBalancers", name)
+
 	if !m.azureLBs.Delete(azureLBKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
 	}
@@ -170,7 +172,9 @@ func (m *Mock) UpsertAzureLBBackendPool(ctx context.Context, rg, name, poolName 
 // standalone child DELETE bypasses the whole-LB reference validation a
 // full-replace PUT goes through (validateAzureLB), so this is the only guard
 // stopping a rule from being left pointing at a pool that no longer exists.
-func (m *Mock) DeleteAzureLBBackendPool(_ context.Context, rg, name, poolName string) error {
+func (m *Mock) DeleteAzureLBBackendPool(ctx context.Context, rg, name, poolName string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/loadBalancers/backendAddressPools", name, poolName)
+
 	var (
 		poolMissing bool
 		inUse       error
@@ -291,7 +295,9 @@ func (m *Mock) UpsertAzureLBNatRule(
 
 // DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving
 // every other child untouched.
-func (m *Mock) DeleteAzureLBNatRule(_ context.Context, rg, name, natRuleName string) error {
+func (m *Mock) DeleteAzureLBNatRule(ctx context.Context, rg, name, natRuleName string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/loadBalancers/inboundNatRules", name, natRuleName)
+
 	ruleMissing := false
 
 	ok := m.azureLBs.Update(azureLBKey(rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {

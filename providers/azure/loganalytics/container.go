@@ -30,3 +30,12 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 		return m.DeleteLogGroupScoped(ctx, at.Subscription, at.ResourceGroup, name)
 	})
 }
+
+// workspaceID is the ARM id of the workspace name, or "".
+func (m *Mock) workspaceID(name string) string {
+	if _, g, ok := m.find(name); ok {
+		return g.info.ResourceID
+	}
+
+	return ""
+}

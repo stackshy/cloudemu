@@ -35,6 +35,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -70,6 +71,8 @@ const (
 
 // Mock is the in-memory backend for streaming jobs and their child resources.
 type Mock struct {
+	containers.Reporter
+
 	mu       sync.RWMutex
 	clock    config.Clock
 	jobs     *memstore.Store[*driver.StreamingJob]
@@ -168,7 +171,9 @@ func (m *Mock) GetJob(_ context.Context, sub, rg, name string) (driver.Streaming
 
 // DeleteJob removes the job and cascades to every child resource under it,
 // reporting whether the job existed.
-func (m *Mock) DeleteJob(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteJob(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.StreamAnalytics/streamingjobs", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -76,7 +77,9 @@ func (m *Mock) ListVMExtensions(_ context.Context, instanceID string) ([]driver.
 }
 
 // DeleteVMExtension removes one extension of a VM.
-func (m *Mock) DeleteVMExtension(_ context.Context, instanceID, name string) error {
+func (m *Mock) DeleteVMExtension(ctx context.Context, instanceID, name string) (err error) {
+	defer m.DeletedID(ctx, &err, containers.ChildID(m.vmID(ctx, instanceID), "extensions", name))
+
 	if !m.vmExtensions.Delete(extensionKey(instanceID, name)) {
 		return cerrors.Newf(cerrors.NotFound, "extension %q not found", name)
 	}

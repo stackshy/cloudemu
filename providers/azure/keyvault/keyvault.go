@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -87,6 +88,8 @@ const defaultVault = "default"
 
 // Mock is an in-memory mock implementation of Azure Key Vault.
 type Mock struct {
+	containers.Reporter
+
 	// secrets and keys are the defaultVault's stores, kept as direct fields so
 	// the shared Secrets driver interface methods (which carry no vault name)
 	// can use them without a map lookup.

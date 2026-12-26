@@ -103,7 +103,9 @@ func sortedClones[T any](all map[string]*T, clone func(*T) T, keep func(*T) bool
 }
 
 // DeleteProximityPlacementGroup removes a proximity placement group.
-func (m *Mock) DeleteProximityPlacementGroup(_ context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteProximityPlacementGroup(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/proximityPlacementGroups", name)
+
 	if !m.proximityPlacementGroups.Delete(scopedKey(subscription, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "proximity placement group %q not found", name)
 	}

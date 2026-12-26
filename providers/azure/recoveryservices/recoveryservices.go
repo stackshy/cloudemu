@@ -35,6 +35,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
@@ -59,6 +60,8 @@ const (
 // Mock is the in-memory backend for vaults, their backup policies and their
 // backup vault/storage configs.
 type Mock struct {
+	containers.Reporter
+
 	mu       sync.RWMutex
 	clock    config.Clock
 	vaults   *memstore.Store[*driver.Vault]
@@ -184,7 +187,9 @@ func (m *Mock) GetVault(_ context.Context, sub, rg, name string) (driver.Vault, 
 
 // DeleteVault removes the vault and cascades to every backup policy and config
 // under it, reporting whether the vault existed.
-func (m *Mock) DeleteVault(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteVault(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.RecoveryServices/vaults", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

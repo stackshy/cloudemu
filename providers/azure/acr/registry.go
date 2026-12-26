@@ -208,7 +208,9 @@ func (m *Mock) GetRegistry(_ context.Context, rg, name string) (*driver.AzureReg
 }
 
 // DeleteRegistry removes a registry and its webhooks/replications.
-func (m *Mock) DeleteRegistry(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteRegistry(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.ContainerRegistry/registries", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -520,7 +522,9 @@ func (m *Mock) GetWebhook(_ context.Context, rg, registry, name string) (*driver
 }
 
 // DeleteWebhook removes a webhook.
-func (m *Mock) DeleteWebhook(_ context.Context, rg, registry, name string) error {
+func (m *Mock) DeleteWebhook(ctx context.Context, rg, registry, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.ContainerRegistry/registries/webhooks", registry, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -639,7 +643,9 @@ func (m *Mock) GetReplication(_ context.Context, rg, registry, name string) (*dr
 }
 
 // DeleteReplication removes a replication.
-func (m *Mock) DeleteReplication(_ context.Context, rg, registry, name string) error {
+func (m *Mock) DeleteReplication(ctx context.Context, rg, registry, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.ContainerRegistry/registries/replications", registry, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

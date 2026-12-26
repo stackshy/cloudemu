@@ -495,7 +495,7 @@ func assemble(d Drivers) http.Handler {
 		}
 	})
 
-	router := echoUnmodeledProperties(srv, overlay, wired.evicters, wired.observers)
+	router := echoUnmodeledProperties(srv, overlay, wired.observers)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
@@ -557,7 +557,6 @@ type wiring struct {
 type hooks struct {
 	movers    []resourcegroups.ResourceMover
 	rekeyers  []resourcegroups.IDRekeyer
-	evicters  []treeEvicter
 	observers []resourceWriteObserver
 }
 
@@ -961,7 +960,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	if d.ScopeTags != nil {
 		tagsHandler = tagssrv.New(d.ScopeTags)
 		hs = append(hs, tagsHandler)
-		joined.evicters = append(joined.evicters, tagsHandler)
 		joined.rekeyers = append(joined.rekeyers, tagsHandler)
 	}
 
@@ -1126,7 +1124,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, egHandler)
 		routed = append(routed, egHandler)
 		joined.rekeyers = append(joined.rekeyers, egHandler)
-		joined.evicters = append(joined.evicters, egHandler)
 		joined.observers = append(joined.observers, egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the
 		// request Host). Registered before the BlobStorage fallback.

@@ -47,6 +47,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
@@ -68,6 +69,8 @@ const (
 
 // Mock is the in-memory backend for API Management services.
 type Mock struct {
+	containers.Reporter
+
 	mu       sync.RWMutex
 	clock    config.Clock
 	services *memstore.Store[*driver.Service]
@@ -337,7 +340,9 @@ func (m *Mock) DeleteService(ctx context.Context, sub, rg, name string) (bool, e
 // FailedPrecondition.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteServiceIfMatch(_ context.Context, sub, rg, name, ifMatch string) (bool, error) {
+func (m *Mock) DeleteServiceIfMatch(ctx context.Context, sub, rg, name, ifMatch string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.ApiManagement/service", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

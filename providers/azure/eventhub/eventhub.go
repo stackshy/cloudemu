@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
@@ -41,6 +42,8 @@ const (
 
 // Mock is an in-memory Event Hubs control plane.
 type Mock struct {
+	containers.Reporter
+
 	opts       *config.Options
 	namespaces *memstore.Store[*namespaceData] // by lower-case name, which is global
 }
@@ -115,10 +118,12 @@ func (m *Mock) GetEventHub(_ context.Context, ref driver.NamespaceRef, name stri
 }
 
 // DeleteEventHub deletes an event hub with its consumer groups and rules.
-func (m *Mock) DeleteEventHub(_ context.Context, ref driver.NamespaceRef, name string) (bool, error) {
+func (m *Mock) DeleteEventHub(ctx context.Context, ref driver.NamespaceRef, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.EventHub/namespaces/eventhubs", ref.Name, name)
+
 	existed := false
 
-	err := m.mutateNamespace(ref, func(ns *namespaceData) error {
+	err = m.mutateNamespace(ref, func(ns *namespaceData) error {
 		_, existed = ns.Hubs[name]
 		delete(ns.Hubs, name)
 

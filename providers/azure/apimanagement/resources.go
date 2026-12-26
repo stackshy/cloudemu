@@ -303,7 +303,9 @@ func (m *Mock) GetResource(_ context.Context, sub, rg, svc, key, name string) (d
 
 // DeleteResource removes one member of a collection (and anything nested under
 // an API or product), reporting whether it existed.
-func (m *Mock) DeleteResource(_ context.Context, sub, rg, svc, key, name, ifMatch string) (bool, error) {
+func (m *Mock) DeleteResource(ctx context.Context, sub, rg, svc, key, name, ifMatch string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.ApiManagement/service", svc+"/"+key+"/"+name)
+
 	if leafKind(key) == "" {
 		return false, validationErr("unsupported API Management collection %q", key)
 	}

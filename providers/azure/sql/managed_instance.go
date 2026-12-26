@@ -182,7 +182,10 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 
 // DeleteManagedInstance removes a managed instance and cascades to its managed
 // databases.
-func (m *Mock) DeleteManagedInstance(_ context.Context, name string) error {
+func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) (err error) {
+	at := m.managedInstanceScope(name)
+	defer m.Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -337,7 +340,10 @@ func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdr
 }
 
 // DeleteManagedDatabase removes a managed database.
-func (m *Mock) DeleteManagedDatabase(_ context.Context, instance, name string) error {
+func (m *Mock) DeleteManagedDatabase(ctx context.Context, instance, name string) (err error) {
+	at := m.managedInstanceScope(instance)
+	defer m.Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances/databases", instance, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

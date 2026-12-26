@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -426,7 +427,9 @@ func (m *Mock) GetFunctionScoped(ctx context.Context, subscription, resourceGrou
 // GetFunctionScoped). The site keeps its name until the function is gone, so
 // no other resource group can take the name while a function engine removes the
 // code, which runs without sitesMu.
-func (m *Mock) DeleteFunctionScoped(ctx context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteFunctionScoped(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Web/sites", name)
+
 	release := m.engineOps.HoldKeys(ctx, name)
 	defer release()
 
@@ -539,7 +542,9 @@ func (m *Mock) ListSiteFunctions(_ context.Context, site string) ([]SiteFunction
 }
 
 // DeleteSiteFunction removes a function from a site.
-func (m *Mock) DeleteSiteFunction(_ context.Context, site, name string) error {
+func (m *Mock) DeleteSiteFunction(ctx context.Context, site, name string) (err error) {
+	defer m.DeletedID(ctx, &err, containers.ChildID(m.siteID(site), "functions", name))
+
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 

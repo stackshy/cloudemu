@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -23,6 +24,8 @@ var _ driver.Enforcement = (*Mock)(nil)
 // lockName) so a lock created via one SDK scope variant is found by another that
 // differs only in path casing (e.g. resourceGroups vs resourcegroups).
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.Mutex // makes a create-or-replace report atomic
 	store *memstore.Store[driver.Lock]
 }
@@ -72,7 +75,9 @@ func (m *Mock) GetLock(_ context.Context, lockScope, name string) (*driver.Lock,
 }
 
 // DeleteLock removes the lock at (scope, name), reporting whether it existed.
-func (m *Mock) DeleteLock(_ context.Context, lockScope, name string) (bool, error) {
+func (m *Mock) DeleteLock(ctx context.Context, lockScope, name string) (_ bool, err error) {
+	defer m.DeletedID(ctx, &err, lockScope+"/providers/Microsoft.Authorization/locks/"+name)
+
 	return m.store.Delete(key(lockScope, name)), nil
 }
 
@@ -143,6 +148,22 @@ func sortLocks(locks []driver.Lock) {
 
 		return locks[i].Name < locks[j].Name
 	})
+}
+
+// PurgeTree deletes every lock on a deleted resource and on what is under it.
+//
+//cloudemu:nointercept part of the delete of a resource, not a lock operation
+func (m *Mock) PurgeTree(_ context.Context, armID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for k, l := range m.store.All() {
+		if scope.IDAtOrBelow(l.Scope, armID) {
+			m.store.Delete(k)
+		}
+	}
+
+	return nil
 }
 
 // MoveTree moves every lock on a resource that moved to another resource

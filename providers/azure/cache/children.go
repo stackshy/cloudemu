@@ -109,7 +109,10 @@ func (m *Mock) GetPatchSchedule(_ context.Context, cache string) ([]driver.Patch
 }
 
 // DeletePatchSchedule removes the cache's patch schedule.
-func (m *Mock) DeletePatchSchedule(_ context.Context, cache string) (bool, error) {
+func (m *Mock) DeletePatchSchedule(ctx context.Context, cache string) (_ bool, err error) {
+	at := m.scopeOf(cache)
+	defer m.Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis/patchSchedules", cache, "default")
+
 	var existed bool
 
 	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {
@@ -215,7 +218,10 @@ func firewallRuleKey(fw map[string]driver.FirewallRule, name string) (string, bo
 }
 
 // DeleteFirewallRule removes a firewall rule.
-func (m *Mock) DeleteFirewallRule(_ context.Context, cache, name string) (bool, error) {
+func (m *Mock) DeleteFirewallRule(ctx context.Context, cache, name string) (_ bool, err error) {
+	at := m.scopeOf(cache)
+	defer m.Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis/firewallRules", cache, name)
+
 	var existed bool
 
 	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {

@@ -657,7 +657,7 @@ func (h *Handler) deleteDatabase(w http.ResponseWriter, r *http.Request, account
 // container table, and its discovery attributes) in one step. The Azure cosmos
 // provider implements it; DynamoDB/Firestore don't.
 type accountPurger interface {
-	PurgeAccount(account string)
+	PurgeAccount(ctx context.Context, account string)
 }
 
 // PurgeAccount removes every trace of a Cosmos databaseAccount: the data-plane
@@ -696,7 +696,7 @@ func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 	// Tear down the driver namespace in one step: the account's own table, its
 	// "{account}/…" container tables, and its discovery attributes.
 	if p, ok := h.db.(accountPurger); ok {
-		p.PurgeAccount(account)
+		p.PurgeAccount(ctx, account)
 		return
 	}
 

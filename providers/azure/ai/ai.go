@@ -16,6 +16,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
@@ -34,6 +35,8 @@ const (
 
 // Mock is the in-memory Azure AI service.
 type Mock struct {
+	containers.Reporter
+
 	// CognitiveServices stores.
 	accounts         *memstore.Store[*driver.Account]
 	accountKeys      *memstore.Store[*driver.AccountKeys]
@@ -248,7 +251,9 @@ func (m *Mock) GetAccount(_ context.Context, resourceGroup, name string) (*drive
 	return cloneAccount(a), nil
 }
 
-func (m *Mock) DeleteAccount(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteAccount(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts", name)
+
 	if !m.accounts.Delete(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "account %q not found", name)
 	}

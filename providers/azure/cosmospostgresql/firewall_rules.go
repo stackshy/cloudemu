@@ -96,7 +96,9 @@ func firewallRuleKey(fr *cpgdriver.FirewallRule) string {
 func identity[T any](v *T) T { return *v }
 
 // DeleteFirewallRule removes a firewall rule.
-func (m *Mock) DeleteFirewallRule(_ context.Context, rg, cluster, name string) error {
+func (m *Mock) DeleteFirewallRule(ctx context.Context, rg, cluster, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/firewallRules", cluster, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

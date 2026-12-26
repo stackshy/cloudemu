@@ -98,7 +98,9 @@ func (m *Mock) GetAzurePrivateDNSZoneGroup(
 // the records it wrote.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) error {
+func (m *Mock) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/privateEndpoints/privateDnsZoneGroups", endpoint, name)
+
 	prev, err := m.changeZoneGroup(ctx, resourceGroup, endpoint, name, nil)
 	if err != nil {
 		return err

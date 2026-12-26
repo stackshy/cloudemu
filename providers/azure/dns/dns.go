@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -23,6 +24,8 @@ var _ driver.DNS = (*Mock)(nil)
 
 // Mock is an in-memory mock implementation of the Azure DNS service.
 type Mock struct {
+	containers.Reporter
+
 	zones        *memstore.Store[driver.ZoneInfo]
 	records      *memstore.Store[driver.RecordInfo]
 	healthChecks *memstore.Store[driver.HealthCheckInfo]
@@ -121,7 +124,9 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 }
 
 // DeleteZone deletes an Azure DNS zone by ID.
-func (m *Mock) DeleteZone(_ context.Context, id string) error {
+func (m *Mock) DeleteZone(ctx context.Context, id string) (err error) {
+	defer m.DeletedID(ctx, &err, id)
+
 	if !m.zones.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "zone %q not found", id)
 	}
@@ -315,7 +320,9 @@ func (m *Mock) hasCNAMEConflict(zoneID, name, recordType string) bool {
 }
 
 // DeleteRecord deletes a DNS record set from the specified zone.
-func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) error {
+func (m *Mock) DeleteRecord(ctx context.Context, zoneID, name, recordType string) (err error) {
+	defer m.DeletedID(ctx, &err, zoneID+"/"+recordType+"/"+name)
+
 	m.recordsMu.Lock()
 	defer m.recordsMu.Unlock()
 
@@ -328,7 +335,9 @@ func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) 
 // under the same recordsMu lock as every other record-set write so the check
 // cannot be raced by a concurrent update. Like UpsertRecordAtomic, it is
 // Azure-specific and lives outside the shared driver.DNS interface.
-func (m *Mock) DeleteRecordAtomic(_ context.Context, zoneID, name, recordType, ifMatch string) error {
+func (m *Mock) DeleteRecordAtomic(ctx context.Context, zoneID, name, recordType, ifMatch string) (err error) {
+	defer m.DeletedID(ctx, &err, zoneID+"/"+recordType+"/"+name)
+
 	m.recordsMu.Lock()
 	defer m.recordsMu.Unlock()
 

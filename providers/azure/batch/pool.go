@@ -91,7 +91,9 @@ func (m *Mock) GetPool(_ context.Context, sub, rg, account, name string) (driver
 }
 
 // DeletePool removes the pool, reporting whether it existed.
-func (m *Mock) DeletePool(_ context.Context, sub, rg, account, name string) (bool, error) {
+func (m *Mock) DeletePool(ctx context.Context, sub, rg, account, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.Batch/batchAccounts/pools", account, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

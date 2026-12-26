@@ -38,6 +38,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
@@ -72,6 +73,8 @@ const (
 
 // Mock is the in-memory backend for redisEnterprise clusters and their databases.
 type Mock struct {
+	containers.Reporter
+
 	mu        sync.RWMutex
 	clusters  *memstore.Store[*driver.Cluster]
 	databases *memstore.Store[*driver.Database]
@@ -178,7 +181,9 @@ func (m *Mock) GetCluster(_ context.Context, sub, rg, name string) (driver.Clust
 
 // DeleteCluster removes the cluster and cascades to every database under it,
 // reporting whether the cluster existed.
-func (m *Mock) DeleteCluster(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteCluster(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.Cache/redisEnterprise", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -410,7 +415,9 @@ func (m *Mock) GetDatabase(_ context.Context, sub, rg, cluster, name string) (dr
 }
 
 // DeleteDatabase removes the database, reporting whether it existed.
-func (m *Mock) DeleteDatabase(_ context.Context, sub, rg, cluster, name string) (bool, error) {
+func (m *Mock) DeleteDatabase(ctx context.Context, sub, rg, cluster, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.Cache/redisEnterprise/databases", cluster, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

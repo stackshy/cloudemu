@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
@@ -35,6 +36,8 @@ const (
 // Mock is an in-memory Private DNS store: zones plus their virtualNetworkLinks
 // and record sets, each in its own keyed store.
 type Mock struct {
+	containers.Reporter
+
 	zones   *memstore.Store[driver.PrivateZone]
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
@@ -111,7 +114,9 @@ func (m *Mock) GetPrivateZone(_ context.Context, rg, name string) (*driver.Priva
 }
 
 // DeletePrivateZone removes the zone and cascades to its links and records.
-func (m *Mock) DeletePrivateZone(_ context.Context, rg, name string) error {
+func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
+
 	if !m.zones.Delete(zoneKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
@@ -245,7 +250,9 @@ func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (
 }
 
 // DeleteVirtualNetworkLink removes the stored link.
-func (m *Mock) DeleteVirtualNetworkLink(_ context.Context, rg, zone, name string) error {
+func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+
 	if !m.links.Delete(linkKey(rg, zone, name)) {
 		return cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
@@ -316,7 +323,9 @@ func (m *Mock) GetRecordSet(_ context.Context, rg, zone, recordType, name string
 }
 
 // DeleteRecordSet removes the stored record set.
-func (m *Mock) DeleteRecordSet(_ context.Context, rg, zone, recordType, name string) error {
+func (m *Mock) DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/"+recordType, zone, name)
+
 	if !m.records.Delete(recordKey(rg, zone, recordType, name)) {
 		return cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
 	}

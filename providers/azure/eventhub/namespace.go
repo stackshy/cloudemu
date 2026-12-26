@@ -211,7 +211,9 @@ func (m *Mock) GetNamespace(_ context.Context, ref driver.NamespaceRef) (*driver
 // DeleteNamespace deletes a namespace with everything in it.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteNamespace(_ context.Context, ref driver.NamespaceRef) (bool, error) {
+func (m *Mock) DeleteNamespace(ctx context.Context, ref driver.NamespaceRef) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.EventHub/namespaces", ref.Name)
+
 	return m.deleteIf(namespaceKey(ref.Name), func(d *namespaceData) bool { return d.in(ref) }), nil
 }
 

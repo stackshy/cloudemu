@@ -36,6 +36,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -133,6 +134,8 @@ type WorkspaceInput struct {
 // Mock is the in-memory backend for healthcareapis workspaces and their nested
 // FHIR and DICOM services.
 type Mock struct {
+	containers.Reporter
+
 	mu         sync.RWMutex
 	workspaces *memstore.Store[*Workspace]
 	fhir       *memstore.Store[*FhirService]
@@ -242,7 +245,9 @@ func (m *Mock) GetWorkspace(_ context.Context, sub, rg, name string) (Workspace,
 
 // DeleteWorkspace removes the workspace and cascades to every FHIR and DICOM
 // service under it, reporting whether the workspace existed.
-func (m *Mock) DeleteWorkspace(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteWorkspace(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.HealthcareApis/workspaces", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

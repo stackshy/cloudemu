@@ -243,7 +243,9 @@ func (m *Mock) GetRoleAssignment(_ context.Context, id string) (*RoleAssignmentI
 
 // DeleteRoleAssignment removes a role assignment and returns the deleted
 // state, so the caller can echo it back per Azure's DELETE semantics.
-func (m *Mock) DeleteRoleAssignment(_ context.Context, id string) (*RoleAssignmentInfo, error) {
+func (m *Mock) DeleteRoleAssignment(ctx context.Context, id string) (_ *RoleAssignmentInfo, err error) {
+	defer m.DeletedID(ctx, &err, id)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

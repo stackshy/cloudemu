@@ -244,16 +244,6 @@ func (h *Handler) listScopedEventSubscriptions(w http.ResponseWriter, r *http.Re
 	azurearm.WriteJSON(w, http.StatusOK, eventSubscriptionListResult{Value: out})
 }
 
-// EvictTree drops the extension event subscriptions attached to id or to a
-// resource nested under it. The server calls it after a successful delete, so
-// deleting a storage account removes the event subscriptions on it, as in
-// Azure.
-func (h *Handler) EvictTree(id string) {
-	if h.grid != nil {
-		_ = h.grid.DeleteScopedSubscriptionsUnder(context.Background(), id)
-	}
-}
-
 // MoveTree moves the event subscriptions scoped on a resource that moved to
 // another resource group, or on anything nested under it, along with it. Azure
 // moves an event subscription with the resource it is scoped on, so it answers

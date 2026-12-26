@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -63,6 +64,8 @@ type tableData struct {
 
 // Mock is an in-memory mock implementation of Azure Cosmos DB.
 type Mock struct {
+	containers.Reporter
+
 	mu     sync.RWMutex
 	tables map[string]*tableData
 	// accountAttrs holds Cosmos-account cost attributes per table, for the
@@ -261,7 +264,9 @@ func (m *Mock) DeleteTable(_ context.Context, name string) error {
 // namespace.
 //
 //cloudemu:nointercept store teardown of an account delete; no Azure operation
-func (m *Mock) PurgeAccount(account string) {
+func (m *Mock) PurgeAccount(ctx context.Context, account string) {
+	defer m.DeletedID(ctx, nil, m.accountID(ctx, account))
+
 	// Guard against an empty account: prefix "" makes HasPrefix always true, so an
 	// empty account would match and delete every table (a match-all data-loss
 	// footgun). Purging the empty/default account is a no-op.

@@ -28,6 +28,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
@@ -72,6 +73,8 @@ func (m *Mock) ListAppSecrets(_ context.Context, sub, rg, name string) ([]driver
 
 // Mock is the in-memory backend for Container Apps.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.RWMutex
 	clock config.Clock
 	envs  *memstore.Store[driver.Environment]
@@ -204,7 +207,9 @@ func (m *Mock) GetEnvironment(_ context.Context, sub, rg, name string) (driver.E
 
 // DeleteEnvironment removes an environment, reporting whether it existed. An
 // environment that still hosts container apps or jobs is FailedPrecondition.
-func (m *Mock) DeleteEnvironment(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteEnvironment(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.App/managedEnvironments", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -331,7 +336,9 @@ func (m *Mock) GetApp(_ context.Context, sub, rg, name string) (driver.Container
 }
 
 // DeleteApp removes a container app, reporting whether it existed.
-func (m *Mock) DeleteApp(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteApp(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Deleted(ctx, &err, sub, rg, "Microsoft.App/containerApps", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

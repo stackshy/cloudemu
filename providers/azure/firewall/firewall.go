@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 )
@@ -20,6 +21,8 @@ var _ driver.AzureFirewalls = (*Mock)(nil)
 
 // Mock is an in-memory Azure Firewall + Firewall Policy store.
 type Mock struct {
+	containers.Reporter
+
 	firewalls *memstore.Store[driver.AzureFirewall]
 	policies  *memstore.Store[driver.FirewallPolicy]
 	groups    *memstore.Store[driver.RuleCollectionGroup]
@@ -81,7 +84,9 @@ func (m *Mock) GetAzureFirewall(_ context.Context, rg, name string) (*driver.Azu
 }
 
 // DeleteAzureFirewall removes the stored firewall.
-func (m *Mock) DeleteAzureFirewall(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteAzureFirewall(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/azureFirewalls", name)
+
 	if !m.firewalls.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "azure firewall %q not found", name)
 	}
@@ -144,7 +149,9 @@ func (m *Mock) GetFirewallPolicy(_ context.Context, rg, name string) (*driver.Fi
 }
 
 // DeleteFirewallPolicy removes the stored policy.
-func (m *Mock) DeleteFirewallPolicy(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err error) {
+	defer m.Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies", name)
+
 	if !m.policies.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", name)
 	}
