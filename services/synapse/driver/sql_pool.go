@@ -10,7 +10,9 @@ const (
 
 // SQLPools manages the dedicated SQL pools of a workspace.
 type SQLPools interface {
-	// CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state.
+	// CreateOrUpdateSQLPool creates or replaces a SQL pool.
+	// A replace keeps its run state, encryption and geo backup setting. A new
+	// pool is not encrypted and has geo backups.
 	CreateOrUpdateSQLPool(ctx context.Context, ws WorkspaceRef, name string, in *SQLPoolInput) (*SQLPool, error)
 	// UpdateSQLPool changes only the fields the input sets.
 	UpdateSQLPool(ctx context.Context, ws WorkspaceRef, name string, in *SQLPoolInput) (*SQLPool, error)
@@ -24,6 +26,10 @@ type SQLPools interface {
 	PauseSQLPool(ctx context.Context, ws WorkspaceRef, name string) (*SQLPool, error)
 	// ResumeSQLPool brings a paused SQL pool online.
 	ResumeSQLPool(ctx context.Context, ws WorkspaceRef, name string) (*SQLPool, error)
+	// SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off.
+	SetSQLPoolEncryption(ctx context.Context, ws WorkspaceRef, name string, state SettingState) (*SQLPool, error)
+	// SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off.
+	SetSQLPoolGeoBackup(ctx context.Context, ws WorkspaceRef, name string, state SettingState) (*SQLPool, error)
 }
 
 // SQLPoolInput is the settable part of a SQL pool.
@@ -57,4 +63,6 @@ type SQLPool struct {
 	StorageAccountType string            `json:"storageAccountType,omitempty"`
 	ProvisioningState  string            `json:"provisioningState"`
 	Status             string            `json:"status"`
+	Encryption         SettingState      `json:"encryption"`
+	GeoBackup          SettingState      `json:"geoBackup"`
 }
