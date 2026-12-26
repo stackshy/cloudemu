@@ -561,12 +561,12 @@ func (i *Instance) ready(urls map[Cloud]string) error {
 	i.URL = urls
 
 	if i.cfg.enforceAuth {
-		b, err := os.ReadFile(filepath.Join(i.Home, adminTokenFileName))
+		token, err := i.readAdminToken()
 		if err != nil {
 			return fmt.Errorf("read admin token: %w", err)
 		}
 
-		i.AdminToken = strings.TrimSpace(string(b))
+		i.AdminToken = token
 	}
 
 	if i.cfg.defaultTLS && i.URL[Azure] != "" {
@@ -581,6 +581,18 @@ func (i *Instance) ready(urls map[Cloud]string) error {
 	i.newHTTPClient()
 
 	return nil
+}
+
+// readAdminToken reads the token file serve wrote in its run dir.
+func (i *Instance) readAdminToken() (string, error) {
+	path := filepath.Join(i.Home, adminTokenFileName)
+	if i.docker != nil && i.docker.volume != "" {
+		return i.containerFile(i.servePath(path))
+	}
+
+	b, err := os.ReadFile(path)
+
+	return strings.TrimSpace(string(b)), err
 }
 
 func (i *Instance) running() bool {
