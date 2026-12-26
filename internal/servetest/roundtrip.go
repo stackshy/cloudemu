@@ -636,7 +636,8 @@ func (s *instanceStand) cli(ctx context.Context, args ...string) error {
 // sentinel makes one write that always changes provider state, so the state
 // file is saved after every row's Create: an S3 bucket tag, else an Azure
 // resource group tag, else a GCS bucket, else an OCI VCN. Under --enforce-auth
-// those writes would be refused, so it seeds an IAM user with the admin token.
+// it seeds an IAM user instead of the S3 tag, and the GCS bucket is written
+// with the admin token.
 func (s *instanceStand) sentinel(ctx context.Context) error {
 	i := s.inst
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
@@ -693,6 +694,10 @@ func (s *instanceStand) send(ctx context.Context, method, url, body string, want
 		req.Header.Set("Content-Type", "application/xml")
 	case body != "":
 		req.Header.Set("Content-Type", "application/json")
+	}
+
+	if s.inst.AdminToken != "" {
+		req.Header.Set("Authorization", "Bearer "+s.inst.AdminToken)
 	}
 
 	resp, err := s.inst.HTTPClient().Do(req)
