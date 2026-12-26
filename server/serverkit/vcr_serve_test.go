@@ -101,7 +101,7 @@ func TestVCRRecordReplayS3(t *testing.T) {
 
 	// Prove the replay backend really is empty: a recorded ListBuckets returning
 	// the bucket can then only have come from the cassette.
-	if b, err := playApp.targets["aws"].Storage.ListBuckets(ctx); err != nil || len(b) != 0 {
+	if b, err := playApp.backend("aws").Seed.Storage.ListBuckets(ctx); err != nil || len(b) != 0 {
 		t.Fatalf("replay backend precondition: buckets=%d err=%v, want 0/nil (empty)", len(b), err)
 	}
 

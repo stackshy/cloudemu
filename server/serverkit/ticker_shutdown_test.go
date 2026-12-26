@@ -33,7 +33,7 @@ func TestTickerStopsBeforeFinalSave(t *testing.T) {
 		Out:             io.Discard,
 	})
 
-	storage := app.targets["aws"].Storage
+	storage := app.backend("aws").Seed.Storage
 
 	var ticks atomic.Int64
 
