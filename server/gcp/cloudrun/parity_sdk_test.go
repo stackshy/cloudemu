@@ -1084,6 +1084,8 @@ func TestPathsOutsideTheAPIAre404(t *testing.T) {
 		{http.MethodDelete, "/v2/" + exec.Name + "/bogus/x"},
 		{http.MethodGet, "/v2/" + exec.Name + "/tasks/" + lastSeg(exec.Name) + "-0/bogus"},
 		{http.MethodGet, "/v2/" + op.Name + "/bogus"},
+		{http.MethodGet, "/v2/" + op.Name + "/"},
+		{http.MethodGet, "/v2/" + op.Name + "//x"},
 		{http.MethodDelete, serving + "/services/web:bogus"},
 		{http.MethodDelete, serving + "/revisions/" + lastSeg(rev) + ":bogus"},
 		{http.MethodDelete, serving + "/services/web/bogus"},

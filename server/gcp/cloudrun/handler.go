@@ -603,7 +603,7 @@ func parseTail(tail []string, p *crPath) bool {
 
 	const idxSubName = 2
 
-	return p.action == "" && p.sub == childSeg(p.kind) && parseChild(tail[idxSubName:], p)
+	return p.action == "" && p.sub != "" && p.sub == childSeg(p.kind) && parseChild(tail[idxSubName:], p)
 }
 
 // childSeg is the sub-collection of a kind ("" for none).
