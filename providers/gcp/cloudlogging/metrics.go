@@ -17,6 +17,10 @@ const (
 	typeInt64        = "INT64"
 	typeDistribution = "DISTRIBUTION"
 
+	// The unspecified enum values mean the same as an unset field.
+	kindUnspecified      = "METRIC_KIND_UNSPECIFIED"
+	valueTypeUnspecified = "VALUE_TYPE_UNSPECIFIED"
+
 	maxMetricLabels = 10
 )
 
@@ -49,11 +53,11 @@ func sorted[V any](s *memstore.Store[*V], prefix string, clone func(*V) V) []V {
 func deref[V any](v *V) V { return *v }
 
 func setDescriptorDefaults(mm *driver.LogBasedMetric) {
-	if mm.MetricKind == "" {
+	if mm.MetricKind == "" || mm.MetricKind == kindUnspecified {
 		mm.MetricKind = kindDelta
 	}
 
-	if mm.ValueType == "" {
+	if mm.ValueType == "" || mm.ValueType == valueTypeUnspecified {
 		mm.ValueType = typeInt64
 	}
 
@@ -87,11 +91,47 @@ func normalizeMetric(mm *driver.LogBasedMetric) error {
 
 	setDescriptorDefaults(mm)
 
+	if err := checkDescriptor(mm); err != nil {
+		return err
+	}
+
 	if err := checkExtractors(mm); err != nil {
 		return err
 	}
 
 	return checkDistribution(mm)
+}
+
+// checkDescriptor validates the enums of the metric descriptor. A user-defined
+// log-based metric is a counter (DELTA, INT64) or a distribution (DELTA,
+// DISTRIBUTION).
+func checkDescriptor(mm *driver.LogBasedMetric) error {
+	const path = "Invalid value at 'metric.metric_descriptor."
+
+	if !slices.Contains([]string{kindDelta, "GAUGE", "CUMULATIVE"}, mm.MetricKind) {
+		return errors.Newf(errors.InvalidArgument,
+			path+"metric_kind' (type.googleapis.com/google.api.MetricDescriptor.MetricKind), %q", mm.MetricKind)
+	}
+
+	if !slices.Contains([]string{"BOOL", typeInt64, "DOUBLE", "STRING", typeDistribution, "MONEY"}, mm.ValueType) {
+		return errors.Newf(errors.InvalidArgument,
+			path+"value_type' (type.googleapis.com/google.api.MetricDescriptor.ValueType), %q", mm.ValueType)
+	}
+
+	if mm.MetricKind != kindDelta || mm.ValueType != typeInt64 && mm.ValueType != typeDistribution {
+		return errors.Newf(errors.InvalidArgument,
+			"A log-based metric cannot have metric_kind %s with value_type %s; use %s with %s or %s.",
+			mm.MetricKind, mm.ValueType, kindDelta, typeInt64, typeDistribution)
+	}
+
+	for i, l := range mm.Labels {
+		if !slices.Contains([]string{"", "STRING", "BOOL", typeInt64}, l.ValueType) {
+			return errors.Newf(errors.InvalidArgument,
+				path+"labels[%d].value_type' (type.googleapis.com/google.api.LabelDescriptor.ValueType), %q", i, l.ValueType)
+		}
+	}
+
+	return nil
 }
 
 func checkExtractors(mm *driver.LogBasedMetric) error {

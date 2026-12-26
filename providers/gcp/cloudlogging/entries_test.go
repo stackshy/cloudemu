@@ -290,3 +290,51 @@ func TestWriteEntriesTruncatesLabels(t *testing.T) {
 		"x" + strings.Repeat("é", 254) + "...": "odd offset",
 	}, list(t, m, "")[0].Labels)
 }
+
+func TestMetricDescriptorValidation(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	extract := map[string]string{"k": "EXTRACT(labels.k)"}
+
+	for name, tc := range map[string]struct {
+		metric driver.LogBasedMetric
+		want   string
+	}{
+		"unknown kind":       {driver.LogBasedMetric{MetricKind: "TOTALLY_FAKE"}, "TOTALLY_FAKE"},
+		"unknown value type": {driver.LogBasedMetric{ValueType: "BOGUS_TYPE"}, "BOGUS_TYPE"},
+		"gauge":              {driver.LogBasedMetric{MetricKind: "GAUGE", ValueType: "INT64"}, "GAUGE"},
+		"cumulative":         {driver.LogBasedMetric{MetricKind: "CUMULATIVE"}, "CUMULATIVE"},
+		"double":             {driver.LogBasedMetric{MetricKind: "DELTA", ValueType: "DOUBLE"}, "DOUBLE"},
+		"label type": {driver.LogBasedMetric{
+			LabelExtractors: extract, Labels: []driver.MetricLabel{{Key: "k", ValueType: "BOGUS"}},
+		}, "labels[0].value_type"},
+		"label double": {driver.LogBasedMetric{
+			LabelExtractors: extract, Labels: []driver.MetricLabel{{Key: "k", ValueType: "DOUBLE"}},
+		}, "labels[0].value_type"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.metric.Name, tc.metric.Filter = "bad", "severity>=INFO"
+
+			_, err := m.CreateLogMetric(ctx, testProject, &tc.metric)
+			assert.True(t, errors.IsInvalidArgument(err), "%v", err)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	for _, labelType := range []string{"", "STRING", "BOOL", "INT64"} {
+		_, err := m.CreateLogMetric(ctx, testProject, &driver.LogBasedMetric{
+			Name: "ok" + labelType, Filter: "severity>=INFO", MetricKind: "DELTA", ValueType: "INT64",
+			LabelExtractors: extract, Labels: []driver.MetricLabel{{Key: "k", ValueType: labelType}},
+		})
+		require.NoError(t, err)
+	}
+
+	// The unspecified enum values are the proto defaults: the same as unset.
+	mm, err := m.CreateLogMetric(ctx, testProject, &driver.LogBasedMetric{
+		Name: "unspecified", Filter: "severity>=INFO",
+		MetricKind: "METRIC_KIND_UNSPECIFIED", ValueType: "VALUE_TYPE_UNSPECIFIED",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "DELTA", mm.MetricKind)
+	assert.Equal(t, "INT64", mm.ValueType)
+}
