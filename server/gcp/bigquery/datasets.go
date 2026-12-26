@@ -42,7 +42,9 @@ func (h *Handler) getDataset(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, datasetToWire(reqHost(r), ds))
+	if out, ok := datasetInView(w, reqHost(r), r.URL.Query().Get("datasetView"), ds); ok {
+		gcprest.WriteJSON(w, http.StatusOK, out)
+	}
 }
 
 // listDatasets handles GET /datasets.

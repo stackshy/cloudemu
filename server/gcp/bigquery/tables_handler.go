@@ -41,7 +41,9 @@ func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, tableToWire(reqHost(r), tbl))
+	if out, ok := tableInView(w, reqHost(r), r.URL.Query().Get("view"), tbl); ok {
+		gcprest.WriteJSON(w, http.StatusOK, out)
+	}
 }
 
 // listTables handles GET /datasets/{d}/tables.

@@ -2,6 +2,7 @@ package bigquery_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -453,4 +454,52 @@ func TestStaleEtagRejected(t *testing.T) {
 	if status, _ := doIfMatch(t, ts, http.MethodPatch, datasetsPath()+"/absent", "x", `{}`); status != http.StatusNotFound {
 		t.Fatalf("If-Match on an absent dataset = %d, want 404", status)
 	}
+}
+
+// TestGetViews covers the datasetView parameter of datasets.get and the view
+// parameter of tables.get.
+func TestGetViews(t *testing.T) {
+	ts := newServer(t)
+	ds := datasetsPath() + "/ds1"
+	tbl := ds + "/tables/t1"
+
+	full := mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"},"friendlyName":"f",
+		"description":"d","labels":{"k":"v"},"defaultTableExpirationMs":"3600000"}`)
+	stats := mustDo(t, ts, http.MethodPost, ds+"/tables", `{"tableReference":{"tableId":"t1"},"description":"d",
+		"schema":{"fields":[{"name":"a","type":"STRING"}]},"timePartitioning":{"type":"DAY"}}`)
+
+	for _, tc := range []struct {
+		path    string
+		from    map[string]any
+		without []string
+	}{
+		{ds, full, nil},
+		{ds + "?datasetView=DATASET_VIEW_UNSPECIFIED", full, nil},
+		{ds + "?datasetView=FULL", full, nil},
+		{ds + "?datasetView=METADATA", full, []string{"access"}},
+		{ds + "?datasetView=ACL", full, []string{
+			"friendlyName", "description", "labels", "defaultTableExpirationMs", "location", "creationTime", "lastModifiedTime",
+		}},
+		{tbl, stats, nil},
+		{tbl + "?view=TABLE_METADATA_VIEW_UNSPECIFIED", stats, nil},
+		{tbl + "?view=STORAGE_STATS", stats, nil},
+		{tbl + "?view=FULL", stats, nil},
+		{tbl + "?view=BASIC", stats, []string{"numRows", "numBytes", "lastModifiedTime"}},
+	} {
+		want := maps.Clone(tc.from)
+		for _, field := range tc.without {
+			if want[field] == nil {
+				t.Fatalf("%s is not set on the full resource", field)
+			}
+
+			delete(want, field)
+		}
+
+		if got := mustDo(t, ts, http.MethodGet, tc.path, ""); !reflect.DeepEqual(got, want) {
+			t.Errorf("GET %s = %v, want %v", tc.path, got, want)
+		}
+	}
+
+	wantInvalid(t, ts, http.MethodGet, ds+"?datasetView=SOME", "", "SOME")
+	wantInvalid(t, ts, http.MethodGet, tbl+"?view=SOME", "", "SOME")
 }
