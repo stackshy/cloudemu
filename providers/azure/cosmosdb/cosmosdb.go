@@ -82,7 +82,7 @@ type Mock struct {
 
 // Meta returns the Cosmos resource state store the wire layer reads and
 // writes.
-func (m *Mock) Meta() *Meta {
+func (m *Mock) Meta() driver.CosmosMeta {
 	return m.meta
 }
 

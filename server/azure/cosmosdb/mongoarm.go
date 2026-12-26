@@ -29,7 +29,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -79,7 +78,7 @@ func (h *Handler) setMongoAttrs(table string, a *mongoCollAttrs) {
 		indexes, _ = json.Marshal(a.indexes)
 	}
 
-	h.meta.SetMongoSettings(table, cosmosprov.MongoCollectionSettings{
+	h.meta.SetMongoSettings(table, dbdriver.CosmosMongoCollectionSettings{
 		ShardKey: a.shardKey, Indexes: indexes, AnalyticalStorageTTL: a.analyticalStorageTTL,
 	})
 }

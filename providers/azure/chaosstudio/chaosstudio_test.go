@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/chaosstudio"
+	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
 )
 
 func newMock() *chaosstudio.Mock {
@@ -26,16 +27,16 @@ const (
 		`"duration":"PT10M","parameters":[{"key":"abruptShutdown","value":"false"}]}]}]}]`
 )
 
-func standardInput() *chaosstudio.Input {
-	return &chaosstudio.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:      map[string]string{"env": "dev"},
-		Identity:  &chaosstudio.Identity{Type: "SystemAssigned"},
+		Identity:  &driver.Identity{Type: "SystemAssigned"},
 		Selectors: json.RawMessage(selectorsJSON),
 		Steps:     json.RawMessage(stepsJSON),
 	}
 }
 
-func createStd(t *testing.T, m *chaosstudio.Mock) chaosstudio.Experiment {
+func createStd(t *testing.T, m *chaosstudio.Mock) driver.Experiment {
 	t.Helper()
 
 	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "exp1", "West US", standardInput())
@@ -68,7 +69,7 @@ func TestCreateComputesStableFields(t *testing.T) {
 }
 
 func TestDefaultSelectorsStepsAreEmptyArrays(t *testing.T) {
-	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "exp0", "eastus", &chaosstudio.Input{})
+	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "exp0", "eastus", &driver.Input{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -89,7 +90,7 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 	}
 
 	// A tag-only update must not move any computed field, nor the selectors/steps.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp1", "West US", &chaosstudio.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp1", "West US", &driver.Input{
 		Tags: map[string]string{"env": "prod"},
 	})
 	if err != nil {
@@ -125,7 +126,7 @@ func TestUpdateReplacesSelectorsSteps(t *testing.T) {
 	createStd(t, m)
 
 	newSelectors := `[{"id":"S2","type":"List","filter":null,"targets":[]}]`
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp1", "West US", &chaosstudio.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp1", "West US", &driver.Input{
 		Selectors: json.RawMessage(newSelectors),
 	})
 	if err != nil {
@@ -147,8 +148,8 @@ func TestExplicitNoneClearsIdentity(t *testing.T) {
 	m := newMock()
 	createStd(t, m)
 
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp1", "West US", &chaosstudio.Input{
-		Identity: &chaosstudio.Identity{Type: "None"},
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp1", "West US", &driver.Input{
+		Identity: &driver.Identity{Type: "None"},
 	})
 	if err != nil {
 		t.Fatalf("update: %v", err)
@@ -164,10 +165,10 @@ func TestUserAssignedIdentity(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uai1"
-	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp2", "eastus", &chaosstudio.Input{
-		Identity: &chaosstudio.Identity{
+	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "exp2", "eastus", &driver.Input{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]chaosstudio.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	})
 	if err != nil {
@@ -212,12 +213,12 @@ func TestListAndPurge(t *testing.T) {
 	m := newMock()
 
 	for _, n := range []string{"a", "b"} {
-		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &chaosstudio.Input{}); err != nil {
+		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &driver.Input{}); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &chaosstudio.Input{}); err != nil {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &driver.Input{}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
 
@@ -271,7 +272,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &chaosstudio.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("empty sub err = %v, want InvalidArgument", err)
 	}
 }

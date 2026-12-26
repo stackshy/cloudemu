@@ -1,0 +1,6 @@
+go generate ./...
+go build ./...
+git add -A -- docs providers server services internal
+echo PATCHBEGIN
+git diff --cached --binary HEAD | gzip -9 | base64 -w 160
+echo PATCHEND

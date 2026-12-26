@@ -452,7 +452,6 @@ providers/azure/apimanagement/snapshot.go	drift	-	predates the rule; docs/STRUCT
 providers/azure/appconfiguration/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/applicationgateway/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/armdeployments/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/armoverlay/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/aro/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/bastion/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/batch/pool.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

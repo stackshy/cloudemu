@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 const (
@@ -37,10 +37,10 @@ type armRoleDefinition struct {
 }
 
 type armRoleDefinitionProps struct {
-	RoleName         string                      `json:"roleName,omitempty"`
-	Type             string                      `json:"type,omitempty"`
-	AssignableScopes []string                    `json:"assignableScopes,omitempty"`
-	Permissions      []cosmosprov.RolePermission `json:"permissions,omitempty"`
+	RoleName         string                          `json:"roleName,omitempty"`
+	Type             string                          `json:"type,omitempty"`
+	AssignableScopes []string                        `json:"assignableScopes,omitempty"`
+	Permissions      []dbdriver.CosmosRolePermission `json:"permissions,omitempty"`
 }
 
 type armRoleAssignment struct {
@@ -121,7 +121,7 @@ func (h *Handler) putRoleDefinition(w http.ResponseWriter, r *http.Request, acco
 		return
 	}
 
-	def := cosmosprov.RoleDefinition{ID: id}
+	def := dbdriver.CosmosRoleDefinition{ID: id}
 	if p := body.Properties; p != nil {
 		def.RoleName, def.Type, def.AssignableScopes, def.Permissions = p.RoleName, p.Type, p.AssignableScopes, p.Permissions
 	}
@@ -173,7 +173,7 @@ func (h *Handler) putRoleAssignment(w http.ResponseWriter, r *http.Request, acco
 		return
 	}
 
-	ra := cosmosprov.RoleAssignment{ID: id}
+	ra := dbdriver.CosmosRoleAssignment{ID: id}
 	if p := body.Properties; p != nil {
 		ra.RoleDefinitionID, ra.Scope, ra.PrincipalID = p.RoleDefinitionID, p.Scope, p.PrincipalID
 	}
@@ -198,7 +198,7 @@ func writeMethodNotAllowed(w http.ResponseWriter) {
 	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 }
 
-func renderRoleDefinition(accountID string, d *cosmosprov.RoleDefinition) armRoleDefinition {
+func renderRoleDefinition(accountID string, d *dbdriver.CosmosRoleDefinition) armRoleDefinition {
 	return armRoleDefinition{
 		ID:   accountID + "/sqlRoleDefinitions/" + d.ID,
 		Name: d.ID,
@@ -209,7 +209,7 @@ func renderRoleDefinition(accountID string, d *cosmosprov.RoleDefinition) armRol
 	}
 }
 
-func renderRoleAssignment(accountID string, ra *cosmosprov.RoleAssignment) armRoleAssignment {
+func renderRoleAssignment(accountID string, ra *dbdriver.CosmosRoleAssignment) armRoleAssignment {
 	return armRoleAssignment{
 		ID:   accountID + "/sqlRoleAssignments/" + ra.ID,
 		Name: ra.ID,

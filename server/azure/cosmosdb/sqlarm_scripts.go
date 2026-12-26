@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // scriptItemDepth is {scriptSegment}/{name} under a container.
@@ -20,17 +20,17 @@ const scriptItemDepth = 2
 type armScriptKind struct {
 	segment string // ARM collection segment, as real Azure spells it
 	dataSeg string // data-plane segment (sprocs, triggers, udfs)
-	kind    cosmosprov.ScriptKind
+	kind    dbdriver.CosmosScriptKind
 }
 
 func armScriptFamily(seg string) (armScriptKind, bool) {
 	switch strings.ToLower(seg) {
 	case "storedprocedures":
-		return armScriptKind{"storedProcedures", segSprocs, cosmosprov.ScriptStoredProcedure}, true
+		return armScriptKind{"storedProcedures", segSprocs, dbdriver.CosmosScriptStoredProcedure}, true
 	case segTriggers:
-		return armScriptKind{segTriggers, segTriggers, cosmosprov.ScriptTrigger}, true
+		return armScriptKind{segTriggers, segTriggers, dbdriver.CosmosScriptTrigger}, true
 	case "userdefinedfunctions":
-		return armScriptKind{"userDefinedFunctions", segUDFs, cosmosprov.ScriptUDF}, true
+		return armScriptKind{"userDefinedFunctions", segUDFs, dbdriver.CosmosScriptUDF}, true
 	default:
 		return armScriptKind{}, false
 	}
@@ -132,9 +132,9 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	sc, _, err := a.h.meta.PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &cosmosprov.Script{
+	sc, _, err := a.h.meta.PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &dbdriver.CosmosScript{
 		ID: res.ID, Body: res.Body, TriggerType: res.TriggerType, TriggerOperation: res.TriggerOperation,
-	}, cosmosprov.ScriptUpsert)
+	}, dbdriver.CosmosScriptUpsert)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -144,7 +144,7 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 }
 
 func (a *ARMHandler) renderScript(
-	rp *azurearm.ResourcePath, t *sqlTarget, fam armScriptKind, sc *cosmosprov.Script,
+	rp *azurearm.ResourcePath, t *sqlTarget, fam armScriptKind, sc *dbdriver.CosmosScript,
 ) armScriptResults {
 	table := qualify(rp.ResourceName, t.db, t.container)
 	doc := a.h.scriptDocument(table, fam.dataSeg, sc)

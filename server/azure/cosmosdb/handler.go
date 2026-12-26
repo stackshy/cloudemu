@@ -35,7 +35,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -67,7 +66,7 @@ type Handler struct {
 	// there and qualifies every container's driver-table name by its account
 	// and database (see qualify). Keeping it in the provider puts it in the
 	// snapshot.
-	meta *cosmosprov.Meta
+	meta dbdriver.CosmosMeta
 
 	// attrs reads container settings (default TTL, unique keys, indexing
 	// policy) through meta and keeps the per-item TTL expiry bookkeeping. See
@@ -99,23 +98,21 @@ type clockProvider interface {
 	Clock() config.Clock
 }
 
-// metaProvider is the optional capability the Azure cosmos provider exposes to
-// share its Cosmos resource store. Other drivers get a private store.
-type metaProvider interface {
-	Meta() *cosmosprov.Meta
+// Store is the Cosmos backend the handler needs: the item tables and the
+// Cosmos resource state beside them.
+type Store interface {
+	dbdriver.Database
+	Meta() dbdriver.CosmosMeta
 }
 
 // New returns a Cosmos handler backed by db.
-func New(db dbdriver.Database) *Handler {
+func New(db Store) *Handler {
 	clock := config.Clock(config.RealClock{})
 	if cp, ok := db.(clockProvider); ok && cp.Clock() != nil {
 		clock = cp.Clock()
 	}
 
-	meta := cosmosprov.NewMeta(clock)
-	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
-		meta = mp.Meta()
-	}
+	meta := db.Meta()
 
 	return &Handler{
 		db:      db,

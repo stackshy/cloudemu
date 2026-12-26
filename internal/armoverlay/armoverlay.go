@@ -1,7 +1,7 @@
 // Package armoverlay stores the ARM request properties the Azure server echoes
 // back for a resource although no handler models them, keyed by resource id.
 //
-// The store sits on the provider so it is part of snapshots: a persisted server
+// The Azure provider holds one so it is part of snapshots: a persisted server
 // comes back still echoing the properties a client set, so an IaC re-plan after
 // a restart sees no drift.
 package armoverlay

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // offerState is the provisioned throughput recorded for a container.
@@ -58,7 +58,7 @@ func (h *Handler) getOffer(key string) (offerState, bool) {
 	return fromOffer(o), ok
 }
 
-func fromOffer(o cosmosprov.Offer) offerState {
+func fromOffer(o dbdriver.CosmosOffer) offerState {
 	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}
 }
 
@@ -83,8 +83,8 @@ func (h *Handler) offerByID(rid string) (offerState, bool) {
 	return h.getOffer(key)
 }
 
-func (st offerState) toOffer() cosmosprov.Offer {
-	return cosmosprov.Offer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
+func (st offerState) toOffer() dbdriver.CosmosOffer {
+	return dbdriver.CosmosOffer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
 }
 
 // parseOfferHeaders reads the manual (x-ms-offer-throughput) or autoscale
