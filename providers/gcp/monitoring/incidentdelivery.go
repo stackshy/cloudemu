@@ -3,6 +3,7 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -13,10 +14,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-// webhookDeliveryTimeout bounds how long a single incident webhook POST waits
-// for the receiver so an unreachable channel cannot stall the breaching
-// PutMetricData indefinitely. It mirrors azure/monitor's webhookDeliveryTimeout.
+// webhookDeliveryTimeout is how long an incident webhook POST waits for the
+// receiver to answer. It mirrors azure/monitor's webhookDeliveryTimeout.
 const webhookDeliveryTimeout = 10 * time.Second
+
+// maxDeliveries is how many webhook POSTs run at once.
+const maxDeliveries = 16
 
 // WebhookDeliverer delivers an incident notification to a webhook channel's URL.
 // New() defaults it to a real-HTTP implementation (httpWebhookDeliverer), so a
@@ -40,8 +43,8 @@ type PubSubPublisher interface {
 
 // httpWebhookDeliverer is the production WebhookDeliverer: a best-effort real
 // HTTP POST of the incident payload to a webhook channel's URL. Errors are
-// surfaced to the caller (deliverWebhook), which swallows them so a breach /
-// PutMetricData never fails because a receiver is unreachable.
+// surfaced to the caller (queueWebhook), which swallows them: no caller waits
+// for the receiver.
 type httpWebhookDeliverer struct {
 	client outbound.Client
 }
@@ -124,35 +127,49 @@ func (m *Mock) fireNotificationChannels(ctx context.Context, alarm *alarmData, n
 
 	for _, ref := range alarm.AlarmActions {
 		if ch := m.lookupChannel(ref); ch != nil && !m.channelDisabled(ref) {
-			deliverIncident(ctx, ch, webhook, publisher, body)
+			m.deliverIncident(ctx, ch, webhook, publisher, body)
 		}
 	}
 }
 
 // deliverIncident delivers one incident to a single channel by type: webhook
-// channels are POSTed and pubsub channels are published; email / SMS / other
-// channels are record-only (the transition history is their record, and the
-// emulator cannot deliver them externally). Delivery is best-effort and goes on
-// when the caller of ctx leaves.
-func deliverIncident(
+// channels are POSTed off the caller's path and pubsub channels are published;
+// email / SMS / other channels are record-only (the transition history is their
+// record, and the emulator cannot deliver them externally). Delivery is
+// best-effort and goes on when the caller of ctx leaves.
+func (m *Mock) deliverIncident(
 	ctx context.Context, ch *driver.NotificationChannelInfo, webhook WebhookDeliverer, publisher PubSubPublisher, body []byte,
 ) {
 	if ch.Endpoint == "" {
 		return
 	}
 
-	ctx = context.WithoutCancel(ctx)
-
 	switch {
 	case isWebhookChannel(ch.Type):
 		if webhook != nil {
-			_ = webhook.Deliver(ctx, ch.Endpoint, string(body))
+			m.queueWebhook(webhook, ch, string(body))
 		}
 	case ch.Type == channelTypePubSub:
 		if publisher != nil {
-			publisher.PublishIncident(ctx, ch.Endpoint, body)
+			publisher.PublishIncident(context.WithoutCancel(ctx), ch.Endpoint, body)
 		}
 	}
+}
+
+// queueWebhook queues one incident POST. Cloud Monitoring has no metric for a
+// notification it gave up on, so a full queue is logged.
+func (m *Mock) queueWebhook(webhook WebhookDeliverer, ch *driver.NotificationChannelInfo, payload string) {
+	url := ch.Endpoint
+
+	if !m.webhooks.Submit(func(ctx context.Context) { _ = webhook.Deliver(ctx, url, payload) }) {
+		slog.Warn("incident webhook dropped: the delivery queue is full or closed", "channel", ch.ID)
+	}
+}
+
+// Close stops the webhook deliveries: queued ones are dropped and the ones in
+// flight are canceled.
+func (m *Mock) Close() error {
+	return m.webhooks.Close()
 }
 
 const channelTypePubSub = "pubsub"

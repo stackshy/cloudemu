@@ -120,6 +120,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("gcp monitoring: parse snapshot: %w", err)
 	}
 
+	// The webhooks queued or in flight belong to the state being replaced.
+	m.webhooks.Reset()
+
 	m.mu.Lock()
 	for _, e := range snap.Metrics {
 		m.metrics[e.Key] = e.Data
