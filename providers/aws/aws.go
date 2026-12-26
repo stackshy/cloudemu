@@ -87,6 +87,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/wafv2"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -97,6 +98,23 @@ type eksClusters interface {
 	ListClusters(ctx context.Context) ([]string, error)
 	DescribeCluster(ctx context.Context, name string) (*eksdriver.Cluster, error)
 	ListNodegroups(ctx context.Context, clusterName string) ([]string, error)
+}
+
+// ipamMetrics adapts the IPAM metrics of the VPC mock to a CloudWatch metric
+// source.
+type ipamMetrics struct{ vpc netdriver.IPAMMetrics }
+
+func (a ipamMetrics) Metrics(ctx context.Context) []cloudwatch.SourceMetric {
+	metrics := a.vpc.IpamMetrics(ctx)
+	out := make([]cloudwatch.SourceMetric, 0, len(metrics))
+
+	for _, m := range metrics {
+		out = append(out, cloudwatch.SourceMetric{
+			MetricName: m.MetricName, Value: m.Value, Unit: m.Unit, Dimensions: m.Dimensions,
+		})
+	}
+
+	return out
 }
 
 // eksDiscovery adapts the EKS mock to the resourcediscovery KubernetesClusters
@@ -576,6 +594,8 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// CloudWatch alarm -> SNS: an alarm state transition fires its configured
 	// SNS-topic actions, fanning a notification out to the topic's subscribers.
 	p.CloudWatch.SetSNSPublisher(p.SNS.Mock)
+	// IPAM metrics are computed from the VPC state when CloudWatch reads them.
+	p.CloudWatch.SetMetricSource(netdriver.IpamMetricNamespace, ipamMetrics{p.VPC.Mock})
 	// SNS -> SQS fan-out: publishes deliver to SQS-protocol subscriptions.
 	p.SNS.SetSQSDeliverer(p.SQS.Mock)
 	p.SQS.SetPolicyEvaluator(p.IAM.Mock)

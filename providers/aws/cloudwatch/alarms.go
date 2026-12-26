@@ -33,6 +33,7 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 
 	now := m.opts.Clock.Now()
 	alarm := m.newAlarmData(&cfg, now)
+	src := m.readAlarmSources(ctx, alarm)
 
 	m.alarmMu.Lock()
 
@@ -59,7 +60,7 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 		config = configEventLocked(operationUpdate, alarm, existing)
 	} else {
 		config = configEventLocked(operationCreate, alarm, nil)
-		created = m.evaluateLocked(alarm, now)
+		created = m.evaluateLocked(alarm, &src, now)
 	}
 
 	m.alarms.Set(cfg.Name, alarm)
