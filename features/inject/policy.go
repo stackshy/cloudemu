@@ -1,4 +1,10 @@
-// Package inject provides error injection for testing cloudemu services.
+// Package inject fails chosen driver calls of a provider with an error of the
+// caller's choice.
+//
+//	inj := inject.NewInjector()
+//	cloud := cloudemu.NewAWS(config.WithInterceptors(inj))
+//	inj.Set(inject.Rule{Service: "storage", Operation: "PutObject"},
+//		cerrors.New(cerrors.Throttled, "slow down"), inject.Always{})
 package inject
 
 import (

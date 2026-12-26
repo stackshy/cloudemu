@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "compute"
 
 // Compute is the portable compute type wrapping a driver with cross-cutting concerns.
 type Compute struct {
@@ -54,7 +58,7 @@ func (c *Compute) do(_ context.Context, op string, input any, fn func() (any, er
 	start := time.Now()
 
 	if c.injector != nil {
-		if err := c.injector.Check("compute", op); err != nil {
+		if err := c.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			c.record(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -75,7 +79,7 @@ func (c *Compute) do(_ context.Context, op string, input any, fn func() (any, er
 	dur := time.Since(start)
 
 	if c.metrics != nil {
-		labels := map[string]string{"service": "compute", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		c.metrics.Counter("calls_total", 1, labels)
 		c.metrics.Histogram("call_duration", dur, labels)
 
@@ -91,7 +95,9 @@ func (c *Compute) do(_ context.Context, op string, input any, fn func() (any, er
 
 func (c *Compute) record(op string, input, output any, err error, dur time.Duration) {
 	if c.recorder != nil {
-		c.recorder.Record("compute", op, input, output, err, dur)
+		c.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

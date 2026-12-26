@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
@@ -416,7 +417,7 @@ func TestPurgeQueue(t *testing.T) {
 }
 
 func TestMQWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	mq := newTestMQ(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -431,7 +432,7 @@ func TestMQWithRecorder(t *testing.T) {
 }
 
 func TestMQWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	mq := newTestMQ(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -446,7 +447,7 @@ func TestMQWithRecorderOnError(t *testing.T) {
 }
 
 func TestMQWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	mq := newTestMQ(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -463,7 +464,7 @@ func TestMQWithMetrics(t *testing.T) {
 }
 
 func TestMQWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	mq := newTestMQ(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -481,7 +482,7 @@ func TestMQWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("messagequeue", "CreateQueue", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "messagequeue", Operation: "CreateQueue"}, injectedErr, inject.Always{})
 
 	_, err := mq.CreateQueue(ctx, driver.QueueConfig{Name: "fail-queue"})
 	require.Error(t, err)
@@ -489,13 +490,13 @@ func TestMQWithErrorInjection(t *testing.T) {
 }
 
 func TestMQWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	mq := newTestMQ(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("messagequeue", "SendMessage", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "messagequeue", Operation: "SendMessage"}, injectedErr, inject.Always{})
 
 	url := setupQueue(t, mq, "inj-queue")
 
@@ -513,12 +514,12 @@ func TestMQWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("messagequeue", "CreateQueue", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "messagequeue", Operation: "CreateQueue"}, injectedErr, inject.Always{})
 
 	_, err := mq.CreateQueue(ctx, driver.QueueConfig{Name: "test"})
 	require.Error(t, err)
 
-	inj.Remove("messagequeue", "CreateQueue")
+	inj.Remove(inject.Rule{Service: "messagequeue", Operation: "CreateQueue"})
 
 	_, err = mq.CreateQueue(ctx, driver.QueueConfig{Name: "test"})
 	require.NoError(t, err)
@@ -534,8 +535,8 @@ func TestMQWithLatency(t *testing.T) {
 }
 
 func TestMQAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

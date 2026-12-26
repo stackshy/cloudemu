@@ -10,9 +10,8 @@ import (
 )
 
 // chainFeatures are the features under features/ that reach driver calls only
-// as interceptors. The commits that turn the others into interceptors add
-// them here.
-func chainFeatures() []string { return []string{"chaos"} }
+// as interceptors: recording, metrics, rate limit, fault injection and chaos.
+func chainFeatures() []string { return []string{"chaos", "inject", "metrics", "ratelimit", "recorder"} }
 
 // chainFeatureUsers are the packages that build a chain feature for the serve
 // process and hand it to the provider factories, or control it through
@@ -21,10 +20,11 @@ func chainFeatureUsers() []string { return []string{"features/", "server/serverk
 
 // TestGuardFeaturesOnlyThroughChain keeps the chain features interceptors
 // (config.WithInterceptors) and nothing else. Outside features/, only
-// server/serverkit and server/admin import one, so no handler, provider or
-// service wrapper applies it a second time; and no chain feature imports a
-// services/ or providers/ package, so none wraps a driver by hand and covers
-// only the methods someone listed.
+// server/serverkit and server/admin import one, so no handler, gate or
+// provider applies it a second time or runs its own fault check; and no chain
+// feature imports a services/ or providers/ package, so none wraps a driver by
+// hand and covers only the methods someone listed. The portable wrappers in
+// services/<svc> still take the features until WS4-06d deletes them.
 func TestGuardFeaturesOnlyThroughChain(t *testing.T) {
 	s := repo(t)
 
@@ -46,7 +46,7 @@ func featureChainSites(fset *token.FileSet, rel string, f *ast.File) []site {
 	inFeature := slices.ContainsFunc(chainFeatures(), func(name string) bool {
 		return strings.HasPrefix(rel, "features/"+name+"/")
 	})
-	user := hasAnyPrefix(rel, chainFeatureUsers())
+	user := hasAnyPrefix(rel, chainFeatureUsers()) || portableWrapper(rel)
 
 	var out []site
 

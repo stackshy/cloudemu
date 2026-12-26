@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "storage"
 
 // Bucket is the portable storage type wrapping a driver with cross-cutting concerns.
 type Bucket struct {
@@ -54,7 +58,7 @@ func (b *Bucket) do(_ context.Context, op string, input any, fn func() (any, err
 	start := time.Now()
 
 	if b.injector != nil {
-		if err := b.injector.Check("storage", op); err != nil {
+		if err := b.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			b.record(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -75,7 +79,7 @@ func (b *Bucket) do(_ context.Context, op string, input any, fn func() (any, err
 	dur := time.Since(start)
 
 	if b.metrics != nil {
-		labels := map[string]string{"service": "storage", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		b.metrics.Counter("calls_total", 1, labels)
 		b.metrics.Histogram("call_duration", dur, labels)
 
@@ -91,7 +95,9 @@ func (b *Bucket) do(_ context.Context, op string, input any, fn func() (any, err
 
 func (b *Bucket) record(op string, input, output any, err error, dur time.Duration) {
 	if b.recorder != nil {
-		b.recorder.Record("storage", op, input, output, err, dur)
+		b.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

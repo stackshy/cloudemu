@@ -229,16 +229,16 @@ func Call3[T, U, V any](ctx context.Context, c *Chain, op config.Op, args func()
 
 type requestKey struct{}
 
-// WithRequest marks ctx as one request, so Once answers true only for the
-// first call per key in it. The serve listener marks each request; a library
-// call without the mark is a request of its own. A ctx already marked is
-// returned as is.
+// WithRequest marks ctx as one request for Once and PerRequest. The wire server
+// marks each request it serves; a library call without the mark is a request of
+// its own. A ctx already marked is returned as is.
 func WithRequest(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(requestKey{}).(*sync.Map); ok {
 		return ctx
 	}
 
-	// The keys Once has seen in this request; dropped with the request.
+	// The keys Once has seen and the answers PerRequest has given in this
+	// request; dropped with the request.
 	return context.WithValue(ctx, requestKey{}, &sync.Map{})
 }
 
@@ -256,3 +256,21 @@ func Once(ctx context.Context, key any) bool {
 
 	return !loaded
 }
+
+// PerRequest returns the answer of fn for key in the request ctx belongs to.
+// fn runs at the first call of the request and its answer holds for the rest of
+// it, so a request refused once stays refused. Without a request mark fn runs
+// on every call. key must be comparable.
+func PerRequest(ctx context.Context, key any, fn func() error) error {
+	seen, ok := ctx.Value(requestKey{}).(*sync.Map)
+	if !ok {
+		return fn()
+	}
+
+	answer, _ := seen.LoadOrStore(answerKey{key}, sync.OnceValue(fn))
+
+	return answer.(func() error)()
+}
+
+// answerKey keeps the answers of PerRequest apart from the keys of Once.
+type answerKey struct{ key any }

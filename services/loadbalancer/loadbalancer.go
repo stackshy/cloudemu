@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "loadbalancer"
 
 type LB struct {
 	driver   driver.LoadBalancer
@@ -42,7 +46,7 @@ func (lb *LB) do(_ context.Context, op string, input any, fn func() (any, error)
 	start := time.Now()
 
 	if lb.injector != nil {
-		if err := lb.injector.Check("loadbalancer", op); err != nil {
+		if err := lb.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			lb.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -63,7 +67,7 @@ func (lb *LB) do(_ context.Context, op string, input any, fn func() (any, error)
 	dur := time.Since(start)
 
 	if lb.metrics != nil {
-		labels := map[string]string{"service": "loadbalancer", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		lb.metrics.Counter("calls_total", 1, labels)
 		lb.metrics.Histogram("call_duration", dur, labels)
 
@@ -79,7 +83,9 @@ func (lb *LB) do(_ context.Context, op string, input any, fn func() (any, error)
 
 func (lb *LB) rec(op string, input, output any, err error, dur time.Duration) {
 	if lb.recorder != nil {
-		lb.recorder.Record("loadbalancer", op, input, output, err, dur)
+		lb.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

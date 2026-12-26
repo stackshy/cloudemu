@@ -4,12 +4,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
+
+// dataPlaneLabel is the service label of the recorded, metered and injected calls.
+const dataPlaneLabel = "databricks-dataplane"
 
 // DataPlane is the portable wrapper for the Databricks workspace data plane
 // (instance pools, clusters, jobs, permissions) with cross-cutting concerns.
@@ -65,7 +69,7 @@ func (d *DataPlane) do(_ context.Context, op string, input any, fn func() (any, 
 	start := time.Now()
 
 	if d.injector != nil {
-		if err := d.injector.Check("databricks-dataplane", op); err != nil {
+		if err := d.injector.Check(&config.Call{Op: config.Op{Service: dataPlaneLabel, Operation: op, CanFail: true}}); err != nil {
 			d.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -86,7 +90,7 @@ func (d *DataPlane) do(_ context.Context, op string, input any, fn func() (any, 
 	dur := time.Since(start)
 
 	if d.metrics != nil {
-		labels := map[string]string{"service": "databricks-dataplane", "operation": op}
+		labels := map[string]string{"service": dataPlaneLabel, operationLabel: op}
 		d.metrics.Counter("calls_total", 1, labels)
 		d.metrics.Histogram("call_duration", dur, labels)
 
@@ -102,7 +106,9 @@ func (d *DataPlane) do(_ context.Context, op string, input any, fn func() (any, 
 
 func (d *DataPlane) rec(op string, input, output any, err error, dur time.Duration) {
 	if d.recorder != nil {
-		d.recorder.Record("databricks-dataplane", op, input, output, err, dur)
+		d.recorder.Record(&recorder.Call{
+			Service: dataPlaneLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

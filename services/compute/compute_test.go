@@ -536,7 +536,7 @@ func TestRebootInstancesPortable(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	c := newTestCompute(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -560,7 +560,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	c := newTestCompute(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -575,7 +575,7 @@ func TestWithRecorderOnError(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	c := newTestCompute(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -598,7 +598,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	c := newTestCompute(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -616,7 +616,7 @@ func TestWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("compute", "RunInstances", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "RunInstances"}, injectedErr, inject.Always{})
 
 	_, err := c.RunInstances(ctx, driver.InstanceConfig{
 		ImageID:      "ami-12345",
@@ -627,13 +627,13 @@ func TestWithErrorInjection(t *testing.T) {
 }
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	c := newTestCompute(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("compute", "StopInstances", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "StopInstances"}, injectedErr, inject.Always{})
 
 	_, err := c.RunInstances(ctx, driver.InstanceConfig{
 		ImageID:      "ami-12345",
@@ -655,7 +655,7 @@ func TestWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("compute", "RunInstances", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "RunInstances"}, injectedErr, inject.Always{})
 
 	_, err := c.RunInstances(ctx, driver.InstanceConfig{
 		ImageID:      "ami-12345",
@@ -663,7 +663,7 @@ func TestWithErrorInjectionRemoved(t *testing.T) {
 	}, 1)
 	require.Error(t, err)
 
-	inj.Remove("compute", "RunInstances")
+	inj.Remove(inject.Rule{Service: "compute", Operation: "RunInstances"})
 
 	_, err = c.RunInstances(ctx, driver.InstanceConfig{
 		ImageID:      "ami-12345",
@@ -702,8 +702,8 @@ func TestWithLatency(t *testing.T) {
 }
 
 func TestAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 
@@ -992,7 +992,7 @@ func TestCreateVolumePortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "CreateVolume", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "CreateVolume"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.CreateVolume(ctx, driver.VolumeConfig{Size: 10})
 	require.Error(t, err)
@@ -1696,7 +1696,7 @@ func TestListAutoScalingGroupsPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "ListAutoScalingGroups", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "ListAutoScalingGroups"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.ListAutoScalingGroups(ctx)
 	require.Error(t, err)
@@ -1707,7 +1707,7 @@ func TestRequestSpotInstancesPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "RequestSpotInstances", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "RequestSpotInstances"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.RequestSpotInstances(ctx, driver.SpotRequestConfig{MaxPrice: 0.05})
 	require.Error(t, err)
@@ -1718,7 +1718,7 @@ func TestDescribeSpotRequestsPortableInjectedError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "DescribeSpotRequests", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "DescribeSpotRequests"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.DescribeSpotRequests(ctx, nil)
 	require.Error(t, err)
@@ -1729,7 +1729,7 @@ func TestListLaunchTemplatesPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "ListLaunchTemplates", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "ListLaunchTemplates"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.ListLaunchTemplates(ctx)
 	require.Error(t, err)
@@ -1740,7 +1740,7 @@ func TestDescribeVolumesPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "DescribeVolumes", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "DescribeVolumes"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.DescribeVolumes(ctx, nil)
 	require.Error(t, err)
@@ -1751,7 +1751,7 @@ func TestDescribeSnapshotsPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "DescribeSnapshots", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "DescribeSnapshots"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.DescribeSnapshots(ctx, nil)
 	require.Error(t, err)
@@ -1762,7 +1762,7 @@ func TestDescribeImagesPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "DescribeImages", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "DescribeImages"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.DescribeImages(ctx, nil)
 	require.Error(t, err)
@@ -1859,7 +1859,7 @@ func TestCreateKeyPairPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "CreateKeyPair", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "CreateKeyPair"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "fail-key"})
 	require.Error(t, err)
@@ -1908,7 +1908,7 @@ func TestDescribeKeyPairsPortableError(t *testing.T) {
 	c := newTestCompute(WithErrorInjection(inj))
 	ctx := context.Background()
 
-	inj.Set("compute", "DescribeKeyPairs", fmt.Errorf("injected"), inject.Always{})
+	inj.Set(inject.Rule{Service: "compute", Operation: "DescribeKeyPairs"}, fmt.Errorf("injected"), inject.Always{})
 
 	_, err := c.DescribeKeyPairs(ctx, nil)
 	require.Error(t, err)

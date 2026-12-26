@@ -7,12 +7,19 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "databricks"
+
+// operationLabel names the operation in the metric labels of a call.
+const operationLabel = "operation"
 
 // Databricks is the portable workspace type wrapping a driver with
 // cross-cutting concerns.
@@ -58,7 +65,7 @@ func (b *Databricks) do(_ context.Context, op string, input any, fn func() (any,
 	start := time.Now()
 
 	if b.injector != nil {
-		if err := b.injector.Check("databricks", op); err != nil {
+		if err := b.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			b.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -79,7 +86,7 @@ func (b *Databricks) do(_ context.Context, op string, input any, fn func() (any,
 	dur := time.Since(start)
 
 	if b.metrics != nil {
-		labels := map[string]string{"service": "databricks", "operation": op}
+		labels := map[string]string{"service": serviceLabel, operationLabel: op}
 		b.metrics.Counter("calls_total", 1, labels)
 		b.metrics.Histogram("call_duration", dur, labels)
 
@@ -95,7 +102,9 @@ func (b *Databricks) do(_ context.Context, op string, input any, fn func() (any,
 
 func (b *Databricks) rec(op string, input, output any, err error, dur time.Duration) {
 	if b.recorder != nil {
-		b.recorder.Record("databricks", op, input, output, err, dur)
+		b.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

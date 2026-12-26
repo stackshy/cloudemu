@@ -24,7 +24,6 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -272,18 +271,12 @@ func TestDatabaseLifecycle(t *testing.T) {
 func TestErrorInjection(t *testing.T) {
 	ctx := context.Background()
 	clock := config.NewFakeClock(time.Now())
-	p := NewAWS(config.WithClock(clock))
-
-	rec := recorder.New()
+	rec := recorder.New(clock)
 	inj := inject.NewInjector()
-
-	bucket := storage.NewBucket(p.S3,
-		storage.WithRecorder(rec),
-		storage.WithErrorInjection(inj),
-	)
+	bucket := NewAWS(config.WithClock(clock), config.WithInterceptors(rec, inj)).S3
 
 	// Set up: inject NotFound on 3rd call
-	inj.Set("storage", "GetObject", cerrors.New(cerrors.NotFound, "injected"), inject.NewNthCall(3))
+	inj.Set(inject.Rule{Service: "storage", Operation: "GetObject"}, cerrors.New(cerrors.NotFound, "injected"), inject.NewNthCall(3))
 
 	bucket.CreateBucket(ctx, "test-bucket")
 	bucket.PutObject(ctx, "test-bucket", "key1", []byte("data"), "text/plain", nil)
@@ -305,13 +298,11 @@ func TestErrorInjection(t *testing.T) {
 func TestRateLimiting(t *testing.T) {
 	ctx := context.Background()
 	clock := config.NewFakeClock(time.Now())
-	p := NewAWS(config.WithClock(clock))
-
-	// Create bucket without rate limiter
-	p.S3.CreateBucket(ctx, "rl-bucket")
-
 	limiter := ratelimit.New(2, 2, clock) // 2 req/sec, burst 2
-	bucket := storage.NewBucket(p.S3, storage.WithRateLimiter(limiter))
+	bucket := NewAWS(config.WithClock(clock), config.WithInterceptors(limiter)).S3
+
+	bucket.CreateBucket(ctx, "rl-bucket")
+	clock.Advance(time.Second) // the bucket of tokens is full again
 
 	// First 2 calls succeed (burst)
 	if err := bucket.PutObject(ctx, "rl-bucket", "k1", []byte("d"), "", nil); err != nil {
@@ -336,9 +327,8 @@ func TestRateLimiting(t *testing.T) {
 
 func TestRecorder(t *testing.T) {
 	ctx := context.Background()
-	p := NewAWS()
-	rec := recorder.New()
-	bucket := storage.NewBucket(p.S3, storage.WithRecorder(rec))
+	rec := recorder.New(config.RealClock{})
+	bucket := NewAWS(config.WithInterceptors(rec)).S3
 
 	bucket.CreateBucket(ctx, "rec-bucket")
 	bucket.PutObject(ctx, "rec-bucket", "key1", []byte("data"), "", nil)
@@ -354,9 +344,8 @@ func TestRecorder(t *testing.T) {
 
 func TestMetrics(t *testing.T) {
 	ctx := context.Background()
-	p := NewAWS()
-	mc := metrics.NewCollector()
-	bucket := storage.NewBucket(p.S3, storage.WithMetrics(mc))
+	mc := metrics.NewCollector(config.RealClock{})
+	bucket := NewAWS(config.WithInterceptors(mc)).S3
 
 	bucket.CreateBucket(ctx, "met-bucket")
 	bucket.PutObject(ctx, "met-bucket", "key1", []byte("data"), "", nil)
@@ -390,7 +379,7 @@ func TestCrossProvider(t *testing.T) {
 
 	for _, p := range providers {
 		t.Run(p.name, func(t *testing.T) {
-			bkt := storage.NewBucket(p.storage)
+			bkt := p.storage
 
 			if err := bkt.CreateBucket(ctx, "cross-bucket"); err != nil {
 				t.Fatalf("CreateBucket: %v", err)

@@ -316,78 +316,74 @@ The same cost model is served through each provider's native billing APIs, so re
 
 ---
 
-## 8. Portable API Cross-Cutting Concerns
+## 8. Interceptors: Recording, Metrics, Rate Limiting, Error Injection
 
-The portable API layer can wrap every driver operation with five optional behaviors. You turn them on per service instance with functional options.
+An interceptor sees every driver call of a provider, whether it comes from Go or from an SDK behind the wire server. Pass the ones you want with `config.WithInterceptors`. Their order in the list does not matter: a recorder and a collector see the result the caller gets, injected errors included, and the rate limiter runs before chaos and injection.
+
+Calls between services inside a provider (for example the metrics EC2 pushes to CloudWatch) do not pass through the interceptors.
 
 ### 1. Recording
 
-Records every API call with the service name, operation, input, output, error, and duration. Use it for assertions like "PutObject was called exactly twice."
+`recorder.New(clock)` records every call with its cloud, service, native service, operation, arguments, output, error and duration. Use it for assertions like "PutObject was called exactly twice."
 
 ### 2. Metrics Collection
 
-Records `calls_total` (counter), `call_duration` (histogram), and `errors_total` (counter) for every operation, labeled by service and operation name.
+`metrics.NewCollector(clock)` keeps `calls_total` (counter), `call_duration` (histogram with fixed buckets) and `errors_total` (counter), labeled `cloud`, `service`, `native` and `operation`. It holds one series per label set, however many calls it sees. A query's `Count` is the number of calls, its `Results` the series.
 
 ### 3. Rate Limiting
 
-A token bucket rate limiter. When the bucket is empty, operations return a `Throttled` error without calling the underlying driver.
+`ratelimit.New(rate, burst, clock)` is a token bucket. A request takes one token, however many driver calls it makes; a call made from Go is a request of its own. A request that gets none returns a `Throttled` error without reaching the provider.
 
 ### 4. Error Injection
 
-Inject errors into specific service/operation pairs using one of these policies:
+An `inject.Rule` selects the calls to fail by `Cloud`, `Service` (`storage`), `Native` (`s3`) and `Operation` (the driver method); an empty field matches any. The policy decides which of them fail:
 
-- `Always`: fail every call
-- `NthCall(n)`: fail every Nth call
-- `Probabilistic(p)`: fail with probability p (0.0-1.0)
-- `Countdown(n)`: fail the first n calls, then succeed
+- `Always`: every call
+- `NthCall(n)`: every Nth call
+- `Probabilistic(p)`: a call with probability p (0.0-1.0)
+- `Countdown(n)`: the first n calls
+
+A method that returns no error cannot fail, so it is left alone. For time-bounded outages, latency and throttling see [Chaos](chaos.md).
 
 ### 5. Latency Simulation
 
-Adds a fixed delay to every operation to simulate network latency.
+The portable API in `services/<svc>` adds a fixed delay to every operation: `storage.NewBucket(aws.S3, storage.WithLatency(5*time.Millisecond))`.
 
 ### Example
 
 ```go
 import (
-    "time"
-    "errors"
-
-    "github.com/stackshy/cloudemu/v2/services/storage"
-    "github.com/stackshy/cloudemu/v2/features/recorder"
+    "github.com/stackshy/cloudemu/v2"
+    "github.com/stackshy/cloudemu/v2/config"
+    cerrors "github.com/stackshy/cloudemu/v2/errors"
+    "github.com/stackshy/cloudemu/v2/features/inject"
     "github.com/stackshy/cloudemu/v2/features/metrics"
     "github.com/stackshy/cloudemu/v2/features/ratelimit"
-    "github.com/stackshy/cloudemu/v2/features/inject"
-    cerrors "github.com/stackshy/cloudemu/v2/errors"
+    "github.com/stackshy/cloudemu/v2/features/recorder"
 )
 
-rec := recorder.New()
-col := metrics.NewCollector()
-lim := ratelimit.New(100, 10, nil) // 100 req/s, burst 10
+clock := config.RealClock{}
+rec := recorder.New(clock)
+col := metrics.NewCollector(clock)
+lim := ratelimit.New(100, 10, clock) // 100 requests a second, burst 10
 inj := inject.NewInjector()
 
+aws := cloudemu.NewAWS(config.WithInterceptors(rec, col, lim, inj))
+
 // Fail every 5th GetObject call with a Throttled error
-inj.Set("storage", "GetObject",
+inj.Set(inject.Rule{Service: "storage", Operation: "GetObject"},
     cerrors.New(cerrors.Throttled, "simulated throttle"),
     inject.NewNthCall(5),
 )
 
-bucket := storage.NewBucket(awsProvider.S3,
-    storage.WithRecorder(rec),
-    storage.WithMetrics(col),
-    storage.WithRateLimiter(lim),
-    storage.WithErrorInjection(inj),
-    storage.WithLatency(5 * time.Millisecond),
-)
-
-// Use bucket normally; all cross-cutting concerns are applied
-bucket.PutObject(ctx, "my-bucket", "key", data, "text/plain", nil)
+aws.S3.PutObject(ctx, "my-bucket", "key", data, "text/plain", nil)
 
 // Assert calls were recorded
 calls := rec.CallsFor("storage", "PutObject")
 count := rec.CallCountFor("storage", "PutObject")
 
 // Check metrics
-allMetrics := col.All()
+total := metrics.NewQuery(col).ByName("calls_total").ByLabel("native", "s3").Count()
 ```
 
 ---

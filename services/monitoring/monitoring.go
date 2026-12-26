@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "monitoring"
 
 // Monitoring is the portable monitoring type wrapping a driver.
 type Monitoring struct {
@@ -43,7 +47,7 @@ func (m *Monitoring) do(_ context.Context, op string, input any, fn func() (any,
 	start := time.Now()
 
 	if m.injector != nil {
-		if err := m.injector.Check("monitoring", op); err != nil {
+		if err := m.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			m.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -64,7 +68,7 @@ func (m *Monitoring) do(_ context.Context, op string, input any, fn func() (any,
 	dur := time.Since(start)
 
 	if m.metrics != nil {
-		labels := map[string]string{"service": "monitoring", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		m.metrics.Counter("calls_total", 1, labels)
 		m.metrics.Histogram("call_duration", dur, labels)
 
@@ -80,7 +84,9 @@ func (m *Monitoring) do(_ context.Context, op string, input any, fn func() (any,
 
 func (m *Monitoring) rec(op string, input, output any, err error, dur time.Duration) {
 	if m.recorder != nil {
-		m.recorder.Record("monitoring", op, input, output, err, dur)
+		m.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

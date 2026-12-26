@@ -183,7 +183,7 @@ func TestFlushAllPortable(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	c, _ := newTestCache(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -210,7 +210,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	c, _ := newTestCache(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -226,7 +226,7 @@ func TestWithRecorderOnError(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	c, _ := newTestCache(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -249,7 +249,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	c, _ := newTestCache(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -268,7 +268,7 @@ func TestWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("cache", "CreateCache", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "cache", Operation: "CreateCache"}, injectedErr, inject.Always{})
 
 	_, err := c.CreateCache(ctx, driver.CacheConfig{Name: "fail-cache"})
 	require.Error(t, err)
@@ -276,13 +276,13 @@ func TestWithErrorInjection(t *testing.T) {
 }
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	c, _ := newTestCache(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("cache", "Set", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "cache", Operation: "Set"}, injectedErr, inject.Always{})
 
 	// CreateCache should work since injection is only on Set.
 	_, err := c.CreateCache(ctx, driver.CacheConfig{Name: "inj-cache"})
@@ -304,13 +304,13 @@ func TestWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("cache", "CreateCache", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "cache", Operation: "CreateCache"}, injectedErr, inject.Always{})
 
 	_, err := c.CreateCache(ctx, driver.CacheConfig{Name: "test"})
 	require.Error(t, err)
 
 	// Remove the injection rule.
-	inj.Remove("cache", "CreateCache")
+	inj.Remove(inject.Rule{Service: "cache", Operation: "CreateCache"})
 
 	_, err = c.CreateCache(ctx, driver.CacheConfig{Name: "test"})
 	require.NoError(t, err)
@@ -334,8 +334,8 @@ func TestWithLatency(t *testing.T) {
 }
 
 func TestAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 
@@ -643,8 +643,8 @@ func TestDecrByPortable(t *testing.T) {
 }
 
 func TestExpireRecorderAndMetrics(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	c, _ := newTestCache(WithRecorder(rec), WithMetrics(mc))
 	ctx := context.Background()
 
@@ -678,8 +678,8 @@ func TestExpireRecorderAndMetrics(t *testing.T) {
 }
 
 func TestCounterRecorderAndMetrics(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	c, _ := newTestCache(WithRecorder(rec), WithMetrics(mc))
 	ctx := context.Background()
 
@@ -732,58 +732,58 @@ func TestCounterErrorInjection(t *testing.T) {
 	injectedErr := fmt.Errorf("injected")
 
 	t.Run("Expire injection", func(t *testing.T) {
-		inj.Set("cache", "Expire", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "Expire"}, injectedErr, inject.Always{})
 		err := c.Expire(ctx, "ei-cache", "k", 10*time.Second)
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "Expire")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "Expire"})
 	})
 
 	t.Run("GetTTL injection", func(t *testing.T) {
-		inj.Set("cache", "GetTTL", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "GetTTL"}, injectedErr, inject.Always{})
 		_, err := c.GetTTL(ctx, "ei-cache", "k")
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "GetTTL")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "GetTTL"})
 	})
 
 	t.Run("Persist injection", func(t *testing.T) {
-		inj.Set("cache", "Persist", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "Persist"}, injectedErr, inject.Always{})
 		err := c.Persist(ctx, "ei-cache", "k")
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "Persist")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "Persist"})
 	})
 
 	t.Run("Incr injection", func(t *testing.T) {
-		inj.Set("cache", "Incr", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "Incr"}, injectedErr, inject.Always{})
 		_, err := c.Incr(ctx, "ei-cache", "k")
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "Incr")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "Incr"})
 	})
 
 	t.Run("IncrBy injection", func(t *testing.T) {
-		inj.Set("cache", "IncrBy", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "IncrBy"}, injectedErr, inject.Always{})
 		_, err := c.IncrBy(ctx, "ei-cache", "k", 5)
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "IncrBy")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "IncrBy"})
 	})
 
 	t.Run("Decr injection", func(t *testing.T) {
-		inj.Set("cache", "Decr", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "Decr"}, injectedErr, inject.Always{})
 		_, err := c.Decr(ctx, "ei-cache", "k")
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "Decr")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "Decr"})
 	})
 
 	t.Run("DecrBy injection", func(t *testing.T) {
-		inj.Set("cache", "DecrBy", injectedErr, inject.Always{})
+		inj.Set(inject.Rule{Service: "cache", Operation: "DecrBy"}, injectedErr, inject.Always{})
 		_, err := c.DecrBy(ctx, "ei-cache", "k", 3)
 		require.Error(t, err)
 		assert.Equal(t, injectedErr, err)
-		inj.Remove("cache", "DecrBy")
+		inj.Remove(inject.Rule{Service: "cache", Operation: "DecrBy"})
 	})
 }

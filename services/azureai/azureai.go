@@ -13,12 +13,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "azureai"
 
 // Compile-time check that the portable type implements the full service.
 var _ driver.AzureAI = (*AzureAI)(nil)
@@ -67,7 +71,7 @@ func (a *AzureAI) do(_ context.Context, op string, input any, fn func() (any, er
 	start := time.Now()
 
 	if a.injector != nil {
-		if err := a.injector.Check("azureai", op); err != nil {
+		if err := a.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			a.rec(op, input, nil, err, time.Since(start))
 
 			return nil, err
@@ -90,7 +94,7 @@ func (a *AzureAI) do(_ context.Context, op string, input any, fn func() (any, er
 	dur := time.Since(start)
 
 	if a.metrics != nil {
-		labels := map[string]string{"service": "azureai", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		a.metrics.Counter("calls_total", 1, labels)
 		a.metrics.Histogram("call_duration", dur, labels)
 
@@ -106,7 +110,9 @@ func (a *AzureAI) do(_ context.Context, op string, input any, fn func() (any, er
 
 func (a *AzureAI) rec(op string, input, output any, err error, dur time.Duration) {
 	if a.recorder != nil {
-		a.recorder.Record("azureai", op, input, output, err, dur)
+		a.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

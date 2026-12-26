@@ -7,12 +7,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "bedrock"
 
 // Bedrock is the portable foundation-model type wrapping a driver with
 // cross-cutting concerns.
@@ -57,7 +61,7 @@ func (b *Bedrock) do(_ context.Context, op string, input any, fn func() (any, er
 	start := time.Now()
 
 	if b.injector != nil {
-		if err := b.injector.Check("bedrock", op); err != nil {
+		if err := b.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			b.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -78,7 +82,7 @@ func (b *Bedrock) do(_ context.Context, op string, input any, fn func() (any, er
 	dur := time.Since(start)
 
 	if b.metrics != nil {
-		labels := map[string]string{"service": "bedrock", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		b.metrics.Counter("calls_total", 1, labels)
 		b.metrics.Histogram("call_duration", dur, labels)
 
@@ -94,7 +98,9 @@ func (b *Bedrock) do(_ context.Context, op string, input any, fn func() (any, er
 
 func (b *Bedrock) rec(op string, input, output any, err error, dur time.Duration) {
 	if b.recorder != nil {
-		b.recorder.Record("bedrock", op, input, output, err, dur)
+		b.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 
