@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -34,15 +33,11 @@ func TestErrorsGolden(t *testing.T) {
 			})
 		}
 	}
-	reason := func(name string, write func(w http.ResponseWriter, r *http.Request)) {
-		add(servetest.ErrorSectionReasons, name, write)
-	}
 	pair := func(name string, write func(w http.ResponseWriter, r *http.Request)) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	reason("writeErr driver.ErrAborted", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrAborted) })
 	pair("knMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { knMethodNotAllowed(w) })
 	pair("writeError 400 FAILED_PRECONDITION", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "FAILED_PRECONDITION", servetest.ErrorGoldenMessage)

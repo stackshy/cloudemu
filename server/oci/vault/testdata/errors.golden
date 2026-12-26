@@ -100,22 +100,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKey(CANCEL_KEY_DELETION, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -220,22 +220,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKey(CREATE_KEY, CREATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKey(CREATE_KEY, CREATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -340,22 +340,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKey(DISABLE_KEY, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKey(DISABLE_KEY, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -460,22 +460,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKey(ENABLE_KEY, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKey(ENABLE_KEY, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -580,22 +580,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKey(SCHEDULE_KEY_DELETION, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -700,22 +700,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKey(UPDATE_KEY, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKey(UPDATE_KEY, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -820,22 +820,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKeyVersion(CANCEL_KEY_VERSION_DELETION, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -940,22 +940,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKeyVersion(CREATE_KEY_VERSION, CREATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1060,22 +1060,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeKeyVersion(SCHEDULE_KEY_VERSION_DELETION, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1180,22 +1180,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeSecretAction(CANCEL_SECRET_DELETION) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1300,22 +1300,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeSecretAction(SCHEDULE_SECRET_DELETION) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1420,22 +1420,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeVault(CANCEL_VAULT_DELETION, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1540,22 +1540,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeVault(CREATE_VAULT, CREATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeVault(CREATE_VAULT, CREATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1660,22 +1660,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeVault(SCHEDULE_VAULT_DELETION, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1780,22 +1780,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## Handler.writeVault(UPDATE_VAULT, UPDATED) Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.writeVault(UPDATE_VAULT, UPDATED) Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -1900,22 +1900,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## writeDriverError Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeDriverError Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 
