@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *driver.Input) (driver.Account, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
@@ -40,6 +44,9 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 }
 
 func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
@@ -50,6 +57,9 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 }
 
 func (a *API) DiscoverAccounts(ctx context.Context) ([]driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverAccounts(ctx)
 	}
@@ -60,6 +70,9 @@ func (a *API) DiscoverAccounts(ctx context.Context) ([]driver.Account, error) {
 }
 
 func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
@@ -70,6 +83,9 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driv
 }
 
 func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
@@ -80,6 +96,9 @@ func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([
 }
 
 func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
@@ -90,6 +109,9 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Acco
 }
 
 func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) (driver.Keys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx, sub, rg, name)
 	}
@@ -100,6 +122,9 @@ func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) 
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) GetAWSDefaultServiceQuota(ctx context.Context, serviceCode string, quotaCode string) (*driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAWSDefaultServiceQuota(ctx, serviceCode, quotaCode)
 	}
@@ -38,6 +42,9 @@ func (a *API) GetAWSDefaultServiceQuota(ctx context.Context, serviceCode string,
 }
 
 func (a *API) GetRequestedServiceQuotaChange(ctx context.Context, requestID string) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRequestedServiceQuotaChange(ctx, requestID)
 	}
@@ -50,6 +57,9 @@ func (a *API) GetRequestedServiceQuotaChange(ctx context.Context, requestID stri
 }
 
 func (a *API) GetServiceQuota(ctx context.Context, serviceCode string, quotaCode string) (*driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetServiceQuota(ctx, serviceCode, quotaCode)
 	}
@@ -62,6 +72,9 @@ func (a *API) GetServiceQuota(ctx context.Context, serviceCode string, quotaCode
 }
 
 func (a *API) ListAWSDefaultServiceQuotas(ctx context.Context, serviceCode string) ([]driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAWSDefaultServiceQuotas(ctx, serviceCode)
 	}
@@ -74,6 +87,9 @@ func (a *API) ListAWSDefaultServiceQuotas(ctx context.Context, serviceCode strin
 }
 
 func (a *API) ListRequestedServiceQuotaChangeHistory(ctx context.Context, serviceCode string, quotaCode string) ([]driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRequestedServiceQuotaChangeHistory(ctx, serviceCode, quotaCode)
 	}
@@ -86,6 +102,9 @@ func (a *API) ListRequestedServiceQuotaChangeHistory(ctx context.Context, servic
 }
 
 func (a *API) ListServiceQuotas(ctx context.Context, serviceCode string) ([]driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServiceQuotas(ctx, serviceCode)
 	}
@@ -96,6 +115,9 @@ func (a *API) ListServiceQuotas(ctx context.Context, serviceCode string) ([]driv
 }
 
 func (a *API) RequestServiceQuotaIncrease(ctx context.Context, serviceCode string, quotaCode string, desired float64) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RequestServiceQuotaIncrease(ctx, serviceCode, quotaCode, desired)
 	}
