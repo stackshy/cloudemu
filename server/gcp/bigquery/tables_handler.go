@@ -35,15 +35,22 @@ func (h *Handler) insertTable(w http.ResponseWriter, r *http.Request, rt route) 
 
 // getTable handles GET /datasets/{d}/tables/{t}.
 func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, rt route) {
-	tbl, err := h.bq.GetTable(r.Context(), rt.project, rt.dataset, rt.table)
+	view := r.URL.Query().Get("view")
+
+	tbl, err := h.bq.GetTableView(r.Context(), rt.project, rt.dataset, rt.table, view)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if out, ok := tableInView(w, reqHost(r), r.URL.Query().Get("view"), tbl); ok {
-		gcprest.WriteJSON(w, http.StatusOK, out)
+	out := tableToWire(reqHost(r), tbl)
+
+	// A zero count reads as an empty table, so a view without the counts omits them.
+	if view == driver.TableViewBasic {
+		out.NumRows, out.NumBytes = "", ""
 	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
 // listTables handles GET /datasets/{d}/tables.

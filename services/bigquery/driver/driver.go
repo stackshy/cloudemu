@@ -18,6 +18,24 @@ import (
 	"time"
 )
 
+// Views of a dataset, the part of it GetDatasetView returns. An unspecified view
+// is DatasetViewFull.
+const (
+	DatasetViewUnspecified = "DATASET_VIEW_UNSPECIFIED"
+	DatasetViewMetadata    = "METADATA"
+	DatasetViewACL         = "ACL"
+	DatasetViewFull        = "FULL"
+)
+
+// Views of a table, the part of it GetTableView returns. An unspecified view is
+// TableViewStorageStats, and TableViewFull returns the same fields.
+const (
+	TableViewUnspecified  = "TABLE_METADATA_VIEW_UNSPECIFIED"
+	TableViewBasic        = "BASIC"
+	TableViewStorageStats = "STORAGE_STATS"
+	TableViewFull         = "FULL"
+)
+
 // BigQuery is the metadata control plane for datasets and tables.
 type BigQuery interface {
 	// InsertDataset creates a dataset under project. It returns AlreadyExists
@@ -25,6 +43,10 @@ type BigQuery interface {
 	InsertDataset(ctx context.Context, project string, ds *Dataset) (*Dataset, error)
 	// GetDataset returns the dataset, or NotFound.
 	GetDataset(ctx context.Context, project, datasetID string) (*Dataset, error)
+	// GetDatasetView is GetDataset limited to a view: DatasetViewMetadata leaves
+	// out the access list, DatasetViewACL leaves out everything but the access
+	// list, the etag, and the reference. An unknown view is InvalidArgument.
+	GetDatasetView(ctx context.Context, project, datasetID, view string) (*Dataset, error)
 	// ListDatasets returns every dataset in project, ordered by datasetId.
 	ListDatasets(ctx context.Context, project string) ([]*Dataset, error)
 	// PatchDataset merges the supplied fields of patch into the dataset (the
@@ -45,6 +67,10 @@ type BigQuery interface {
 	InsertTable(ctx context.Context, project, datasetID string, tbl *Table) (*Table, error)
 	// GetTable returns the table, or NotFound.
 	GetTable(ctx context.Context, project, datasetID, tableID string) (*Table, error)
+	// GetTableView is GetTable limited to a view: TableViewBasic leaves out the
+	// storage statistics (NumRows, NumBytes, and LastModifiedTime). An unknown
+	// view is InvalidArgument.
+	GetTableView(ctx context.Context, project, datasetID, tableID, view string) (*Table, error)
 	// ListTables returns every table in the dataset, ordered by tableId.
 	ListTables(ctx context.Context, project, datasetID string) ([]*Table, error)
 	// PatchTable merges the supplied fields of patch into the table (labels are

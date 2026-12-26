@@ -2,6 +2,7 @@ package bigquery
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -311,5 +312,78 @@ func TestViewUseLegacySQLDefaultAndCopy(t *testing.T) {
 
 	if !*got.View.UseLegacySQL {
 		t.Fatal("changing a returned view changed the stored one")
+	}
+}
+
+func TestGetDatasetView(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	full, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1", Description: "d"})
+	requireNoError(t, err)
+
+	metadata := *full
+	metadata.Access = nil
+
+	acl := driver.Dataset{ProjectID: testProject, DatasetID: "ds1", Etag: full.Etag, Access: full.Access}
+
+	for view, want := range map[string]*driver.Dataset{
+		"":                            full,
+		driver.DatasetViewUnspecified: full,
+		driver.DatasetViewFull:        full,
+		driver.DatasetViewMetadata:    &metadata,
+		driver.DatasetViewACL:         &acl,
+	} {
+		got, err := m.GetDatasetView(ctx, testProject, "ds1", view)
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("view %q = %+v, want %+v", view, got, want)
+		}
+	}
+
+	if _, err := m.GetDatasetView(ctx, testProject, "ds1", "SOME"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("unknown view = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetDatasetView(ctx, testProject, "absent", "SOME"); !cerrors.IsNotFound(err) {
+		t.Errorf("absent dataset = %v, want NotFound", err)
+	}
+}
+
+func TestGetTableView(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	full, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1", NumRows: 2, NumBytes: 16})
+	requireNoError(t, err)
+
+	basic := *full
+	basic.NumRows, basic.NumBytes, basic.LastModifiedTime = 0, 0, time.Time{}
+
+	for view, want := range map[string]*driver.Table{
+		"":                           full,
+		driver.TableViewUnspecified:  full,
+		driver.TableViewStorageStats: full,
+		driver.TableViewFull:         full,
+		driver.TableViewBasic:        &basic,
+	} {
+		got, err := m.GetTableView(ctx, testProject, "ds1", "t1", view)
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("view %q = %+v, want %+v", view, got, want)
+		}
+	}
+
+	if _, err := m.GetTableView(ctx, testProject, "ds1", "t1", "SOME"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("unknown view = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetTableView(ctx, testProject, "ds1", "absent", "SOME"); !cerrors.IsNotFound(err) {
+		t.Errorf("absent table = %v, want NotFound", err)
 	}
 }

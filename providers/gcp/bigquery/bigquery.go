@@ -130,6 +130,26 @@ func (m *Mock) GetDataset(_ context.Context, project, datasetID string) (*driver
 	return cloneDataset(&entry.info), nil
 }
 
+// GetDatasetView returns the part of the dataset that view selects.
+func (m *Mock) GetDatasetView(ctx context.Context, project, datasetID, view string) (*driver.Dataset, error) {
+	ds, err := m.GetDataset(ctx, project, datasetID)
+	if err != nil {
+		return nil, err
+	}
+
+	switch view {
+	case "", driver.DatasetViewUnspecified, driver.DatasetViewFull:
+	case driver.DatasetViewMetadata:
+		ds.Access = nil
+	case driver.DatasetViewACL:
+		ds = &driver.Dataset{ProjectID: ds.ProjectID, DatasetID: ds.DatasetID, Etag: ds.Etag, Access: ds.Access}
+	default:
+		return nil, invalidValue("datasetView", view)
+	}
+
+	return ds, nil
+}
+
 // ListDatasets returns every dataset in project ordered by datasetId.
 func (m *Mock) ListDatasets(_ context.Context, project string) ([]*driver.Dataset, error) {
 	var out []*driver.Dataset

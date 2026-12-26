@@ -74,6 +74,24 @@ func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (
 	return cloneTable(tbl), nil
 }
 
+// GetTableView returns the part of the table that view selects.
+func (m *Mock) GetTableView(ctx context.Context, project, datasetID, tableID, view string) (*driver.Table, error) {
+	tbl, err := m.GetTable(ctx, project, datasetID, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	switch view {
+	case "", driver.TableViewUnspecified, driver.TableViewStorageStats, driver.TableViewFull:
+	case driver.TableViewBasic:
+		tbl.NumRows, tbl.NumBytes, tbl.LastModifiedTime = 0, 0, time.Time{}
+	default:
+		return nil, invalidValue("view", view)
+	}
+
+	return tbl, nil
+}
+
 // ListTables returns every table in the dataset ordered by tableId.
 func (m *Mock) ListTables(_ context.Context, project, datasetID string) ([]*driver.Table, error) {
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))

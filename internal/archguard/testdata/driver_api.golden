@@ -809,7 +809,9 @@ services/bedrockagentruntime/driver.Tagger.UntagResource(context.Context, string
 services/bigquery/driver.BigQuery.DeleteDataset(context.Context, string, string, bool) error
 services/bigquery/driver.BigQuery.DeleteTable(context.Context, string, string, string) error
 services/bigquery/driver.BigQuery.GetDataset(context.Context, string, string) (*Dataset, error)
+services/bigquery/driver.BigQuery.GetDatasetView(context.Context, string, string, string) (*Dataset, error)
 services/bigquery/driver.BigQuery.GetTable(context.Context, string, string, string) (*Table, error)
+services/bigquery/driver.BigQuery.GetTableView(context.Context, string, string, string, string) (*Table, error)
 services/bigquery/driver.BigQuery.InsertDataset(context.Context, string, *Dataset) (*Dataset, error)
 services/bigquery/driver.BigQuery.InsertTable(context.Context, string, string, *Table) (*Table, error)
 services/bigquery/driver.BigQuery.ListDatasets(context.Context, string) ([]*Dataset, error)

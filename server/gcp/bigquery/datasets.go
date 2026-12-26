@@ -36,15 +36,13 @@ func (h *Handler) insertDataset(w http.ResponseWriter, r *http.Request, rt route
 
 // getDataset handles GET /datasets/{d}.
 func (h *Handler) getDataset(w http.ResponseWriter, r *http.Request, rt route) {
-	ds, err := h.bq.GetDataset(r.Context(), rt.project, rt.dataset)
+	ds, err := h.bq.GetDatasetView(r.Context(), rt.project, rt.dataset, r.URL.Query().Get("datasetView"))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if out, ok := datasetInView(w, reqHost(r), r.URL.Query().Get("datasetView"), ds); ok {
-		gcprest.WriteJSON(w, http.StatusOK, out)
-	}
+	gcprest.WriteJSON(w, http.StatusOK, datasetToWire(reqHost(r), ds))
 }
 
 // listDatasets handles GET /datasets.
