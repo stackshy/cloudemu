@@ -195,23 +195,10 @@ func (m *Mock) violations(p *alertPolicy, c *alertCondition, open []incident, no
 	for _, id := range slices.Sorted(maps.Keys(known)) {
 		s := known[id]
 		v := violation{condition: c, series: id, resource: s.resource, metric: s.metric}
-		age := now.Sub(s.newest)
 		isOpen := slices.ContainsFunc(open, func(o incident) bool { return v.isOf(&o) })
 
-		var hit bool
-
-		switch pts := points[id]; {
-		case c.absent:
-			hit = age >= c.duration && age < p.autoClose && (isOpen || age < absenceMemory)
-		case len(pts) > 0:
-			hit = c.violated(pts, now)
-		case c.missing == missingActive:
-			hit = age < p.autoClose
-		case c.missing != missingInactive:
-			hit = isOpen && age < p.autoClose
-		}
-
-		if hit {
+		// Without new data an incident ends after autoClose.
+		if age := now.Sub(s.newest); c.violated(points[id], now) || (age < p.autoClose && c.heldWithoutData(points[id], age, isOpen)) {
 			out = append(out, v)
 		}
 	}
@@ -310,6 +297,20 @@ func (m *Mock) querySeries(project string, c *alertCondition, start, end time.Ti
 	}
 
 	return out
+}
+
+// heldWithoutData reports whether a series without points at now violates the
+// condition. age is how old its newest data is, and isOpen says whether it has
+// an incident.
+func (c *alertCondition) heldWithoutData(points []driver.GCPPoint, age time.Duration, isOpen bool) bool {
+	switch {
+	case c.absent:
+		return age >= c.duration && (isOpen || age < absenceMemory)
+	case len(points) > 0 || c.missing == missingInactive:
+		return false
+	default:
+		return isOpen || c.missing == missingActive
+	}
 }
 
 // violated reports whether points, newest first, breach the threshold without a
