@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -470,6 +469,12 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
+	order, err := parseOrderBy(r.URL.Query().Get("orderBy"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	fns, err := h.gen1ListForV2(r.Context(), p)
 	if err != nil {
 		writeErr(w, err)
@@ -487,7 +492,7 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	fns = slices.DeleteFunc(fns, func(fn gen2Function) bool { return !filter.Match(fn) })
 
-	sort.Slice(fns, func(i, j int) bool { return fns[i].Name < fns[j].Name })
+	sortFunctions(fns, order)
 
 	page, next, err := paginate(len(fns), r.URL.Query())
 	if err != nil {
