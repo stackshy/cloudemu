@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	gadriver "github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
@@ -44,24 +46,21 @@ func statusForException(exception string) int {
 	return http.StatusBadRequest
 }
 
-// exceptionForCode maps a canonical cloudemu code to a Global Accelerator
-// exception name for errors that did not carry an explicit driver.APIError tag.
-func exceptionForCode(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusBadRequest, gadriver.ExAcceleratorNotFound
-	case cerrors.IsFailedPrecondition(err):
-		return http.StatusBadRequest, gadriver.ExInvalidArgument
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, gadriver.ExInvalidArgument
-	default:
-		return http.StatusInternalServerError, gadriver.ExInternalService
-	}
+// errorTable holds the Global Accelerator exceptions that differ from the
+// shared ones.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.NotFound:           {Status: http.StatusBadRequest, Type: gadriver.ExAcceleratorNotFound},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: gadriver.ExInvalidArgument},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: gadriver.ExInvalidArgument},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: gadriver.ExInternalService},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
+	}})
 }
 
 // writeErr maps a driver error to the precise Global Accelerator exception.
 // Tagged driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors fall back to the canonical-code mapping.
+// preserved; untagged errors resolve through errorTable.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
@@ -72,6 +71,6 @@ func writeErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	status, errType := exceptionForCode(err)
-	writeError(w, status, errType, msg)
+	e := errorTable().Resolve(err)
+	writeError(w, e.Status, e.Type, msg)
 }
