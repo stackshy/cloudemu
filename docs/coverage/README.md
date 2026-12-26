@@ -21,7 +21,6 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
 | `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 24 |
-| `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
 | `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 5 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
 | `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
@@ -104,6 +103,8 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `healthlake` | [HealthLake](./aws/healthlake.md) | - | - | - | 7 |
 | `iam` | [IAM](./aws/iam.md) | [IAM](./azure/iam.md) | [IAM](./gcp/iam.md) | [Identity](./oci/identity.md) | 40 |
 | `images` | - | [Images](./azure/images.md) | - | - | 5 |
+| `insights` | - | [Insights](./azure/insights.md) | - | - | 13 |
+| `insightscomponents` | - | [AppInsights](./azure/appinsights.md) | - | - | 12 |
 | `iothub` | - | [IoTHub](./azure/iothub.md) | - | - | 15 |
 | `kafka` | [Kafka](./aws/kafka.md) | - | - | - | 59 |
 | `kendra` | [Kendra](./aws/kendra.md) | - | - | - | 13 |
