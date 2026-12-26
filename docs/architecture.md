@@ -400,6 +400,14 @@ A pull request may not remove a test to get green. A test function or a CI row t
 
 | Test | Owner decision |
 |---|---|
+| `providers/gcp/composer:TestGetOperationUnknownIsDone` | 26: an unknown operation is 404, not done (WS2-08) |
+| `server/gcp/alloydb:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp/artifactregistry:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp/backupdr:TestGAPICDeleteWaitStandalone` | 26: the service no longer keeps its own operations, the shared registry answers (WS2-08) |
+| `server/gcp/backupdr:TestStandalonePollShapes` | 26: the service no longer keeps its own operations, the shared registry answers (WS2-08) |
+| `server/gcp/eventarc:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp/memorystore:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp/memorystore:TestStandaloneOperationPoll` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 
 ## Planned guards
 
