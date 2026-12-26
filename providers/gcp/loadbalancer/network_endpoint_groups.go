@@ -160,11 +160,15 @@ func editEndpoint(have []map[string]any, e map[string]any, attach bool) ([]map[s
 }
 
 // AttachGCPNetworkEndpoints adds endpoints to a group, all or none.
+//
+//cloudemu:operation compute
 func (m *Mock) AttachGCPNetworkEndpoints(ctx context.Context, scope, group string, endpoints []map[string]any) error {
 	return m.editEndpoints(ctx, scope, group, endpoints, true)
 }
 
 // DetachGCPNetworkEndpoints removes endpoints from a group, all or none.
+//
+//cloudemu:operation compute
 func (m *Mock) DetachGCPNetworkEndpoints(ctx context.Context, scope, group string, endpoints []map[string]any) error {
 	return m.editEndpoints(ctx, scope, group, endpoints, false)
 }

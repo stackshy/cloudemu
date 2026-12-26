@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -28,8 +29,8 @@ const (
 // persisted common instance metadata and default network tier.
 type projectSettingsBackend interface {
 	GetProjectSettingsGCP(project string) *gcecompute.ProjectSettings
-	SetCommonInstanceMetadataGCP(project, fingerprint string, items []gcecompute.MetadataItem) error
-	SetDefaultNetworkTierGCP(project, tier string) error
+	SetCommonInstanceMetadataGCP(ctx context.Context, project, fingerprint string, items []gcecompute.MetadataItem) error
+	SetDefaultNetworkTierGCP(ctx context.Context, project, tier string) error
 }
 
 type projectQuota struct {
@@ -108,7 +109,7 @@ func (h *Handler) setCommonInstanceMetadata(w http.ResponseWriter, r *http.Reque
 		items = append(items, gcecompute.MetadataItem{Key: it.Key, Value: it.Value})
 	}
 
-	if err := backend.SetCommonInstanceMetadataGCP(project, body.Fingerprint, items); err != nil {
+	if err := backend.SetCommonInstanceMetadataGCP(r.Context(), project, body.Fingerprint, items); err != nil {
 		if cerrors.IsFailedPrecondition(err) {
 			writeConditionNotMet(w, "common instance metadata fingerprint")
 			return
@@ -119,7 +120,7 @@ func (h *Handler) setCommonInstanceMetadata(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.writeProjectOp(w, r, project, "setCommonInstanceMetadata")
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 func (h *Handler) setDefaultNetworkTier(w http.ResponseWriter, r *http.Request, project string, backend projectSettingsBackend) {
@@ -131,18 +132,12 @@ func (h *Handler) setDefaultNetworkTier(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	if err := backend.SetDefaultNetworkTierGCP(project, body.NetworkTier); err != nil {
+	if err := backend.SetDefaultNetworkTierGCP(r.Context(), project, body.NetworkTier); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.writeProjectOp(w, r, project, "setDefaultNetworkTier")
-}
-
-func (h *Handler) writeProjectOp(w http.ResponseWriter, r *http.Request, project, opType string) {
-	op := h.ops.RecordDone(hostFromRequest(r), project, gcprest.ScopeGlobal, "", "projects", project, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 func toProjectResponse(project, host string, st *gcecompute.ProjectSettings) projectResponse {

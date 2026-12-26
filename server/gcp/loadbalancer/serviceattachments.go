@@ -19,7 +19,7 @@ import (
 // Surface: insert, get, list, patch (JSON merge patch), delete. The records and
 // the connection decisions live in the provider (GCPServiceAttachmentStore);
 // this handler only shapes the wire. Every mutation answers a DONE
-// compute#operation in the shared OperationRegistry.
+// compute#operation.
 const resourceServiceAttachments = lbdriver.GCPServiceAttachmentCollection
 
 // serviceAttachmentOutputOnly are members a client may echo back from a get
@@ -106,7 +106,7 @@ func (h *Handler) routeServiceAttachmentItem(w http.ResponseWriter, r *http.Requ
 		}
 
 		h.iam.Delete(gcpiam.ComputeName(rp))
-		h.writeServiceAttachmentOp(w, r, rp, rp.ResourceName, opDelete)
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
@@ -142,7 +142,7 @@ func (h *Handler) insertServiceAttachment(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.writeServiceAttachmentOp(w, r, rp, name, opInsert)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -170,13 +170,7 @@ func (h *Handler) patchServiceAttachment(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	h.writeServiceAttachmentOp(w, r, rp, rp.ResourceName, opPatch)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeServiceAttachmentOp(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, name, opType string) {
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceServiceAttachments, name, opType))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // attachmentRef splits a ".../regions/{r}/serviceAttachments/{n}" target into
