@@ -220,3 +220,50 @@ func TestSDKLocations(t *testing.T) {
 	_, err = c.GetLocation(ctx, &locationpb.GetLocationRequest{Name: parent + "/locations/moon-1"})
 	assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
 }
+
+// TestSDKLocationsFilter: locations.list narrows by filter before paging (GCP-225).
+func TestSDKLocationsFilter(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	c, err := sm.NewRESTClient(ctx, option.WithEndpoint(ts.URL+"/secretmanager.googleapis.com"),
+		option.WithoutAuthentication())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	list := func(filter string) ([]string, error) {
+		it := c.ListLocations(ctx, &locationpb.ListLocationsRequest{Name: parent, Filter: filter, PageSize: 1})
+
+		var ids []string
+
+		for {
+			l, err := it.Next()
+			if err == iterator.Done {
+				return ids, nil
+			}
+
+			if err != nil {
+				return nil, err
+			}
+
+			ids = append(ids, l.LocationId)
+		}
+	}
+
+	for filter, want := range map[string][]string{
+		"locationId=us-central1":                       {"us-central1"},
+		"displayName=tokyo":                            {"asia-northeast1"},
+		"locationId:us-east*":                          {"us-east1", "us-east4"},
+		`name="projects/demo/locations/europe-west1"`:  {"europe-west1"},
+		"locationId=moon-1":                            nil,
+		"displayName=Iowa OR location_id=europe-west1": {"europe-west1", "us-central1"},
+	} {
+		got, err := list(filter)
+		require.NoError(t, err, filter)
+		assert.Equal(t, want, got, filter)
+	}
+
+	_, err = list("((")
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+}
