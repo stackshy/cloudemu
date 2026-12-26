@@ -179,8 +179,9 @@ const (
 
 // classify returns the operation r runs and its arguments. It reads only the
 // Host, the URL path and query, and the method, and follows the dispatch
-// order: a Function URL host first, then a layer link, then each version-prefixed sub-API, then
-// the /2015-03-31/functions tree. It does not modify r.
+// order: a Function URL host first, then a layer link, then each
+// version-prefixed sub-API, then the /2015-03-31/functions tree. It does not
+// modify r.
 func classify(r *http.Request) (opID, opArgs) {
 	if isFunctionURLHost(r.Host) {
 		return opInvokeFunctionURL, opArgs{route: routeFunctionURLInvoke}
