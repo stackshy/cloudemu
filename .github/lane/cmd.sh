@@ -1,1 +1,1 @@
-go test -count=1 ./nope
+go test -count=1 ./errors ./internal/idgen
