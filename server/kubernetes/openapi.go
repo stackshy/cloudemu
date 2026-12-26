@@ -252,6 +252,8 @@ func resourcePaths(gvk schema.GroupVersionKind, res *k8s.APIResource) map[string
 
 // verbMethod is the HTTP method of a verb, and whether its path names one
 // object. The method is empty for a verb without a path of its own.
+//
+//nolint:goconst // OpenAPI keywords
 func verbMethod(verb string) (method string, named bool) {
 	switch verb {
 	case k8s.VerbList:
@@ -273,10 +275,12 @@ func verbMethod(verb string) (method string, named bool) {
 	return "", false
 }
 
+//nolint:goconst // OpenAPI keywords
 func pathParameter(name string) map[string]any {
 	return map[string]any{"name": name, "in": "path", "required": true, "schema": map[string]any{"type": "string"}}
 }
 
+//nolint:goconst // OpenAPI keywords
 func kindOperation(gvk schema.GroupVersionKind) map[string]any {
 	return map[string]any{
 		extensionGVK: gvkExtension(gvk),
@@ -284,11 +288,14 @@ func kindOperation(gvk schema.GroupVersionKind) map[string]any {
 	}
 }
 
+//nolint:goconst // OpenAPI keywords
 func gvkExtension(gvk schema.GroupVersionKind) map[string]any {
 	return map[string]any{"group": gvk.Group, "version": gvk.Version, "kind": gvk.Kind}
 }
 
 // kindSchema describes the top-level fields of a kind and accepts any others.
+//
+//nolint:goconst // OpenAPI keywords
 func kindSchema(gvk schema.GroupVersionKind) map[string]any {
 	docs := kindDocs(gvk)
 	properties := map[string]any{}
