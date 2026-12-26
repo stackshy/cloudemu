@@ -3,8 +3,13 @@ package deployments_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/inject"
 )
 
 // referencingTemplate deploys a network whose tag reads a storage account, so
@@ -60,5 +65,49 @@ func TestWhatIfDeployForUnevaluatedBody(t *testing.T) {
 
 	if c := changeOf(t, res, "/secondaccount"); *c.ChangeType != armresources.ChangeTypeCreate {
 		t.Errorf("secondaccount = %s, want Create", *c.ChangeType)
+	}
+}
+
+// TestWhatIfReadErrorIsUnsupported: a resource whose read fails is reported
+// Unsupported with the error of the read, not Create.
+func TestWhatIfReadErrorIsUnsupported(t *testing.T) {
+	faults := inject.NewInjector()
+	e := newEnv(t, config.WithInterceptors(faults))
+	props := incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu"})
+
+	if _, err := e.deploy(t, "wi", props); err != nil {
+		t.Fatal(err)
+	}
+
+	faults.Set(inject.Rule{Native: "vnet", Operation: "DescribeVPCs"}, cerrors.New(cerrors.Internal, "disk offline"), inject.Always{})
+
+	res, err := e.whatIf(t, props)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := changeOf(t, res, "virtualNetworks")
+	if *c.ChangeType != armresources.ChangeTypeUnsupported {
+		t.Fatalf("unreadable network = %s, want Unsupported", *c.ChangeType)
+	}
+
+	if c.UnsupportedReason == nil || !strings.Contains(*c.UnsupportedReason, "disk offline") {
+		t.Errorf("unsupportedReason = %v, want the error of the read", c.UnsupportedReason)
+	}
+}
+
+// TestDeploymentTimeFollowsClock: a deployment is dated by the clock of the
+// emulator, so time travel reaches its history and utcNow().
+func TestDeploymentTimeFollowsClock(t *testing.T) {
+	at := time.Date(2030, 4, 5, 6, 7, 8, 0, time.UTC)
+	e := newEnv(t, config.WithClock(config.NewFakeClock(at)))
+
+	res, err := e.deploy(t, "dated", incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !res.Properties.Timestamp.Equal(at) {
+		t.Errorf("timestamp = %v, want %v", res.Properties.Timestamp, at)
 	}
 }

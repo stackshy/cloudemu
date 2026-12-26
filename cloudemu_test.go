@@ -26,6 +26,7 @@ import (
 	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	armdeploydriver "github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -9804,6 +9805,33 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return azureserver.NewFromProvider(p), ops[0].ResultPath
 			},
 			want: `"status":"Succeeded"`,
+		},
+		{
+			name: "azure-what-if",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewAzure()
+				ctx := scope.WithSubscription(t.Context(), "sub-1")
+
+				out, err := p.ARMDeployments.WhatIf(ctx, &armdeploydriver.WhatIfInput{
+					Scope: "/subscriptions/sub-1/providers/Microsoft.Resources/deployments/d",
+					Planned: []armdeploydriver.PlannedResource{{
+						ID: "/subscriptions/sub-1/resourceGroups/rg", ReadErr: cerrors.New(cerrors.NotFound, "not found"),
+					}},
+				})
+				if err != nil || len(out.Properties.Changes) != 1 || out.Properties.Changes[0].ChangeType != "Create" {
+					t.Fatalf("WhatIf = %+v, %v; want one Create", out, err)
+				}
+
+				ops, err := p.Operations.ListOperations(ctx, "sub-1", opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return azureserver.NewFromProvider(p), ops[0].ResultPath
+			},
+			want: `"changes":[{"resourceId":"/subscriptions/sub-1/resourceGroups/rg","changeType":"Create",`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

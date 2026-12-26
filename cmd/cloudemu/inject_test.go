@@ -35,7 +35,7 @@ func TestServeInject(t *testing.T) {
 		},
 		{
 			Name: "azure/deployments/what-if-read-error", Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
-			Gap: &servetest.Gap{Issues: []string{"G1"}, Symptom: `changeType Create for an unreadable resource`}, Run: whatIfReadError,
+			Run: whatIfReadError,
 		},
 		{Name: "cli/inject-aws-cli", Leg: servetest.LegAWS, Opts: onAWS, Run: cliInjectAWS},
 		{Name: "cli/inject-and-chaos-verbs", Leg: servetest.LegAWS, Opts: onAWS, Run: cliFaultVerbs},

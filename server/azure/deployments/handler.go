@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/operations"
@@ -53,21 +54,11 @@ const (
 	pageSize = 100
 )
 
-// The provider's what-if types.
-type (
-	whatIfResult   = driver.WhatIfResult
-	whatIfChange   = driver.WhatIfChange
-	propertyChange = driver.PropertyChange
-)
-
 // Backend is what the handler needs of the deployment provider: the deployment
 // operations, and the lookups the engine makes while it runs one.
 type Backend interface {
 	driver.Deployments
 	driver.History
-	// RecordWhatIf starts the operation of the finished preview of the
-	// deployment at scope, its ARM path.
-	RecordWhatIf(ctx context.Context, scope string, res *whatIfResult) (*whatIfResult, error)
 }
 
 // Handler serves resource-group deployments.
@@ -83,9 +74,9 @@ type Handler struct {
 }
 
 // New returns a deployments handler over store. tenantID is what
-// subscription().tenantId evaluates to.
-func New(store Backend, tenantID string) *Handler {
-	return &Handler{store: store, tenant: tenantID, now: time.Now}
+// subscription().tenantId evaluates to; clock dates deployments and utcNow().
+func New(store Backend, tenantID string, clock config.Clock) *Handler {
+	return &Handler{store: store, tenant: tenantID, now: clock.Now}
 }
 
 // SetRouter installs the ARM router that deployed resources are created

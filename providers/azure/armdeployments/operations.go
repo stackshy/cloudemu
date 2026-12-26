@@ -22,14 +22,6 @@ const (
 	OperationWhatIf = "whatIf"
 )
 
-// RecordWhatIf takes the finished preview of the deployment at scope, its ARM
-// path. A preview changes nothing, so only its operation keeps the result.
-//
-//cloudemu:operation arm
-func (*Mock) RecordWhatIf(_ context.Context, _ string, res *driver.WhatIfResult) (*driver.WhatIfResult, error) {
-	return res, nil
-}
-
 func (*Mock) createOrUpdateDeploymentOperation(_ context.Context, d *driver.Deployment, _ bool) (opdriver.Start, bool) {
 	scope := deploymentPath(d.Subscription, d.ResourceGroup, d.Name)
 	s := opdriver.ARMStart(scope+"/operationStatuses/op-"+d.CorrelationID, operationService, OperationDeploy, scope)
@@ -55,19 +47,6 @@ func (*Mock) deleteDeploymentOperation(_ context.Context, sub, rg, name string, 
 	s.ResultPath = s.Name // ARM answers a delete with Location only
 
 	return s, existed
-}
-
-func (*Mock) recordWhatIfOperation(_ context.Context, scope string, _, out *driver.WhatIfResult) (opdriver.Start, bool) {
-	result, err := json.Marshal(out)
-	if err != nil {
-		return opdriver.Start{}, false
-	}
-
-	s := opdriver.ARMStart(scope+"/whatIfOperationResults/"+idgen.UUID(), operationService, OperationWhatIf, scope)
-	s.ResultPath = s.Name
-	s.Result = result
-
-	return s, true
 }
 
 // deploymentPath is the ARM path of a deployment, at subscription scope when
