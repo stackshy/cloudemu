@@ -34,8 +34,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -95,6 +97,12 @@ func TestServeWireErrors(t *testing.T) {
 			Call: sqsInjectedThrottled},
 		{Label: "injected-dynamodb-unavailable", Name: "aws/error/dynamodb-unavailable", Code: "ServiceUnavailable",
 			Status: http.StatusServiceUnavailable, Call: dynamoDBInjectedUnavailable},
+		{Label: "x07", Name: "aws/error/lambda-not-found", Code: "ResourceNotFoundException", Status: http.StatusNotFound, Call: lambdaNotFound},
+		{Label: "x08", Name: "aws/error/lambda-conflict", Code: "ResourceConflictException", Status: http.StatusConflict, Call: lambdaConflict},
+		{Label: "injected-lambda-throttled", Name: "aws/error/lambda-throttled", Code: "TooManyRequestsException",
+			Status: http.StatusTooManyRequests, Gap: f1Gap(`"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded"`), Call: lambdaInjectedThrottled},
+		{Label: "ecr-manifest-unknown", Name: "aws/error/ecr-registry-manifest-unknown", Code: "MANIFEST_UNKNOWN", Status: http.StatusNotFound,
+			Call: ecrManifestUnknown},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
@@ -148,6 +156,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not answer as documented yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -1038,6 +1051,90 @@ func snsPublish(ctx context.Context, inst *servetest.Instance, c *capture) (func
 
 		return err
 	}, nil
+}
+
+func lambdaNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	_, err := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c)).GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: aws.String("x07-missing")})
+
+	return err
+}
+
+func lambdaConflict(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	if err := lambdaCreate(ctx, client, "x08"); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	return lambdaCreate(ctx, client, "x08")
+}
+
+func lambdaCreate(ctx context.Context, client *lambda.Client, name string) error {
+	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
+		FunctionName: aws.String(name), Runtime: lambdatypes.RuntimePython312, Handler: aws.String("index.handler"),
+		Role: aws.String("arn:aws:iam::000000000000:role/" + name), Code: &lambdatypes.FunctionCode{ZipFile: []byte("code")},
+	})
+
+	return err
+}
+
+func lambdaInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	if err := lambdaCreate(ctx, client, "throttled"); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "lambda", Operation: "Invoke", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	_, err := client.Invoke(ctx, &lambda.InvokeInput{FunctionName: aws.String("throttled")})
+
+	return err
+}
+
+// ecrManifestUnknown reads a missing manifest the way docker does: over the
+// registry host, with the Basic credential GetAuthorizationToken issues.
+func ecrManifestUnknown(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := ecr.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	if _, err := client.CreateRepository(ctx, &ecr.CreateRepositoryInput{RepositoryName: aws.String("app")}); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	token, err := client.GetAuthorizationToken(ctx, &ecr.GetAuthorizationTokenInput{})
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.AWS]+"/v2/app/manifests/nope", http.NoBody)
+	if err != nil {
+		return err
+	}
+
+	req.Host = "000000000000.dkr.ecr." + awsRegion + ".amazonaws.com"
+	req.Header.Set("Authorization", "Basic "+aws.ToString(token.AuthorizationData[0].AuthorizationToken))
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	var body struct {
+		Errors []struct{ Code, Message string } `json:"errors"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return err
+	}
+
+	if len(body.Errors) != 1 {
+		return fmt.Errorf("%w: %d registry errors, want 1", errUnexpected, len(body.Errors))
+	}
+
+	return &smithy.GenericAPIError{Code: body.Errors[0].Code, Message: body.Errors[0].Message}
 }
 
 func lambdaListFunctions(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
