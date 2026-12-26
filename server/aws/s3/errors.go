@@ -19,12 +19,15 @@ const (
 // errorTable holds the S3 answers and the codes of the errors a handler finds
 // before or after the driver call.
 func errorTable() wire.Table[awsrestxml.Entry] {
-	return awsrestxml.S3Errors().With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
+	base := awsrestxml.S3Errors()
+	denied := base.Codes[cerrors.PermissionDenied].Status
+
+	return base.With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			"BadDigest", "BadRequest", "IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
 			"InvalidRequest", "InvalidTag", "MalformedXML",
 		},
-		http.StatusForbidden: {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
+		denied: {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
 		http.StatusNotFound: {
 			codeNoSuchBucket, "NoSuchBucketPolicy", "NoSuchCORSConfiguration", "NoSuchLifecycleConfiguration", "NoSuchObjectLockConfiguration",
 			"NoSuchPublicAccessBlockConfiguration", "NoSuchTagSet", "NoSuchWebsiteConfiguration", "ObjectLockConfigurationNotFoundError",

@@ -32,6 +32,8 @@ func errorTable(notFoundCode, preconditionCode string) wire.Table[awsquery.Entry
 // requestReasons holds the codes a handler picks itself: it knows which resource
 // or parameter of the request is wrong.
 func requestReasons() map[string]awsquery.Entry {
+	denied := awsquery.EC2Errors().Codes[cerrors.PermissionDenied].Status
+
 	return awsquery.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			codeInvalidInstanceID, codeTagLengthExceeded, codeTagLimitExceeded, "Client.CannotDelete", "InvalidAMIName.Duplicate",
@@ -44,7 +46,7 @@ func requestReasons() map[string]awsquery.Entry {
 			"InvalidVolume.ZoneMismatch", "InvalidVpcID.NotFound", "InvalidVpcPeeringConnectionID.NotFound", "InvalidVpcRange",
 			"MissingParameter", "OperationNotPermitted", "Resource.AlreadyAssociated", "RouteAlreadyExists", "VolumeInUse",
 		},
-		http.StatusForbidden: {"AccessDenied"},
+		denied: {"AccessDenied"},
 	})
 }
 
