@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -44,7 +45,7 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 	subShort := shortName(body.Subscription)
 	key := h.keyFor(project, name)
 
-	if err := checkLabels(body.Labels); err != nil {
+	if err := pubsublimits.CheckLabels(body.Labels); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -231,15 +232,11 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 // published from t on unacked again. Acked messages that were not retained stay
 // acked. The caller holds h.mu.
 func (h *Handler) seekToTime(sub *subState, t time.Time) {
-	ts, ok := h.topics[sub.topic]
-	if !ok {
-		return
-	}
-
+	ts := h.topicLog(sub.topic)
 	now := h.now()
 
-	for i := ts.base; i < ts.end(); i++ {
-		published := ts.at(i).publishTime
+	for i := ts.Base; i < ts.end(); i++ {
+		published := ts.at(i).PublishTime
 
 		switch {
 		case published.Before(t):

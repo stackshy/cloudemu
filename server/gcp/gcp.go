@@ -112,7 +112,6 @@ import (
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
-	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	metastoredriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
@@ -144,7 +143,7 @@ type Drivers struct {
 	// CloudRun serves the Cloud Run Admin API v2 Jobs surface
 	// (/v2/projects/{p}/locations/{l}/jobs…) against the cloudrun driver.
 	CloudRun cloudrundriver.CloudRun
-	PubSub   mqdriver.MessageQueue
+	PubSub   pubsub.Backend
 	Bigtable btdriver.Admin
 	// BigQuery serves the bigquery.googleapis.com v2 dataset + table metadata
 	// control plane against the bigquery driver.

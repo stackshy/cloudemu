@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -12,7 +13,7 @@ import (
 type deadLetter struct {
 	project string
 	topic   string
-	msg     storedMessage
+	msg     mqdriver.PubSubMessage
 }
 
 // deliveryFailed handles a nack or a lapsed ack deadline at time from.
@@ -36,8 +37,8 @@ func (h *Handler) deadLetterSpent(sub *subState, idx int) bool {
 		return false
 	}
 
-	src, ok := h.topics[sub.topic]
-	if !ok || idx < src.base || idx >= src.end() {
+	src := h.topicLog(sub.topic)
+	if idx < src.Base || idx >= src.end() {
 		return false
 	}
 
@@ -53,24 +54,24 @@ func (h *Handler) deadLetterSpent(sub *subState, idx int) bool {
 		project = subProject
 	}
 
-	if h.topicMustExist(project, shortName(ref)) != nil {
+	if h.topicExists(context.Background(), project, shortName(ref)) != nil {
 		return false
 	}
 
-	attrs := make(map[string]string, len(msg.attributes))
-	for k, v := range msg.attributes {
+	attrs := make(map[string]string, len(msg.Attributes))
+	for k, v := range msg.Attributes {
 		attrs[k] = v
 	}
 
 	attrs["CloudPubSubDeadLetterSourceDeliveryCount"] = strconv.Itoa(attempts)
 	attrs["CloudPubSubDeadLetterSourceSubscription"] = shortName(sub.cfg.Name)
 	attrs["CloudPubSubDeadLetterSourceSubscriptionProject"] = subProject
-	attrs["CloudPubSubDeadLetterSourceTopicPublishTime"] = msg.publishTime.Format(time.RFC3339Nano)
+	attrs["CloudPubSubDeadLetterSourceTopicPublishTime"] = msg.PublishTime.Format(time.RFC3339Nano)
 
 	h.deadLetters = append(h.deadLetters, deadLetter{
 		project: project,
 		topic:   shortName(ref),
-		msg:     storedMessage{body: msg.body, attributes: attrs, orderingKey: msg.orderingKey},
+		msg:     mqdriver.PubSubMessage{Data: msg.Data, Attributes: attrs, OrderingKey: msg.OrderingKey},
 	})
 
 	sub.acked[idx] = true

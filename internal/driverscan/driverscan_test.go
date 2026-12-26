@@ -199,6 +199,32 @@ func TestDriverscanFactory(t *testing.T) {
 	}
 }
 
+func TestDriverscanEmbeddedPackages(t *testing.T) {
+	const src = `package queue
+
+type Backend interface {
+	qdriver.Queue
+	tags.Tagger
+	Local
+	Purge(ctx context.Context) error
+}
+
+type Other struct{ qdriver.Queue }`
+
+	file, err := parser.ParseFile(token.NewFileSet(), "queue.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := EmbeddedPackages(file, "Backend"), []string{"qdriver", "tags"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("EmbeddedPackages = %v, want %v", got, want)
+	}
+
+	if got := EmbeddedPackages(file, "Other"); got != nil {
+		t.Errorf("EmbeddedPackages of a struct = %v, want none", got)
+	}
+}
+
 func TestDriverscanResolveField(t *testing.T) {
 	root := filepath.Join("testdata", "root")
 	surfaces := []Surface{

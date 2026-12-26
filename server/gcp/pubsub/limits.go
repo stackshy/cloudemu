@@ -2,23 +2,18 @@ package pubsub
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 )
 
-// Limits from https://cloud.google.com/pubsub/quotas,
-// https://cloud.google.com/pubsub/docs/subscription-properties and
-// https://cloud.google.com/pubsub/docs/labels.
+// Limits from https://cloud.google.com/pubsub/quotas and
+// https://cloud.google.com/pubsub/docs/subscription-properties.
 const (
 	day = 24 * time.Hour
 
-	minRetention       = 10 * time.Minute
-	maxRetention       = 31 * day
 	defaultSubRetained = 7 * day
 	minExpirationTTL   = day
 
@@ -30,9 +25,6 @@ const (
 
 	maxFilterBytes = 256
 
-	maxLabels    = 64
-	maxLabelRune = 63
-
 	maxAttributes      = 100
 	maxAttrKeyBytes    = 256
 	maxAttrValueBytes  = 1024
@@ -43,79 +35,13 @@ func invalidArg(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
-// parseDuration reads a protobuf JSON duration such as "600s" or "1.5s".
-func parseDuration(s string) (time.Duration, bool) {
-	secs, ok := strings.CutSuffix(s, "s")
-	if !ok {
-		return 0, false
-	}
-
-	f, err := strconv.ParseFloat(secs, 64)
-	if err != nil || f < 0 || f > float64(maxRetention*12/time.Second) {
-		return 0, false
-	}
-
-	return time.Duration(f * float64(time.Second)), true
-}
-
 // durationOr parses s and falls back to def when s is empty or malformed.
 func durationOr(s string, def time.Duration) time.Duration {
-	if d, ok := parseDuration(s); ok {
+	if d, ok := pubsublimits.ParseDuration(s); ok {
 		return d
 	}
 
 	return def
-}
-
-func checkRetention(s string) error {
-	if s == "" {
-		return nil
-	}
-
-	d, ok := parseDuration(s)
-	if !ok || d < minRetention || d > maxRetention {
-		return invalidArg("messageRetentionDuration must be between 10 minutes and 31 days, got %q", s)
-	}
-
-	return nil
-}
-
-func checkLabels(labels map[string]string) error {
-	if len(labels) > maxLabels {
-		return invalidArg("a resource can have at most %d labels, got %d", maxLabels, len(labels))
-	}
-
-	for k, v := range labels {
-		first, _ := utf8.DecodeRuneInString(k)
-		if k == "" || !isLabelLetter(first) || !validLabelText(k) {
-			return invalidArg("invalid label key %q: it must start with a lowercase letter and contain "+
-				"at most 63 lowercase letters, digits, underscores or dashes", k)
-		}
-
-		if !validLabelText(v) {
-			return invalidArg("invalid value for label %q: at most 63 lowercase letters, digits, underscores or dashes", k)
-		}
-	}
-
-	return nil
-}
-
-func isLabelLetter(r rune) bool {
-	return unicode.IsLetter(r) && !unicode.IsUpper(r)
-}
-
-func validLabelText(s string) bool {
-	if utf8.RuneCountInString(s) > maxLabelRune {
-		return false
-	}
-
-	for _, r := range s {
-		if !isLabelLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' {
-			return false
-		}
-	}
-
-	return true
 }
 
 // checkMessageLimits enforces the per-message attribute and ordering key limits
@@ -129,7 +55,7 @@ func checkMessageLimits(m *pubsubMessage) string {
 		switch {
 		case k == "" || len(k) > maxAttrKeyBytes:
 			return "Attribute keys must be between 1 and 256 bytes."
-		case strings.HasPrefix(k, reservedIDPrefix):
+		case strings.HasPrefix(k, pubsublimits.ReservedPrefix):
 			return "Attribute keys must not start with 'goog': " + k
 		case len(v) > maxAttrValueBytes:
 			return "Attribute values must be at most 1024 bytes."
@@ -189,7 +115,7 @@ func checkRetryPolicy(raw json.RawMessage) error {
 }
 
 func validBackoff(v string) bool {
-	d, ok := parseDuration(v)
+	d, ok := pubsublimits.ParseDuration(v)
 
 	return v == "" || (ok && d <= maxBackoff)
 }
@@ -213,7 +139,7 @@ func checkExpiration(raw json.RawMessage, retention string) error {
 		return nil
 	}
 
-	ttl, ok := parseDuration(p.TTL)
+	ttl, ok := pubsublimits.ParseDuration(p.TTL)
 	if !ok && !strings.HasSuffix(p.TTL, "s") {
 		return invalidArg("invalid expirationPolicy.ttl %q", p.TTL)
 	}

@@ -14420,6 +14420,96 @@
             "name": "PutTopic"
           }
         ]
+      },
+      {
+        "name": "PubSubSchemas",
+        "doc": "PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the",
+        "operations": [
+          {
+            "name": "CommitSchema",
+            "doc": "CommitSchema adds a revision of the same type."
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "DeleteSchema",
+            "doc": "DeleteSchema deletes a schema. The topics that use it reject messages from"
+          },
+          {
+            "name": "DeleteSchemaRevision",
+            "doc": "DeleteSchemaRevision deletes one revision and returns the current one. The"
+          },
+          {
+            "name": "GetSchema",
+            "doc": "GetSchema returns the current revision, or the one a name such as"
+          },
+          {
+            "name": "ListSchemaRevisions",
+            "doc": "ListSchemaRevisions returns every revision, newest first."
+          },
+          {
+            "name": "ListSchemas"
+          },
+          {
+            "name": "RollbackSchema",
+            "doc": "RollbackSchema adds a revision that copies an earlier one."
+          },
+          {
+            "name": "ValidateSchema",
+            "doc": "ValidateSchema reports why a definition is not acceptable."
+          }
+        ]
+      },
+      {
+        "name": "PubSubTopicLogs",
+        "doc": "PubSubTopicLogs reads and grows topic logs for the delivery of messages to",
+        "operations": [
+          {
+            "name": "AppendMessages",
+            "doc": "AppendMessages adds messages without checks, for the services that"
+          },
+          {
+            "name": "TopicLog"
+          },
+          {
+            "name": "TrimTopicLog",
+            "doc": "TrimTopicLog drops the messages below index before."
+          }
+        ]
+      },
+      {
+        "name": "PubSubTopics",
+        "doc": "PubSubTopics is the GCP Pub/Sub topic surface. A topic is the queue of the",
+        "operations": [
+          {
+            "name": "CreateTopic"
+          },
+          {
+            "name": "DeleteTopic"
+          },
+          {
+            "name": "GetTopic"
+          },
+          {
+            "name": "GetTopicIAMPolicy"
+          },
+          {
+            "name": "ListTopics"
+          },
+          {
+            "name": "PublishMessages",
+            "doc": "PublishMessages checks the messages against the topic's schema and adds"
+          },
+          {
+            "name": "SetTopicIAMPolicy",
+            "doc": "SetTopicIAMPolicy replaces the policy. A non-empty etag must match the"
+          },
+          {
+            "name": "UpdateTopic",
+            "doc": "UpdateTopic applies the named fields of settings."
+          }
+        ]
       }
     ],
     "providers": {

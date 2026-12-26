@@ -22,6 +22,51 @@ GCP's `messagequeue` service · portable interface `driver.MessageQueue` · [GCP
 | `SendMessageBatch` | Batch operations |
 | `SetQueueAttributes` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### PubSubSchemas
+
+PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the
+
+| Operation | Description |
+| --- | --- |
+| `CommitSchema` | CommitSchema adds a revision of the same type. |
+| `CreateSchema` |  |
+| `DeleteSchema` | DeleteSchema deletes a schema. The topics that use it reject messages from |
+| `DeleteSchemaRevision` | DeleteSchemaRevision deletes one revision and returns the current one. The |
+| `GetSchema` | GetSchema returns the current revision, or the one a name such as |
+| `ListSchemaRevisions` | ListSchemaRevisions returns every revision, newest first. |
+| `ListSchemas` |  |
+| `RollbackSchema` | RollbackSchema adds a revision that copies an earlier one. |
+| `ValidateSchema` | ValidateSchema reports why a definition is not acceptable. |
+
+### PubSubTopicLogs
+
+PubSubTopicLogs reads and grows topic logs for the delivery of messages to
+
+| Operation | Description |
+| --- | --- |
+| `AppendMessages` | AppendMessages adds messages without checks, for the services that |
+| `TopicLog` |  |
+| `TrimTopicLog` | TrimTopicLog drops the messages below index before. |
+
+### PubSubTopics
+
+PubSubTopics is the GCP Pub/Sub topic surface. A topic is the queue of the
+
+| Operation | Description |
+| --- | --- |
+| `CreateTopic` |  |
+| `DeleteTopic` |  |
+| `GetTopic` |  |
+| `GetTopicIAMPolicy` |  |
+| `ListTopics` |  |
+| `PublishMessages` | PublishMessages checks the messages against the topic's schema and adds |
+| `SetTopicIAMPolicy` | SetTopicIAMPolicy replaces the policy. A non-empty etag must match the |
+| `UpdateTopic` | UpdateTopic applies the named fields of settings. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

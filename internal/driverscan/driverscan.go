@@ -243,6 +243,34 @@ func StructFields(file *ast.File, typeName string) []Field {
 	return out
 }
 
+// EmbeddedPackages returns the local names of the packages whose interfaces the
+// top-level interface typeName of file embeds, one per embedded interface.
+func EmbeddedPackages(file *ast.File, typeName string) []string {
+	var out []string
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		ts, ok := n.(*ast.TypeSpec)
+		if !ok || ts.Name.Name != typeName {
+			return true
+		}
+
+		it, ok := ts.Type.(*ast.InterfaceType)
+		if !ok {
+			return false
+		}
+
+		for _, m := range it.Methods.List {
+			if alias := selectorPkg(m.Type); alias != "" {
+				out = append(out, alias)
+			}
+		}
+
+		return false
+	})
+
+	return out
+}
+
 // selectorPkg extracts `pkg` from a `*pkg.Type` (provider-mock) or `pkg.Type`
 // (driver-interface) field type, else "".
 func selectorPkg(expr ast.Expr) string {

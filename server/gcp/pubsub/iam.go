@@ -3,7 +3,9 @@ package pubsub
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // ---------- IAM ----------
@@ -34,14 +36,26 @@ func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name
 }
 
 func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
-	if !h.resourceExists(r, resType, name) {
-		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
+	if resType == resTopics {
+		pol, err := h.ps.GetTopicIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
+
 		return
 	}
 
 	h.mu.RLock()
-	pol := h.loadPolicy(resType, h.key(r, name))
+	slot := h.policySlot(resType, h.key(r, name))
+
+	var pol *iamPolicy
+	if slot != nil {
+		pol = *slot
+	}
 	h.mu.RUnlock()
+
+	if slot == nil {
+		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
+		return
+	}
 
 	if pol == nil {
 		pol = &iamPolicy{Version: 1, Etag: resourceiam.InitialEtag()}
@@ -51,8 +65,8 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 }
 
 func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
-	if !h.resourceExists(r, resType, name) {
-		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
+	if resType == resTopics {
+		h.setTopicIamPolicy(w, r, name)
 		return
 	}
 
@@ -66,16 +80,19 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 		pol.Version = 1
 	}
 
-	// The etag precondition check and the write happen atomically under one
-	// h.mu.Lock() (read-compare-write in a single critical section), so
-	// concurrent setIamPolicy calls that all read the same starting etag
-	// can't all "win" the way a separate getIamPolicy-then-setIamPolicy pair
-	// here would allow (a lost update), mirrors providers/gcp/gcs's
-	// CompareAndSetBucketIAMPolicy for bucket IAM (#1014).
+	// The etag check and the write are one step, so of two writers that read
+	// the same policy one fails.
 	h.mu.Lock()
 
-	key := h.key(r, name)
-	currentEtag := policyEtag(h.loadPolicy(resType, key))
+	slot := h.policySlot(resType, h.key(r, name))
+	if slot == nil {
+		h.mu.Unlock()
+		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
+
+		return
+	}
+
+	currentEtag := policyEtag(*slot)
 	if req.Policy.Etag != "" && req.Policy.Etag != currentEtag {
 		h.mu.Unlock()
 		writeError(w, http.StatusConflict, reasonAborted,
@@ -86,11 +103,45 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	}
 
 	pol.Etag = resourceiam.NextEtag(currentEtag)
-	h.storePolicy(resType, key, &pol)
+	*slot = &pol
 
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, pol)
+}
+
+func (h *Handler) setTopicIamPolicy(w http.ResponseWriter, r *http.Request, name string) {
+	var req setIamPolicyRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	in := &mqdriver.PubSubIAMPolicy{Version: req.Policy.Version, Etag: req.Policy.Etag}
+	for _, b := range req.Policy.Bindings {
+		in.Bindings = append(in.Bindings, mqdriver.PubSubIAMBinding(b))
+	}
+
+	pol, err := h.ps.SetTopicIAMPolicy(r.Context(), name, in)
+	writePolicy(w, pol, err)
+}
+
+func writePolicy(w http.ResponseWriter, pol *mqdriver.PubSubIAMPolicy, err error) {
+	if cerrors.ReasonOf(err) == mqdriver.PubSubEtagMismatch {
+		writeError(w, http.StatusConflict, reasonAborted, cerrors.Message(err))
+		return
+	}
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out := iamPolicy{Version: pol.Version, Etag: pol.Etag}
+	for _, b := range pol.Bindings {
+		out.Bindings = append(out.Bindings, iamBinding(b))
+	}
+
+	writeJSON(w, http.StatusOK, out)
 }
 
 func testIamPermissions(w http.ResponseWriter, r *http.Request) {
@@ -104,62 +155,21 @@ func testIamPermissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, testIamPermissionsResponse(req))
 }
 
-func (h *Handler) resourceExists(r *http.Request, resType, name string) bool {
+// policySlot is where a subscription or snapshot with store key key keeps its
+// policy, nil when there is none of that name. The caller holds h.mu.
+func (h *Handler) policySlot(resType, key string) **iamPolicy {
 	switch resType {
-	case resTopics:
-		_, err := h.findQueueByName(r, name)
-		return err == nil
 	case resSubscriptions:
-		h.mu.RLock()
-		_, ok := h.subs[h.key(r, name)]
-		h.mu.RUnlock()
-
-		return ok
-	case resSnapshots:
-		h.mu.RLock()
-		_, ok := h.snapshots[h.key(r, name)]
-		h.mu.RUnlock()
-
-		return ok
-	default:
-		return false
-	}
-}
-
-// loadPolicy returns the stored policy for the resource with store key name, or nil. The caller holds h.mu.
-func (h *Handler) loadPolicy(resType, name string) *iamPolicy {
-	switch resType {
-	case resTopics:
-		if ts, ok := h.topics[name]; ok {
-			return ts.iam
-		}
-	case resSubscriptions:
-		if s, ok := h.subs[name]; ok {
-			return s.iam
+		if s, ok := h.subs[key]; ok {
+			return &s.iam
 		}
 	case resSnapshots:
-		if s, ok := h.snapshots[name]; ok {
-			return s.iam
+		if s, ok := h.snapshots[key]; ok {
+			return &s.iam
 		}
 	}
 
 	return nil
-}
-
-// storePolicy persists the policy of the resource with store key name. The caller holds h.mu.
-func (h *Handler) storePolicy(resType, name string, pol *iamPolicy) {
-	switch resType {
-	case resTopics:
-		h.topicLog(name).iam = pol
-	case resSubscriptions:
-		if s, ok := h.subs[name]; ok {
-			s.iam = pol
-		}
-	case resSnapshots:
-		if s, ok := h.snapshots[name]; ok {
-			s.iam = pol
-		}
-	}
 }
 
 // policyEtag returns pol's etag, or the initial etag when no policy was set.

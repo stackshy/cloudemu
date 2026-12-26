@@ -35,49 +35,7 @@ const (
 
 	maskLabels           = "labels"
 	maskMessageRetention = "messageRetentionDuration"
-	maskSchemaSettings   = "schemaSettings"
 )
-
-// storedMessage is one message in a topic's append-only log. Every subscription
-// on the topic reads from this shared log by index; per-subscription ack state
-// (not the message bytes) is what makes delivery independent, mirroring real
-// Pub/Sub fan-out, where each subscription gets its own copy of every message.
-type storedMessage struct {
-	id          string
-	body        string // raw (un-encoded) payload
-	attributes  map[string]string
-	orderingKey string
-	publishTime time.Time
-	// depth is the delivery depth of the request that published the message.
-	depth int
-	// routed marks an event Eventarc put on a trigger's transport topic. No
-	// publisher can set it.
-	routed bool
-}
-
-// topicState holds a topic's message log and IAM policy. Topic existence and
-// labels remain owned by the messagequeue driver (the provider layer); this is
-// the Pub/Sub-native state the SQS-style driver cannot express.
-type topicState struct {
-	base     int // index of messages[0]; see retention.go
-	messages []storedMessage
-	iam      *iamPolicy
-
-	// labels overrides the messagequeue driver's tags once a topic is created or
-	// patched through this handler, so topics.patch on labels is reflected on
-	// subsequent Get/List. labelsSet distinguishes an explicit empty map from
-	// "no override, fall back to the driver's tags".
-	labels    map[string]string
-	labelsSet bool
-
-	// Extended topic config the SQS-style driver cannot express, persisted here so
-	// create/patch round-trip on subsequent Get/List.
-	msgRetentionDuration string
-	schemaSettings       json.RawMessage
-	kmsKeyName           string
-	messageStoragePolicy json.RawMessage
-	satisfiesPzs         bool
-}
 
 // lease is an outstanding (delivered, not-yet-acked) message on a subscription.
 type lease struct {
@@ -120,22 +78,26 @@ type snapState struct {
 	iam        *iamPolicy
 }
 
-// Handler serves Pub/Sub v1 REST requests. Topic existence + labels are backed
-// by the messagequeue driver (mq); Pub/Sub-native state (per-topic message log,
-// per-subscription delivery cursors, snapshots, IAM) lives here because those
-// semantics do not map onto the shared SQS-style driver.
+// Backend is the Pub/Sub provider the handler serves.
+type Backend interface {
+	mqdriver.PubSubTopics
+	mqdriver.PubSubTopicLogs
+	mqdriver.PubSubSchemas
+}
+
+// Handler serves Pub/Sub v1 REST requests. The provider holds the topics, their
+// message logs and the schemas; the delivery cursors of the subscriptions and
+// the snapshots live here.
 type Handler struct {
-	mq mqdriver.MessageQueue
+	ps Backend
 
 	// defaultProject owns requests and cross-service publishes that name no
 	// project. Every map below is keyed by scope.Key(project, name).
 	defaultProject string
 
 	mu        sync.RWMutex
-	topics    map[string]*topicState
 	subs      map[string]*subState
 	snapshots map[string]*snapState
-	schemas   map[string]*schemaState
 
 	// pushDeliverer POSTs the push envelope to a push subscription's endpoint on
 	// publish; defaulted to a real-HTTP deliverer so push works in production.
@@ -172,28 +134,26 @@ type clocked interface {
 	Clock() config.Clock
 }
 
-// New returns a Pub/Sub handler backed by mq. defaultProject owns calls that
+// New returns a Pub/Sub handler backed by ps. defaultProject owns calls that
 // name no project.
 //
-// When mq is the provider Pub/Sub mock, the handler attaches to it so the
+// When ps is the provider Pub/Sub mock, the handler attaches to it so the
 // provider snapshot carries the native state held here.
-func New(mq mqdriver.MessageQueue, defaultProject string) *Handler {
+func New(ps Backend, defaultProject string) *Handler {
 	h := &Handler{
-		mq:             mq,
+		ps:             ps,
 		defaultProject: defaultProject,
-		topics:         make(map[string]*topicState),
 		subs:           make(map[string]*subState),
 		snapshots:      make(map[string]*snapState),
-		schemas:        make(map[string]*schemaState),
 		pushDeliverer:  newHTTPPushDeliverer(),
 		now:            func() time.Time { return time.Now().UTC() },
 	}
 
-	if c, ok := mq.(clocked); ok && c.Clock() != nil {
+	if c, ok := ps.(clocked); ok && c.Clock() != nil {
 		h.now = func() time.Time { return c.Clock().Now().UTC() }
 	}
 
-	if a, ok := mq.(wireAttacher); ok {
+	if a, ok := ps.(wireAttacher); ok {
 		// Attach fails only on a corrupt pending snapshot; the handler then
 		// starts empty, the same as before persistence covered it, and the
 		// failure is logged so the lost state is visible.
@@ -239,41 +199,16 @@ func inProject(key, project string) bool {
 	return p == project
 }
 
-// topicLog returns the message log for a topic, creating it on first use. The
-// caller holds h.mu.
-func (h *Handler) topicLog(name string) *topicState {
-	ts, ok := h.topics[name]
-	if !ok {
-		ts = &topicState{}
-		h.topics[name] = ts
-	}
-
-	return ts
-}
-
-// appendMessageLocked records a published message on a topic and returns its id.
-// The caller holds h.mu (publish and dead-letter routing from within deliver).
-func (h *Handler) appendMessageLocked(topicName string, msg *storedMessage) string {
-	ts := h.topicLog(topicName)
-	msg.id = fmt.Sprintf("%d", h.ackCounter.Add(1))
-	ts.messages = append(ts.messages, *msg)
-
-	return msg.id
-}
-
 // newSub registers a subscription that starts fresh: all messages already on
 // the topic are treated as consumed, so it only receives future publishes
 // (matching real Pub/Sub, where a new subscription has no backlog).
 func (h *Handler) newSub(key, topicKey string, cfg *subscription, filter filterExpr) {
 	h.subs[key] = h.emptySub(topicKey, cfg, filter)
 
-	ts, ok := h.topics[topicKey]
-	if !ok {
-		return
-	}
+	ts := h.topicLog(topicKey)
 
 	h.subs[key].start = ts.end()
-	for i := ts.base; i < ts.end(); i++ {
+	for i := ts.Base; i < ts.end(); i++ {
 		h.subs[key].acked[i] = true
 	}
 }
@@ -302,11 +237,7 @@ func (h *Handler) emptySub(topicKey string, cfg *subscription, filter filterExpr
 // which holds back subsequent same-key messages rather than fanning them out
 // concurrently.
 func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
-	ts, ok := h.topics[sub.topic]
-	if !ok {
-		return nil
-	}
-
+	ts := h.topicLog(sub.topic)
 	now := h.now()
 	h.sweepExpired(sub, now)
 
@@ -320,7 +251,7 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 	// maxMessages, so the result stays bounded by the actual message count.
 	var out []receivedMessage
 
-	for idx := ts.base; idx < ts.end() && idx < sub.endOr(); idx++ {
+	for idx := ts.Base; idx < ts.end() && idx < sub.endOr(); idx++ {
 		if len(out) >= maxMessages {
 			break
 		}
@@ -331,12 +262,12 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 
 		// Unacked messages neither the subscription nor the topic retains are
 		// discarded.
-		if !sub.holds(ts, now.Sub(ts.at(idx).publishTime)) {
+		if !sub.holds(ts, now.Sub(ts.at(idx).PublishTime)) {
 			sub.acked[idx] = true
 			continue
 		}
 
-		key := ts.at(idx).orderingKey
+		key := ts.at(idx).OrderingKey
 		if gate.blocked(key) {
 			continue
 		}
@@ -391,11 +322,11 @@ func (g *orderingGate) hold(key string) {
 // dead-lettered messages are auto-acked and not returned; otherwise the message
 // is leased and returned. The caller holds h.mu.
 func (h *Handler) tryDeliver(
-	sub *subState, ts *topicState, idx int, now time.Time, ackDeadline int,
+	sub *subState, ts topicLog, idx int, now time.Time, ackDeadline int,
 ) (receivedMessage, bool) {
 	// A message the filter rejects is never delivered and never backlogged:
 	// real Pub/Sub auto-acknowledges it for this subscription.
-	if sub.filter != nil && !sub.filter.eval(ts.at(idx).attributes) {
+	if sub.filter != nil && !sub.filter.eval(ts.at(idx).Attributes) {
 		sub.acked[idx] = true
 		return receivedMessage{}, false
 	}
@@ -485,16 +416,6 @@ func (s *subState) backoff(idx int, from time.Time) {
 	s.notBefore[idx] = from.Add(min(d, hi))
 }
 
-func buildReceived(ackID string, msg *storedMessage, deliveryAttempt int) receivedMessage {
-	return receivedMessage{
-		AckID:           ackID,
-		DeliveryAttempt: deliveryAttempt,
-		Message: pubsubMessage{
-			MessageID:   msg.id,
-			Data:        encodeData(msg.body),
-			Attributes:  msg.attributes,
-			OrderingKey: msg.orderingKey,
-			PublishTime: msg.publishTime.Format(time.RFC3339Nano),
-		},
-	}
+func buildReceived(ackID string, msg *mqdriver.PubSubMessage, deliveryAttempt int) receivedMessage {
+	return receivedMessage{AckID: ackID, DeliveryAttempt: deliveryAttempt, Message: buildPubsubMessage(msg)}
 }

@@ -37,6 +37,16 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 		func(ctx context.Context) error { return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout) })
 }
 
+func (a *API) CommitSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.CommitSchema(ctx, name, def)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CommitSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "def": def} },
+		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.CommitSchema(ctx, name, def) })
+}
+
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CreateQueue(ctx, cfg)
@@ -45,6 +55,26 @@ func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateQueue", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.QueueInfo, error) { return a.Mock.CreateQueue(ctx, cfg) })
+}
+
+func (a *API) CreateSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.CreateSchema(ctx, name, def)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "def": def} },
+		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.CreateSchema(ctx, name, def) })
+}
+
+func (a *API) CreateTopic(ctx context.Context, name string, settings *driver.PubSubTopicSettings) (*driver.PubSubTopic, error) {
+	if a.chain == nil {
+		return a.Mock.CreateTopic(ctx, name, settings)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "settings": settings} },
+		func(ctx context.Context) (*driver.PubSubTopic, error) { return a.Mock.CreateTopic(ctx, name, settings) })
 }
 
 func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle string) error {
@@ -79,6 +109,38 @@ func (a *API) DeleteQueue(ctx context.Context, url string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteQueue(ctx, url) })
 }
 
+func (a *API) DeleteSchema(ctx context.Context, name string) error {
+	if a.chain == nil {
+		return a.Mock.DeleteSchema(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteSchema(ctx, name) })
+}
+
+func (a *API) DeleteSchemaRevision(ctx context.Context, name string, revisionID string) (*driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteSchemaRevision(ctx, name, revisionID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteSchemaRevision", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "revisionID": revisionID} },
+		func(ctx context.Context) (*driver.PubSubSchema, error) {
+			return a.Mock.DeleteSchemaRevision(ctx, name, revisionID)
+		})
+}
+
+func (a *API) DeleteTopic(ctx context.Context, name string) error {
+	if a.chain == nil {
+		return a.Mock.DeleteTopic(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteTopic(ctx, name) })
+}
+
 func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.QueueAttributes, error) {
 	if a.chain == nil {
 		return a.Mock.GetQueueAttributes(ctx, queue)
@@ -101,6 +163,36 @@ func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, 
 		func(ctx context.Context) (*driver.QueueInfo, error) { return a.Mock.GetQueueInfo(ctx, url) })
 }
 
+func (a *API) GetSchema(ctx context.Context, name string) (*driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.GetSchema(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.GetSchema(ctx, name) })
+}
+
+func (a *API) GetTopic(ctx context.Context, name string) (*driver.PubSubTopic, error) {
+	if a.chain == nil {
+		return a.Mock.GetTopic(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubTopic, error) { return a.Mock.GetTopic(ctx, name) })
+}
+
+func (a *API) GetTopicIAMPolicy(ctx context.Context, name string) (*driver.PubSubIAMPolicy, error) {
+	if a.chain == nil {
+		return a.Mock.GetTopicIAMPolicy(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetTopicIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) { return a.Mock.GetTopicIAMPolicy(ctx, name) })
+}
+
 func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
 	if a.chain == nil {
 		return a.Mock.ListQueues(ctx, prefix)
@@ -109,6 +201,48 @@ func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListQueues", CanFail: true},
 		func() map[string]any { return map[string]any{"prefix": prefix} },
 		func(ctx context.Context) ([]driver.QueueInfo, error) { return a.Mock.ListQueues(ctx, prefix) })
+}
+
+func (a *API) ListSchemaRevisions(ctx context.Context, name string) ([]driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.ListSchemaRevisions(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListSchemaRevisions", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) ([]driver.PubSubSchema, error) { return a.Mock.ListSchemaRevisions(ctx, name) })
+}
+
+func (a *API) ListSchemas(ctx context.Context) ([]driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.ListSchemas(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListSchemas", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.PubSubSchema, error) { return a.Mock.ListSchemas(ctx) })
+}
+
+func (a *API) ListTopics(ctx context.Context) ([]driver.PubSubTopic, error) {
+	if a.chain == nil {
+		return a.Mock.ListTopics(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListTopics", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.PubSubTopic, error) { return a.Mock.ListTopics(ctx) })
+}
+
+func (a *API) PublishMessages(ctx context.Context, topic string, msgs []driver.PubSubMessage) (driver.PubSubTopicLog, error) {
+	if a.chain == nil {
+		return a.Mock.PublishMessages(ctx, topic, msgs)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PublishMessages", CanFail: true},
+		func() map[string]any { return map[string]any{"topic": topic, "msgs": msgs} },
+		func(ctx context.Context) (driver.PubSubTopicLog, error) {
+			return a.Mock.PublishMessages(ctx, topic, msgs)
+		})
 }
 
 func (a *API) PurgeQueue(ctx context.Context, queue string) error {
@@ -143,6 +277,18 @@ func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts
 		})
 }
 
+func (a *API) RollbackSchema(ctx context.Context, name string, revisionID string) (*driver.PubSubSchema, error) {
+	if a.chain == nil {
+		return a.Mock.RollbackSchema(ctx, name, revisionID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "RollbackSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "revisionID": revisionID} },
+		func(ctx context.Context) (*driver.PubSubSchema, error) {
+			return a.Mock.RollbackSchema(ctx, name, revisionID)
+		})
+}
+
 func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*driver.SendMessageOutput, error) {
 	if a.chain == nil {
 		return a.Mock.SendMessage(ctx, input)
@@ -173,4 +319,38 @@ func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[st
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SetQueueAttributes", CanFail: true},
 		func() map[string]any { return map[string]any{"queue": queue, "attrs": attrs} },
 		func(ctx context.Context) error { return a.Mock.SetQueueAttributes(ctx, queue, attrs) })
+}
+
+func (a *API) SetTopicIAMPolicy(ctx context.Context, name string, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
+	if a.chain == nil {
+		return a.Mock.SetTopicIAMPolicy(ctx, name, policy)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SetTopicIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "policy": policy} },
+		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) {
+			return a.Mock.SetTopicIAMPolicy(ctx, name, policy)
+		})
+}
+
+func (a *API) UpdateTopic(ctx context.Context, name string, settings *driver.PubSubTopicSettings, fields []string) (*driver.PubSubTopic, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateTopic(ctx, name, settings, fields)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "UpdateTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "settings": settings, "fields": fields} },
+		func(ctx context.Context) (*driver.PubSubTopic, error) {
+			return a.Mock.UpdateTopic(ctx, name, settings, fields)
+		})
+}
+
+func (a *API) ValidateSchema(ctx context.Context, def driver.PubSubSchemaDefinition) error {
+	if a.chain == nil {
+		return a.Mock.ValidateSchema(ctx, def)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ValidateSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"def": def} },
+		func(ctx context.Context) error { return a.Mock.ValidateSchema(ctx, def) })
 }

@@ -1,11 +1,11 @@
-package pubsub
+package avro
 
 import (
 	"encoding/binary"
 	"testing"
 )
 
-func TestAvroMatch(t *testing.T) {
+func TestMatch(t *testing.T) {
 	const def = `{"type":"record","name":"R","fields":[
 		{"name":"b","type":"boolean"},{"name":"l","type":"long"},{"name":"d","type":"double"},
 		{"name":"e","type":{"type":"enum","name":"E","symbols":["A","B"]}},
@@ -14,7 +14,7 @@ func TestAvroMatch(t *testing.T) {
 		{"name":"f","type":{"type":"fixed","name":"F","size":2}},
 		{"name":"u","type":["null","E"]}]}`
 
-	typ, err := parseAvro(def)
+	typ, err := Parse(def)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -32,8 +32,8 @@ func TestAvroMatch(t *testing.T) {
 	}
 
 	for in, want := range jsonCases {
-		if got := typ.matchJSON([]byte(in)); got != want {
-			t.Errorf("matchJSON(%s) = %v, want %v", in, got, want)
+		if got := typ.MatchJSON([]byte(in)); got != want {
+			t.Errorf("MatchJSON(%s) = %v, want %v", in, got, want)
 		}
 	}
 
@@ -42,28 +42,28 @@ func TestAvroMatch(t *testing.T) {
 	binaryCases := map[string]bool{good: true, good[:len(good)-1]: false, good + "x": false, "\x07": false}
 
 	for in, want := range binaryCases {
-		if got := typ.matchBinary([]byte(in)); got != want {
-			t.Errorf("matchBinary(%q) = %v, want %v", in, got, want)
+		if got := typ.MatchBinary([]byte(in)); got != want {
+			t.Errorf("MatchBinary(%q) = %v, want %v", in, got, want)
 		}
 	}
 
 	for _, bad := range []string{`"nope"`, `{"type":"record","name":"R"}`, `[]`, `{"type":"enum","name":"E"}`, `{`} {
-		if _, err := parseAvro(bad); err == nil {
-			t.Errorf("parseAvro(%s) succeeded", bad)
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%s) succeeded", bad)
 		}
 	}
 }
 
-func TestAvroZeroWidthArrays(t *testing.T) {
-	typ, err := parseAvro(`{"type":"array","items":"null"}`)
+func TestZeroWidthArrays(t *testing.T) {
+	typ, err := Parse(`{"type":"array","items":"null"}`)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 
 	for n, want := range map[int64]bool{100: true, 1 << 40: false} {
 		data := append(binary.AppendVarint(nil, n), 0)
-		if got := typ.matchBinary(data); got != want {
-			t.Errorf("matchBinary(%d nulls) = %v, want %v", n, got, want)
+		if got := typ.MatchBinary(data); got != want {
+			t.Errorf("MatchBinary(%d nulls) = %v, want %v", n, got, want)
 		}
 	}
 }

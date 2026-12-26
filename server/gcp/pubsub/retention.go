@@ -3,10 +3,24 @@ package pubsub
 import (
 	"math"
 	"time"
+
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// A topic keeps one append-only log. Indices are stable sequence numbers:
-// messages[i] has index base+i, so pruning the head does not move cursors.
+// topicLog is what a topic's message log holds at one moment. The provider owns
+// the log; an index keeps naming the same message when older ones are dropped.
+type topicLog struct {
+	mqdriver.PubSubTopicLog
+}
+
+// topicLog reads the log of the topic with that store key. It is empty for a
+// topic nothing was published to.
+func (h *Handler) topicLog(topicKey string) topicLog {
+	project, name, _ := scope.Split(topicKey)
+
+	return topicLog{h.ps.TopicLog(project, name)}
+}
 
 const (
 	// noEnd marks a subscription whose topic has not been deleted.
@@ -17,14 +31,14 @@ const (
 	minSnapshotLifetime = time.Hour
 )
 
-func (ts *topicState) end() int { return ts.base + len(ts.messages) }
+func (ts topicLog) end() int { return ts.Base + len(ts.Messages) }
 
-func (ts *topicState) at(idx int) *storedMessage { return &ts.messages[idx-ts.base] }
+func (ts topicLog) at(idx int) *mqdriver.PubSubMessage { return &ts.Messages[idx-ts.Base] }
 
-func (ts *topicState) retention() time.Duration { return durationOr(ts.msgRetentionDuration, 0) }
+func (ts topicLog) retention() time.Duration { return durationOr(ts.Retention, 0) }
 
 // retains reports whether topic retention still covers a message of this age.
-func (ts *topicState) retains(age time.Duration) bool {
+func (ts topicLog) retains(age time.Duration) bool {
 	r := ts.retention()
 
 	return r > 0 && age <= r
@@ -46,13 +60,13 @@ func (s *subState) endOr() int {
 
 // holds reports whether a message of this age is still in the backlog: within
 // the subscription's retention, or kept for it by topic retention.
-func (s *subState) holds(ts *topicState, age time.Duration) bool {
+func (s *subState) holds(ts topicLog, age time.Duration) bool {
 	return age <= s.retention() || ts.retains(age)
 }
 
 // needs reports whether the subscription still has a use for message idx: an
 // unacked backlog entry, or an acked one it was asked to retain.
-func (s *subState) needs(ts *topicState, idx int, age time.Duration) bool {
+func (s *subState) needs(ts topicLog, idx int, age time.Duration) bool {
 	if idx >= s.endOr() || !s.holds(ts, age) {
 		return false
 	}
@@ -63,7 +77,7 @@ func (s *subState) needs(ts *topicState, idx int, age time.Duration) bool {
 // replayable reports whether a seek to a time may make message idx unacked
 // again: it needs topic retention, or retain_acked_messages on a message the
 // subscription was attached for.
-func (s *subState) replayable(ts *topicState, idx int, age time.Duration) bool {
+func (s *subState) replayable(ts topicLog, idx int, age time.Duration) bool {
 	if ts.retains(age) {
 		return true
 	}
@@ -75,32 +89,25 @@ func (s *subState) replayable(ts *topicState, idx int, age time.Duration) bool {
 // snapshot or topic retention can reach them again. A topic without
 // subscriptions keeps messages only under topic retention. The caller holds h.mu.
 func (h *Handler) pruneLocked(topicKey string) {
-	ts, ok := h.topics[topicKey]
-	if !ok {
-		return
-	}
-
+	ts := h.topicLog(topicKey)
 	now := h.now()
 	h.sweepSnapshotsLocked(now)
 
 	subs, snaps := h.consumersLocked(topicKey)
-	n := 0
+	to := ts.Base
 
-	for n < len(ts.messages) && !needed(ts, subs, snaps, ts.base+n, now.Sub(ts.messages[n].publishTime)) {
-		n++
+	for to < ts.end() && !needed(ts, subs, snaps, to, now.Sub(ts.at(to).PublishTime)) {
+		to++
 	}
 
-	if n == 0 {
+	if to == ts.Base {
 		return
 	}
 
-	// Reslice instead of copying the log: the next append that outgrows the
-	// array moves only the live messages. clear releases the payloads now.
-	clear(ts.messages[:n])
-	ts.messages = ts.messages[n:]
-	ts.base += n
+	project, name, _ := scope.Split(topicKey)
+	h.ps.TrimTopicLog(project, name, to)
 
-	forget(ts.base-n, ts.base, subs, snaps)
+	forget(ts.Base, to, subs, snaps)
 }
 
 // consumersLocked returns the attached subscriptions and the snapshots of a
@@ -121,7 +128,7 @@ func (h *Handler) consumersLocked(topicKey string) (subs []*subState, snaps []*s
 	return subs, snaps
 }
 
-func needed(ts *topicState, subs []*subState, snaps []*snapState, idx int, age time.Duration) bool {
+func needed(ts topicLog, subs []*subState, snaps []*snapState, idx int, age time.Duration) bool {
 	if ts.retains(age) || heldBySnapshot(snaps, idx) {
 		return true
 	}
@@ -180,13 +187,10 @@ func (h *Handler) sweepSnapshotsLocked(now time.Time) {
 
 // oldestUnackedAge is the age of the oldest message still in the backlog.
 func (h *Handler) oldestUnackedAge(sub *subState, now time.Time) time.Duration {
-	ts, ok := h.topics[sub.topic]
-	if !ok {
-		return 0
-	}
+	ts := h.topicLog(sub.topic)
 
-	for idx := ts.base; idx < ts.end() && idx < sub.endOr(); idx++ {
-		age := now.Sub(ts.at(idx).publishTime)
+	for idx := ts.Base; idx < ts.end() && idx < sub.endOr(); idx++ {
+		age := now.Sub(ts.at(idx).PublishTime)
 		if !sub.acked[idx] && sub.holds(ts, age) {
 			return age
 		}
