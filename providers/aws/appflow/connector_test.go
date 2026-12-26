@@ -347,3 +347,39 @@ func TestBuiltinConnectors(t *testing.T) {
 	_, err = m.DescribeConnector(ctx, "Bogus", "")
 	requireException(t, err, driver.ExValidation)
 }
+
+func TestCreateConnectorProfileRequiresRegisteredCustomConnector(t *testing.T) {
+	ctx := context.Background()
+	m, _ := withConnector(t)
+
+	// A label that was never registered is refused, and no profile is stored.
+	_, err := m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "ghost", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "never-registered",
+	})
+	requireException(t, err, driver.ExValidation)
+
+	profiles, _, err := m.DescribeConnectorProfiles(ctx, []string{"ghost"}, "", driver.Page{})
+	requireNoError(t, err)
+
+	if len(profiles) != 0 {
+		t.Fatalf("unregistered custom connector left a profile behind: %+v", profiles)
+	}
+
+	// A CustomConnector profile without a label is refused too.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "nolabel", ConnectorType: driver.ConnectorTypeCustom,
+	})
+	requireException(t, err, driver.ExValidation)
+
+	// The registered label from withConnector still works, as does a
+	// built-in connector type with no label.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "p2", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "c1",
+	})
+	requireNoError(t, err)
+
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "sf2", ConnectorType: "Salesforce",
+	})
+	requireNoError(t, err)
+}
