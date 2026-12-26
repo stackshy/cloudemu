@@ -72,7 +72,7 @@ func TestBandScale(t *testing.T) {
 
 	a, _ := m.alarms.Get("band")
 	from := fc.Now().Add(-metricmath.TrainingWindow)
-	ev := metricmath.New(a.Metrics, m.rangeFetcher(from, fc.Now().Add(time.Second)))
+	ev := metricmath.New(a.Metrics, m.rangeFetcher(&sourced{}, from, fc.Now().Add(time.Second)))
 
 	start = time.Now()
 

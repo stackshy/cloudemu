@@ -177,15 +177,15 @@ func notificationMetrics(queries []driver.MetricDataQuery) []map[string]any {
 
 // alarmDatums returns the data an evaluation at `at` looks at. The caller
 // holds alarmMu.
-func (m *Mock) alarmDatums(a *alarmData, p *alarmeval.Params, at time.Time) []driver.MetricDatum {
+func (m *Mock) alarmDatums(a *alarmData, src *sourced, p *alarmeval.Params, at time.Time) []driver.MetricDatum {
 	if len(a.Metrics) == 0 {
 		// Data stored under another unit is not seen, so an alarm with the
 		// wrong unit stays in INSUFFICIENT_DATA like on AWS. A read ends before
 		// its end, so 1ns more takes in data put at the evaluation instant.
-		return m.metricDatums(a.Namespace, a.MetricName, a.Dimensions, a.Unit, p.WindowStart(at), at.Add(time.Nanosecond), a.Period)
+		return m.metricDatums(src, a.Namespace, a.MetricName, a.Dimensions, a.Unit, p.WindowStart(at), at.Add(time.Nanosecond), a.Period)
 	}
 
-	return m.mathDatums(a, p, at)
+	return m.mathDatums(a, src, p, at)
 }
 
 // mathDatums computes the watched series over the window. Each point marks
@@ -193,7 +193,7 @@ func (m *Mock) alarmDatums(a *alarmData, p *alarmeval.Params, at time.Time) []dr
 // bucket. An expression outside the supported syntax gives no data. For an
 // anomaly alarm it also sets p.Band and creates the alarm's detector when it
 // is missing. The caller holds alarmMu.
-func (m *Mock) mathDatums(a *alarmData, p *alarmeval.Params, at time.Time) []driver.MetricDatum {
+func (m *Mock) mathDatums(a *alarmData, src *sourced, p *alarmeval.Params, at time.Time) []driver.MetricDatum {
 	q := watchedQuery(a)
 	if q == nil {
 		return nil
@@ -202,14 +202,14 @@ func (m *Mock) mathDatums(a *alarmData, p *alarmeval.Params, at time.Time) []dri
 	// Reads end before EndTime. Shifting the window by 1ns keeps a datum put
 	// at the evaluation instant, as a plain alarm does.
 	start, end := p.WindowStart(at).Add(time.Nanosecond), at.Add(time.Nanosecond)
-	ev := metricmath.New(a.Metrics, m.rangeFetcher(start, end)).WithWindow(start, end)
+	ev := metricmath.New(a.Metrics, m.rangeFetcher(src, start, end)).WithWindow(start, end)
 
 	bandID, _, isBand := bandThreshold(a)
 	if isBand {
 		m.ensureAlarmDetectorLocked(a)
 
 		ev.WithBand(metricmath.BandConfig{
-			History:  m.rangeFetcher(start.Add(-metricmath.TrainingWindow), end),
+			History:  m.rangeFetcher(&sourced{}, start.Add(-metricmath.TrainingWindow), end),
 			Excluded: m.bandExclusionsLocked,
 		})
 	}
@@ -257,12 +257,12 @@ func bandPoints(b *metricmath.Band, half time.Duration) []alarmeval.BandPoint {
 }
 
 // rangeFetcher reads metrics over [start, end).
-func (m *Mock) rangeFetcher(start, end time.Time) metricmath.Fetcher {
+func (m *Mock) rangeFetcher(src *sourced, start, end time.Time) metricmath.Fetcher {
 	return func(ms *driver.MetricStat, period int) (metricmath.Series, error) {
 		res := m.readMetric(&driver.GetMetricInput{
 			Namespace: ms.Namespace, MetricName: ms.MetricName, Dimensions: ms.Dimensions,
 			StartTime: start, EndTime: end, Period: period, Stat: ms.Stat, Unit: ms.Unit,
-		})
+		}, src)
 
 		return metricmath.Series{Timestamps: res.Timestamps, Values: res.Values}, nil
 	}
