@@ -83,7 +83,6 @@ type Datastream interface {
 	PatchStream(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	DeleteStream(ctx context.Context, project, location, id string) (*Operation, error)
 
-	// GetOperation resolves a (done) long-running operation by name, for a
-	// standalone package server's own operations poll.
+	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 }

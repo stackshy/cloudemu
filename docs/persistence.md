@@ -118,9 +118,11 @@ Details:
 A snapshot keeps the operations of the GCP services that record them in the
 provider: Compute Engine (with its networks and load balancers), Cloud Run,
 Cloud Functions, Cloud SQL, AlloyDB, Memorystore, Artifact Registry, Eventarc,
-Resource Manager, the Firestore Admin API, Service Networking and Cloud Asset
-exports so far. A client that started one before a restart can still poll it
-afterwards, and list it where the API has a list.
+Access Context Manager, API Gateway, Backup and DR, Certificate Manager, Cloud
+Deploy, Cloud IDS, Composer, Data Fusion, Dataplex, Datastream, Resource Manager,
+the Firestore Admin API, Service Networking and Cloud Asset exports so far. A
+client that started one before a restart can still poll it afterwards, and list
+it where the API has a list.
 
 ### A state file serve cannot read or write
 

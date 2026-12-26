@@ -568,10 +568,7 @@ func TestLibraryStateRoundTrip(t *testing.T) {
 type libraryRow struct {
 	name string
 	gap  *servetest.Gap // the read on the restored factory
-	// sourceGap covers the read on the source, before any round trip. Only a
-	// row whose read fails even without a round trip sets it.
-	sourceGap *servetest.Gap
-	run       func(t *testing.T, row libraryRow)
+	run  func(t *testing.T, row libraryRow)
 }
 
 func libraryRows() []libraryRow {
@@ -617,14 +614,7 @@ func libraryRows() []libraryRow {
 			name: "aws/kms/import-token",
 			run:  awsLeg(kmsImportWrite),
 		},
-		{
-			// The shared router polls only operations its handler registered,
-			// so a typed-API operation is 404 even before the round trip.
-			name:      "gcp/operation/datastream",
-			run:       gcpLeg(datastreamOpWrite),
-			sourceGap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
-			gap:       &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
-		},
+		{name: "gcp/operation/datastream", run: gcpLeg(datastreamOpWrite)},
 		{name: "gcp/operation/spanner", run: gcpLeg(spannerOpWrite)},
 		{name: "gcp/operation/bigtable-grpc", run: gcpLeg(bigtableOpWrite)},
 	}
@@ -673,10 +663,8 @@ func libraryLeg[P libraryFactory](
 		dst := newFactory()
 		roundTripWith(t, cloud, snapServices(t, src), snapServices(t, dst), persist.Options{IncludeAssets: true})
 
-		servetest.Expect(t, row.sourceGap, "read on the source", func() error { return read(t, src) })
-
-		if t.Failed() {
-			return
+		if err := read(t, src); err != nil {
+			t.Fatalf("read on the source: %v", err)
 		}
 
 		servetest.Expect(t, row.gap, "read after the round trip", func() error { return read(t, dst) })

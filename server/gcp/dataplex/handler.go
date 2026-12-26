@@ -34,12 +34,10 @@
 //
 // Location-scoped operations: Dataplex's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server serves its own
-// polls. The lakes resource-segment guard keeps this handler disjoint from every
-// other /v1/projects/ handler (Composer's environments, Cloud Deploy's pipelines,
-// Datastream's streams, Certificate Manager's certificates, Metastore's services,
-// …).
+// poller owns. This handler never claims them. The lakes resource-segment
+// guard keeps this handler disjoint from every other /v1/projects/ handler
+// (Composer's environments, Cloud Deploy's pipelines, Datastream's streams,
+// Certificate Manager's certificates, Metastore's services, …).
 package dataplex
 
 import (
@@ -48,22 +46,20 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
 )
 
 const (
-	pathPrefix    = "/v1/projects/"
-	projectsSeg   = "projects"
-	locationsSeg  = "locations"
-	operationsSeg = "operations"
-	lakesSeg      = "lakes"
-	zonesSeg      = "zones"
-	assetsSeg     = "assets"
+	pathPrefix   = "/v1/projects/"
+	projectsSeg  = "projects"
+	locationsSeg = "locations"
+	lakesSeg     = "lakes"
+	zonesSeg     = "zones"
+	assetsSeg    = "assets"
 
-	minParts = 5 // [projects, {p}, locations, {loc}, lakes|operations]
+	minParts = 5 // [projects, {p}, locations, {loc}, lakes]
 
 	// minComputedFields is the extra map capacity reserved for the injected
 	// computed output fields (name, uid, state, createTime, updateTime, status).
@@ -74,15 +70,13 @@ const (
 	assetTypeURL = "type.googleapis.com/google.cloud.dataplex.v1.Asset"
 )
 
-// levelKind identifies which of the three nested resources (or the operations
-// space) a path addresses.
+// levelKind identifies which of the three nested resources a path addresses.
 type levelKind int
 
 const (
 	levelLake levelKind = iota
 	levelZone
 	levelAsset
-	levelOperation
 )
 
 // level binds one resource level's wire identity to the driver methods and
@@ -117,24 +111,14 @@ type level struct {
 // Handler serves dataplex.googleapis.com v1 requests against a Dataplex driver.
 type Handler struct {
 	db dpdriver.Dataplex
-
-	// ops records created operations with the shared poller so a client that polls
-	// the returned operation name gets the typed response (and unknown names 404).
-	// Nil in a standalone package server, where this handler serves its own
-	// /operations/ poll.
-	ops *lro.Registry
 }
 
 // New returns a Dataplex handler backed by db.
 func New(db dpdriver.Dataplex) *Handler { return &Handler{db: db} }
 
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// route holds the parsed components of a Dataplex v1 path. lake/zone/asset hold
-// the addressed ids; name is the id at the deepest level, empty for a collection
-// request. For an operations path, name holds the operation id.
+// route holds the parsed components of a Dataplex v1 path. lake/zone/asset
+// hold the addressed ids; name is the id at the deepest level, empty for a
+// collection request.
 type route struct {
 	project  string
 	location string
@@ -146,8 +130,7 @@ type route struct {
 }
 
 // parseRoute extracts the components of a Dataplex v1 path. It accepts the
-// lakes → zones → assets hierarchy and the operations space under a locations
-// scope.
+// lakes → zones → assets hierarchy under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -162,8 +145,6 @@ func parseRoute(urlPath string) (route, bool) {
 	rest := parts[4:]
 
 	switch rest[0] {
-	case operationsSeg:
-		return parseOperations(&rt, rest)
 	case lakesSeg:
 		if parseHierarchy(&rt, rest[1:]) {
 			return rt, true
@@ -175,21 +156,6 @@ func parseRoute(urlPath string) (route, bool) {
 
 // itemTail is the length of a [collection, id] path tail.
 const itemTail = 2
-
-// parseOperations folds an operations path (operations[/{op}]) into rt.
-func parseOperations(rt *route, rest []string) (route, bool) {
-	rt.level = levelOperation
-
-	switch len(rest) {
-	case 1:
-		return *rt, true // operations collection (unused, but well-formed)
-	case itemTail:
-		rt.name = rest[1]
-		return *rt, true
-	default:
-		return route{}, false
-	}
-}
 
 // parseHierarchy folds the segments after "lakes" into rt by consuming them left
 // to right: [lake] optionally followed by ("zones", zone) optionally followed by
@@ -242,22 +208,13 @@ func parseAssetTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // asset item, else trailing junk
 }
 
-// Matches claims the Dataplex lakes/zones/assets hierarchy and operations space.
-// The lakes resource-segment guard keeps it disjoint from every other
-// /v1/projects/ handler. An operations path is claimed only when this handler has
-// no shared LRO registry (a standalone package server); in an assembled server
-// the shared poller owns it.
+// Matches claims the Dataplex lakes/zones/assets hierarchy. The lakes
+// resource-segment guard keeps it disjoint from every other /v1/projects/
+// handler. The shared poller (server/gcp/lro) serves the operations.
 func (h *Handler) Matches(r *http.Request) bool {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
+	_, ok := parseRoute(r.URL.Path)
 
-	if rt.level == levelOperation && h.ops != nil {
-		return false
-	}
-
-	return true
+	return ok
 }
 
 // ServeHTTP routes on the parsed path level and method.
@@ -265,11 +222,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Dataplex path")
-		return
-	}
-
-	if rt.level == levelOperation {
-		h.serveOperation(w, r)
 		return
 	}
 

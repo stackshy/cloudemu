@@ -42,8 +42,12 @@ func (m *Mock) CreatePolicy(_ context.Context, cfg *acmdriver.PolicyConfig) (
 	}
 	m.policies.Set(key, p.Clone())
 
-	op := m.newOp("policy", "create", key)
 	out := p.Clone()
+
+	op, err := m.newOp(kindPolicy, "create", key, &out, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -102,8 +106,12 @@ func (m *Mock) PatchPolicy(_ context.Context, number string, cfg *acmdriver.Poli
 	p.Etag = m.nextEtag(key)
 	m.policies.Set(key, p)
 
-	op := m.newOp("policy", "update", key)
 	out := p.Clone()
+
+	op, err := m.newOp(kindPolicy, "update", key, &out, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -123,7 +131,7 @@ func (m *Mock) DeletePolicy(_ context.Context, number string) (*acmdriver.Operat
 	deleteChildrenOf(m.levels, number)
 	deleteChildrenOf(m.perimeters, number)
 
-	return m.newOp("policy", "delete", key), nil
+	return m.newOp(kindPolicy, "delete", key, nil, nil)
 }
 
 // createChild provisions a new level or perimeter under an existing policy.
@@ -157,8 +165,12 @@ func (m *Mock) createChild(store *memstore.Store[acmdriver.Child], coll, kind st
 	}
 	store.Set(key, c.Clone())
 
-	op := m.newOp(kind, "create", key)
 	out := c.Clone()
+
+	op, err := m.newOp(kind, "create", key, nil, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -204,9 +216,9 @@ func (m *Mock) listChildren(store *memstore.Store[acmdriver.Child], coll, policy
 func (m *Mock) patchChild(store *memstore.Store[acmdriver.Child], coll string, cfg *acmdriver.ChildConfig, mask []string) (
 	*acmdriver.Child, *acmdriver.Operation, error,
 ) {
-	kind := "servicePerimeter"
+	kind := kindServicePerimeter
 	if coll == accessLevelsColl {
-		kind = "accessLevel"
+		kind = kindAccessLevel
 	}
 
 	m.mu.Lock()
@@ -224,8 +236,12 @@ func (m *Mock) patchChild(store *memstore.Store[acmdriver.Child], coll string, c
 	c.Etag = m.nextEtag(key)
 	store.Set(key, c)
 
-	op := m.newOp(kind, "update", key)
 	out := c.Clone()
+
+	op, err := m.newOp(kind, "update", key, nil, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -244,14 +260,14 @@ func (m *Mock) delChild(store *memstore.Store[acmdriver.Child], coll, kind, poli
 
 	store.Delete(key)
 
-	return m.newOp(kind, "delete", key), nil
+	return m.newOp(kind, "delete", key, nil, nil)
 }
 
 // CreateAccessLevel provisions a new access level.
 func (m *Mock) CreateAccessLevel(_ context.Context, cfg *acmdriver.ChildConfig) (
 	*acmdriver.Child, *acmdriver.Operation, error,
 ) {
-	return m.createChild(m.levels, accessLevelsColl, "accessLevel", cfg)
+	return m.createChild(m.levels, accessLevelsColl, kindAccessLevel, cfg)
 }
 
 // GetAccessLevel returns an access level by identity.
@@ -273,14 +289,14 @@ func (m *Mock) PatchAccessLevel(_ context.Context, cfg *acmdriver.ChildConfig, m
 
 // DeleteAccessLevel removes an access level.
 func (m *Mock) DeleteAccessLevel(_ context.Context, policyNumber, id string) (*acmdriver.Operation, error) {
-	return m.delChild(m.levels, accessLevelsColl, "accessLevel", policyNumber, id)
+	return m.delChild(m.levels, accessLevelsColl, kindAccessLevel, policyNumber, id)
 }
 
 // CreateServicePerimeter provisions a new service perimeter.
 func (m *Mock) CreateServicePerimeter(_ context.Context, cfg *acmdriver.ChildConfig) (
 	*acmdriver.Child, *acmdriver.Operation, error,
 ) {
-	return m.createChild(m.perimeters, servicePerimetersColl, "servicePerimeter", cfg)
+	return m.createChild(m.perimeters, servicePerimetersColl, kindServicePerimeter, cfg)
 }
 
 // GetServicePerimeter returns a service perimeter by identity.
@@ -302,7 +318,7 @@ func (m *Mock) PatchServicePerimeter(_ context.Context, cfg *acmdriver.ChildConf
 
 // DeleteServicePerimeter removes a service perimeter.
 func (m *Mock) DeleteServicePerimeter(_ context.Context, policyNumber, id string) (*acmdriver.Operation, error) {
-	return m.delChild(m.perimeters, servicePerimetersColl, "servicePerimeter", policyNumber, id)
+	return m.delChild(m.perimeters, servicePerimetersColl, kindServicePerimeter, policyNumber, id)
 }
 
 // deleteChildrenOf removes every child of a policy from a store (cascade delete).

@@ -167,25 +167,14 @@ func writeResource(w http.ResponseWriter, rt *route, lvl *level, res *dpdriver.R
 
 // writeResourceOperation writes a completed operation carrying the resource as its
 // Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, rt *route, lvl *level, op *dpdriver.Operation, res *dpdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, rt *route, lvl *level, op *dpdriver.Operation, res *dpdriver.Resource) {
 	raw, err := renderResource(rt, lvl, res)
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw, lvl.typeURL)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw, lvl.typeURL)})
 }
 
 // emptyResponse is google.protobuf.Empty wrapped as an Any, a delete

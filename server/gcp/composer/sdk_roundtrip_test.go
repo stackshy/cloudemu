@@ -2,11 +2,14 @@ package composer_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	composer "google.golang.org/api/composer/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -233,5 +236,35 @@ func TestSDKComposerCreateDuplicate(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Environments.Create(parent, env).Do(); err == nil {
 		t.Fatalf("expected ALREADY_EXISTS on duplicate create")
+	}
+}
+
+// TestUnknownOperationIs404: the shared registry answers the poll of the
+// operation a create returned, and a name no call was given is 404 NOT_FOUND.
+func TestUnknownOperationIs404(t *testing.T) {
+	svc, _ := newSDKClient(t)
+
+	const parent = "projects/demo/locations/us-central1"
+
+	op, err := svc.Projects.Locations.Environments.Create(parent, &composer.Environment{Name: parent + "/environments/polled"}).
+		Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	polled, err := svc.Projects.Locations.Operations.Get(op.Name).Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !polled.Done || polled.Name != op.Name || len(polled.Response) == 0 {
+		t.Errorf("poll = %+v, want %s done with its response", polled, op.Name)
+	}
+
+	_, err = svc.Projects.Locations.Operations.Get(parent + "/operations/never-created").Context(t.Context()).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound || !strings.Contains(apiErr.Body, `"status":"NOT_FOUND"`) {
+		t.Errorf("poll of an unknown operation = %v, want 404 NOT_FOUND", err)
 	}
 }

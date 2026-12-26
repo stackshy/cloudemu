@@ -3184,7 +3184,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "ListBackupVaults",
@@ -8540,7 +8540,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "GetStream"

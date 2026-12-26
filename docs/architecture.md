@@ -71,7 +71,7 @@ flowchart LR
 
 GCP has the registry today, and Compute Engine (with its networks and load balancers), Cloud Run, Cloud Functions, Service Networking and Cloud Asset write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
 GCP has the registry today, and Cloud Run, Cloud Functions, Cloud SQL, Resource Manager and the Firestore Admin API write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
-GCP has the registry today, and Cloud Run, Cloud Functions, AlloyDB, Artifact Registry, Eventarc and Memorystore write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
+GCP has the registry today, and Cloud Run, Cloud Functions, AlloyDB, Artifact Registry, Eventarc, Memorystore, Access Context Manager, API Gateway, Backup and DR, Certificate Manager, Cloud Deploy, Cloud IDS, Composer, Data Fusion, Dataplex and Datastream write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
 
 ## Real data-plane engines
 
