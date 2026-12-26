@@ -279,6 +279,17 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^True\s+create\s+projects/` + defaultProject + `/locations/us-central1/instances/cli-redis$`,
 		},
+		{
+			name: "gcloud-filestore", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "filestore", "instances", "create", "cli-nfs", "--async", "--zone", "us-central1-a", "--tier", "BASIC_HDD",
+				"--file-share", "name=share1,capacity=1TB", "--network", "name=default",
+			}},
+			after: [][]string{{
+				"gcloud", "filestore", "instances", "describe", "cli-nfs", "--zone", "us-central1-a", "--format", "value(name,tier,state)",
+			}},
+			want: `/locations/us-central1-a/instances/cli-nfs\s+BASIC_HDD\s+READY`,
+		},
 	})
 }
 

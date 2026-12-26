@@ -132,6 +132,10 @@ func gcpRows() []servetest.Case {
 			Want: ipRestoreWant(),
 		},
 		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead, Want: filestoreWant()},
+		{
+			Name: "gcp/operation/filestore", Create: filestoreOpCreate, Read: filestoreOpRead, Want: filestoreOpWant(),
+			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`},
+		},
 		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead, Want: billingWant()},
 		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead, Want: snConnectionWant()},
 		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Want: assetFeedWant()},
@@ -2276,18 +2280,21 @@ func filestoreCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, erro
 		return nil, err
 	}
 
-	parent := "projects/" + gcpProject + "/locations/" + gcpRegion
-	inst := &file.Instance{
-		Tier: "BASIC_HDD", Description: "kept", Labels: map[string]string{"env": "rt"},
-		FileShares: []*file.FileShareConfig{{Name: "share1", CapacityGb: 1024}},
-		Networks:   []*file.NetworkConfig{{Network: "default", Modes: []string{"MODE_IPV4"}}},
-	}
-
-	if _, err := svc.Projects.Locations.Instances.Create(parent, inst).InstanceId("rt-nfs").Context(ctx).Do(); err != nil {
+	if _, err := filestoreInsert(ctx, svc, "rt-nfs"); err != nil {
 		return nil, err
 	}
 
-	return servetest.Ref{"name": parent + "/instances/rt-nfs"}, nil
+	return servetest.Ref{"name": filestoreParent + "/instances/rt-nfs"}, nil
+}
+
+const filestoreParent = "projects/" + gcpProject + "/locations/" + gcpRegion
+
+func filestoreInsert(ctx context.Context, svc *file.Service, id string) (*file.Operation, error) {
+	return svc.Projects.Locations.Instances.Create(filestoreParent, &file.Instance{
+		Tier: "BASIC_HDD", Description: "kept", Labels: map[string]string{"env": "rt"},
+		FileShares: []*file.FileShareConfig{{Name: "share1", CapacityGb: 1024}},
+		Networks:   []*file.NetworkConfig{{Network: "default", Modes: []string{"MODE_IPV4"}}},
+	}).InstanceId(id).Context(ctx).Do()
 }
 
 // filestoreWant is what filestoreCreate wrote, as filestoreRead reports it.
@@ -2317,6 +2324,53 @@ func filestoreRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "instance", got)
+}
+
+func filestoreOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := filestoreInsert(ctx, svc, "rt-nfs-op")
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// filestoreOpWant is what filestoreOpCreate wrote, as filestoreOpRead reports it.
+func filestoreOpWant() servetest.Observed {
+	name := strconv.Quote(filestoreParent + "/instances/rt-nfs-op")
+
+	return servetest.Observed{
+		"operation.done":            `true`,
+		"operation.metadata.target": name,
+		"operation.metadata.verb":   `"create"`,
+		"operation.response.name":   name,
+		"operation.response.tier":   `"BASIC_HDD"`,
+	}
+}
+
+func filestoreOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Projects.Locations.Operations.Get(r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %w", err))
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "operation", op)
 }
 
 func billingCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
