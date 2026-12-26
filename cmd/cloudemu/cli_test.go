@@ -169,6 +169,19 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^billingAccounts/012345-567890-ABCDEF\s+True$`,
 		},
+		{
+			// The message acknowledged before the restart is not delivered again.
+			name: "gcloud-pubsub-pull", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "pubsub", "topics", "create", "cli-pull-topic"},
+				{"gcloud", "pubsub", "subscriptions", "create", "cli-pull-sub", "--topic=cli-pull-topic"},
+				{"gcloud", "pubsub", "topics", "publish", "cli-pull-topic", "--message=before"},
+				cliPubSubPull(),
+				{"gcloud", "pubsub", "topics", "publish", "cli-pull-topic", "--message=kept"},
+			},
+			after: [][]string{cliPubSubPull()},
+			want:  `^kept\s*$`,
+		},
 	})
 }
 
@@ -286,6 +299,15 @@ func cliLayerDownloadRow(t *testing.T) cliRestartRow {
 
 // cliKustoCluster is the cluster of the az-kusto-cluster row.
 const cliKustoCluster = "/subscriptions/" + azureSub + "/resourceGroups/cli-kusto-rg/providers/Microsoft.Kusto/clusters/clikusto"
+
+// cliPubSubPull pulls and acknowledges every message of the row's subscription
+// and prints their bodies.
+func cliPubSubPull() []string {
+	return []string{
+		"gcloud", "pubsub", "subscriptions", "pull", "cli-pull-sub", "--auto-ack", "--limit=10",
+		"--format=value(message.data.decode(base64))",
+	}
+}
 
 // cliTransactAddOne adds one to a counter in a transaction that always has
 // the same client request token, so only the first call writes.
