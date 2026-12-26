@@ -26,6 +26,9 @@ var _ driver.Scheduler = (*Mock)(nil)
 // defaultMaxResults caps a page when the caller requests none.
 const defaultMaxResults = 100
 
+// maxResultsLimit is the largest page AWS lets a caller ask for.
+const maxResultsLimit = 100
+
 // arnMarker scopes an EventBridge Scheduler resource ARN.
 const arnMarker = ":scheduler:"
 
@@ -143,24 +146,32 @@ func copyGroup(g *driver.ScheduleGroup) driver.ScheduleGroup {
 }
 
 // paginate returns the offset window and next token for a slice of length n,
-// honoring an opaque numeric offset token.
-func paginate(n int, page driver.Page) (start, end int, next string) {
-	start = decodeToken(page.NextToken)
+// honoring an opaque numeric offset token. MaxResults 0 means it was left out.
+func paginate(n int, page driver.Page) (start, end int, next string, err error) {
+	start, err = decodeToken(page.NextToken)
+	if err != nil {
+		return 0, 0, "", err
+	}
+
 	if start > n {
 		start = n
 	}
 
 	limit := int(page.MaxResults)
-	if limit <= 0 {
+
+	switch {
+	case limit < 0 || limit > maxResultsLimit:
+		return 0, 0, "", validation("MaxResults %d is outside 1-%d", limit, maxResultsLimit)
+	case limit == 0:
 		limit = defaultMaxResults
 	}
 
 	end = start + limit
 	if end >= n {
-		return start, n, ""
+		return start, n, "", nil
 	}
 
-	return start, end, encodeToken(end)
+	return start, end, encodeToken(end), nil
 }
 
 // encodeToken encodes a numeric list offset as an opaque pagination token.
@@ -169,18 +180,19 @@ func encodeToken(offset int) string {
 }
 
 // decodeToken decodes an opaque pagination token to a numeric offset. An empty
-// or malformed token decodes to 0 (start from the beginning).
-func decodeToken(token string) int {
+// token starts from the beginning; one that encodeToken cannot have produced is
+// a ValidationException.
+func decodeToken(token string) (int, error) {
 	if token == "" {
-		return 0
+		return 0, nil
 	}
 
 	n, err := strconv.Atoi(token)
 	if err != nil || n < 0 {
-		return 0
+		return 0, validation("Invalid NextToken")
 	}
 
-	return n
+	return n, nil
 }
 
 // hasPrefix reports whether s begins with prefix, treating an empty prefix as a
