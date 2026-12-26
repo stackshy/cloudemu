@@ -11,15 +11,21 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 // TestPersistRestorePolicy holds the rows that restore a bundle into a running
@@ -31,8 +37,270 @@ func TestPersistRestorePolicy(t *testing.T) {
 // persistRestoreRows are the rows of TestPersistRestorePolicy.
 func persistRestoreRows() []persistRow {
 	return []persistRow{
+		{label: "P05", leg: servetest.LegAWS, gap: badBundleGap("live state changed"), run: restoreCorruptService},
+		{label: "P05-no-bodies", leg: servetest.LegAWS, gap: badBundleGap("live state changed"), run: restoreBundleWithoutBodies},
+		{label: "P06", leg: servetest.LegOther, gap: badBundleGap("live state changed"), run: loadCorruptService},
+		{label: "P12", leg: servetest.LegAWS, gap: badBundleGap("status 200"), run: restoreUnknownService},
+		{label: "P14", leg: servetest.LegOther, gap: badBundleGap("status 200"), run: restoreStoppedProviders},
 		{label: "P14-empty-sections", leg: servetest.LegOther, run: restoreEmptySectionsOfStoppedProviders},
 	}
+}
+
+// badBundleGap is the gap of a row about a bundle that must not load.
+func badBundleGap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"B2"}, Symptom: symptom}
+}
+
+const (
+	liveBucket   = "restore-policy-live"
+	liveKey      = "object.txt"
+	liveBody     = "still here"
+	liveQueue    = "restore-policy-queue"
+	awsUSEast1   = "aws@us-east-1"
+	corruptState = `"corrupt"`
+)
+
+// restoreCorruptService is P05: a bundle with one bad service answers 400
+// naming it, and the live state is what it was.
+func restoreCorruptService(t *testing.T, on servetest.Option) error {
+	inst, before, err := startWithLiveState(t, on)
+	if err != nil {
+		return err
+	}
+
+	bad, err := editServices(before, awsUSEast1, func(s map[string]json.RawMessage) { s["sqs"] = json.RawMessage(corruptState) })
+	if err != nil {
+		return err
+	}
+
+	return refusedRestore(t.Context(), inst, before, bad, "sqs")
+}
+
+// restoreUnknownService is P12: a bundle with a service key this build does
+// not know answers 400 naming it.
+func restoreUnknownService(t *testing.T, on servetest.Option) error {
+	inst, before, err := startWithLiveState(t, on)
+	if err != nil {
+		return err
+	}
+
+	bad, err := editServices(before, awsUSEast1, func(s map[string]json.RawMessage) { s["s3renamed"] = json.RawMessage(`{}`) })
+	if err != nil {
+		return err
+	}
+
+	return refusedRestore(t.Context(), inst, before, bad, "s3renamed")
+}
+
+// loadCorruptService is P06 on a running server: `cloudemu snapshot load` of
+// the bundle of P05 exits non-zero naming the service, and the live state is
+// what it was.
+func loadCorruptService(t *testing.T, on servetest.Option) error {
+	inst, before, err := startWithLiveState(t, on)
+	if err != nil {
+		return err
+	}
+
+	ctx := t.Context()
+
+	if exit, err := inst.CLI(ctx, "snapshot", "save", "p06"); err != nil || exit.Code != 0 {
+		return fmt.Errorf("%w: snapshot save: exit %d: %s: %w", errStatus, exit.Code, exit.Output, err)
+	}
+
+	path := filepath.Join(inst.Home, "snapshots", "p06.json")
+
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+
+	bad, err := editServices(saved, awsUSEast1, func(s map[string]json.RawMessage) { s["sqs"] = json.RawMessage(corruptState) })
+	if err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(path, bad, 0o600); err != nil {
+		return err
+	}
+
+	exit, err := inst.CLI(ctx, "snapshot", "load", "p06")
+	if err != nil {
+		return err
+	}
+
+	if exit.Code == 0 {
+		return fmt.Errorf("%w: snapshot load of a corrupt bundle: exit 0: %s", errStatus, exit.Output)
+	}
+
+	if !strings.Contains(exit.Output, "sqs") {
+		return fmt.Errorf("%w: snapshot load does not name sqs: %s", errUnexpected, exit.Output)
+	}
+
+	return liveStateKept(ctx, inst, before)
+}
+
+// restoreStoppedProviders is P14: a bundle that holds Azure and GCP resources
+// does not load into a server that runs only AWS: 400 naming both.
+func restoreStoppedProviders(t *testing.T, on servetest.Option) error {
+	ctx := t.Context()
+	src := servetest.Start(t, on, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP))
+
+	groups, err := armresources.NewResourceGroupsClient(azureSub, sdkconfig.AzureCredential(), azureOpts(src))
+	if err != nil {
+		return err
+	}
+
+	if _, err := groups.CreateOrUpdate(ctx, "p14-group",
+		armresources.ResourceGroup{Location: aws.String("eastus")}, nil); err != nil {
+		return err
+	}
+
+	if err := gcpStorage(t, src).Bucket("p14-bucket").Create(ctx, "demo-project", nil); err != nil {
+		return err
+	}
+
+	bundle, err := src.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	dst, before, err := startWithLiveState(t, on)
+	if err != nil {
+		return err
+	}
+
+	return refusedRestore(ctx, dst, before, bundle, "azure", "gcp")
+}
+
+// restoreBundleWithoutBodies: with --persist, a bundle whose object bodies are
+// gone answers 400, the live state is what it was, and the save on stop writes
+// that state, body included, not half of the bundle.
+func restoreBundleWithoutBodies(t *testing.T, on servetest.Option) error {
+	inst, before, err := startWithLiveState(t, on, servetest.WithPersist("scheduled"))
+	if err != nil {
+		return err
+	}
+
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(before, &doc); err != nil {
+		return err
+	}
+
+	delete(doc, "bodies")
+
+	bad, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+
+	ctx := t.Context()
+	if err := refusedRestore(ctx, inst, before, bad, "s3"); err != nil {
+		return err
+	}
+
+	inst.Restart(servetest.StopGraceful)
+
+	return s3ObjectHasBody(ctx, inst, liveBucket, liveKey, liveBody)
+}
+
+// startWithLiveState starts an AWS server that holds an S3 object and an SQS
+// queue, and returns it with its export.
+func startWithLiveState(t *testing.T, on ...servetest.Option) (inst *servetest.Instance, export []byte, err error) {
+	t.Helper()
+
+	ctx := t.Context()
+	inst = servetest.Start(t, append([]servetest.Option{servetest.WithProviders(servetest.AWS)}, on...)...)
+
+	if err := putS3Object(ctx, inst, liveBucket, liveKey, liveBody); err != nil {
+		return nil, nil, err
+	}
+
+	if _, err := awsSQS(inst).CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(liveQueue)}); err != nil {
+		return nil, nil, err
+	}
+
+	export, err = inst.Admin().Export(ctx)
+
+	return inst, export, err
+}
+
+// refusedRestore posts bad to inst: 400 naming every one of names, and the
+// live state is still the one of before.
+func refusedRestore(ctx context.Context, inst *servetest.Instance, before, bad []byte, names ...string) error {
+	code, body, err := inst.Admin().Restore(ctx, bad)
+	if err != nil {
+		return err
+	}
+
+	if code != http.StatusBadRequest {
+		return fmt.Errorf("%w: restore of a bad bundle: status %d: %s, want 400", errStatus, code, body)
+	}
+
+	for _, name := range names {
+		if !strings.Contains(string(body), name) {
+			return fmt.Errorf("%w: the 400 does not name %s: %s", errUnexpected, name, body)
+		}
+	}
+
+	return liveStateKept(ctx, inst, before)
+}
+
+// liveStateKept compares the export of inst with before.
+func liveStateKept(ctx context.Context, inst *servetest.Instance, before []byte) error {
+	after, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	want, err := withoutIDCounters(before)
+	if err != nil {
+		return err
+	}
+
+	got, err := withoutIDCounters(after)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(got, want) {
+		return fmt.Errorf("%w: live state changed by a refused restore", errMismatch)
+	}
+
+	return nil
+}
+
+// withoutIDCounters drops the shared id counter of every provider: it only
+// moves forward, and building a provider set to restore into uses ids.
+func withoutIDCounters(bundle []byte) ([]byte, error) {
+	var snap persist.Snapshot
+	if err := json.Unmarshal(bundle, &snap); err != nil {
+		return nil, err
+	}
+
+	for name, ps := range snap.Providers {
+		ps.IDCounter = 0
+		snap.Providers[name] = ps
+	}
+
+	return json.Marshal(snap)
+}
+
+// editServices returns bundle with the services of one provider section
+// changed by edit.
+func editServices(bundle []byte, provider string, edit func(map[string]json.RawMessage)) ([]byte, error) {
+	var snap persist.Snapshot
+	if err := json.Unmarshal(bundle, &snap); err != nil {
+		return nil, err
+	}
+
+	ps, ok := snap.Providers[provider]
+	if !ok {
+		return nil, fmt.Errorf("%w: the bundle has no %s section", errMismatch, provider)
+	}
+
+	edit(ps.Services)
+
+	return json.Marshal(snap)
 }
 
 const p14eBucket = "p14e-kept"
