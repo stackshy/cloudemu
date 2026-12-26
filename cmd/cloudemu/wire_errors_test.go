@@ -123,10 +123,9 @@ func TestServeWireErrors(t *testing.T) {
 			Status: http.StatusUnauthorized,
 			Opts:   []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociInjectedUnauthenticated},
 		{Label: "x14", Name: "k8s/error/not-found-message", Leg: servetest.LegOther, Code: "NotFound", Status: http.StatusNotFound,
-			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
-			Gap:  f1Gap(`carries the internal prefix "k8s api: "`), Call: k8sConfigMapNotFound},
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Call: k8sConfigMapNotFound},
 		{Label: "x15", Name: "aws/error/ocm-not-found", Code: "CLUSTERS-MGMT-404", Status: http.StatusNotFound,
-			Gap: f1Gap(`carries the internal prefix "NotFound: "`), Call: ocmClusterNotFound},
+			Call: ocmClusterNotFound},
 	}
 
 	serveRows := make([]serveRow, 0, len(rows))
@@ -140,11 +139,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -323,7 +317,7 @@ func faultCells() []faultCell {
 
 			switch {
 			case c.Codec == "k8s":
-				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1", "F1"}, Symptom: `the call succeeded`}
+				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1"}, Symptom: `the call succeeded`}
 			case v.want.gap != "":
 				c.Shape = &servetest.Gap{Issues: []string{"F1"}, Symptom: v.want.gap}
 			default:

@@ -33,7 +33,7 @@ func (s *ClusterState) createSecret(req *Request, namespace string) (*Result, er
 // POST create path and server-side apply-create.
 func (s *ClusterState) createSecretLocked(req *Request, namespace string, in *corev1.Secret) (*Result, error) {
 	if in.Name == "" {
-		return nil, badRequest("k8s api: secret: metadata.name is required")
+		return nil, badRequest("secret: metadata.name is required")
 	}
 
 	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
@@ -47,7 +47,7 @@ func (s *ClusterState) createSecretLocked(req *Request, namespace string, in *co
 	key := secretKey(namespace, in.Name)
 
 	if _, ok := s.secrets[key]; ok {
-		return nil, alreadyExists("k8s api: secret already exists: " + key)
+		return nil, objectAlreadyExists("", resourceSecrets, in.Name)
 	}
 
 	s.stamp(&in.ObjectMeta, req)
@@ -109,7 +109,7 @@ func (s *ClusterState) getSecret(req *Request, namespace, name string) (*Result,
 
 	sec, ok := s.secrets[secretKey(namespace, name)]
 	if !ok {
-		return nil, notFound("k8s api: secret not found: " + namespace + "/" + name)
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
 	return typedObject(sec.DeepCopy()), nil
@@ -136,7 +136,7 @@ func (s *ClusterState) updateSecret(req *Request, namespace, name string) (*Resu
 
 	cur, ok := s.secrets[key]
 	if !ok {
-		return nil, notFound("k8s api: secret not found: " + key)
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
 	in.Namespace = namespace
@@ -195,7 +195,7 @@ func (s *ClusterState) patchSecret(req *Request, namespace, name string) (*Resul
 			return s.createSecretLocked(req, namespace, in)
 		}
 
-		return nil, notFound("k8s api: secret not found: " + key)
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
 	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
@@ -245,7 +245,7 @@ func (s *ClusterState) deleteSecret(req *Request, namespace, name string) (*Resu
 
 	sec, ok := s.secrets[key]
 	if !ok {
-		return nil, notFound("k8s api: secret not found: " + key)
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "Secret", sec); err != nil {
