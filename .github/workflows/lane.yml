@@ -12,8 +12,8 @@
   "actions": "read"
  },
  "jobs": {
-  "gaps7": {
-   "name": "gaps7",
+  "cmd": {
+   "name": "cmd",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -63,7 +63,7 @@
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/gaps7.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/cmd.sh\""
     }
    ]
   }

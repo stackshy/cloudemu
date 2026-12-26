@@ -1,0 +1,134 @@
+package azurearm
+
+import (
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+)
+
+// DataPlaneEntry is how a data plane with the {"error":{"code","message"}}
+// body answers one error. Inner is the code of its innererror, if it has one.
+type DataPlaneEntry struct {
+	Status int
+	Code   string
+	Inner  string
+}
+
+// JSONDataPlaneEntry is how a data plane with a flat body answers one error.
+// Field is the member that holds the code: "error_code" for Databricks, "code"
+// for Cosmos DB.
+type JSONDataPlaneEntry struct {
+	Status int
+	Code   string
+	Field  string
+}
+
+// Data-plane codes that answer more than one error.
+const (
+	codeConflict           = "Conflict"
+	codeTooManyRequests    = "TooManyRequests"
+	codeServiceUnavailable = "ServiceUnavailable"
+	codeInvalidState       = "INVALID_STATE"
+	fieldErrorCode         = "error_code"
+	fieldCode              = "code"
+)
+
+// DataPlaneErrors holds the answers the data planes with a nested error share.
+// A service replaces the codes its REST reference documents.
+// https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#handling-errors
+func DataPlaneErrors() wire.Table[DataPlaneEntry] {
+	return wire.Table[DataPlaneEntry]{Codes: map[cerrors.Code]DataPlaneEntry{
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "NotFound"},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeConflict},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "BadRequest"},
+		cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: codeConflict},
+		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "Forbidden"},
+		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: codeTooManyRequests},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalServerError"},
+		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented"},
+		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Code: codeTooManyRequests},
+		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: codeServiceUnavailable},
+		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: "Unauthorized"},
+		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed},
+	}}
+}
+
+// CosmosErrors holds the answers of the Cosmos DB data plane.
+// https://learn.microsoft.com/en-us/rest/api/cosmos-db/http-status-codes-for-cosmosdb
+func CosmosErrors() wire.Table[JSONDataPlaneEntry] {
+	return wire.Table[JSONDataPlaneEntry]{Codes: map[cerrors.Code]JSONDataPlaneEntry{
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "NotFound", Field: fieldCode},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeConflict, Field: fieldCode},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "BadRequest", Field: fieldCode},
+		cerrors.FailedPrecondition: {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed, Field: fieldCode},
+		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "Forbidden", Field: fieldCode},
+		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", Field: fieldCode},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalServerError", Field: fieldCode},
+		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented", Field: fieldCode},
+		cerrors.ResourceExhausted:  {Status: http.StatusForbidden, Code: "Forbidden", Field: fieldCode},
+		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: codeServiceUnavailable, Field: fieldCode},
+		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: "Unauthorized", Field: fieldCode},
+		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed, Field: fieldCode},
+	}}
+}
+
+// DatabricksErrors holds the answers of the Databricks workspace APIs.
+// https://docs.databricks.com/api/azure/workspace/introduction
+func DatabricksErrors() wire.Table[JSONDataPlaneEntry] {
+	return wire.Table[JSONDataPlaneEntry]{Codes: map[cerrors.Code]JSONDataPlaneEntry{
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "RESOURCE_DOES_NOT_EXIST", Field: fieldErrorCode},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "RESOURCE_ALREADY_EXISTS", Field: fieldErrorCode},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "INVALID_PARAMETER_VALUE", Field: fieldErrorCode},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: codeInvalidState, Field: fieldErrorCode},
+		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "PERMISSION_DENIED", Field: fieldErrorCode},
+		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "REQUEST_LIMIT_EXCEEDED", Field: fieldErrorCode},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "INTERNAL_ERROR", Field: fieldErrorCode},
+		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NOT_IMPLEMENTED", Field: fieldErrorCode},
+		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Code: "RESOURCE_EXHAUSTED", Field: fieldErrorCode},
+		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: "TEMPORARILY_UNAVAILABLE", Field: fieldErrorCode},
+		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: "UNAUTHENTICATED", Field: fieldErrorCode},
+		cerrors.Aborted:            {Status: http.StatusConflict, Code: "ABORTED", Field: fieldErrorCode},
+	}}
+}
+
+type dataPlaneEnvelope struct {
+	Error dataPlaneBody `json:"error"`
+}
+
+type dataPlaneBody struct {
+	Code       string          `json:"code"`
+	Message    string          `json:"message"`
+	InnerError *dataPlaneInner `json:"innererror,omitempty"`
+}
+
+type dataPlaneInner struct {
+	Code string `json:"code"`
+}
+
+// WriteDataPlaneError writes e with msg in the nested body.
+func WriteDataPlaneError(w http.ResponseWriter, e DataPlaneEntry, msg string) {
+	body := dataPlaneBody{Code: e.Code, Message: msg}
+	if e.Inner != "" {
+		body.InnerError = &dataPlaneInner{Code: e.Inner}
+	}
+
+	wire.NoteError(w, e.Code, msg)
+	WriteJSON(w, e.Status, dataPlaneEnvelope{Error: body})
+}
+
+// WriteDataPlaneCErr writes err as errs answers it.
+func WriteDataPlaneCErr(w http.ResponseWriter, errs wire.Table[DataPlaneEntry], err error) {
+	WriteDataPlaneError(w, errs.Resolve(err), cerrors.Message(err))
+}
+
+// WriteJSONDataPlaneError writes e with msg in the flat body.
+func WriteJSONDataPlaneError(w http.ResponseWriter, e JSONDataPlaneEntry, msg string) {
+	wire.NoteError(w, e.Code, msg)
+	WriteJSON(w, e.Status, map[string]string{e.Field: e.Code, "message": msg})
+}
+
+// WriteJSONDataPlaneCErr writes err as errs answers it.
+func WriteJSONDataPlaneCErr(w http.ResponseWriter, errs wire.Table[JSONDataPlaneEntry], err error) {
+	WriteJSONDataPlaneError(w, errs.Resolve(err), cerrors.Message(err))
+}
