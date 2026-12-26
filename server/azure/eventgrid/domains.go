@@ -31,10 +31,6 @@ type domainProperties struct {
 	PublicNetworkAccess string `json:"publicNetworkAccess,omitempty"`
 }
 
-type domainListResult struct {
-	Value []domainJSON `json:"value"`
-}
-
 func domainID(rp *azurearm.ResourcePath) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeDomains, rp.ResourceName)
 }
@@ -201,17 +197,24 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request, rp *azure
 
 func (h *Handler) listDomains(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	domains, err := h.grid.ListDomains(r.Context(), rp.Subscription, rp.ResourceGroup)
+	writeResources(w, domains, err, func(d *ebdriver.EventGridDomain) domainJSON {
+		return toDomainJSON(listedPath(rp, d.ResourceGroup, d.Name), d)
+	})
+}
+
+// writeResources answers a list call with the ARM form of items.
+func writeResources[T, J any](w http.ResponseWriter, items []T, err error, view func(item *T) J) {
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	out := make([]domainJSON, 0, len(domains))
-	for i := range domains {
-		out = append(out, toDomainJSON(listedPath(rp, domains[i].ResourceGroup, domains[i].Name), &domains[i]))
+	out := make([]J, 0, len(items))
+	for i := range items {
+		out = append(out, view(&items[i]))
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, domainListResult{Value: out})
+	writeList(w, out)
 }
 
 // listedPath returns the path of one resource of the list at rp. A

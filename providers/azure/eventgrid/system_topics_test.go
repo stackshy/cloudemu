@@ -135,3 +135,22 @@ func TestPurgeSystemTopicsStopsDelivery(t *testing.T) {
 	assert.Equal(t, "st2", list[0].Name)
 	assert.Equal(t, 1, publishBlobEvent(t, m))
 }
+
+// TestSystemTopicSourceChangeMovesDelivery: the event subscriptions listen to
+// the new source only.
+func TestSystemTopicSourceChangeMovesDelivery(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	for _, source := range []string{siblingID, accountID, siblingID} {
+		_, err := m.CreateOrUpdateSystemTopic(ctx, ref("st1"), driver.EventGridSystemTopicInput{Source: source})
+		require.NoError(t, err)
+		require.NoError(t, m.PutSystemTopicSubscription(ctx, ref("st1"), hook("es1")))
+
+		if source == accountID {
+			assert.Equal(t, 1, publishBlobEvent(t, m))
+		}
+	}
+
+	assert.Zero(t, publishBlobEvent(t, m), "the old source still delivers")
+}

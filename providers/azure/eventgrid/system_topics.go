@@ -37,7 +37,14 @@ func (m *Mock) CreateOrUpdateSystemTopic(
 		})
 	}
 
+	var (
+		oldBus string
+		subs   map[string]json.RawMessage
+	)
+
 	out, err := m.editSystemTopic(ref, func(d *systemTopicData) {
+		oldBus, subs = deliveryBusName(d.Topic.Source), maps.Clone(d.Subscriptions)
+
 		d.Topic.Location = cmp.Or(in.Location, defaultLocation)
 		d.Topic.Tags = maps.Clone(in.Tags)
 
@@ -49,7 +56,15 @@ func (m *Mock) CreateOrUpdateSystemTopic(
 		return nil, err
 	}
 
-	m.ensureDeliveryBus(deliveryBusName(out.Source))
+	bus := deliveryBusName(out.Source)
+	m.ensureDeliveryBus(bus)
+
+	if bus != oldBus {
+		for name, props := range subs {
+			m.deleteDeliveryRule(oldBus, name)
+			m.putDeliveryRule(bus, name, string(props))
+		}
+	}
 
 	return out, nil
 }
@@ -122,19 +137,12 @@ func (m *Mock) dropSystemTopic(key string) bool {
 func (m *Mock) ListSystemTopics(
 	_ context.Context, subscription, resourceGroup string,
 ) ([]driver.EventGridSystemTopic, error) {
-	out := make([]driver.EventGridSystemTopic, 0)
+	return listInScope(m.systemTopics.All(), subscription, resourceGroup, (*systemTopicData).ref,
+		func(d *systemTopicData) driver.EventGridSystemTopic { return d.Topic.Clone() }), nil
+}
 
-	for _, d := range m.systemTopics.All() {
-		if inScope(d.Topic.Subscription, d.Topic.ResourceGroup, subscription, resourceGroup) {
-			out = append(out, d.Topic.Clone())
-		}
-	}
-
-	slices.SortFunc(out, func(a, b driver.EventGridSystemTopic) int {
-		return compareNames(a.Name, a.ResourceGroup, b.Name, b.ResourceGroup)
-	})
-
-	return out, nil
+func (d *systemTopicData) ref() driver.EventGridRef {
+	return driver.EventGridRef{Subscription: d.Topic.Subscription, ResourceGroup: d.Topic.ResourceGroup, Name: d.Topic.Name}
 }
 
 // PutSystemTopicSubscription creates or replaces an event subscription and
@@ -287,15 +295,32 @@ func (m *Mock) deleteDeliveryRule(busName, ruleName string) {
 	}
 }
 
-// inScope reports whether a resource is in the resource group, or in the
-// subscription when resourceGroup is empty.
-func inScope(sub, rg, subscription, resourceGroup string) bool {
-	return strings.EqualFold(sub, subscription) && (resourceGroup == "" || strings.EqualFold(rg, resourceGroup))
-}
+// listInScope returns copies of the stored resources of a resource group, or of
+// a subscription when resourceGroup is empty, ordered by name and then by
+// resource group.
+func listInScope[D, T any](
+	stored map[string]D, subscription, resourceGroup string, ref func(D) driver.EventGridRef, clone func(D) T,
+) []T {
+	matched := make([]D, 0, len(stored))
 
-// compareNames orders a list by name, then by resource group.
-func compareNames(name, group, otherName, otherGroup string) int {
-	return cmp.Or(cmp.Compare(name, otherName), cmp.Compare(group, otherGroup))
+	for _, d := range stored {
+		r := ref(d)
+		if strings.EqualFold(r.Subscription, subscription) && (resourceGroup == "" || strings.EqualFold(r.ResourceGroup, resourceGroup)) {
+			matched = append(matched, d)
+		}
+	}
+
+	slices.SortFunc(matched, func(a, b D) int {
+		x, y := ref(a), ref(b)
+		return cmp.Or(cmp.Compare(x.Name, y.Name), cmp.Compare(x.ResourceGroup, y.ResourceGroup))
+	})
+
+	out := make([]T, 0, len(matched))
+	for _, d := range matched {
+		out = append(out, clone(d))
+	}
+
+	return out
 }
 
 func errSystemTopicNotFound() error { return errors.New(errors.NotFound, "system topic not found") }

@@ -114,19 +114,12 @@ func (m *Mock) DeleteDomain(_ context.Context, ref driver.EventGridRef) (bool, e
 // ListDomains returns a resource group's domains, or a subscription's when
 // resourceGroup is empty, ordered by name.
 func (m *Mock) ListDomains(_ context.Context, subscription, resourceGroup string) ([]driver.EventGridDomain, error) {
-	out := make([]driver.EventGridDomain, 0)
+	return listInScope(m.domains.All(), subscription, resourceGroup, (*domainData).ref,
+		func(d *domainData) driver.EventGridDomain { return d.Domain.Clone() }), nil
+}
 
-	for _, d := range m.domains.All() {
-		if inScope(d.Domain.Subscription, d.Domain.ResourceGroup, subscription, resourceGroup) {
-			out = append(out, d.Domain.Clone())
-		}
-	}
-
-	slices.SortFunc(out, func(a, b driver.EventGridDomain) int {
-		return compareNames(a.Name, a.ResourceGroup, b.Name, b.ResourceGroup)
-	})
-
-	return out, nil
+func (d *domainData) ref() driver.EventGridRef {
+	return driver.EventGridRef{Subscription: d.Domain.Subscription, ResourceGroup: d.Domain.ResourceGroup, Name: d.Domain.Name}
 }
 
 // DomainKeys returns the shared access keys of a domain.

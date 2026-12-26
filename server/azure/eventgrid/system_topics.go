@@ -31,10 +31,6 @@ type systemTopicProperties struct {
 	ProvisioningState string `json:"provisioningState,omitempty"`
 }
 
-type systemTopicListResult struct {
-	Value []systemTopicJSON `json:"value"`
-}
-
 func systemTopicID(rp *azurearm.ResourcePath) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeSystemTopics, rp.ResourceName)
 }
@@ -176,15 +172,7 @@ func (h *Handler) deleteSystemTopic(w http.ResponseWriter, r *http.Request, rp *
 
 func (h *Handler) listSystemTopics(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	topics, err := h.grid.ListSystemTopics(r.Context(), rp.Subscription, rp.ResourceGroup)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	out := make([]systemTopicJSON, 0, len(topics))
-	for i := range topics {
-		out = append(out, toSystemTopicJSON(listedPath(rp, topics[i].ResourceGroup, topics[i].Name), &topics[i]))
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, systemTopicListResult{Value: out})
+	writeResources(w, topics, err, func(st *ebdriver.EventGridSystemTopic) systemTopicJSON {
+		return toSystemTopicJSON(listedPath(rp, st.ResourceGroup, st.Name), st)
+	})
 }

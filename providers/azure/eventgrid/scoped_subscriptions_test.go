@@ -3,6 +3,7 @@ package eventgrid
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -74,6 +75,20 @@ func TestScopedSubscriptionLifecycle(t *testing.T) {
 	assert.True(t, errors.IsNotFound(err))
 	_, err = m.PutScopedSubscription(ctx, accountID, hook(""))
 	assert.True(t, errors.IsInvalidArgument(err))
+}
+
+// TestScopedSubscriptionOtherCasing: a scope in another casing replaces the
+// event subscription, and its delivery rule with it.
+func TestScopedSubscriptionOtherCasing(t *testing.T) {
+	m, _ := newTestMock()
+	upper := strings.ReplaceAll(accountID, "acct1", "ACCT1")
+
+	putScoped(t, m, accountID, upper)
+	assert.Equal(t, []string{upper}, scopesOf(t, m))
+	assert.Zero(t, publishBlobEvent(t, m), "the replaced rule still delivers")
+
+	putScoped(t, m, accountID)
+	assert.Equal(t, 1, publishBlobEvent(t, m))
 }
 
 func TestListScopedSubscriptions(t *testing.T) {

@@ -214,7 +214,8 @@ func (h *Handler) serveNamespaceKeys(w http.ResponseWriter, r *http.Request, np 
 			return
 		}
 
-		if _, gerr := h.namespaces.GetNamespace(np.sub, np.rg, np.name); gerr == nil && body.KeyName != ebdriver.EventGridKey1 && body.KeyName != ebdriver.EventGridKey2 {
+		_, gerr := h.namespaces.GetNamespace(np.sub, np.rg, np.name)
+		if gerr == nil && body.KeyName != ebdriver.EventGridKey1 && body.KeyName != ebdriver.EventGridKey2 {
 			azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "keyName must be key1 or key2")
 			return
 		}

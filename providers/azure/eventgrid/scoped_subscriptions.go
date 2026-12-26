@@ -39,10 +39,16 @@ func (m *Mock) PutScopedSubscription(
 
 // storeScoped saves sub with its delivery rule. The caller holds resourceMu.
 func (m *Mock) storeScoped(sub *driver.EventGridScopedSubscription) {
-	key := scopedKey(sub.Scope, sub.Name)
+	key, bus := scopedKey(sub.Scope, sub.Name), deliveryBusName(sub.Scope)
+
+	// A scope spelled in another casing is the same event subscription but can
+	// name another delivery bus.
+	if old, ok := m.scopedSubs.Get(key); ok && deliveryBusName(old.Scope) != bus {
+		m.deleteDeliveryRule(deliveryBusName(old.Scope), key)
+	}
 
 	m.scopedSubs.Set(key, *sub)
-	m.putDeliveryRule(deliveryBusName(sub.Scope), key, string(sub.Properties))
+	m.putDeliveryRule(bus, key, string(sub.Properties))
 }
 
 // dropScoped deletes the event subscription at key with its delivery rule. The
