@@ -31,7 +31,6 @@ func TestCLINet(t *testing.T) {
 		{
 			Name: "cli/net-provider-not-running", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
-			Gap:  &servetest.Gap{Issues: []string{"H3"}, Symptom: `status 400, want \[404\]`},
 			Run:  netProviderNotRunning,
 		},
 	})
@@ -44,7 +43,6 @@ func netIDsRow(cloud string, two func(context.Context, *servetest.Instance) (str
 	return serveRow{
 		Name: "cli/net-accepts-azure-gcp-oci-ids/" + cloud, Leg: servetest.LegOther,
 		Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI)},
-		Gap:  &servetest.Gap{Issues: []string{"H3"}, Symptom: `instance .* not found`},
 		Run: func(t *testing.T, inst *servetest.Instance) error {
 			ctx := t.Context()
 
