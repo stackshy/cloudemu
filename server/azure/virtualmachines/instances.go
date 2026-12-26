@@ -14,7 +14,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // armNameTag is the tag key we use to round-trip the ARM resource name
@@ -100,7 +99,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	nicRefs, ae := h.precheckVM(r.Context(), rp, &req)
+	refs, ae := h.precheckVM(r.Context(), rp, &req)
 	if ae != nil {
 		azurearm.WriteError(w, ae.status, ae.code, ae.message)
 		return
@@ -121,7 +120,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		ResourceGroup:     rp.ResourceGroup,
 		Identity:          toDriverIdentity(req.Identity),
 		Plan:              toDriverPlan(req.Plan),
-		NetworkInterfaces: nicRefs,
+		NetworkInterfaces: refs,
 	}
 
 	if as := req.Properties.AvailabilitySet; as != nil && as.ID != "" {
@@ -191,9 +190,8 @@ func (h *Handler) createNew(
 }
 
 // precheckVM runs the request-side checks of a VM PUT: body completeness,
-// NIC existence (real Azure rejects a networkProfile that points at a missing
-// NIC rather than silently succeeding), and the availability-set and
-// proximity-placement-group references. It returns the resolved NIC refs.
+// the availability-set and proximity-placement-group references. It returns the
+// decoded NIC refs, which the provider checks.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) ([]computedriver.AzureNICRef, *armError) {
@@ -201,32 +199,22 @@ func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req 
 		return nil, ae
 	}
 
-	nicRefs, err := h.validateNICs(ctx, req.Properties.NetworkProfile)
-	if err != nil {
-		return nil, &armError{status: http.StatusBadRequest, code: "NetworkInterfaceNotFound", message: cerrors.Message(err)}
+	refs, ae := h.nicRefs(req.Properties.NetworkProfile)
+	if ae != nil {
+		return nil, ae
 	}
 
 	if ae := h.checkAvailabilitySet(ctx, rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
 		return nil, ae
 	}
 
-	return nicRefs, h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
+	return refs, h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
 }
 
-// validateNICs verifies that every NIC referenced by a networkProfile exists,
-// and resolves each reference down to the (resourceGroup, name) pair the
-// driver layer needs to attach the NIC to the VM being created (setting its
-// properties.virtualMachine back-reference). It returns (nil, nil) when no
-// networking driver is wired or the driver does not implement the Azure
-// network-interface surface, so handlers configured without networking keep
-// their previous permissive behavior.
-func (h *Handler) validateNICs(ctx context.Context, np *networkProfile) ([]computedriver.AzureNICRef, error) {
-	if np == nil || len(np.NetworkInterfaces) == 0 || h.net == nil {
-		return nil, nil
-	}
-
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
+// nicRefs decodes the network interface ids of a networkProfile into the
+// (resourceGroup, name) pairs the provider checks and attaches.
+func (h *Handler) nicRefs(np *networkProfile) ([]computedriver.AzureNICRef, *armError) {
+	if np == nil || !h.networkServed {
 		return nil, nil
 	}
 
@@ -239,12 +227,10 @@ func (h *Handler) validateNICs(ctx context.Context, np *networkProfile) ([]compu
 
 		pp, ok := azurearm.ParsePath(nic.ID)
 		if !ok || pp.ResourceName == "" {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed networkInterface id %q", nic.ID)
-		}
-
-		if _, err := svc.GetNetworkInterface(ctx, pp.ResourceGroup, pp.ResourceName); err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"networkProfile references network interface %q which does not exist", pp.ResourceName)
+			return nil, &armError{
+				http.StatusBadRequest, computedriver.AzureCodeNetworkInterfaceNotFound,
+				fmt.Sprintf("malformed networkInterface id %q", nic.ID),
+			}
 		}
 
 		refs = append(refs, computedriver.AzureNICRef{ResourceGroup: pp.ResourceGroup, Name: pp.ResourceName})
