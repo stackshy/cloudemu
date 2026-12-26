@@ -25,6 +25,7 @@ const (
 	provAWS   = "aws"
 	provGCP   = "gcp"
 	provAzure = "azure"
+	provOCI   = "oci"
 )
 
 // computeInstanceKey is the "service/resourceType" discriminator for a compute
@@ -165,6 +166,11 @@ var dbHourly = map[string]float64{
 	"db.t4g.medium":     0.065,
 	"db.t4g.micro":      0.016,
 	"db.t4g.small":      0.032,
+	"MySQL.2":           2 * ociMySQLECPUHourly,
+	"MySQL.4":           4 * ociMySQLECPUHourly,
+	"MySQL.8":           8 * ociMySQLECPUHourly,
+	"MySQL.16":          16 * ociMySQLECPUHourly,
+	"MySQL.32":          32 * ociMySQLECPUHourly,
 }
 
 // regionMultiplier entries are approximate on-demand rates gathered from public
@@ -221,12 +227,11 @@ var flatHourly = map[string]float64{
 	"gcp:forwarding-rule":     0.025,
 	"gcp:gke-cluster":         0.1,
 	"gcp:static-ip-idle":      0.01,
+	ociLoadBalancerKey:       ociLoadBalancerHourly,
 }
 
 // storageGBMonth holds per-GB-month disk rates, keyed by provider disk SKU.
-// Only block-volume disks are priced here; object storage (S3/Blob/GCS) is
-// usage-based (per-GB *stored*), which discovery can't observe, so buckets are
-// left to the usage-based $0 path rather than given a misleading flat estimate.
+// OCI block volumes are in oci.go and object storage is in object_storage.go.
 // Rates are approximate on-demand prices (not a live feed), ~2 significant figs.
 //
 //nolint:gochecknoglobals // static pricing table
@@ -284,6 +289,16 @@ func hourly(table map[string]float64, sku string, def float64) float64 {
 	return def
 }
 
+// instanceHourly prices a compute instance by its type, on OCI by its OCPUs
+// and memory.
+func instanceHourly(provider, sku string, props map[string]any) float64 {
+	if provider == provOCI {
+		return ociInstanceHourly(sku, props)
+	}
+
+	return hourly(computeHourly, sku, defaultComputeHourly)
+}
+
 // regionMult returns the region price multiplier, or 1.0 for unknown regions.
 func regionMult(region string) float64 {
 	if m, ok := regionMultiplier[region]; ok {
@@ -318,6 +333,8 @@ func lbKey(provider string) string {
 		return "gcp:forwarding-rule"
 	case provAzure:
 		return "azure:standard-lb"
+	case provOCI:
+		return ociLoadBalancerKey
 	default:
 		return ""
 	}
@@ -356,15 +373,22 @@ func eipKey(provider string) string {
 func sizeFromProps(props map[string]any) float64 {
 	for _, k := range []string{"diskSizeGB", "SizeGiB", "SizeGB", "sizeGb", "size", "Size", "sizeGiB"} {
 		if v, ok := props[k]; ok {
-			switch n := v.(type) {
-			case float64:
-				return n
-			case int:
-				return float64(n)
-			case int64:
-				return float64(n)
-			}
+			return number(v)
 		}
+	}
+
+	return 0
+}
+
+// number converts a numeric discovery property, 0 when v is not a number.
+func number(v any) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
 	}
 
 	return 0
@@ -404,6 +428,10 @@ func volumeMonthly(provider, sku string, props map[string]any) float64 {
 		return 0
 	}
 
+	if provider == provOCI {
+		return ociVolumeGBMonth(props) * size
+	}
+
 	rate := storageGBMonth[diskRateKey(provider, sku)]
 
 	return rate * size
@@ -411,9 +439,11 @@ func volumeMonthly(provider, sku string, props map[string]any) float64 {
 
 // Monthly returns an approximate monthly USD cost for one discovered resource.
 // Always-on resources are priced: compute instances, managed DB instances,
-// Kubernetes control planes, idle IPs, block volumes (AWS/Azure/GCP), load
-// balancers, and NAT gateways. Usage-based services (object storage, etc.) and
-// unknown types return 0. Load balancers and NAT gateways price only once they
+// Kubernetes control planes, idle IPs, block volumes, load balancers, and NAT
+// gateways. Object storage is priced per GB-month: a bucket's "sizeBytes"
+// property at the rate of its "storageClass". Its requests, the other
+// usage-based services and unknown types return 0. OCI charges nothing for an
+// idle IP or a NAT gateway. Load balancers and NAT gateways price only once they
 // are discoverable in the inventory (see #365); the rates are wired here so
 // they light up automatically.
 func Monthly(provider, service, resourceType, sku, region string, props map[string]any) float64 {
@@ -421,7 +451,7 @@ func Monthly(provider, service, resourceType, sku, region string, props map[stri
 
 	switch service + "/" + resourceType {
 	case computeInstanceKey:
-		return hourly(computeHourly, sku, defaultComputeHourly) * mult * HoursPerMonth
+		return instanceHourly(provider, sku, props) * mult * HoursPerMonth
 	case "relationaldb/DBInstance",
 		"relationaldb/SqlInstance",
 		"relationaldb/SqlManagedInstance",
@@ -438,6 +468,8 @@ func Monthly(provider, service, resourceType, sku, region string, props map[stri
 		return flatHourly[natKey(provider)] * mult * HoursPerMonth
 	case "compute/Volume":
 		return volumeMonthly(provider, sku, props) * mult
+	case "storage/Bucket":
+		return bucketMonthly(provider, sku, region, props) * mult
 	default:
 		return 0
 	}
