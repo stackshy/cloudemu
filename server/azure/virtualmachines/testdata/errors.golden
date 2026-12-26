@@ -158,12 +158,12 @@ Content-Type: application/json
 }
 
 ## writeAsyncDelete PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -284,12 +284,12 @@ Content-Type: application/json
 }
 
 ## writeDeleteResult PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -410,12 +410,12 @@ Content-Type: application/json
 }
 
 ## writeDeleteResult(OperationNotAllowed) PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -542,12 +542,12 @@ Content-Type: application/json
 }
 
 ## writePutErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -674,12 +674,12 @@ Content-Type: application/json
 }
 
 ## writeVMPutErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }

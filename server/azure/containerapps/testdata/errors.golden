@@ -44,12 +44,12 @@ Content-Type: application/json
 }
 
 ## writeEnvironmentErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -176,12 +176,12 @@ Content-Type: application/json
 }
 
 ## writeJobErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -308,12 +308,12 @@ Content-Type: application/json
 }
 
 ## writePutErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
