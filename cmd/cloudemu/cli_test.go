@@ -51,6 +51,9 @@ func TestCLI(t *testing.T) {
 // restart, then real CLI calls again. Each call starts with the name of its
 // tool, one of tools. want is a regexp the output of the last after call
 // must match.
+//
+// cliBeforeOutput in an after call stands for what the last before call
+// printed, such as a generated name.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -60,6 +63,8 @@ type cliRestartRow struct {
 	want   string
 	gap    *servetest.Gap
 }
+
+const cliBeforeOutput = "{before}"
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
 // --persist, and use the CLI again. Each row runs on its own instance.
@@ -102,6 +107,35 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^Microsoft\.Network/virtualNetworks/write$`,
 		},
 		{
+			// The az kusto commands are an extension, so the row uses the ARM
+			// resource commands of az itself.
+			name: "az-kusto-cluster", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-kusto-rg", "-l", "eastus"},
+				{
+					"az", "resource", "create", "--id", cliKustoCluster, "--api-version", "2023-08-15", "--is-full-object",
+					"--properties", `{"location":"eastus","sku":{"name":"Standard_D11_v2","tier":"Standard","capacity":2}}`,
+				},
+			},
+			after: [][]string{{
+				"az", "resource", "show", "--ids", cliKustoCluster, "--api-version", "2023-08-15",
+				"--query", "properties.uri", "-o", "tsv",
+			}},
+			want: `(?m)^https://clikusto\.eastus\.kusto\.windows\.net$`,
+		},
+		{
+			name: "az-disk-wait", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-disk-rg", "-l", "eastus"},
+				{"az", "disk", "create", "-g", "cli-disk-rg", "-n", "cli-disk", "--size-gb", "8", "--no-wait"},
+			},
+			after: [][]string{
+				{"az", "disk", "wait", "-g", "cli-disk-rg", "-n", "cli-disk", "--created"},
+				{"az", "disk", "show", "-g", "cli-disk-rg", "-n", "cli-disk", "--query", "provisioningState", "-o", "tsv"},
+			},
+			want: `(?m)^Succeeded$`,
+		},
+		{
 			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
 			before: [][]string{
 				{
@@ -120,6 +154,53 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		{
+			name: "gcloud-sql-operations", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "sql", "instances", "create", "cli-sql-ops", "--database-version=POSTGRES_15",
+				"--tier=db-f1-micro", "--region=us-central1", "--async",
+			}},
+			after: [][]string{{
+				"gcloud", "sql", "operations", "list", "--instance=cli-sql-ops", "--format=value(operationType,status)",
+			}},
+			want: `(?m)^CREATE\s+DONE$`,
+		},
+		{
+			name: "gcloud-compute-operation", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "compute", "disks", "create", "cli-op-disk", "--zone=us-central1-a", "--size=10GB"},
+				{"gcloud", "compute", "operations", "list", "--format=value(name)"},
+			},
+			after: [][]string{{
+				"gcloud", "compute", "operations", "describe", cliBeforeOutput, "--zone=us-central1-a",
+				"--format=value(operationType,status,targetLink.basename())",
+			}},
+			want: `(?m)^insert\s+DONE\s+cli-op-disk$`,
+		},
+		{
+			name: "gcloud-vpc-peerings", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "services", "vpc-peerings", "connect", "--network=cli-peering", "--ranges=cli-range-a,cli-range-b",
+			}},
+			after: [][]string{{
+				"gcloud", "services", "vpc-peerings", "list", "--network=cli-peering",
+				"--format=value(peering,reservedPeeringRanges.list())",
+			}},
+			want: `(?m)^servicenetworking-googleapis-com\s+cli-range-a,cli-range-b$`,
+		},
+		{
+			name: "gcloud-asset-feed", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "asset", "feeds", "create", "cli-feed", "--project=cloudemu-local", "--content-type=resource",
+				"--asset-types=storage.googleapis.com/Bucket", "--pubsub-topic=projects/cloudemu-local/topics/cli-feed-topic",
+			}},
+			after: [][]string{{
+				"gcloud", "asset", "feeds", "describe", "cli-feed", "--project=cloudemu-local",
+				"--format=value(contentType,feedOutputConfig.pubsubDestination.topic)",
+			}},
+			want: `(?m)^RESOURCE\s+projects/cloudemu-local/topics/cli-feed-topic$`,
+		},
+		cliWhatIfRow(t),
 	})
 }
 
@@ -169,6 +250,41 @@ func cliLayerRow(t *testing.T) cliRestartRow {
 			},
 		},
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s+` + strconv.Itoa(len(zips["layer.zip"])) + `\s*$`,
+	}
+}
+
+// cliKustoCluster is the cluster of the az-kusto-cluster row.
+const cliKustoCluster = "/subscriptions/" + azureSub + "/resourceGroups/cli-kusto-rg/providers/Microsoft.Kusto/clusters/clikusto"
+
+// cliWhatIfRow previews a deployment before and after a restart. az polls the
+// operation itself, so a restart between the start and the poll is left to the
+// state row azure/deployments/what-if.
+func cliWhatIfRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	template := filepath.Join(t.TempDir(), "template.json")
+
+	if err := os.WriteFile(template, []byte(`{
+		"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+		"contentVersion": "1.0.0.0",
+		"resources": [{
+			"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-09-01", "name": "previewed", "location": "eastus",
+			"properties": {"addressSpace": {"addressPrefixes": ["10.70.0.0/16"]}}
+		}]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	whatIf := []string{
+		"az", "deployment", "group", "what-if", "-g", "cli-whatif-rg", "--template-file", template, "--no-pretty-print",
+		"--query", "changes[].changeType", "-o", "tsv",
+	}
+
+	return cliRestartRow{
+		name: "az-what-if", leg: servetest.LegAzure, tools: []string{"az"},
+		before: [][]string{{"az", "group", "create", "-n", "cli-whatif-rg", "-l", "eastus"}, whatIf},
+		after:  [][]string{whatIf},
+		want:   `(?m)^Create$`,
 	}
 }
 
@@ -231,6 +347,7 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
 	}
 }
 
@@ -278,13 +395,21 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+	made, err := runCLISteps(ctx, tools, r.before)
+	if err != nil {
 		return err
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err := runCLISteps(ctx, tools, r.after)
+	after := make([][]string, len(r.after))
+	for i, step := range r.after {
+		for _, arg := range step {
+			after[i] = append(after[i], strings.ReplaceAll(arg, cliBeforeOutput, strings.TrimSpace(made)))
+		}
+	}
+
+	out, err := runCLISteps(ctx, tools, after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -912,22 +1037,15 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// gcloudCLI is gcloud with a private config folder and its APIs on inst.
-func gcloudCLI(t *testing.T, inst *servetest.Instance) cli {
-	gcp := inst.URL[servetest.GCP]
-
-	return cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
-		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
-		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
-}
-
 // cliGcloudMissingBucket lists a bucket that does not exist: gcloud reads the
 // 404 and names the bucket.
 func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
-	r, err := gcloudCLI(t, inst).fails(t.Context(), "storage", "ls", "gs://nope")
+	gcloud, err := gcloudCLI(t.Context(), t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := gcloud.fails(t.Context(), "storage", "ls", "gs://nope")
 	if err != nil {
 		return err
 	}
@@ -939,22 +1057,46 @@ func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
 	return nil
 }
 
-// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
-// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project, and updates a custom IAM role.
-func cliGcloud(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
+// gcloudCLI returns gcloud aimed at inst: a private config dir on every call,
+// a fake token and an endpoint override per API the rows use. An API without
+// an override goes through a proxy that ends at inst.
+func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+	t.Helper()
+
 	gcp := inst.URL[servetest.GCP]
-	gcloud := gcloudCLI(t, inst)
+	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE="+gcp+"/compute/v1/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDASSET="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
+		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
+		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
+	gcloud.env = append(gcloud.env, servetest.GcloudProxyEnv(t, inst)...)
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
 	if err != nil {
-		return err
+		return cli{}, err
 	}
 
 	if strings.TrimSpace(account) != "" {
 		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
+	}
+
+	return gcloud, nil
+}
+
+// cliGcloud is CL5: gcloud creates and lists Pub/Sub topics and Cloud Storage
+// buckets in the default project, and updates a custom IAM role.
+func cliGcloud(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	gcloud, err := gcloudCLI(ctx, t, inst)
+	if err != nil {
+		return err
 	}
 
 	for _, args := range [][]string{
@@ -984,7 +1126,7 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+	if err := gcloudUpdatesRole(ctx, gcloud, inst.URL[servetest.GCP]); err != nil {
 		return err
 	}
 

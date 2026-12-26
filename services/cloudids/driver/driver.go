@@ -80,4 +80,10 @@ type CloudIDs interface {
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
+
+	// OwnsEndpoint reports whether the named endpoint exists and HasEndpoints
+	// whether the project and location hold one. The server routes the endpoints
+	// path, shared with Vertex AI, by them.
+	OwnsEndpoint(project, location, id string) bool
+	HasEndpoints(project, location string) bool
 }

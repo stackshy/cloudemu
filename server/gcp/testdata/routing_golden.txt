@@ -15,13 +15,13 @@ POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=a9 body={"netw
 POST - /v1/projects/demo/locations/us-central1/clusters:restore body={} -> *alloydb.Handler
 POST - /v1/projects/demo/locations/us-central1/clusters:createsecondary body={} -> *alloydb.Handler
 GET - /v1/projects/demo/locations/us-central1/backups -> *alloydb.Handler
-GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> *firestore.Handler expected-after not-implemented
 GET - /v1/projects/demo/locations/us-central1/serverConfig -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/operations -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/operations/nope -> *lro.Handler
 POST - /v1/projects/demo/locations/us-central1/operations/nope:cancel body={} -> *lro.Handler
 GET - /v1/projects/demo/zones/us-central1-a/clusters -> *gke.Handler
-GET - /v1/projects/demo/aggregated/usableSubnetworks -> *firestore.Handler
+GET - /v1/projects/demo/aggregated/usableSubnetworks -> *firestore.Handler expected-after not-implemented
 GET - /v1beta1/projects/demo/locations/us-central1/clusters -> *gke.Handler
 [seeded]
 GET - /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
@@ -48,11 +48,11 @@ GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools/np1 -> *gke.
 GET - /v1/projects/demo/locations/us-central1/clusters/c1/nodePools/np1:fetchNodePoolUpgradeInfo -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/c1/jwks -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/c1/.well-known/openid-configuration -> *gke.Handler
-GET - /v1/projects/demo/locations/us-central1/clusters/c1/bogus -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/c1/bogus -> *firestore.Handler expected-after not-implemented
 GET - /v1/projects/demo/locations/us-central1/clusters/k3/topics -> *managedkafka.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/k3/topics/t1 -> *managedkafka.Handler
-GET - /v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler
-GET - /v1/projects/demo/locations/us-central1/clusters/k3/acls -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler expected-after not-implemented
+GET - /v1/projects/demo/locations/us-central1/clusters/k3/acls -> *firestore.Handler expected-after not-implemented
 GET - /v1/projects/demo/locations/us-central1/clusters/a1/instances -> *alloydb.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/a1/users -> *alloydb.Handler
 
@@ -188,6 +188,7 @@ GET - /v1/projects/demo/locations/us-central1/repositories/df1 -> *dataform.Hand
 GET - /v1/projects/demo/instances -> *cloudsql.Handler
 GET - /v1/projects/demo/instances/i1 -> *cloudsql.Handler
 GET - /v1/projects/demo/instances/i1/databases -> *cloudsql.Handler
+GET - /v1/projects/demo/operations -> *cloudsql.OperationsHandler
 GET - /v1/projects/demo/instances/i1/operations -> *spanner.Handler
 GET - /v1/projects/demo/instances/i1/databases/db1/sessions -> *spanner.Handler
 GET - /v1/projects/demo/instanceConfigs -> *spanner.Handler
@@ -205,7 +206,7 @@ GET - /v1/projects/demo/locations/us-central1/functions -> *cloudfunctions.Handl
 GET - /v1/projects/demo/locations/us-central1/services -> *metastore.Handler
 GET - /v1/projects/demo/locations/us-central1/jobs -> *scheduler.Handler
 GET - /v1/projects/demo/locations/us-central1/keyRings -> *kms.Handler
-GET - /v1/projects/demo/locations/us-central1/queues -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/queues -> *firestore.Handler expected-after not-implemented
 GET - /v1/projects/demo/locations/us-central1/workflows -> *workflows.Handler
 GET - /v1/projects/demo/locations/us-central1/environments -> *composer.Handler
 GET - /v1/projects/demo/locations/us-central1/connectors -> *vpcaccess.Handler
@@ -220,15 +221,18 @@ GET - /v1/projects/demo/locations/us-central1/deliveryPipelines -> *clouddeploy.
 GET - /v1/projects/demo/locations/us-central1/apis -> *apigateway.Handler
 GET - /v1/projects/demo/locations/us-central1/clusters/c1:getIamPolicy -> *gke.Handler
 GET - /v1/projects/demo/locations/global/hubs -> *networkconnectivity.Handler
-GET - /v1/projects/demo/locations/us-central1/regions/us-central1/clusters -> *firestore.Handler
+GET - /v1/projects/demo/locations/us-central1/regions/us-central1/clusters -> *firestore.Handler expected-after not-implemented
 GET - /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 GET - /v1/projects/demo/databases -> *firestore.AdminHandler
+GET - /v1/projects/demo/databases/db/operations/op-1 -> *firestore.OperationsHandler
+GET - /compute/v1/projects/demo/global/operations/op-1 -> *compute.OperationsHandler
 GET - /v1/projects/demo -> *resourcemanager.Handler
-GET - /v1/operations/sn-x -> *servicenetworking.Handler
-GET - /v1/operations/x -> *cloudfunctions.Handler
+GET - /v1/operations/sn-x -> *servicenetworking.OperationsHandler
+GET - /v1/services/servicenetworking.googleapis.com/connections -> *servicenetworking.Handler
+GET - /v1/operations/x -> *cloudfunctions.OperationsHandler
 GET - /v1/operations/pc.1000000001 -> *resourcemanager.Handler
-GET - /v1/operations/pcx -> *cloudfunctions.Handler
-GET - /v1/operations/operation-1 -> *cloudfunctions.Handler
+GET - /v1/operations/pcx -> *cloudfunctions.OperationsHandler
+GET - /v1/operations/operation-1 -> *cloudfunctions.OperationsHandler
 GET - /v3/operations/cp.1000000001 -> *resourcemanager.Handler
 GET - /v3/operations/nope -> <nil>
 GET - /v1/projects -> *resourcemanager.Handler
@@ -245,13 +249,16 @@ GET - /v1/projects/demo/locations -> *cloudfunctions.Handler
 GET secretmanager.googleapis.com /v1/projects/demo/locations -> *secretmanager.Handler
 GET - /secretmanager.googleapis.com/v1/projects/demo/locations -> *secretmanager.Handler
 GET - /v1/projects/demo/policy -> *binaryauthorization.Handler
-GET - /v1/projects/demo/logs -> *firestore.Handler
+GET - /v1/projects/demo/logs -> *firestore.Handler expected-after not-implemented
 GET - /v1/entries:list -> <nil>
 GET - /v1/billingAccounts -> *cloudbilling.Handler
 
 # Non-/v1 roots.
 [empty]
 GET - /v2/projects/demo/locations/us-central1/services -> *cloudrun.Handler
+GET - /v2/projects/demo/locations/us-central1/operations -> *cloudrun.OperationsHandler
+GET - /v2/projects/demo/locations/us-central1/operations/nope -> *cloudrun.OperationsHandler
+GET - /v2/projects/demo/locations/us-central1/operations/cf2-nope -> *cloudfunctions.OperationsHandler
 GET - /v3/projects/demo -> *resourcemanager.Handler
 GET - /v3/projects/demo/timeSeries -> *monitoring.Handler
 GET - /bigquery/v2/projects/demo/datasets -> *bigquery.Handler
@@ -285,7 +292,7 @@ GET container.googleapis.com /v1/projects/demo/locations/us-central1/clusters ->
 GET - /container.googleapis.com/v1/projects/demo/locations/europe-west1/clusters -> *gke.Handler
 GET - /container.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3 -> *gke.Handler
 GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/c1 -> *managedkafka.Handler
-GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/clusters/k3/consumerGroups -> *firestore.Handler expected-after not-implemented
 GET - /alloydb.googleapis.com/v1/projects/demo/locations/us-central1/clusters -> *alloydb.Handler
 GET us-central1-aiplatform.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
 GET www.googleapis.com /v1/projects/demo/locations/us-central1/clusters -> *gke.Handler
@@ -304,6 +311,7 @@ GET - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances/r1 -
 GET - /v1/accessPolicies -> *accesscontextmanager.Handler
 GET - /v2/projects/demo/instances -> *bigtable.Handler
 GET - /v1/projects/demo/feeds -> *cloudasset.Handler
+GET - /v1/projects/demo/operations/cloudemu-export-x -> *cloudasset.OperationsHandler
 POST - /v1/projects/demo:exportAssets body={} -> *cloudasset.Handler
 POST - /v2/entries:write body={} -> *cloudlogging.Handler
 POST - /v2/entries:list body={} -> *cloudlogging.Handler

@@ -19,7 +19,9 @@ func opsServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
+		VirtualMachines: cloudP.VirtualMachines, Operations: cloudP.Operations,
+	}))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 

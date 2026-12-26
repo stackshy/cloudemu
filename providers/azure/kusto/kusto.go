@@ -1,0 +1,100 @@
+// Package kusto is the in-memory Azure Data Explorer (Microsoft.Kusto):
+// clusters, their databases, and the tables clients create through the query
+// endpoint.
+package kusto
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+)
+
+var (
+	_ driver.Kusto           = (*Mock)(nil)
+	_ snapshot.Snapshottable = (*Mock)(nil)
+)
+
+// Mock is the Azure Data Explorer of one subscription set.
+type Mock struct {
+	clock config.Clock
+
+	// createMu makes the check that a cluster name is free in its location and
+	// the write of the cluster one step.
+	createMu sync.Mutex
+	clusters *memstore.Store[clusterData] // by clusterKey
+
+	// tables are the tables of every query database, by tableKey. A client
+	// names a database by query host, so they are not tied to clusters.
+	tables *memstore.Store[tableData]
+}
+
+// clusterData is a cluster with its databases by lower-cased name.
+type clusterData struct {
+	Cluster   driver.Cluster             `json:"cluster"`
+	Databases map[string]driver.Database `json:"databases,omitempty"`
+}
+
+// New returns a Mock with no clusters.
+func New(o *config.Options) *Mock {
+	return &Mock{clock: o.Clock, clusters: memstore.New[clusterData](), tables: memstore.New[tableData]()}
+}
+
+func (m *Mock) now() time.Time { return m.clock.Now().UTC() }
+
+// clusterKey is the store key of a cluster. ARM compares all three parts
+// case-insensitively.
+func clusterKey(ref driver.ClusterRef) string {
+	return strings.ToLower(ref.Subscription + "/" + ref.ResourceGroup + "/" + ref.Name)
+}
+
+// kustoSnapshot is the saved state: every cluster with its databases, and
+// every table.
+type kustoSnapshot struct {
+	Clusters json.RawMessage `json:"clusters"`
+	Tables   json.RawMessage `json:"tables"`
+}
+
+// Snapshot saves the clusters, databases and tables.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	clusters, err := m.clusters.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("kusto: snapshot clusters: %w", err)
+	}
+
+	tables, err := m.tables.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("kusto: snapshot tables: %w", err)
+	}
+
+	return snapshot.Encoded(kustoSnapshot{Clusters: clusters, Tables: tables})
+}
+
+// Restore loads the saved clusters, databases and tables under their keys.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	if len(seg.State) == 0 {
+		return nil
+	}
+
+	var in kustoSnapshot
+	if err := json.Unmarshal(seg.State, &in); err != nil {
+		return fmt.Errorf("kusto: parse snapshot: %w", err)
+	}
+
+	if err := m.clusters.LoadSnapshot(in.Clusters); err != nil {
+		return fmt.Errorf("kusto: restore clusters: %w", err)
+	}
+
+	if err := m.tables.LoadSnapshot(in.Tables); err != nil {
+		return fmt.Errorf("kusto: restore tables: %w", err)
+	}
+
+	return nil
+}

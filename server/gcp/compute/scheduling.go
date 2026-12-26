@@ -205,8 +205,7 @@ func (h *Handler) setScheduling(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setScheduling",
-		map[string]string{keyScheduling: encodeJSON(sched)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyScheduling: encodeJSON(sched)}, nil, "")
 }
 
 // mergeScheduling overlays a setScheduling body on the current block, so an
@@ -262,6 +261,5 @@ func (h *Handler) updateShieldedInstanceConfig(w http.ResponseWriter, r *http.Re
 
 	merged := normalizeShielded(decodeShieldedConfig(inst.Tags), &body)
 
-	h.applyMutation(w, r, rp, inst.ID, "updateShieldedInstanceConfig",
-		map[string]string{keyShielded: encodeJSON(merged)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyShielded: encodeJSON(merged)}, nil, "")
 }

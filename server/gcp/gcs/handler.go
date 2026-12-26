@@ -34,6 +34,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -43,6 +45,7 @@ import (
 const (
 	contentTypeJSON   = "application/json"
 	contentTypeBinary = "application/octet-stream"
+	serviceName       = "storage"
 	jsonAPIPrefix     = "/storage/v1/"
 	uploadAPIPrefix   = "/upload/storage/v1/"
 
@@ -215,9 +218,14 @@ func uploadPath(p string) (rest string, ok bool) {
 	return strings.CutPrefix(strings.TrimPrefix(p, resumablePathPrefix), uploadAPIPrefix)
 }
 
-// Matches returns true for /storage/v1/, the upload paths, and direct
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for /storage/v1/, the upload paths, and direct
 // /{bucket}/{object} media URLs (used by Reader.NewRangeReader).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 
 	if strings.HasPrefix(p, downloadAPIPrefix) {
@@ -243,12 +251,25 @@ func (*Handler) Matches(r *http.Request) bool {
 	return !isReservedAPIPrefix(parts[0])
 }
 
+// Routes declares the JSON API and, after every other route, the direct media
+// paths /{bucket}/{object}.
+func (h *Handler) Routes() []server.Route {
+	routes := sharedpath.Routes(serviceName, h.claims,
+		jsonAPIPrefix+"**",
+		downloadAPIPrefix+"**",
+		uploadAPIPrefix+"**",
+		resumablePathPrefix+uploadAPIPrefix+"**",
+	)
+
+	return append(routes, server.Route{Service: serviceName, Catchall: true, Owns: h.claims})
+}
+
 // isReservedAPIPrefix reports whether a first path segment is a Google API
 // version/service prefix rather than a plausible bucket name. GCS bucket names
 // are lowercase and never collide with these in practice.
 func isReservedAPIPrefix(seg string) bool {
 	switch seg {
-	case "sql", "compute", "dns", "upload", "storage", "download", "batch", "_cloudemu":
+	case "sql", "compute", "dns", "upload", serviceName, "download", "batch", "_cloudemu":
 		return true
 	}
 

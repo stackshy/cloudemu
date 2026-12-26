@@ -2200,4 +2200,10 @@ type AlloyDB interface {
 
 	AlloyDBClusterInfo(ctx context.Context, id string) (*AlloyDBClusterInfo, error)
 	AlloyDBInstanceInfo(ctx context.Context, clusterID, instanceID string) (*AlloyDBInstanceInfo, error)
+
+	// OwnsCluster reports whether the named cluster exists and HasClusters whether
+	// there is one. The server routes the clusters path, shared with GKE and
+	// Managed Kafka, by them.
+	OwnsCluster(id string) bool
+	HasClusters() bool
 }

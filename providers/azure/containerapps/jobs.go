@@ -173,6 +173,8 @@ type JobInput struct {
 
 // CreateOrUpdateJob creates or replaces a job. Its environment must exist. It
 // returns the stored job and whether it is new.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateJob(_ context.Context, sub, rg, name string, in *JobInput) (Job, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

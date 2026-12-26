@@ -74,14 +74,12 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return rp.Provider == providerName &&
-		(rp.ResourceType == resourceFlexibleServers || isAsyncStatusPath(&rp))
+	return rp.Provider == providerName && rp.ResourceType == resourceFlexibleServers
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceFlexibleServers,
-		resourceTypeLocations+"/"+subAzureAsyncOperation, resourceTypeLocations+"/"+subOperationResults)
+	return server.ARMRoutes(providerName, h.claims, resourceFlexibleServers)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -89,11 +87,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	if isAsyncStatusPath(&rp) {
-		serveAsyncStatus(w, r, &rp)
 		return
 	}
 
@@ -172,4 +165,22 @@ func (h *Handler) serveLifecycleAction(w http.ResponseWriter, r *http.Request, r
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
 	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+}
+
+// writeAccepted answers a mutating Flexible Server call the way real ARM does:
+// 202 Accepted with an Azure-AsyncOperation header. The current
+// Microsoft.DBforPostgreSQL API (2025-08-01, the version azurerm pins) lists
+// 202 as the only success code for PUT, PATCH, DELETE and the start, stop and
+// restart actions on servers and their databases, firewall rules and
+// configurations, so a 200 or 201 is rejected by go-azure-sdk. The SDK poller
+// then reads the resource with a GET. body is optional.
+func writeAccepted(w http.ResponseWriter, r *http.Request, body any) {
+	azurearm.AcceptAsync(w, r)
+
+	if body == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusAccepted, body)
 }

@@ -17,7 +17,7 @@ import (
 // instance-insert time (real GCP's instance view is live, not a snapshot).
 func TestSDKDiskResizeReflectedOnInstance(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -68,7 +68,7 @@ func TestSDKDiskResizeReflectedOnInstance(t *testing.T) {
 // external IP post-creation) returned 501 not implemented.
 func TestSDKAddDeleteAccessConfig(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Networking: cloudP.VPC})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Networking: cloudP.VPC, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -143,7 +143,7 @@ func TestSDKAddDeleteAccessConfig(t *testing.T) {
 // should be able to clear it so delete then succeeds.
 func TestSDKDeletionProtection(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

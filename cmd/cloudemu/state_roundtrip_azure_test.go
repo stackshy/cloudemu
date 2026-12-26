@@ -16,6 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Azure/azure-kusto-go/kusto"
+	kustoerrors "github.com/Azure/azure-kusto-go/kusto/data/errors"
+	"github.com/Azure/azure-kusto-go/kusto/data/table"
+	"github.com/Azure/azure-kusto-go/kusto/kql"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
@@ -46,10 +50,8 @@ import (
 // azureRows are the Azure state round-trip rows (plan 6.1). Every row first
 // makes sure its subscription exists. The Databricks data-plane rows are in
 // databricksRows. The default-parent rows G25a (Databricks secret scope on a
-// host that names no workspace) and G26a (Kusto table) are not here: G25a
-// belongs with WS2-31t, and G26a loses its state in every mode today, because
-// the Kusto data plane keeps it outside the providers (A2); it belongs with
-// WS2-29t.
+// host that names no workspace) and G26a (Kusto table) are not here: they
+// belong with WS2-31t and WS2-29t.
 func azureRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "azure/resources/group+identity", Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},
@@ -71,6 +73,7 @@ func azureRows() []servetest.Case {
 			Want: azEventGridWant(),
 		},
 		{Name: "azure/kusto/cluster+database", Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
+		{Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant()},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
@@ -90,6 +93,8 @@ func azureRows() []servetest.Case {
 			Create: azSynapseCreate, Read: azSynapseRead,
 			Want: azSynapseWant(),
 		},
+		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
+		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
@@ -931,7 +936,13 @@ const (
 )
 
 func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	if err := azGroup(ctx, e.Inst, s45Group, nil); err != nil {
+	return azKustoDatabase(ctx, e, s45Group, s45Cluster, s45Database)
+}
+
+// azKustoDatabase creates resource group rg with a cluster that has one
+// database.
+func azKustoDatabase(ctx context.Context, e *servetest.Env, rg, cluster, database string) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, rg, nil); err != nil {
 		return nil, err
 	}
 
@@ -940,7 +951,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, armkusto.Cluster{
+	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, rg, cluster, armkusto.Cluster{
 		Location: to.Ptr(azLocation),
 		SKU: &armkusto.AzureSKU{
 			Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard), Capacity: to.Ptr[int32](2),
@@ -954,7 +965,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, s45Database, &armkusto.ReadWriteDatabase{
+	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, rg, cluster, database, &armkusto.ReadWriteDatabase{
 		Kind: to.Ptr(armkusto.KindReadWrite), Location: to.Ptr(azLocation),
 		Properties: &armkusto.ReadWriteDatabaseProperties{SoftDeletePeriod: to.Ptr("P30D"), HotCachePeriod: to.Ptr("P7D")},
 	}, nil)
@@ -966,7 +977,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	return servetest.Ref{"group": s45Group}, nil
+	return servetest.Ref{"group": rg}, nil
 }
 
 // azKustoWant is what azKustoCreate wrote, as azKustoRead reports it.
@@ -1007,6 +1018,122 @@ func azKustoRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 	}
 
 	return obs, observe(obs, "database", db.DatabaseClassification)
+}
+
+const (
+	s46Group    = "rt-rg-kusto-table"
+	s46Cluster  = "rtkustotables"
+	s46Database = "rttables"
+	s46Host     = s46Cluster + "." + azLocation + ".kusto.windows.net"
+)
+
+func azKustoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if _, err := azKustoDatabase(ctx, e, s46Group, s46Cluster, s46Database); err != nil {
+		return nil, err
+	}
+
+	for _, command := range []string{
+		".create table Events (id:long, name:string, ts:datetime)",
+		".ingest inline into table Events <| 1,first,2026-03-01T10:00:00Z\n9007199254740993,second,2026-03-01T11:00:00Z",
+	} {
+		if _, err := azKustoMgmt(ctx, e.Inst, command); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{}, nil
+}
+
+// azKustoTableWant is what azKustoTableCreate wrote, as azKustoTableRead
+// reports it.
+func azKustoTableWant() servetest.Observed {
+	return servetest.Observed{
+		"schema": "id:long,name:string,ts:datetime",
+		"rows":   "1 first 2026-03-01T10:00:00Z; 9007199254740993 second 2026-03-01T11:00:00Z",
+	}
+}
+
+func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	tables, err := azKustoMgmt(ctx, e.Inst, ".show tables")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(tables) != 1 || tables[0]["TableName"] != "Events" {
+		return nil, fmt.Errorf("%w: table missing: .show tables = %v", servetest.ErrNotFound, tables)
+	}
+
+	schema, err := azKustoMgmt(ctx, e.Inst, ".show table Events cslschema")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(schema) != 1 {
+		return nil, fmt.Errorf("%w: .show table = %v", errUnexpected, schema)
+	}
+
+	events, err := azKustoRun(e.Inst, func(c *kusto.Client) (*kusto.RowIterator, error) {
+		return c.Query(ctx, s46Database, kql.New("Events"))
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	rows := make([]string, len(events))
+	for i, ev := range events {
+		rows[i] = ev["id"] + " " + ev["name"] + " " + ev["ts"]
+	}
+
+	return servetest.Observed{"schema": schema[0]["Schema"], "rows": strings.Join(rows, "; ")}, nil
+}
+
+// azKustoMgmt runs a control command and returns its rows by column name.
+func azKustoMgmt(ctx context.Context, inst *servetest.Instance, command string) ([]map[string]string, error) {
+	return azKustoRun(inst, func(c *kusto.Client) (*kusto.RowIterator, error) {
+		return c.Mgmt(ctx, s46Database, kql.New("").AddUnsafe(command))
+	})
+}
+
+// azKustoRun makes one call on the query endpoint and returns its rows by
+// column name.
+func azKustoRun(inst *servetest.Instance, call func(*kusto.Client) (*kusto.RowIterator, error)) ([]map[string]string, error) {
+	c, err := kustoClient(inst, s46Host)
+	if err != nil {
+		return nil, err
+	}
+
+	defer c.Close()
+
+	it, err := call(c)
+	if err != nil {
+		return nil, err
+	}
+
+	defer it.Stop()
+
+	return kustoRows(it)
+}
+
+// kustoRows drains it into one map of column name to value per row.
+func kustoRows(it *kusto.RowIterator) ([]map[string]string, error) {
+	var rows []map[string]string
+
+	err := it.DoOnRowOrError(func(r *table.Row, inline *kustoerrors.Error) error {
+		if inline != nil {
+			return inline
+		}
+
+		row := map[string]string{}
+		for i, col := range r.ColumnTypes {
+			row[col.Name] = r.Values[i].String()
+		}
+
+		rows = append(rows, row)
+
+		return nil
+	})
+
+	return rows, err
 }
 
 const (
@@ -2035,4 +2162,113 @@ func azActivityRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 		"status": deref(ev.Status.Value), "id": deref(ev.EventDataID), "caller": deref(ev.Caller),
 		"time": ev.EventTimestamp.UTC().Format(time.RFC3339Nano),
 	}, nil
+}
+
+const (
+	whatIfGroup    = "rt-rg-whatif"
+	invokeGroup    = "rt-rg-invoke"
+	invokeCluster  = "rt-cassandra"
+	invokePassword = "Kept-Passw0rd!"
+)
+
+// azWhatIfCreate is S43: it starts a what-if preview and keeps the URL its
+// result is read from.
+func azWhatIfCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, whatIfGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armresources.NewDeploymentsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	var first *http.Response
+
+	_, err = c.BeginWhatIf(runtime.WithCaptureResponse(ctx, &first), whatIfGroup, "preview", armresources.DeploymentWhatIf{
+		Properties: &armresources.DeploymentWhatIfProperties{
+			Mode: to.Ptr(armresources.DeploymentModeIncremental),
+			Template: json.RawMessage(`{
+				"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+				"contentVersion": "1.0.0.0",
+				"resources": [{
+					"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-09-01", "name": "previewed", "location": "eastus",
+					"properties": {"addressSpace": {"addressPrefixes": ["10.70.0.0/16"]}}
+				}]
+			}`),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return azOperationRef(first)
+}
+
+func azWhatIfWant() servetest.Observed {
+	return servetest.Observed{
+		"result.status":                          `"Succeeded"`,
+		"result.properties.changes.0.changeType": `"Create"`,
+		"result.properties.changes.0.after.name": `"previewed"`,
+	}
+}
+
+// azInvokeCreate is S47: it runs a nodetool command on a Managed Cassandra
+// cluster and keeps the URL its output is read from.
+func azInvokeCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, invokeGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armcosmos.NewCassandraClustersClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateUpdate(ctx, invokeGroup, invokeCluster, armcosmos.ClusterResource{
+		Location: to.Ptr(azLocation),
+		Properties: &armcosmos.ClusterResourceProperties{
+			CassandraVersion:              to.Ptr("4.0"),
+			InitialCassandraAdminPassword: to.Ptr(invokePassword),
+			DelegatedManagementSubnetID: to.Ptr(azGroupID(invokeGroup) +
+				"/providers/Microsoft.Network/virtualNetworks/v/subnets/s"),
+		},
+	}, nil)
+	if err := azWait(ctx, p, err); err != nil {
+		return nil, err
+	}
+
+	var first *http.Response
+
+	if _, err := c.BeginInvokeCommand(runtime.WithCaptureResponse(ctx, &first), invokeGroup, invokeCluster,
+		armcosmos.CommandPostBody{Command: to.Ptr("nodetool status"), Host: to.Ptr("10.0.0.4")}, nil); err != nil {
+		return nil, err
+	}
+
+	return azOperationRef(first)
+}
+
+func azInvokeWant() servetest.Observed {
+	return servetest.Observed{"result.commandOutput": `"executed \"nodetool status\" on 10.0.0.4"`}
+}
+
+func azOperationRef(first *http.Response) (servetest.Ref, error) {
+	loc := first.Header.Get("Location")
+	if first.StatusCode != http.StatusAccepted || loc == "" {
+		return nil, fmt.Errorf("%w: answered %d, Location %q; want 202 and a Location", errMismatch, first.StatusCode, loc)
+	}
+
+	return servetest.Ref{"location": loc}, nil
+}
+
+// azOperationRead reads the result of an operation from its Location.
+func azOperationRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, r["location"], "", http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "result", json.RawMessage(b))
 }

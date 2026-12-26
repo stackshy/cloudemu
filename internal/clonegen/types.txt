@@ -152,6 +152,7 @@ github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*certData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*keyData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*secretData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.keyVersion
+github.com/stackshy/cloudemu/v2/providers/azure/kusto.clusterData
 github.com/stackshy/cloudemu/v2/providers/azure/loganalytics.*logGroup
 github.com/stackshy/cloudemu/v2/providers/azure/loganalytics.*logStream
 github.com/stackshy/cloudemu/v2/providers/azure/monitor.*alarmData
@@ -217,6 +218,7 @@ github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*IAMPolicy
 github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*Policy
 github.com/stackshy/cloudemu/v2/services/cache/driver.ReplicationGroup
 github.com/stackshy/cloudemu/v2/services/certificatemanager/driver.Resource
+github.com/stackshy/cloudemu/v2/services/cloudasset/driver.Feed
 github.com/stackshy/cloudemu/v2/services/clouddeploy/driver.Resource
 github.com/stackshy/cloudemu/v2/services/cloudids/driver.Resource
 github.com/stackshy/cloudemu/v2/services/cloudrun/driver.*Execution
@@ -292,6 +294,10 @@ github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorProfile
 github.com/stackshy/cloudemu/v2/services/gkebackup/driver.Resource
 github.com/stackshy/cloudemu/v2/services/gkehub/driver.Resource
 github.com/stackshy/cloudemu/v2/services/iam/driver.*InstanceProfileInfo
+github.com/stackshy/cloudemu/v2/services/kusto/driver.Cluster
+github.com/stackshy/cloudemu/v2/services/kusto/driver.ClusterSettings
+github.com/stackshy/cloudemu/v2/services/kusto/driver.Database
+github.com/stackshy/cloudemu/v2/services/kusto/driver.SKU
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.*TLSConfig
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.Cluster
 github.com/stackshy/cloudemu/v2/services/managedkafka/driver.Topic
@@ -352,6 +358,7 @@ github.com/stackshy/cloudemu/v2/services/networking/driver.*VPCBlockPublicAccess
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPCEndpoint
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNConnection
 github.com/stackshy/cloudemu/v2/services/networking/driver.*VPNGateway
+github.com/stackshy/cloudemu/v2/services/operations/driver.Operation
 github.com/stackshy/cloudemu/v2/services/privateca/driver.Resource
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.PrivateZone
 github.com/stackshy/cloudemu/v2/services/privatedns/driver.RecordSet
@@ -388,6 +395,7 @@ github.com/stackshy/cloudemu/v2/services/serverless/driver.CodeSigningConfig
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Namespace
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Service
+github.com/stackshy/cloudemu/v2/services/servicenetworking/driver.Connection
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*Contact
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*CustomVerificationEmailTemplate
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*DedicatedIP

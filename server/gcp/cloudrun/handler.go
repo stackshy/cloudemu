@@ -47,19 +47,17 @@
 package cloudrun
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -95,17 +93,14 @@ type Handler struct {
 	cr driver.CloudRun
 	// iam stores job and service IAM policies keyed by canonical name.
 	iam gcpiam.Store
-	// ops records every operation this handler mints so a poll replays it and
-	// an unknown name is 404 NOT_FOUND, as real Cloud Run answers.
-	ops *lro.Registry
 	// iamRival reports whether another service that shares the v1
 	// services/{s}:verb path shape holds that exact resource.
-	iamRival func(ctx context.Context, project, location, id string) bool
+	iamRival func(project, location, id string) bool
 }
 
 // New returns a Cloud Run handler backed by cr.
 func New(cr driver.CloudRun) *Handler {
-	return &Handler{cr: cr, iam: resourceiam.New(), ops: lro.NewRegistry()}
+	return &Handler{cr: cr, iam: resourceiam.New()}
 }
 
 // SetIAMStore wires the shared resource IAM store.
@@ -113,28 +108,20 @@ func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetServiceIAMRival makes unhinted v1 service IAM calls yield to another
 // service (Dataproc Metastore) that holds a same-named resource.
-func (h *Handler) SetServiceIAMRival(f func(ctx context.Context, project, location, id string) bool) {
+func (h *Handler) SetServiceIAMRival(f func(project, location, id string) bool) {
 	h.iamRival = f
 }
 
-// SetOperationRegistry records this handler's operations in the server-wide
-// registry instead of its own.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// writeDoneOp mints a completed operation carrying response, records it so a
-// later Operations.Get returns the same result, and writes it.
-func (h *Handler) writeDoneOp(w http.ResponseWriter, p *crPath, response map[string]any) {
-	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + opmeta.NewID(time.Now())
-	h.ops.RegisterWithMetadata(name, response, response)
-
-	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Metadata: response, Response: response})
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
 }
 
-// Matches claims Cloud Run v2 job, service and location-operation paths, plus
+// claims accepts Cloud Run v2 job and service paths, plus
 // any request addressed to a deployed service's generated *.run.app host. The
-// locations+{jobs,services,operations} guard keeps the Admin API paths
+// locations+{jobs,services} guard keeps the Admin API paths
 // disjoint from Cloud Logging's /v2/projects/{p}/logs paths.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if isServiceHost(r.Host) {
 		return true
 	}
@@ -143,9 +130,22 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
-	_, ok := parsePath(r.URL.Path)
+	p, ok := parsePath(r.URL.Path)
 
-	return ok
+	return ok && p.kind != operationsSeg // OperationsHandler
+}
+
+// Routes declares the hosts of the deployed services, the Knative API and,
+// shared, the services, jobs and locations.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: sharedpath.CloudRun, Match: server.Match{Hosts: []string{"*" + serviceHostMarker}}, Owns: h.claims},
+		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: servingPrefix}, Owns: h.claims},
+		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: runPrefix}, Owns: h.claims},
+		sharedpath.Shared(servicesSeg).Choose(sharedpath.CloudRun, h.claims),
+		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudRun, h.claims),
+		sharedpath.Locations().Choose(sharedpath.CloudRun, h.claims),
+	}
 }
 
 // ServeHTTP routes by URL shape, or to a service invoke when the request
@@ -172,14 +172,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch p.kind {
-	case operationsSeg:
-		h.serveOperation(w, r, &p)
-	case servicesSeg:
+	if p.kind == servicesSeg {
 		h.serveServices(w, r, &p)
-	default:
-		h.serveJobs(w, r, &p)
+		return
 	}
+
+	h.serveJobs(w, r, &p)
 }
 
 // serveJobs routes the jobs surface.
@@ -258,7 +256,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
+	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
 
 func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -276,7 +274,7 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
+	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
 
 func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -321,7 +319,7 @@ func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
+	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
 
 func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -341,7 +339,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
+	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
 }
 
 // serveExecutions routes the executions sub-collection, its items, their
@@ -407,7 +405,7 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
+	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
 }
 
 func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -424,7 +422,7 @@ func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crP
 		}
 	}
 
-	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
+	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
 }
 
 func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -616,6 +614,11 @@ func (p *crPath) at(location string) *crPath {
 	return &cp
 }
 
+// parent is the location of p.
+func (p *crPath) parent() string {
+	return "projects/" + p.project + "/locations/" + p.location
+}
+
 func (p *crPath) jobName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/jobs/" + id
 }
@@ -696,28 +699,6 @@ func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []
 	}
 
 	return page, next
-}
-
-// asResponse marshals a wire resource into the {@type, ...fields} map an LRO
-// response carries.
-func asResponse(v any, typeURL string) map[string]any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-
-	out := map[string]any{"@type": typeURL}
-
-	var fields map[string]any
-	if err := json.Unmarshal(b, &fields); err != nil {
-		return out
-	}
-
-	for k, val := range fields {
-		out[k] = val
-	}
-
-	return out
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {

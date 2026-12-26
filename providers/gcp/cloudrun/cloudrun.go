@@ -81,6 +81,7 @@ func New(opts *config.Options) *Mock {
 
 // CreateJob stores a job spec without running it.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
@@ -147,6 +148,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 // UpdateJob applies an in-place update to an existing job, bumping its
 // generation, and returns the mutated job.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
@@ -268,6 +270,8 @@ func (m *Mock) DeleteJob(ctx context.Context, name string) error {
 }
 
 // DeleteJobWithOptions is DeleteJob with an etag precondition and validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteJobWithOptions(
 	ctx context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Job, error) {

@@ -76,6 +76,7 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
+		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{
 			Name: "openshift/auth/oauth",
@@ -219,9 +220,9 @@ func awsBadSignature(t *testing.T, inst *servetest.Instance) error {
 }
 
 // xmlAuthErrorGap: under --enforce-auth an unsigned REST call is answered in the
-// EC2 error envelope, whatever protocol the service speaks.
+// awsQuery error envelope, whatever protocol the service speaks.
 func xmlAuthErrorGap() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F2"}, Symptom: "<Response><Errors>"}
+	return &servetest.Gap{Issues: []string{"F2"}, Symptom: "<ErrorResponse><Error>"}
 }
 
 // anonymousAWS is an aws-sdk-go-v2 config that signs nothing.
@@ -587,6 +588,50 @@ func azureBearer(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return resp.want("list resource groups with a valid token", http.StatusOK)
+}
+
+// azurePollNeedsToken is G54: the status URL of an operation answers 401
+// without a token, whether the operation exists or not.
+func azurePollNeedsToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	rg := "/subscriptions/" + azureSub + "/resourcegroups/rg-g54"
+
+	resp, err := rawCall(ctx, inst, http.MethodPut, armURL(inst, rg, "2021-04-01"), `{"location":"eastus"}`, armHeaders())
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("create resource group", http.StatusCreated); err != nil {
+		return err
+	}
+
+	resp, err = rawCall(ctx, inst, http.MethodDelete, armURL(inst, rg, "2021-04-01"), "", armHeaders())
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("delete resource group", http.StatusAccepted); err != nil {
+		return err
+	}
+
+	unknown := armURL(inst, "/subscriptions/"+azureSub+"/operationresults/never-issued", "2021-04-01")
+
+	for name, u := range map[string]string{"known": resp.Header.Get("Location"), "unknown": unknown} {
+		resp, err := rawCall(ctx, inst, http.MethodGet, u, "", nil)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("poll of an "+name+" operation without a token", http.StatusUnauthorized); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // gcpBearer is G10: a call without a token answers 401; a key file of a

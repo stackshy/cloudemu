@@ -914,7 +914,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "delete-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // PurgePhase orders this purger in the resource-group cascade: virtual machines
@@ -990,7 +990,7 @@ func (h *Handler) powerAction(
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // restart handles POST virtualMachines/{name}/restart.
@@ -1048,7 +1048,7 @@ func (h *Handler) powerCycleToRunning(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // generalize handles POST virtualMachines/{name}/generalize. It marks the VM
@@ -1230,29 +1230,7 @@ func (h *Handler) lifecycleAction(
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
-}
-
-// writeAcceptedAsync replies 202 Accepted with the Azure-AsyncOperation and
-// Location headers pointing to our operationStatuses endpoint. The Azure SDK
-// poller will GET that URL and observe Succeeded immediately.
-func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, subscription, opID string) {
-	statusURL := asyncOperationURL(r, subscription, opID)
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-	w.WriteHeader(http.StatusAccepted)
-}
-
-// asyncOperationURL is the operationStatuses URL of operation opID, which
-// always reports Succeeded.
-func asyncOperationURL(r *http.Request, subscription, opID string) string {
-	return requestScheme(r) + "://" + r.Host +
-		"/subscriptions/" + subscription +
-		"/providers/" + providerName +
-		"/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
+	writeAcceptedAsync(w, r)
 }
 
 // findByName looks up a VM by its ARM resource name within a resource group.

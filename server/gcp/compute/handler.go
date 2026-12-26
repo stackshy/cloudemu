@@ -25,6 +25,8 @@ import (
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -60,18 +62,13 @@ const (
 	verbUpdateDisplay      = "updatedisplaydevice"
 )
 
-// Handler serves GCP Compute Engine REST requests for instances and zone
-// operations.
+// Handler serves GCP Compute Engine REST requests for instances,
+// disks, images, snapshots and instance groups.
 type Handler struct {
 	compute computedriver.Compute
 	// net resolves the networks and subnetworks an instance references. May be
 	// nil (no networking driver wired).
 	net netdriver.Networking
-	// ops stores the compute#operations this handler mints so get, wait, list
-	// and delete read them back. Shared with the networks and load-balancing
-	// handlers, which mint compute operations this handler's /operations route
-	// serves.
-	ops *gcprest.OperationRegistry
 	// iam keeps resource policies keyed by full resource name.
 	iam gcpiam.Store
 }
@@ -79,18 +76,17 @@ type Handler struct {
 // New returns a Compute handler backed by c. net (may be nil) resolves the
 // networks and subnetworks an instance references.
 func New(c computedriver.Compute, net netdriver.Networking) *Handler {
-	return &Handler{compute: c, net: net, ops: gcprest.NewOperationRegistry(), iam: resourceiam.New()}
+	return &Handler{compute: c, net: net, iam: resourceiam.New()}
 }
 
-// SetOperationRegistry wires the shared compute-operation registry so this
-// handler records the operations it mints and 404s a poll for an operation name
-// that was never issued.
-func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
 
-// Matches returns true for /compute/v1/projects/... URLs targeting instances
-// or operations resources. Other resource types fall through so future
+// claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if _, _, ok := isScopeList(r.URL.Path); ok {
 		return true
 	}
@@ -105,7 +101,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceInstances, resourceOperations, resourceDisks, resourceSnapshots,
+	case resourceInstances, resourceDisks, resourceSnapshots,
 		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates:
 		return true
 	}
@@ -118,6 +114,23 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// projectTemplate is the path template of a project.
+const projectTemplate = gcprest.BasePrefix + segProjects + "/{project}"
+
+// Routes declares the project, its zones and regions, and the instance, disk,
+// image and template resources.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.ComputeRoutes(h.claims,
+		resourceInstances, resourceDisks, resourceSnapshots, resourceImages,
+		resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates,
+	), sharedpath.Routes(sharedpath.Compute, h.claims,
+		projectTemplate,
+		projectTemplate+"/{method}",
+		projectTemplate+"/"+gcprest.ScopeZones+"/{zone?}",
+		projectTemplate+"/"+gcprest.ScopeRegions+"/{region?}",
+	)...)
 }
 
 // isScopeResource reports whether rp addresses a zone or region resource
@@ -149,6 +162,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
+	r = gcprest.WithComputeChange(r, &rp)
 
 	if rp.Scope == gcprest.ScopeAggregated {
 		h.serveAggregated(w, r, rp)
@@ -194,9 +208,6 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 		case resourceMIGs:
 			h.aggregatedListMIGs(w, r, rp)
 			return
-		case resourceOperations:
-			h.aggregatedListOperations(w, r, rp)
-			return
 		case resourceDiskTypes:
 			aggregatedListDiskTypes(w, r, rp)
 			return
@@ -211,14 +222,12 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 	writeNotImplemented(w, r.Method+" "+r.URL.Path)
 }
 
-// routeResource dispatches the non-instance resource types (operations, disks,
+// routeResource dispatches the non-instance resource types (disks,
 // snapshots, images, machineTypes), returning true when it handled the request.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) bool {
 	switch rp.ResourceType {
-	case resourceOperations:
-		h.serveOperations(w, r, rp)
 	case resourceDisks:
 		h.serveDisksRoute(w, r, rp)
 	case resourceSnapshots:

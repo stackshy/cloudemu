@@ -953,6 +953,12 @@ services/certificatemanager/driver.CertificateManager.PatchCertificate(context.C
 services/certificatemanager/driver.CertificateManager.PatchCertificateMap(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchCertificateMapEntry(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchDNSAuthorization(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/cloudasset/driver.CloudAsset.CreateFeed(context.Context, *Feed) (*Feed, error)
+services/cloudasset/driver.CloudAsset.DeleteFeed(context.Context, string) error
+services/cloudasset/driver.CloudAsset.ExportAssets(context.Context, *ExportRequest) (*ExportResult, error)
+services/cloudasset/driver.CloudAsset.GetFeed(context.Context, string) (*Feed, error)
+services/cloudasset/driver.CloudAsset.ListFeeds(context.Context, string) ([]Feed, error)
+services/cloudasset/driver.CloudAsset.UpdateFeed(context.Context, string, *FeedPatch) (*Feed, error)
 services/clouddeploy/driver.CloudDeploy.CreatePipeline(context.Context, *Config) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.CreateTarget(context.Context, *Config) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.DeletePipeline(context.Context, string, string, string) (*Operation, error)
@@ -1012,7 +1018,9 @@ services/cloudids/driver.CloudIDs.CreateEndpoint(context.Context, *Config) (*Res
 services/cloudids/driver.CloudIDs.DeleteEndpoint(context.Context, string, string, string) (*Operation, error)
 services/cloudids/driver.CloudIDs.GetEndpoint(context.Context, string, string, string) (*Resource, error)
 services/cloudids/driver.CloudIDs.GetOperation(context.Context, string) (*Operation, error)
+services/cloudids/driver.CloudIDs.HasEndpoints(string, string) bool
 services/cloudids/driver.CloudIDs.ListEndpoints(context.Context, string, string) ([]Resource, error)
+services/cloudids/driver.CloudIDs.OwnsEndpoint(string, string, string) bool
 services/cloudids/driver.CloudIDs.PatchEndpoint(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/cloudrun/driver.CloudRun.CancelExecution(context.Context, string) (*Execution, error)
 services/cloudrun/driver.CloudRun.CreateJob(context.Context, JobConfig) (*Job, error)
@@ -1021,6 +1029,7 @@ services/cloudrun/driver.CloudRun.DeleteExecution(context.Context, string) (*Exe
 services/cloudrun/driver.CloudRun.DeleteJob(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteJobWithOptions(context.Context, string, DeleteOptions) (*Job, error)
 services/cloudrun/driver.CloudRun.DeleteRevision(context.Context, string) error
+services/cloudrun/driver.CloudRun.DeleteRevisionWithOptions(context.Context, string, DeleteOptions) (*Revision, error)
 services/cloudrun/driver.CloudRun.DeleteService(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteServiceWithOptions(context.Context, string, DeleteOptions) (*Service, error)
 services/cloudrun/driver.CloudRun.GetExecution(context.Context, string) (*Execution, error)
@@ -1034,6 +1043,8 @@ services/cloudrun/driver.CloudRun.ListJobs(context.Context) ([]Job, error)
 services/cloudrun/driver.CloudRun.ListRevisions(context.Context, string) ([]Revision, error)
 services/cloudrun/driver.CloudRun.ListServices(context.Context) ([]Service, error)
 services/cloudrun/driver.CloudRun.ListTasks(context.Context, string) ([]Task, error)
+services/cloudrun/driver.CloudRun.OwnsJob(string, string, string) bool
+services/cloudrun/driver.CloudRun.OwnsService(string, string, string) bool
 services/cloudrun/driver.CloudRun.RegisterHandler(string, HandlerFunc)
 services/cloudrun/driver.CloudRun.RunJob(context.Context, string) (*Execution, error)
 services/cloudrun/driver.CloudRun.RunJobWithOptions(context.Context, string, RunOptions) (*Execution, error)
@@ -1527,6 +1538,19 @@ services/database/driver.Database.UntagResource(context.Context, string, []strin
 services/database/driver.Database.UpdateItem(context.Context, UpdateItemInput) (map[string]any, error)
 services/database/driver.Database.UpdateStreamConfig(context.Context, string, StreamConfig) error
 services/database/driver.Database.UpdateTTL(context.Context, string, TTLConfig) error
+services/database/driver.FirestoreAdmin.CreateFirestoreDatabase(context.Context, FirestoreDatabase) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.CreateFirestoreIndex(context.Context, FirestoreIndex) (*FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.DeleteFirestoreDatabase(context.Context, string, string, string) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.DeleteFirestoreIndex(context.Context, string) error
+services/database/driver.FirestoreAdmin.FinishFirestoreTransfer(context.Context, FirestoreTransfer) error
+services/database/driver.FirestoreAdmin.GetFirestoreDatabase(context.Context, string, string) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.GetFirestoreField(context.Context, FirestoreFieldRef) (*FirestoreField, error)
+services/database/driver.FirestoreAdmin.GetFirestoreIndex(context.Context, string) (*FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.ListFirestoreDatabases(context.Context, string) ([]FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.ListFirestoreFields(context.Context, string, string, string) ([]FirestoreField, error)
+services/database/driver.FirestoreAdmin.ListFirestoreIndexes(context.Context, string, string, string) ([]FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.UpdateFirestoreDatabase(context.Context, string, string, FirestoreDatabaseUpdate) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.UpdateFirestoreField(context.Context, FirestoreFieldRef, FirestoreFieldUpdate) (*FirestoreField, error)
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)
@@ -1638,7 +1662,9 @@ services/datafactory/driver.Factories.UpdateFactory(context.Context, string, str
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
 services/dataform/driver.Dataform.GetRepository(context.Context, string, string, string) (*Repository, error)
+services/dataform/driver.Dataform.HasRepositories(string, string) bool
 services/dataform/driver.Dataform.ListRepositories(context.Context, string, string) ([]Repository, error)
+services/dataform/driver.Dataform.OwnsRepository(string, string, string) bool
 services/dataform/driver.Dataform.PatchRepository(context.Context, *RepositoryConfig, []string) (*Repository, error)
 services/datafusion/driver.DataFusion.CreateInstance(context.Context, *Config) (*Resource, *Operation, error)
 services/datafusion/driver.DataFusion.DeleteInstance(context.Context, string, string, string) (*Operation, error)
@@ -2414,6 +2440,24 @@ services/kms/driver.Management.PutKeyPolicy(context.Context, string, string, str
 services/kms/driver.Management.RetireGrant(context.Context, string, string, string) error
 services/kms/driver.Management.RevokeGrant(context.Context, string, string) error
 services/kms/driver.Management.RotateKeyOnDemand(context.Context, string) error
+services/kusto/driver.Clusters.CreateOrUpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, bool, error)
+services/kusto/driver.Clusters.DeleteCluster(context.Context, ClusterRef) (bool, error)
+services/kusto/driver.Clusters.GetCluster(context.Context, ClusterRef) (*Cluster, error)
+services/kusto/driver.Clusters.ListClusters(context.Context, string, string) ([]Cluster, error)
+services/kusto/driver.Clusters.PurgeResourceGroup(context.Context, string, string) error
+services/kusto/driver.Clusters.StartCluster(context.Context, ClusterRef) error
+services/kusto/driver.Clusters.StopCluster(context.Context, ClusterRef) error
+services/kusto/driver.Clusters.UpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, error)
+services/kusto/driver.Databases.CreateOrUpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, bool, error)
+services/kusto/driver.Databases.DeleteDatabase(context.Context, ClusterRef, string) (bool, error)
+services/kusto/driver.Databases.GetDatabase(context.Context, ClusterRef, string) (*Database, error)
+services/kusto/driver.Databases.ListDatabases(context.Context, ClusterRef) ([]Database, error)
+services/kusto/driver.Databases.UpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, error)
+services/kusto/driver.Kusto embeds Clusters
+services/kusto/driver.Kusto embeds Databases
+services/kusto/driver.Kusto embeds Tables
+services/kusto/driver.Tables.RunControlCommand(context.Context, QueryDatabase, string) ([]Table, error)
+services/kusto/driver.Tables.RunQuery(context.Context, QueryDatabase, string) (*Table, error)
 services/loadbalancer/driver.AccountLimitsDescriber.DescribeAccountLimits(context.Context) ([]AccountLimit, error)
 services/loadbalancer/driver.AzureLoadBalancers.CreateOrUpdateAzureLoadBalancer(context.Context, string, string, AzureLoadBalancer) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBBackendPool(context.Context, string, string, string) error
@@ -2628,8 +2672,10 @@ services/managedkafka/driver.ManagedKafka.DeleteTopic(context.Context, string, s
 services/managedkafka/driver.ManagedKafka.GetCluster(context.Context, string, string, string) (*Cluster, error)
 services/managedkafka/driver.ManagedKafka.GetOperation(context.Context, string) (*Operation, error)
 services/managedkafka/driver.ManagedKafka.GetTopic(context.Context, string, string, string, string) (*Topic, error)
+services/managedkafka/driver.ManagedKafka.HasClusters(string, string) bool
 services/managedkafka/driver.ManagedKafka.ListClusters(context.Context, string, string) ([]Cluster, error)
 services/managedkafka/driver.ManagedKafka.ListTopics(context.Context, string, string, string) ([]Topic, error)
+services/managedkafka/driver.ManagedKafka.OwnsCluster(string, string, string) bool
 services/managedkafka/driver.ManagedKafka.UpdateCluster(context.Context, *Cluster, []string) (*Cluster, *Operation, error)
 services/managedkafka/driver.ManagedKafka.UpdateTopic(context.Context, *Topic, []string) (*Topic, error)
 services/memorydb/driver.MemoryDB.CopySnapshot(context.Context, CopySnapshotConfig) (*Snapshot, error)
@@ -2759,6 +2805,7 @@ services/metastore/driver.Metastore.DeleteService(context.Context, string, strin
 services/metastore/driver.Metastore.GetOperation(context.Context, string) (*Operation, error)
 services/metastore/driver.Metastore.GetService(context.Context, string, string, string) (*Resource, error)
 services/metastore/driver.Metastore.ListServices(context.Context, string, string) ([]Resource, error)
+services/metastore/driver.Metastore.OwnsService(string, string, string) bool
 services/metastore/driver.Metastore.PatchService(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent
 services/monitoring/driver.ActivityLogRecorder.RecordActivityLogEvent(*ActivityLogEvent)
@@ -3326,6 +3373,11 @@ services/opensearch/driver.OpenSearch.UpdatePackageScope(context.Context, string
 services/opensearch/driver.OpenSearch.UpdateScheduledAction(context.Context, string, string, string, string, int64) (map[string]json.RawMessage, error)
 services/opensearch/driver.OpenSearch.UpdateVpcEndpoint(context.Context, string, VpcOptions) (*VpcEndpoint, error)
 services/opensearch/driver.OpenSearch.UpgradeDomain(context.Context, string, string, bool, map[string]string) (string, error)
+services/operations/driver.Operations.CancelOperation(context.Context, string) (*Operation, error)
+services/operations/driver.Operations.DeleteOperation(context.Context, string) error
+services/operations/driver.Operations.GetOperation(context.Context, string) (*Operation, error)
+services/operations/driver.Operations.ListOperations(context.Context, string, Filter) ([]Operation, error)
+services/operations/driver.Recorder.Record(Start) (Operation, error)
 services/parameterstore/driver.ParameterStore.DeleteParameter(context.Context, string) error
 services/parameterstore/driver.ParameterStore.DeleteParameters(context.Context, []string) ([]string, []string, error)
 services/parameterstore/driver.ParameterStore.DescribeParameters(context.Context) ([]ParameterMetadata, error)
@@ -3392,6 +3444,8 @@ services/relationaldb/driver.AlloyDB.CreateAlloyDBInstance(context.Context, Allo
 services/relationaldb/driver.AlloyDB.CreateSecondaryCluster(context.Context, SecondaryClusterConfig) (*Cluster, error)
 services/relationaldb/driver.AlloyDB.DeleteAlloyDBCluster(context.Context, string, bool) error
 services/relationaldb/driver.AlloyDB.FailoverInstance(context.Context, string, string) (*Instance, error)
+services/relationaldb/driver.AlloyDB.HasClusters() bool
+services/relationaldb/driver.AlloyDB.OwnsCluster(string) bool
 services/relationaldb/driver.AlloyDB.PromoteCluster(context.Context, string) (*Cluster, error)
 services/relationaldb/driver.AlloyDB.RestartInstance(context.Context, string, string) (*Instance, error)
 services/relationaldb/driver.AlloyDB.UpdateAlloyDBBackup(context.Context, string, AlloyDBBackupUpdate) (*ClusterSnapshot, error)
@@ -3452,6 +3506,7 @@ services/relationaldb/driver.GlobalClusters.DeleteGlobalCluster(context.Context,
 services/relationaldb/driver.GlobalClusters.DescribeGlobalClusters(context.Context, []string) ([]GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context, string, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
+services/relationaldb/driver.InstanceBackups.DeleteBackupRun(context.Context, string, string) error
 services/relationaldb/driver.ManagedInstances.CreateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.DeleteManagedDatabase(context.Context, string, string) error
@@ -3512,6 +3567,8 @@ services/relationaldb/driver.RelationalDB.StartInstance(context.Context, string)
 services/relationaldb/driver.RelationalDB.StopCluster(context.Context, string) error
 services/relationaldb/driver.RelationalDB.StopInstance(context.Context, string) error
 services/relationaldb/driver.ReplicaPromotion.PromoteReplica(context.Context, string) error
+services/relationaldb/driver.ReplicaReplication.StartReplica(context.Context, string) error
+services/relationaldb/driver.ReplicaReplication.StopReplica(context.Context, string) error
 services/relationaldb/driver.ScopedDelete.DeleteInstanceInScope(context.Context, string, scope.Scope) error
 services/relationaldb/driver.ServerConnectionPolicies.GetConnectionPolicy(context.Context, string) (string, error)
 services/relationaldb/driver.ServerConnectionPolicies.SetConnectionPolicy(context.Context, string, string) (string, error)
@@ -3742,11 +3799,19 @@ services/securesourcemanager/driver.SecureSourceManager.GetBranchRule(context.Co
 services/securesourcemanager/driver.SecureSourceManager.GetInstance(context.Context, string, string, string) (*Resource, error)
 services/securesourcemanager/driver.SecureSourceManager.GetOperation(context.Context, string) (*Operation, error)
 services/securesourcemanager/driver.SecureSourceManager.GetRepository(context.Context, string, string, string) (*Resource, error)
+services/securesourcemanager/driver.SecureSourceManager.HasInstances(string, string) bool
+services/securesourcemanager/driver.SecureSourceManager.HasRepositories(string, string) bool
 services/securesourcemanager/driver.SecureSourceManager.ListBranchRules(context.Context, string, string, string) ([]Resource, error)
 services/securesourcemanager/driver.SecureSourceManager.ListInstances(context.Context, string, string) ([]Resource, error)
 services/securesourcemanager/driver.SecureSourceManager.ListRepositories(context.Context, string, string) ([]Resource, error)
+services/securesourcemanager/driver.SecureSourceManager.OwnsInstance(string, string, string) bool
+services/securesourcemanager/driver.SecureSourceManager.OwnsRepository(string, string, string) bool
 services/securesourcemanager/driver.SecureSourceManager.PatchBranchRule(context.Context, *Config, []string, bool) (*Resource, *Operation, error)
 services/securesourcemanager/driver.SecureSourceManager.PatchRepository(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/serverless/driver.FunctionDocuments.DeleteFunctionDocument(context.Context, FunctionDocumentDelete) error
+services/serverless/driver.FunctionDocuments.Document(string) (json.RawMessage, bool)
+services/serverless/driver.FunctionDocuments.DocumentKeys(string) []string
+services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Context, FunctionDocumentWrite) error
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)
 services/serverless/driver.Serverless.CreateEventSourceMapping(context.Context, EventSourceMappingConfig) (*EventSourceMappingInfo, error)
@@ -3793,6 +3858,10 @@ services/servicedirectory/driver.ServiceDirectory.ListServices(context.Context, 
 services/servicedirectory/driver.ServiceDirectory.PatchEndpoint(context.Context, *EndpointConfig, []string) (*Endpoint, error)
 services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context, *NamespaceConfig, []string) (*Namespace, error)
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
+services/servicenetworking/driver.ServiceNetworking.Connect(context.Context, ConnectionConfig) (*Connection, error)
+services/servicenetworking/driver.ServiceNetworking.DeleteConnection(context.Context, string) error
+services/servicenetworking/driver.ServiceNetworking.ListConnections(context.Context, string) ([]Connection, error)
+services/servicenetworking/driver.ServiceNetworking.UpdateConnection(context.Context, ConnectionConfig) (*Connection, error)
 services/sesv2/driver.SESV2.BatchGetMetricData(context.Context, []string) (map[string][]int64, error)
 services/sesv2/driver.SESV2.CancelExportJob(context.Context, string) error
 services/sesv2/driver.SESV2.CreateConfigurationSet(context.Context, CreateConfigurationSetInput) error
@@ -3957,12 +4026,14 @@ services/spanner/driver.Spanner.GetDatabaseDdl(context.Context, string) ([]strin
 services/spanner/driver.Spanner.GetInstance(context.Context, string) (*Instance, error)
 services/spanner/driver.Spanner.GetInstanceConfig(context.Context, string) (*InstanceConfig, error)
 services/spanner/driver.Spanner.GetOperation(context.Context, string) (*Operation, error)
+services/spanner/driver.Spanner.HasInstances(string) bool
 services/spanner/driver.Spanner.ListBackups(context.Context, string) ([]Backup, error)
 services/spanner/driver.Spanner.ListDatabaseRoles(context.Context, string) ([]string, error)
 services/spanner/driver.Spanner.ListDatabases(context.Context, string) ([]Database, error)
 services/spanner/driver.Spanner.ListInstanceConfigs(context.Context, string) ([]InstanceConfig, error)
 services/spanner/driver.Spanner.ListInstances(context.Context, string) ([]Instance, error)
 services/spanner/driver.Spanner.ListOperations(context.Context, string) ([]Operation, error)
+services/spanner/driver.Spanner.OwnsInstance(string) bool
 services/spanner/driver.Spanner.RestoreDatabase(context.Context, string, string) (*Database, *Operation, error)
 services/spanner/driver.Spanner.UpdateBackupExpireTime(context.Context, string, time.Time) (*Backup, error)
 services/spanner/driver.Spanner.UpdateDatabase(context.Context, string, UpdateDatabaseConfig) (*Database, *Operation, error)

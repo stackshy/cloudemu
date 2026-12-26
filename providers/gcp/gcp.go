@@ -66,6 +66,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	vpcaccessprov "github.com/stackshy/cloudemu/v2/providers/gcp/vpcaccess"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -153,16 +154,18 @@ type Provider struct {
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
 	CloudBilling         *cloudbillingprov.Mock       `snapshot:"cloudbilling"`
-	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
+	ServiceNetworking    *servicenetworkingprov.API   `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
-	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
+	CloudAsset *cloudassetprov.API `snapshot:"cloudasset"`
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
 	ResourceIAM *resourceiam.Mock `snapshot:"resourceiam"`
-	// ResourceManager holds Cloud Resource Manager projects and their
-	// operations.
+	// ResourceManager holds Cloud Resource Manager projects.
 	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
+	// Operations holds the records of the long-running operations the services
+	// started, which a client polls.
+	Operations *operations.API `snapshot:"operations"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -184,7 +187,8 @@ type Provider struct {
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "gcp")
+	ops := operations.New(o.Clock, operations.Limits{})
+	chain := intercept.New(o, "gcp", intercept.WithOperations(ops))
 	p := &Provider{
 		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
 		GCE:                  compute.NewAPI(compute.New(o), chain, "compute"),
@@ -239,16 +243,16 @@ func New(opts ...config.Option) *Provider {
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
 		CloudBilling:         cloudbillingprov.New(),
-		ServiceNetworking:    servicenetworkingprov.New(),
-		CloudAsset:           cloudassetprov.New(),
+		ServiceNetworking:    servicenetworkingprov.NewAPI(servicenetworkingprov.New(o), chain, "servicenetworking"),
+		CloudAsset:           cloudassetprov.NewAPI(cloudassetprov.New(o), chain, "cloudasset"),
 		ResourceIAM:          resourceiam.New(),
-		ResourceManager:      resourcemanagerprov.New(),
+		ResourceManager:      resourcemanagerprov.New(o.Clock, ops),
+		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
 		EnforceAuth:          o.EnforceAuth,
 	}
-	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring.Mock)
 	// Instances and internal forwarding rules lease their IPs in the VPC's
@@ -308,6 +312,14 @@ func New(opts ...config.Option) *Provider {
 			},
 		},
 	)
+	p.CloudAsset.SetInventory(p.ResourceDiscovery)
+	p.CloudAsset.SetProjectNumberResolver(func(number string) (string, bool) {
+		if number == resourcemanagerprov.ImplicitNumber { // the number every project reports that was not created
+			return o.ProjectID, true
+		}
+
+		return p.ResourceManager.IDForNumber(number)
+	})
 
 	return p
 }

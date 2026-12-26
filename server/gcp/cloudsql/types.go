@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -283,36 +282,8 @@ type operation struct {
 	TargetProject string `json:"targetProject,omitempty"`
 	TargetLink    string `json:"targetLink,omitempty"`
 	SelfLink      string `json:"selfLink,omitempty"`
-}
-
-// operationsList is the Cloud SQL Admin operations.list response envelope.
-type operationsList struct {
-	Kind  string      `json:"kind,omitempty"`
-	Items []operation `json:"items,omitempty"`
-}
-
-// doneOperationWithTarget builds a DONE operation that carries the full record
-// a real Cloud SQL operation exposes: the affected resource (targetId /
-// targetLink), the acting user, insert/start/end timestamps, and its own
-// selfLink. Mutating handlers persist the result so a later Operations.Get
-// returns this same record rather than a synthetic stand-in.
-func doneOperationWithTarget(project, name, opType, resourceType, target string) operation {
-	now := time.Now().UTC().Format(rfc3339Milli)
-
-	return operation{
-		Kind:          "sql#operation",
-		Name:          name,
-		OperationType: opType,
-		Status:        "DONE",
-		User:          operationUser,
-		InsertTime:    now,
-		StartTime:     now,
-		EndTime:       now,
-		TargetID:      target,
-		TargetProject: project,
-		TargetLink:    selfLinkBase + project + "/" + resourceType + "/" + target,
-		SelfLink:      selfLinkBase + project + "/operations/" + name,
-	}
+	// BackupContext is set on backup and restore operations.
+	BackupContext *backupContext `json:"backupContext,omitempty"`
 }
 
 // toSQLInstance converts a portable Instance to the wire shape.

@@ -27,7 +27,7 @@ func newGCPNetServer(t *testing.T) *httptest.Server {
 	cloudP := cloudemu.NewGCP()
 	// Register Compute too so the shared operations-polling endpoint is wired
 	// up. Networks return Operation envelopes the SDK polls there.
-	srv := gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

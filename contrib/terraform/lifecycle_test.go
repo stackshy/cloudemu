@@ -129,13 +129,15 @@ func lifecycleRows() []lifecycleRow {
 
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
-		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
+		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: stepsWithoutImport()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
+		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
+		{Name: "azure-kusto", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "basic-enforce-auth", Fixture: "basic", EnforceAuth: true, Leg: legAWS, Backends: serve},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
@@ -144,8 +146,13 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "core-services", Leg: legAWS, Backends: both},
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
+		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport()},
+		{Name: "gcp-compute", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
+		{Name: "gcp-firestore", Leg: legGCP, Backends: serve},
+		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve},
+		{Name: "gcp-project", Leg: legGCP, Backends: serve},
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
 		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
 		{Name: "k8s-core", Leg: legK8s, Backends: serve, Gaps: caChangesOnRestart()},
@@ -154,10 +161,12 @@ func lifecycleRows() []lifecycleRow {
 	}
 }
 
-// layerSteps are the steps of the aws-lambda-layer row. An import cannot read
-// back a layer version's filename, which forces a new layer version, so the
-// plan after an import is never empty, on real AWS too.
-func layerSteps() []step {
+// stepsWithoutImport are the steps of a row whose resource has an argument
+// that an import cannot read back and that forces a new resource, so the plan
+// after an import is never empty, on the real cloud too: the filename of a
+// Lambda layer version, the feed_id and billing_project of an asset feed, the
+// source of an Azure snapshot.
+func stepsWithoutImport() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }
 
@@ -886,7 +895,10 @@ func importIgnore() map[string][]string {
 		"aws_redshift_cluster":             {"apply_immediately", "final_snapshot_identifier", "master_password", "skip_final_snapshot"},
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
+		"google_cloud_run_v2_service":      {"deletion_protection"},
 		"google_container_cluster":         {"deletion_protection"},
+		"google_firestore_database":        {"deletion_policy"},
+		"google_project":                   {"deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
 		"kubernetes_deployment_v1":         {"wait_for_rollout"},

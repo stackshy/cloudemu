@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	cloudemu "github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crm1 "google.golang.org/api/cloudresourcemanager/v1"
 	crm3 "google.golang.org/api/cloudresourcemanager/v3"
@@ -16,7 +17,7 @@ import (
 func newV3(t *testing.T) (*crm3.Service, *crm1.Service) {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{}))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
 	t.Cleanup(ts.Close)
 
 	s3, err := crm3.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())

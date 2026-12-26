@@ -16,11 +16,15 @@ const engineStateExited = "exited"
 // RunJob creates one Execution of the named job and runs it to completion. When
 // a ContainerEngine is wired the execution runs real containers and reflects
 // their exit codes; otherwise it is a synthetic success.
+//
+//cloudemu:operation lro
 func (m *Mock) RunJob(ctx context.Context, name string) (*driver.Execution, error) {
 	return m.RunJobWithOptions(ctx, name, driver.RunOptions{})
 }
 
 // RunJobWithOptions is RunJob with per-run overrides and validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.RunOptions) (*driver.Execution, error) {
 	jobName := lastSegment(name)
 

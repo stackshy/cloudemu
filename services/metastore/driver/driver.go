@@ -85,4 +85,8 @@ type Metastore interface {
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
+
+	// OwnsService reports whether the named service exists. The server routes the
+	// services path, shared with Cloud Run, by it.
+	OwnsService(project, location, id string) bool
 }
