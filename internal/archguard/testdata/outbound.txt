@@ -6,4 +6,3 @@ providers/azure/monitor/actiongroups.go:newHTTPWebhookDeliverer	debt	F3	WS1-P10
 providers/gcp/eventarc/eventarc.go:New	debt	F3	WS1-P10
 providers/gcp/monitoring/incidentdelivery.go:newHTTPWebhookDeliverer	debt	F3	WS1-P10
 providers/kubernetes/state.go:newClusterState	debt	F3	WS1-P10
-server/gcp/pubsub/push.go:newHTTPPushDeliverer	debt	F3	WS1-P10
