@@ -34,12 +34,15 @@ import (
 	file "google.golang.org/api/file/v1"
 	"google.golang.org/api/googleapi"
 	monitoring "google.golang.org/api/monitoring/v3"
+	gcpiam "google.golang.org/api/iam/v1"
+	"google.golang.org/api/iamcredentials/v1"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
 	run "google.golang.org/api/run/v2"
 	servicenetworking "google.golang.org/api/servicenetworking/v1"
 	spanner "google.golang.org/api/spanner/v1"
 	"google.golang.org/api/sqladmin/v1"
+	storagev1 "google.golang.org/api/storage/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -114,6 +117,10 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/gcs/resumable-session", Create: resumableCreate, Read: resumableRead, Check: resumableCheck,
 			Want: resumableWant(),
+		},
+		{
+			Name: "gcp/oauth/token", EnforceAuth: true, Create: accessTokenCreate, Read: accessTokenRead, Check: accessTokenCheck,
+			Want: servetest.Observed{"bucket": s81Bucket}, Gap: &servetest.Gap{Issues: []string{"A7"}, Symptom: "401"},
 		},
 	}
 }
@@ -2240,6 +2247,108 @@ func timeSeriesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) err
 
 	if err := gcpWritePoint(mon, "custom.googleapis.com/rt/depth", 8, at.Add(time.Second)); err == nil {
 		return fmt.Errorf("%w: a point one second after the restored one was accepted", errMismatch)
+	}
+
+	return nil
+}
+
+const s81Bucket = "rt-token-bucket"
+
+// gcpAccessToken creates service account id in the default project with the
+// admin token and returns an access token that iamcredentials generated for it.
+func gcpAccessToken(ctx context.Context, inst *servetest.Instance, id string) (string, error) {
+	admin := sdkconfig.GCP(inst.URL[servetest.GCP]+"/", inst.HTTPClient(), inst.AdminToken)
+
+	accounts, err := gcpiam.NewService(ctx, admin...)
+	if err != nil {
+		return "", err
+	}
+
+	sa, err := accounts.Projects.ServiceAccounts.Create("projects/"+gcpProject, &gcpiam.CreateServiceAccountRequest{AccountId: id}).
+		Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	creds, err := iamcredentials.NewService(ctx, admin...)
+	if err != nil {
+		return "", err
+	}
+
+	out, err := creds.Projects.ServiceAccounts.GenerateAccessToken("projects/-/serviceAccounts/"+sa.Email,
+		&iamcredentials.GenerateAccessTokenRequest{Scope: []string{"https://www.googleapis.com/auth/cloud-platform"}}).Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	return out.AccessToken, nil
+}
+
+// tokenStorage is a Cloud Storage client that sends token.
+func tokenStorage(ctx context.Context, e *servetest.Env, token string) (*storagev1.Service, error) {
+	return storagev1.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/storage/v1/", e.Inst.HTTPClient(), token)...)
+}
+
+// accessTokenCreate gets an access token for a new service account and creates
+// a bucket with it.
+func accessTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	token, err := gcpAccessToken(ctx, e.Inst, "rt-token")
+	if err != nil {
+		return nil, err
+	}
+
+	svc, err := tokenStorage(ctx, e, token)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Buckets.Insert(gcpProject, &storagev1.Bucket{Name: s81Bucket}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"token": token}, nil
+}
+
+// accessTokenRead lists the project's buckets with the token.
+func accessTokenRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := tokenStorage(ctx, e, r["token"])
+	if err != nil {
+		return nil, err
+	}
+
+	list, err := svc.Buckets.List(gcpProject).Prefix(s81Bucket).Context(ctx).Do()
+	if httpStatusOf(err) == http.StatusUnauthorized {
+		return nil, fmt.Errorf("%w: %w", servetest.ErrNotFound, err)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list.Items) != 1 {
+		return nil, fmt.Errorf("%w: %d buckets listed, want 1", errMismatch, len(list.Items))
+	}
+
+	return servetest.Observed{"bucket": list.Items[0].Name}, nil
+}
+
+// accessTokenCheck deletes the account of the token, which ends the token, and
+// sends a token nobody issued.
+func accessTokenCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	accounts, err := gcpiam.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", e.Inst.HTTPClient(), r["token"])...)
+	if err != nil {
+		return err
+	}
+
+	name := "projects/" + gcpProject + "/serviceAccounts/rt-token@" + gcpProject + ".iam.gserviceaccount.com"
+	if _, err := accounts.Projects.ServiceAccounts.Delete(name).Context(ctx).Do(); err != nil {
+		return err
+	}
+
+	for what, token := range map[string]string{"the token of a deleted account": r["token"], "an unknown token": "ya29.c.unknown"} {
+		if _, err := accessTokenRead(ctx, e, servetest.Ref{"token": token}); !errors.Is(err, servetest.ErrNotFound) {
+			return fmt.Errorf("%w: list with %s: %v, want a 401", errMismatch, what, err)
+		}
 	}
 
 	return nil
