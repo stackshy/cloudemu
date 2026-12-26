@@ -98,13 +98,6 @@ func New(mon mondriver.Monitoring) *Handler {
 	return &Handler{mon: ocimon}
 }
 
-// Matches claims /20180401/metrics and /20180401/alarms, and nothing else.
-func (*Handler) Matches(r *http.Request) bool {
-	_, _, ok := parsePath(r.URL.Path)
-
-	return ok
-}
-
 // Routes declares /20180401/metrics and /20180401/alarms with everything
 // under them.
 func (*Handler) Routes() []server.Route {

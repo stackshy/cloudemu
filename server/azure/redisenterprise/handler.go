@@ -64,11 +64,6 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets a redisEnterprise ARM URL. The provider and
 // type are matched case-insensitively; matching the redisEnterprise resource type
 // (not the shared Microsoft.Cache namespace) keeps this distinct from the standard

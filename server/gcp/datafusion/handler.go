@@ -145,11 +145,6 @@ func splitVerb(seg string) (name, verb string) {
 	return seg, ""
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only genuinely-Data-Fusion traffic on the /instances path it
 // shares with Memorystore and Filestore; see the package doc for the content/
 // ownership/verb disambiguation.

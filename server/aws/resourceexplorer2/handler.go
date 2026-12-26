@@ -120,12 +120,6 @@ var knownPaths = map[string]struct{}{
 	pathUpdateView:              {},
 }
 
-// Matches returns true for POST requests whose path is one of the known
-// Resource Explorer 2 operations.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "resource-explorer-2"
 

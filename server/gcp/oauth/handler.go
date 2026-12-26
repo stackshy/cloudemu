@@ -76,11 +76,6 @@ func NewHandler(store *Store, dir Directory, clock config.Clock) *Handler {
 	return &Handler{store: store, dir: dir, clock: clock}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts POSTs to the token endpoint paths.
 func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && IsTokenPath(r.URL.Path)

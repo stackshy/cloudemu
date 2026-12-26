@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mkprovider "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
@@ -266,8 +267,8 @@ func TestMatchesWithSibling(t *testing.T) {
 				r.Body = nil
 			}
 
-			if got := h.Matches(r); got != tc.want {
-				t.Fatalf("Matches(%s %s %s) = %v, want %v", tc.method, tc.path, tc.body, got, tc.want)
+			if got := servetest.Claims(h, r); got != tc.want {
+				t.Fatalf("claims(%s %s %s) = %v, want %v", tc.method, tc.path, tc.body, got, tc.want)
 			}
 		})
 	}

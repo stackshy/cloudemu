@@ -35,5 +35,5 @@ func TestGuardNoCatchAllAzure(t *testing.T) {
 		"arm-tenant-namespace": get("", ns+"/operations?api-version=2099-01-01"),
 		"root-path":            get("", "/cloudemu-no-such-route/x"),
 		"unknown-host":         get("cloudemu-no-such.example.test", "/cloudemu-no-such-route/x"),
-	})
+	}, "root-path", "unknown-host")
 }

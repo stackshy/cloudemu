@@ -4,7 +4,7 @@
 // objectstorage.<region>.oraclecloud.com.
 //
 // Object Storage carries no API-version prefix; every path is rooted at the
-// tenancy namespace, so Matches claims /n and the pre-authenticated request
+// tenancy namespace, so its routes claim /n and the pre-authenticated request
 // redemption prefix and nothing else:
 //
 //	GET                  /n                                        — get namespace
@@ -212,14 +212,6 @@ type route struct {
 	// separates /n/{ns}/b from /n/{ns}; sniffing the raw path for "/b" instead
 	// misreads a namespace that itself starts with b.
 	HasBucketSeg bool
-}
-
-// Matches claims the namespace-rooted Object Storage paths and the PAR
-// redemption prefix, and nothing else.
-func (*Handler) Matches(r *http.Request) bool {
-	_, ok := parsePath(r.URL.Path)
-
-	return ok
 }
 
 // Routes declares the namespace root, each namespace with its buckets and

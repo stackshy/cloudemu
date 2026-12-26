@@ -47,11 +47,6 @@ func New(engine *resourcediscovery.Engine, subscriptionID string) *Handler {
 	return &Handler{engine: engine, subscriptionID: subscriptionID}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM requests targeting Microsoft.ResourceGraph. Uses
 // exact path equality, not prefix match, so /resources cannot shadow
 // /resourcesHistory (the longer path starts with the shorter one).
@@ -527,9 +522,9 @@ func ResourceGroupOf(id string) string {
 	return resourceGroupOrDefault(id)
 }
 
-// Compile-time check that Handler implements the Matches+ServeHTTP pair the
+// Compile-time check that Handler implements the Routes and ServeHTTP pair the
 // dispatch chain expects.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

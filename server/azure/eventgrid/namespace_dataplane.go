@@ -87,11 +87,6 @@ func parseNamespaceOp(path string) (namespaceOp, bool) {
 	return namespaceOp{}, false
 }
 
-// Matches reports whether the handler serves r.
-func (h *NamespaceDataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts POSTs to a namespace topic or subscription operation on an
 // Event Grid host.
 func (*NamespaceDataPlaneHandler) claims(r *http.Request) bool {

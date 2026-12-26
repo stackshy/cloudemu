@@ -1,7 +1,0 @@
-aws/query-action/*ec2.Handler	E1	WS3-21	EC2 claims a query action signed for a service that does not exist
-azure/arm-tenant-namespace/*blobstorage.Handler	E1	WS3-21	blob storage claims a path no ARM or data-plane route owns
-azure/root-path/*blobstorage.Handler	E1	WS3-21	blob storage claims a path no ARM or data-plane route owns
-azure/unknown-host/*blobstorage.Handler	E1	WS3-21	blob storage claims a request for a host no account owns
-gcp/api-path/*gcs.Handler	E1	WS3-21	Cloud Storage claims a path of an API that does not exist
-gcp/location-collection/*firestore.Handler	E1	WS3-21	Firestore claims a location collection no service serves
-gcp/project-collection/*firestore.Handler	E1	WS3-21	Firestore claims a project collection no service serves

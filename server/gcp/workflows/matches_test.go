@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	workflowsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
@@ -43,8 +44,8 @@ func TestMatchesNarrowing(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(http.MethodGet, tc.path)); got != tc.want {
-				t.Fatalf("Matches(%s) = %v, want %v", tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(http.MethodGet, tc.path)); got != tc.want {
+				t.Fatalf("claims(%s) = %v, want %v", tc.path, got, tc.want)
 			}
 		})
 	}
@@ -58,12 +59,12 @@ func TestMatchesYieldsOperationsToSharedPoller(t *testing.T) {
 	h.SetOperationRegistry(lro.NewRegistry())
 
 	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
-	if h.Matches(request(http.MethodGet, opPath)) {
+	if servetest.Claims(h, request(http.MethodGet, opPath)) {
 		t.Fatalf("Matches claimed operations path with a shared registry wired")
 	}
 
 	// Resource paths are still claimed.
-	if !h.Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/workflows/wf")) {
+	if !servetest.Claims(h, request(http.MethodGet, "/v1/projects/p/locations/us-central1/workflows/wf")) {
 		t.Fatalf("Matches stopped claiming its own resource path")
 	}
 }

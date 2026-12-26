@@ -6,10 +6,7 @@
 // resource, configured with a custom endpoint, hit this handler the same way
 // they hit management.azure.com, driving the shared datafactory driver.
 //
-// Microsoft.DataFactory is a distinct ARM provider namespace, so registration
-// order relative to the other Azure handlers is unconstrained; it must register
-// before the permissive BlobStorage fallback so a factory request is not
-// swallowed as a blob call.
+// Microsoft.DataFactory is a distinct ARM provider namespace.
 //
 // Coverage:
 //
@@ -48,14 +45,8 @@ func New(df dfdriver.Factories) *Handler {
 	return &Handler{df: df}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
-// claims accepts ARM URLs targeting Microsoft.DataFactory/factories. The provider
-// namespace is disjoint from every other Azure handler, so registration order is
-// unconstrained; registered before the BlobStorage fallback.
+// claims accepts ARM URLs targeting Microsoft.DataFactory/factories. The
+// provider namespace is disjoint from every other Azure handler.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

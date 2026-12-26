@@ -210,11 +210,6 @@ func parseFlatTail(rt *route, rest []string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "apigateway"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the apis/gateways/operations shapes on both version prefixes.
 // An operations path on /v1/ is yielded to the shared LRO poller when one is
 // wired; a /v1beta/ operations path is always claimed here, because the shared

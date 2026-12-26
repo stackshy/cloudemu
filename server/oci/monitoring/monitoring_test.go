@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	ocimon "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
 	"github.com/stackshy/cloudemu/v2/server/oci/monitoring"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -142,7 +143,7 @@ func TestMatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, nil)
-			assert.Equal(t, tc.want, h.Matches(req))
+			assert.Equal(t, tc.want, servetest.Claims(h, req))
 		})
 	}
 }

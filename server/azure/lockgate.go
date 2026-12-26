@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/locks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -15,15 +16,19 @@ import (
 // dispatch.
 type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool)
 
+// resolver is Server.Resolve: it finds the route and the handler that serve a
+// request.
+type resolver = func(*http.Request) (*http.Request, *server.Route, server.Handler)
+
 // newLockGate builds the management-lock enforcement pre-dispatch hook. It is
 // the single chokepoint that applies Azure lock semantics to every resource
-// type at once, before handler matching: no per-handler edits.
+// type at once, before routing: no per-handler edits.
 //
 // Classification (see the lock design):
 //   - Non-control-plane paths (not under /subscriptions/) are data plane and
 //     exempt: locks are control-plane only.
 //   - GET/HEAD (reads) are always allowed.
-//   - The locks API itself is self-exempt (h.Matches), so a caller can always
+//   - The locks API itself is self-exempt (its own routes), so a caller can always
 //     create, read or delete a lock, including to remove a lock and unlock a
 //     scope it would otherwise cover.
 //   - Any other mutating method (DELETE/PUT/PATCH/POST) is checked against the
@@ -31,7 +36,7 @@ type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool
 //
 // The gate reads only method and path, never the body, so it composes cleanly
 // with the auth gate in either order.
-func newLockGate(h *locks.Handler) preDispatch {
+func newLockGate(h *locks.Handler, resolve resolver) preDispatch {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if !isControlPlane(r.URL.Path) {
 			return r, true
@@ -43,7 +48,7 @@ func newLockGate(h *locks.Handler) preDispatch {
 		}
 
 		// The locks management API is always allowed, so a scope can be unlocked.
-		if h.Matches(r) {
+		if _, _, served := resolve(r); served == server.Handler(h) {
 			return r, true
 		}
 

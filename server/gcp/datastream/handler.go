@@ -24,7 +24,7 @@
 //
 // Location-scoped operations: Datastream's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The connectionProfiles/streams resource-type guard keeps
 // this handler disjoint from every other /v1/projects/ handler (Composer's
@@ -161,11 +161,6 @@ func knownResource(seg string) bool {
 
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "datastream"
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
 
 // claims accepts /v1/projects/{p}/locations/{l}/{connectionProfiles|streams|
 // operations}[/…] paths. The connectionProfiles/streams guard keeps it disjoint

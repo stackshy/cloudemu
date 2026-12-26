@@ -114,11 +114,6 @@ func canonicalType(resourceType string) string {
 	return st.typ
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for ARM URLs targeting a resource type this handler
 // serves. The provider name is matched case-insensitively because real
 // armmonitor clients emit "Microsoft.Insights" while other tooling emits the

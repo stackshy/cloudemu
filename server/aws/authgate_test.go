@@ -29,7 +29,9 @@ import (
 // assert the SigV4 gate resolved and propagated it.
 type principalProbe struct{}
 
-func (principalProbe) Matches(r *http.Request) bool { return r.URL.Path == "/_whoami" }
+func (principalProbe) Routes() []server.Route {
+	return []server.Route{{Service: "probe", Match: server.Match{Template: "/_whoami"}}}
+}
 
 // IAMChecks makes the probe a whoami call: like sts:GetCallerIdentity it
 // needs no permission, so the tests exercise authentication alone.

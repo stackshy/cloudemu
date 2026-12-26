@@ -30,11 +30,6 @@ func NewDataPlane(drv csdriver.DataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the /openai/ data-plane surface and the /score AML scoring
 // endpoint.
 func (*DataPlaneHandler) claims(r *http.Request) bool {

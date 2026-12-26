@@ -11,7 +11,7 @@
 // example POST /v1/domain?domain=my-domain (CreateDomain),
 // GET /v1/repository?domain=d&repository=r (DescribeRepository),
 // POST /v1/repositories (ListRepositories). There is no X-Amz-Target header.
-// Matches claims exactly the paths in the route table, and the shared /v1/tag,
+// The route claims exactly the paths in the route table, and the shared /v1/tag,
 // /v1/tags and /v1/untag paths only when their ?resourceArn= query names a
 // CodeArtifact (:codeartifact:) ARN, so it runs before the S3 catch-all and never
 // shadows a sibling service's tag operations. (CodeArtifact's /v1/tags carries no
@@ -81,12 +81,6 @@ func New(d driver.CodeArtifact) *Handler {
 	h.buildRoutes()
 
 	return h
-}
-
-// Matches claims the CodeArtifact route table. The shared tag paths are claimed
-// only when ?resourceArn= names a CodeArtifact ARN; anything else falls through.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
 }
 
 // Routes declares the CodeArtifact REST API, one route per operation path.

@@ -9,7 +9,6 @@ package kubernetes
 
 import (
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -40,12 +39,6 @@ func New(api *k8s.APIServer) *Handler {
 // Status for every other path.
 func NewListener(api *k8s.APIServer) *Handler {
 	return &Handler{api: api, listener: true}
-}
-
-// Matches reports whether r is rooted under the /k8s/ prefix. The cloud
-// servers use it to route requests into the data plane.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, k8s.PathPrefix)
 }
 
 // openAPIPrefix roots the OpenAPI documents on the Kubernetes listener.

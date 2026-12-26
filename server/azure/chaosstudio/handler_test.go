@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/chaosstudio"
 	chaosstudiosrv "github.com/stackshy/cloudemu/v2/server/azure/chaosstudio"
 )
@@ -250,13 +251,13 @@ func TestWireMatches(t *testing.T) {
 	h := chaosstudiosrv.New(chaosstudio.New(config.NewOptions()))
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, basePath+"g1"+apiVer, nil)
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Errorf("handler should match experiment path")
 	}
 
 	other, _ := http.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/x"+apiVer, nil)
-	if h.Matches(other) {
+	if servetest.Claims(h, other) {
 		t.Errorf("handler should not match storage path")
 	}
 }

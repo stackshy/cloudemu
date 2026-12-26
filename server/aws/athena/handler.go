@@ -78,12 +78,6 @@ func New(d athenadriver.Athena) *Handler {
 	return h
 }
 
-// Matches returns true for Athena-shaped requests (X-Amz-Target of
-// "AmazonAthena.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "athena"
 

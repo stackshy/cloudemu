@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gasrv "github.com/stackshy/cloudemu/v2/server/aws/globalaccelerator"
 )
 
@@ -34,8 +35,8 @@ func TestMatches(t *testing.T) {
 			r.Header.Set("X-Amz-Target", tc.target)
 		}
 
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%q) = %v, want %v", tc.target, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%q) = %v, want %v", tc.target, got, tc.want)
 		}
 	}
 }

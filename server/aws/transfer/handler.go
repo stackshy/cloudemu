@@ -63,12 +63,6 @@ func New(d transferdriver.Transfer) *Handler {
 	return h
 }
 
-// Matches returns true for Transfer-shaped requests (X-Amz-Target of
-// "TransferService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "transfer"
 

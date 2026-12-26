@@ -73,12 +73,6 @@ func New(d sfndriver.SFN) *Handler {
 	return h
 }
 
-// Matches returns true for Step Functions-shaped requests (X-Amz-Target of
-// "AWSStepFunctions.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "states"
 

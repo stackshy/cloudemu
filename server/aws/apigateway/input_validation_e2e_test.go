@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/apigateway"
 	awsgw "github.com/stackshy/cloudemu/v2/server/aws/apigateway"
 )
@@ -96,8 +97,8 @@ func TestDataPlaneMatchesOnlyTheInvokeShape(t *testing.T) {
 		"/restapis/abc123/prod/x/_user_request_/a":  false,
 	} {
 		req := httptest.NewRequest(http.MethodPut, path, nil)
-		if got := h.Matches(req); got != want {
-			t.Errorf("Matches(%s) = %v, want %v", path, got, want)
+		if got := servetest.Claims(h, req); got != want {
+			t.Errorf("claims(%s) = %v, want %v", path, got, want)
 		}
 	}
 }

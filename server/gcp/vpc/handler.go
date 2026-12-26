@@ -152,11 +152,6 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 // shared with the other GCP handlers.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for the compute networking URLs.
 func (h *Handler) claims(r *http.Request) bool {
 	if h.netRes != nil && isOrgPath(r.URL.Path) {

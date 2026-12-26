@@ -23,7 +23,7 @@
 //	POST   /untagResource                                UntagResource
 //	POST   /listTagsForResource                          ListTagsForResource
 //
-// The Matches predicate is rooted at these prefixes so it does not shadow the
+// The route predicate is rooted at these prefixes so it does not shadow the
 // catch-all S3 handler that may be registered alongside.
 package bedrock
 
@@ -99,7 +99,7 @@ func New(drv bedrockdriver.Bedrock) *Handler {
 // collectionPrefixes are the URL prefixes that own both a collection path and
 // a "/{id}" resource path.
 //
-//nolint:gochecknoglobals // immutable routing table shared by Matches and ServeHTTP
+//nolint:gochecknoglobals // immutable routing table shared by the route and ServeHTTP
 var collectionPrefixes = []string{prefixFoundation, prefixJobs, prefixCustom, prefixGuardrails, prefixProvisioned}
 
 // underPrefix reports whether p equals pre or is a child path of pre.
@@ -184,11 +184,6 @@ func isAsyncOrJobPath(p string) bool {
 	}
 
 	return strings.HasPrefix(p, prefixEvalJobStop)
-}
-
-// Matches claims the Bedrock control-plane and runtime URL prefixes.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

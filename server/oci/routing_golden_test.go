@@ -3,6 +3,7 @@ package oci_test
 import (
 	"flag"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -23,35 +24,15 @@ func TestRoutingGolden(t *testing.T) {
 	srv := ociserver.New(d)
 
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
-		return fmt.Sprintf("%T", srv.Match(row.Request()))
+		return winner(srv, row.Request())
 	})
 
 	servetest.CheckRoutingCoverage(t, rows, ociserver.Handlers(d))
 }
 
-// TestDeclaredRoutesMatchGolden resolves every golden row with a router built
-// from the routes the OCI handlers declare. It must pick the golden winner,
-// or the row's expected-after route.
-func TestDeclaredRoutesMatchGolden(t *testing.T) {
-	d := ociserver.DriversFrom(cloudemu.NewOCI())
-	d.K8sAPI = kubernetes.NewAPIServer()
+// winner is the type of the handler srv routes r to.
+func winner(srv *server.Server, r *http.Request) string {
+	_, _, h := srv.Resolve(r)
 
-	rt, err := server.NewRouter(ociserver.Handlers(d))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for i := range rows {
-		row := &rows[i]
-
-		_, _, h := rt.Resolve(row.Request())
-		if got := fmt.Sprintf("%T", h); got != row.DeclaredWinner() {
-			t.Errorf("%s: declared winner %s, want %s", row.Name(), got, row.DeclaredWinner())
-		}
-	}
+	return fmt.Sprintf("%T", h)
 }

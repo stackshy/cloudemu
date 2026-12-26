@@ -31,32 +31,6 @@ const (
 
 type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool)
 
-// newPreDispatch builds the single pre-dispatch hook: the opt-in auth gate (only
-// under EnforceAuth, so the default request path is unchanged) followed by the
-// shared-path alias rewrite.
-func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispatch {
-	if !d.EnforceAuth {
-		return normalizeHook
-	}
-
-	gate := newAuthGate(newAuthenticator(d, tokens, iamH))
-
-	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		r, ok := gate(w, r)
-		if !ok {
-			return r, false
-		}
-
-		return normalizeHook(w, r)
-	}
-}
-
-// normalizeHook runs NormalizeAlias as a pre-dispatch hook. It never stops
-// dispatch.
-func normalizeHook(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	return NormalizeAlias(r), true
-}
-
 // newAuthenticator resolves bearer tokens: the admin token, tokens issued by
 // the token endpoint, and self-signed service-account JWTs checked against IAM.
 func newAuthenticator(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) *oauth.Authenticator {

@@ -39,11 +39,6 @@ func New(sn driver.ServiceNetworking) *Handler { return &Handler{sn: sn} }
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "servicenetworking"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/services/{service}/connections... requests.
 func (*Handler) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, basePrefix) &&

@@ -5,8 +5,7 @@
 //
 // Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone (unlike the
 // JSON-RPC and query-protocol AWS services). Its own path space is disjoint
-// from every other AWS handler, but it must register before the permissive S3
-// REST fallback so its URLs aren't swallowed.
+// from every other AWS handler.
 //
 // Coverage (2013-04-01 REST):
 //
@@ -57,13 +56,6 @@ type Handler struct {
 // New returns a Route 53 handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
 	return &Handler{dns: d}
-}
-
-// Matches claims /2013-04-01/hostedzone[...] requests, Route 53's own REST
-// path space, disjoint from every other AWS handler. Registered before the S3
-// REST fallback so those paths aren't swallowed by the catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // Routes declares the Route 53 REST API, every path under its version prefix.

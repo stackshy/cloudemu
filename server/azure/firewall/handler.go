@@ -8,9 +8,7 @@
 //
 // Azure Firewall shares the Microsoft.Network ARM provider with the VNet, DNS,
 // Load Balancer and Application Gateway handlers, but claims two disjoint
-// resource types (azureFirewalls and firewallPolicies), so registration order
-// between them is unconstrained. All must register before the permissive
-// BlobStorage fallback.
+// resource types (azureFirewalls and firewallPolicies).
 //
 // Coverage:
 //
@@ -65,15 +63,9 @@ func isPoliciesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeFirewallPolicies)
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/azureFirewalls or
-// firewallPolicies. Disjoint from the network / dns / load-balancer / app-gateway
-// handlers on the same provider, so registration order between them is
-// unconstrained. Registered before the BlobStorage fallback.
+// firewallPolicies. Disjoint from the network / dns / load-balancer /
+// app-gateway handlers on the same provider.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

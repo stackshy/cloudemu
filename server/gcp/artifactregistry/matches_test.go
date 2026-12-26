@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/gcp/artifactregistry"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
@@ -36,8 +37,8 @@ func TestHandlerStopsClaimingOperationsWhenRegistryWired(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req, _ := http.NewRequest(tc.method, tc.path, http.NoBody)
-			if h.Matches(req) {
-				t.Errorf("Matches(%s %s) = true, want false: a wired shared registry means the shared lro handler "+
+			if servetest.Claims(h, req) {
+				t.Errorf("claims(%s %s) = true, want false: a wired shared registry means the shared lro handler "+
 					"owns this path, not this handler", tc.method, tc.path)
 			}
 		})
@@ -45,7 +46,7 @@ func TestHandlerStopsClaimingOperationsWhenRegistryWired(t *testing.T) {
 
 	// The repositories collection is unaffected by the operations-claim guard.
 	req, _ := http.NewRequest(http.MethodGet, "/v1/projects/demo/locations/us/repositories", http.NoBody)
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatalf("Matches(repositories) = false, want true")
 	}
 }
@@ -68,8 +69,8 @@ func TestHandlerClaimsOperationsWhenStandalone(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req, _ := http.NewRequest(tc.method, tc.path, http.NoBody)
-			if !h.Matches(req) {
-				t.Errorf("Matches(%s %s) = false, want true: a standalone handler (no shared registry) "+
+			if !servetest.Claims(h, req) {
+				t.Errorf("claims(%s %s) = false, want true: a standalone handler (no shared registry) "+
 					"must keep answering its own operation polls", tc.method, tc.path)
 			}
 		})

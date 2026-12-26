@@ -195,15 +195,8 @@ func parseZoneRoute(rt *route, rest []string) bool {
 	return true
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /dns/v1/projects/{p}/managedZones[...] paths, a distinct URL
-// space from the /v1/projects/ family (Firestore, IAM, Secret Manager, …), so
-// registration order relative to them is unconstrained. Registered before the
-// GCS fallback for consistency with the other GCP handlers.
+// space from the /v1/projects/ family (Firestore, IAM, Secret Manager, …).
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != ""

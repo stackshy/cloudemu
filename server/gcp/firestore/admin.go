@@ -15,9 +15,9 @@
 //	GET    /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes[/{i}] : list/get index
 //	DELETE /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes/{i}   : delete index
 //
-// Routing note: the document Handler.Matches greedily claims every
+// Routing note: the document Handler's route greedily claims every
 // /v1/projects/ path. This admin handler is registered before it (see
-// server/gcp/gcp.go) and its Matches claims only the admin shapes above; every
+// server/gcp/gcp.go) and its route claims only the admin shapes above; every
 // path whose segment after databases/{db} is documents (or absent) is left to
 // the data-plane handler, so the two coexist on one server without either
 // shadowing the other.
@@ -100,7 +100,7 @@ type adminPath struct {
 
 // parseAdminPath splits an admin URL into its components. It returns ok=false
 // for any shape this handler does not own (notably the data-plane's
-// .../documents paths), so Matches can defer those to the document handler.
+// .../documents paths), so the route can defer those to the document handler.
 func parseAdminPath(urlPath string) (adminPath, bool) {
 	rest, ok := strings.CutPrefix(urlPath, "/v1/")
 	if !ok {
@@ -158,11 +158,6 @@ func parseCollectionGroupPath(parts []string, p *adminPath) bool {
 	default:
 		return false
 	}
-}
-
-// Matches reports whether the handler serves r.
-func (h *AdminHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts exactly the Firestore Admin shapes and defers everything else

@@ -102,11 +102,6 @@ func parseMLPath(urlPath string) (mlPath, bool) {
 	return p, true
 }
 
-// Matches reports whether the handler serves r.
-func (h *MachineLearningHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Microsoft.MachineLearningServices ARM paths.
 func (*MachineLearningHandler) claims(r *http.Request) bool {
 	p, ok := parseMLPath(r.URL.Path)

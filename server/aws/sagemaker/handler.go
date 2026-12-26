@@ -9,7 +9,7 @@
 //
 // The control plane is dispatched by the X-Amz-Target header
 // ("SageMaker.<Operation>"); the runtime is dispatched by the REST path
-// /endpoints/{name}/invocations. Matches is scoped to those so it does not
+// /endpoints/{name}/invocations. The route is scoped to those so it does not
 // shadow the catch-all S3 handler registered alongside. Register this handler
 // before S3.
 package sagemaker
@@ -40,12 +40,6 @@ func New(svc driver.Service) *Handler {
 	h.ops = h.routes()
 
 	return h
-}
-
-// Matches claims awsJson1_1 control-plane requests (by X-Amz-Target), the
-// runtime invocation REST paths, and the feature-store online-runtime paths.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

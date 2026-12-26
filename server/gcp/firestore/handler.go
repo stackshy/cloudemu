@@ -151,11 +151,6 @@ const serviceLabel = "firestore"
 // databasesTemplate is the path template of a project's databases.
 const databasesTemplate = "/v1/projects/{project}/" + segDatabases
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for /v1/projects/.../databases/.../documents paths.
 func (*Handler) claims(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/v1/projects/")

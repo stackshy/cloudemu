@@ -7,7 +7,7 @@
 //
 // AppSync routes by HTTP verb + path under the /v1/ prefix (e.g.
 // POST /v1/apis, GET /v1/apis/{apiId}/datasources/{name}); there is no
-// X-Amz-Target header. Matches claims only /v1/apis, /v1/domainnames and /v1/tags paths
+// X-Amz-Target header. The route claims only /v1/apis, /v1/domainnames and /v1/tags paths
 // carrying an AppSync ARN, so it never shadows the S3 catch-all and is disjoint
 // from the other /v1/ handlers (Batch, MSK).
 package appsync
@@ -70,13 +70,6 @@ type Handler struct {
 // New returns an AppSync handler backed by d.
 func New(d driver.AppSync) *Handler {
 	return &Handler{as: d}
-}
-
-// Matches claims /v1/apis and /v1/domainnames paths and /v1/tags paths whose ARN is an AppSync ARN.
-// The /v1/tags root is shared with other restJson1 services (Batch, MSK), so it
-// is claimed only for AppSync ARNs; a non-AppSync ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

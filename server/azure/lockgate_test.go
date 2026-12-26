@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/locks"
 )
 
@@ -90,7 +91,7 @@ func TestLockGate(t *testing.T) {
 				seedGateLock(t, h, gateRG, "lk", tc.lockLevel)
 			}
 
-			gate := newLockGate(h)
+			gate := newLockGate(h, server.MustNew(server.Gates{Cloud: "azure"}, h).Resolve)
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(tc.method, tc.path, nil)
 
@@ -119,7 +120,7 @@ func TestLockGateSelfExemption(t *testing.T) {
 	h := locks.New(nil)
 	seedGateLock(t, h, gateRG, "ro", "ReadOnly")
 
-	gate := newLockGate(h)
+	gate := newLockGate(h, server.MustNew(server.Gates{Cloud: "azure"}, h).Resolve)
 	rec := httptest.NewRecorder()
 
 	lockPath := gateRG + "/providers/Microsoft.Authorization/locks/ro"
