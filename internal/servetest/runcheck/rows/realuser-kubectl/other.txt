@@ -1,0 +1,3 @@
+server/kubernetes:TestOpenShift_OcLoginE2E
+server/kubernetes:TestKubectlServerSideApply
+server/kubernetes:TestKubectlSmoke

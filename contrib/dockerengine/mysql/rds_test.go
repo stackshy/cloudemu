@@ -26,9 +26,7 @@ import (
 // client using the master credentials, run SQL, then delete, all against
 // CloudEmu backed by a real MySQL container (no cloud account).
 func TestRDSMySQLE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	// RDS surfaces the port explicitly, so this engine can bind a non-default host
 	// port and the client learns it from the SDK response.

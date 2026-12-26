@@ -1,0 +1,3 @@
+concurrency_test.go:TestLibraryModifyInstanceChild	allow	-	the work of TestLibraryModifyInstanceCrash, which runs it in a child process and fails when it fails
+server/serverkit/flusher_test.go:TestFailedSaveIsLoud	allow	-	root can write into a read-only directory; the CI runner is not root
+server/serverkit/persist_serve_test.go:TestStartRefusesUnreadableStateFile	allow	-	root can read a mode 000 file; the CI runner is not root
