@@ -251,6 +251,86 @@ func TestUnknownChildPathLeavesParentAlone(t *testing.T) {
 	}
 }
 
+// TestCustomRoleAlphaOmitsStage pins GCP-053: Google omits the stage field from
+// returned custom role definitions when the role's launch stage is ALPHA.
+func TestCustomRoleAlphaOmitsStage(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+	rolePath := "/v1/projects/demo/roles/AlphaRole"
+
+	assertNoStage := func(label, body string) string {
+		t.Helper()
+
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(body), &obj); err != nil {
+			t.Fatalf("%s: unmarshal %q: %v", label, body, err)
+		}
+
+		if _, has := obj["stage"]; has {
+			t.Errorf("%s: ALPHA role response must omit stage, got: %s", label, body)
+		}
+
+		etag, _ := obj["etag"].(string)
+
+		return etag
+	}
+
+	code, created := call(h, http.MethodPost, "/v1/projects/demo/roles",
+		`{"roleId":"AlphaRole","role":{"title":"Archive viewer","includedPermissions":["storage.objects.get"],"stage":"ALPHA"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("create ALPHA = %d %s", code, created)
+	}
+
+	alphaEtag := assertNoStage("create", created)
+
+	code, got := call(h, http.MethodGet, rolePath, "")
+	if code != http.StatusOK {
+		t.Fatalf("get ALPHA = %d %s", code, got)
+	}
+
+	assertNoStage("get", got)
+
+	code, listBody := call(h, http.MethodGet, "/v1/projects/demo/roles", "")
+	if code != http.StatusOK || strings.Contains(listBody, `"stage"`) {
+		t.Fatalf("list ALPHA = %d %s, want stage omitted", code, listBody)
+	}
+
+	code, patched := call(h, http.MethodPatch, rolePath+"?updateMask=title", `{"title":"Renamed"}`)
+	if code != http.StatusOK {
+		t.Fatalf("patch ALPHA = %d %s", code, patched)
+	}
+
+	assertNoStage("patch", patched)
+
+	code, deleted := call(h, http.MethodDelete, rolePath, "")
+	if code != http.StatusOK {
+		t.Fatalf("delete ALPHA = %d %s", code, deleted)
+	}
+
+	assertNoStage("delete", deleted)
+
+	code, restored := call(h, http.MethodPost, rolePath+":undelete", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("undelete ALPHA = %d %s", code, restored)
+	}
+
+	assertNoStage("undelete", restored)
+
+	// GA is still returned and changing stage to GA changes the etag.
+	code, gaBody := call(h, http.MethodPatch, rolePath+"?updateMask=stage", `{"stage":"GA"}`)
+	if code != http.StatusOK || !strings.Contains(gaBody, `"stage":"GA"`) {
+		t.Fatalf("patch to GA = %d %s, want stage GA", code, gaBody)
+	}
+
+	var ga map[string]any
+	if err := json.Unmarshal([]byte(gaBody), &ga); err != nil {
+		t.Fatal(err)
+	}
+
+	if ga["etag"] == alphaEtag {
+		t.Errorf("changing stage from ALPHA to GA kept etag %q", alphaEtag)
+	}
+}
+
 // call sends one request to h and returns the status and body.
 func call(h http.Handler, method, path, body string) (code int, out string) {
 	rec := httptest.NewRecorder()

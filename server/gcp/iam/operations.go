@@ -42,6 +42,7 @@ const (
 	privateKeyTypeJSON = "TYPE_GOOGLE_CREDENTIALS_FILE"
 	keyAlgRSA2048      = "KEY_ALG_RSA_2048"
 	keyAlgRSA1024      = "KEY_ALG_RSA_1024"
+	stageAlpha         = "ALPHA"
 
 	defaultPageSize = 100
 	maxPageSize     = 1000
@@ -910,14 +911,20 @@ func roleEtag(project, roleID string, props *roleProps) string {
 }
 
 // toRoleJSON builds the wire envelope for a custom role. The "name" field
-// is the canonical resource path.
+// is the canonical resource path. Google omits the stage field when the role's
+// launch stage is ALPHA.
 func toRoleJSON(project, roleID string, props *roleProps) role {
+	stage := props.Stage
+	if stage == stageAlpha {
+		stage = ""
+	}
+
 	return role{
 		Name:                roleParent(project) + "/roles/" + roleID,
 		Title:               props.Title,
 		Description:         props.Description,
 		IncludedPermissions: props.IncludedPermissions,
-		Stage:               props.Stage,
+		Stage:               stage,
 		Etag:                roleEtag(project, roleID, props),
 	}
 }
