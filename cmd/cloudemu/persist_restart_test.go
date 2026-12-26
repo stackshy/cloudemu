@@ -202,6 +202,10 @@ func persistRestartRows() []persistRow {
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
 		{label: "P06", leg: servetest.LegOther, run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
+		{
+			label: "P08b", leg: servetest.LegAWS, run: persistSkippedSavesAreReported,
+			gap: &servetest.Gap{Issues: []string{"B3"}, Symptom: "skippedSaves missing"},
+		},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
@@ -325,6 +329,76 @@ const (
 	// p08aRecover bounds the wait for health 200 once the state file is saved.
 	p08aRecover = 2 * time.Second
 )
+
+const (
+	p08bWriters = 8
+	p08bRun     = 20 * time.Second
+	p08bPoll    = 100 * time.Millisecond
+	// p08bMaxGap is the longest time between two saves: three intervals, after
+	// which a run of skipped saves counts as a problem (owner decision 5).
+	p08bMaxGap = 3 * time.Second
+)
+
+// persistSkippedSavesAreReported is P08b (owner decision 5): under eight
+// writers a save completes at every interval, and health stays 200 and says
+// how many saves were skipped.
+func persistSkippedSavesAreReported(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
+		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "1s"))
+	ctx := t.Context()
+	c, since := awsS3(inst), time.Now()
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("p08b")}); err != nil {
+		return err
+	}
+
+	inst.WaitSaved(since)
+
+	stop := startChurn(ctx, p08bWriters, func(ctx context.Context, worker, round int) error {
+		_, err := c.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String("p08b"), Key: aws.String(fmt.Sprintf("%d/%d", worker, round%100)), Body: strings.NewReader("body"),
+		})
+
+		return err
+	})
+
+	return errors.Join(savesAndHealthDuring(ctx, inst, p08bRun), stop())
+}
+
+// savesAndHealthDuring watches the state file and health for d.
+func savesAndHealthDuring(ctx context.Context, inst *servetest.Instance, d time.Duration) error {
+	var saved time.Time
+
+	for changed, end := time.Now(), time.Now().Add(d); time.Now().Before(end); time.Sleep(p08bPoll) {
+		code, body, err := inst.Admin().Health(ctx)
+		if err != nil {
+			return err
+		}
+
+		if code != http.StatusOK {
+			return fmt.Errorf("%w: health %d %s while saves complete, want 200", errStatus, code, body)
+		}
+
+		if !strings.Contains(string(body), `"skippedSaves"`) {
+			return fmt.Errorf("%w: skippedSaves missing in health: %s", errUnexpected, body)
+		}
+
+		fi, err := os.Stat(inst.StateFile)
+		if err != nil {
+			return err
+		}
+
+		if !fi.ModTime().Equal(saved) {
+			saved, changed = fi.ModTime(), time.Now()
+		}
+
+		if gap := time.Since(changed); gap > p08bMaxGap {
+			return fmt.Errorf("%w: no save for %s with an interval of 1s: %s", errUnexpected, gap, body)
+		}
+	}
+
+	return nil
+}
 
 // persistFailedSaveIsLoud is P08a (owner decision 5): while the state
 // directory is read-only every failed save logs an error naming the file and
