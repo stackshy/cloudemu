@@ -84,10 +84,10 @@ func TestRestoreIsDestructive(t *testing.T) {
 	})
 
 	// Seed a bucket into the running provider.
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "pre-existing"); err != nil {
+	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "pre-existing"); err != nil {
 		t.Fatalf("seed bucket: %v", err)
 	}
-	if b, _ := app.targets["aws"].Storage.ListBuckets(ctx); len(b) != 1 {
+	if b, _ := app.backend("aws").Seed.Storage.ListBuckets(ctx); len(b) != 1 {
 		t.Fatalf("precondition: want 1 bucket, got %d", len(b))
 	}
 
@@ -101,7 +101,7 @@ func TestRestoreIsDestructive(t *testing.T) {
 
 	// After the destructive restore the store is empty, and targets point at the
 	// freshly-rebuilt provider.
-	buckets, err := app.targets["aws"].Storage.ListBuckets(ctx)
+	buckets, err := app.backend("aws").Seed.Storage.ListBuckets(ctx)
 	if err != nil {
 		t.Fatalf("list after restore: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 		Out:       io.Discard,
 	})
 
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "keep-me"); err != nil {
+	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "keep-me"); err != nil {
 		t.Fatalf("seed bucket: %v", err)
 	}
 

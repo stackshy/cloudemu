@@ -4,11 +4,17 @@ import (
 	"context"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Resolve walks through DNS zones and returns matching record values for the hostname.
+// Resolve walks through DNS zones and returns matching record values for the
+// hostname. Without a DNS service it returns an Unimplemented error.
 func (e *Engine) Resolve(ctx context.Context, hostname string) ([]string, error) {
+	if e.dns == nil {
+		return nil, cerrors.New(cerrors.Unimplemented, "DNS is not emulated for this provider")
+	}
+
 	zones, err := e.dns.ListZones(ctx, scope.Scope{})
 	if err != nil {
 		return nil, err

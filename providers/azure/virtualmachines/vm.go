@@ -262,12 +262,17 @@ const armNameTag = "cloudemu:azureName"
 // When inst was created directly through the portable driver (no ARM name
 // tag recorded), the internal instance id is used instead.
 func (m *Mock) armResourceID(inst *instanceData) string {
+	return armResourceIDIn(m.opts.AccountID, inst)
+}
+
+// armResourceIDIn is the ARM resource id of inst in subscription.
+func armResourceIDIn(subscription string, inst *instanceData) string {
 	name := inst.Tags[armNameTag]
 	if name == "" {
 		name = inst.ID
 	}
 
-	return idgen.AzureID(m.opts.AccountID, inst.ResourceGroup, "Microsoft.Compute", "virtualMachines", name)
+	return idgen.AzureID(subscription, inst.ResourceGroup, "Microsoft.Compute", "virtualMachines", name)
 }
 
 func (m *Mock) emitInstanceMetrics(ctx context.Context, inst *instanceData) {
