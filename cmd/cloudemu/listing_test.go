@@ -41,7 +41,7 @@ func TestServeListing(t *testing.T) {
 		{Name: "gcp/gcs-page-token", Run: listGCSToken},
 		{
 			Name: "serve/oci-list-start-inclusive", Leg: servetest.LegOther, Run: listOCIStart,
-			Gap: &servetest.Gap{Issues: []string{"J2"}, Symptom: "InvalidParameter"},
+			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)},
 		},
 	})
 }

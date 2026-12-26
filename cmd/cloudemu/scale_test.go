@@ -65,10 +65,7 @@ func TestServeScale(t *testing.T) {
 			Name: "J05", Leg: servetest.LegAWS, Run: scaleIdleQueues,
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
-		{
-			Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage,
-			Gap: &servetest.Gap{Issues: []string{"J2"}, Symptom: "over budget: .* ratio"},
-		},
+		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
 	})
 }
 
@@ -233,7 +230,7 @@ func scaleIdleQueues(t *testing.T, inst *servetest.Instance) error {
 func scaleListPage(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	c := awsS3(inst)
-	small, large := servetest.Size(j06Small, 2*j06Small), servetest.Size(10*j06Small, 100*j06Small)
+	small, large := servetest.Size(j06Small, 2*j06Small), servetest.Size(40*j06Small, 100*j06Small)
 
 	took := make([]time.Duration, 0, 2)
 

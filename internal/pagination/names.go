@@ -194,16 +194,7 @@ func (m MergedKeys[A, B]) RangeFrom(after string, chunk int, fn func(key string,
 
 	for {
 		a, b := keysAfter(m.A, after, chunk), keysAfter(m.B, after, chunk)
-
-		// Past the last key of a full chunk, that store may hold keys not
-		// read yet.
-		end := ""
-
-		for _, keys := range [][]string{a, b} {
-			if len(keys) == chunk && (end == "" || keys[chunk-1] < end) {
-				end = keys[chunk-1]
-			}
-		}
+		end := lastRead(chunk, a, b)
 
 		keys := slices.Concat(a, b)
 		slices.Sort(keys)
@@ -224,6 +215,21 @@ func (m MergedKeys[A, B]) RangeFrom(after string, chunk int, fn func(key string,
 
 		after = end
 	}
+}
+
+// lastRead returns the last key up to which every store was read, "" when all
+// of them were read to the end: past the last key of a full chunk, its store
+// may hold more keys.
+func lastRead(chunk int, reads ...[]string) string {
+	end := ""
+
+	for _, keys := range reads {
+		if len(keys) == chunk && (end == "" || keys[chunk-1] < end) {
+			end = keys[chunk-1]
+		}
+	}
+
+	return end
 }
 
 // keysAfter returns up to n keys of s after the key after.

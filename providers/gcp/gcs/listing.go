@@ -11,6 +11,8 @@ import (
 )
 
 // ListObjects lists the live objects of a bucket, one page at a time.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -69,6 +71,8 @@ func badPageToken(err error) error {
 // objects matching opts, for a versions=true listing. It takes the record
 // lock, so a generation on its way from live to noncurrent is listed exactly
 // once.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {

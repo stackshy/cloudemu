@@ -1349,6 +1349,7 @@ func (m *Mock) moveToDLQ(dlqURL, sourceURL string, msg *sqsMessage) {
 
 		return nil
 	})
+
 	m.markActive(dlqURL)
 }
 

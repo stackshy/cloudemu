@@ -32,19 +32,19 @@ func TestListingGenerations(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	requireNoError(t, m.CreateBucket(ctx, "b"))
-	requireNoError(t, m.SetBucketVersioning(ctx, "b", true))
+	requireNoError(t, m.CreateBucket(ctx, "gens"))
+	requireNoError(t, m.SetBucketVersioning(ctx, "gens", true))
 
 	for _, k := range []string{"a", "a", "a", "d/1", "d/2", "d/2", "e", "gone"} {
-		requireNoError(t, m.PutObject(ctx, "b", k, []byte("x"), "text/plain", nil))
+		requireNoError(t, m.PutObject(ctx, "gens", k, []byte("x"), "text/plain", nil))
 	}
 
-	requireNoError(t, m.DeleteObject(ctx, "b", "gone"))
+	requireNoError(t, m.DeleteObject(ctx, "gens", "gone"))
 
 	list := func(opts driver.ListOptions) (items []string, next string) {
 		t.Helper()
 
-		page, err := m.ListObjectGenerations(ctx, "b", opts)
+		page, err := m.ListObjectGenerations(ctx, "gens", opts)
 		requireNoError(t, err)
 
 		items = slices.Clone(page.CommonPrefixes)
@@ -88,7 +88,7 @@ func TestListingGenerations(t *testing.T) {
 	}
 
 	for _, token := range []string{"not a token", pagination.EncodeKey("short")} {
-		if _, err := m.ListObjectGenerations(ctx, "b", driver.ListOptions{PageToken: token}); err == nil {
+		if _, err := m.ListObjectGenerations(ctx, "gens", driver.ListOptions{PageToken: token}); err == nil {
 			t.Errorf("token %q was accepted", token)
 		}
 	}

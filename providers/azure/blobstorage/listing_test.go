@@ -3,6 +3,8 @@ package blobstorage
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -16,7 +18,7 @@ func TestListing(t *testing.T) {
 	ctr, _ := m.containers.Get("listing")
 	drivertest.RunListingCost(t, ctr.objects, func(blobs pagination.Ranger[*blobObject], opts driver.ListOptions) *driver.ListResult {
 		res, err := listPage(blobs, &opts)
-		requireNoError(t, err)
+		require.NoError(t, err)
 
 		return res
 	})

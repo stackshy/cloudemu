@@ -207,7 +207,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | I1 | open | - | WS2-52 | Background jobs not stopped |
 | I2 | open | - | WS4-14 | Lock held while calling another service |
 | J1 | open | - | WS4-32 | Metrics grow forever |
-| J2 | fixed | - | WS4-36 | Lists copy the whole store |
+| J2 | fixed | - | WS4-34 | Lists copy the whole store |
 | T1 | open | - | - | Snapshot keys without a real-user round-trip row |
 
 ## Deferrals

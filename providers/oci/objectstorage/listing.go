@@ -10,6 +10,8 @@ import (
 // ListObjects lists the bucket's objects. As in OCI, a page token is the name
 // of the object the page starts with: any name works, whether or not an
 // object has it.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	items, prefixes, next, err := listPage(m, bucket, &opts, infoOf)
 	if err != nil {
@@ -23,6 +25,8 @@ func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOpt
 
 // ListObjectDetails is ListObjects in OCI's shape, carrying the storage tier
 // and MD5 the portable ObjectInfo has no field for.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ListObjectDetails(
 	_ context.Context, bucket string, opts driver.ListOptions,
 ) (items []ObjectDetails, prefixes []string, nextPageToken string, err error) {

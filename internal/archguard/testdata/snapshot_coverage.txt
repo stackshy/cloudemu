@@ -111,7 +111,6 @@ providers/aws/resourceexplorer2.Mock.accountID	static	-	set from options at cons
 providers/aws/resourceexplorer2.Mock.region	static	-	set from options at construction
 providers/aws/route53resolver.Mock.fwDomSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/s3.bucketMeta.multiparts	debt	A6	WS2-42
-providers/aws/s3.versionState.keys	derived	-	restoreBucketVersions adds the key of each saved history
 providers/aws/s3.versionState.removed	transient	-	listing resume marks for versions deleted mid-listing
 providers/aws/sagemaker.Mock.clTrans	transient	-	cluster transitions in flight
 providers/aws/sagemaker.Mock.epDue	transient	-	endpoint transitions in flight
