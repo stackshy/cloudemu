@@ -202,6 +202,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	m.restoreLayers(snap.Layers)
 
+	return m.restoreStores(&snap)
+}
+
+// restoreStores reinstates the gen1 metadata, the gen2 functions and the event
+// source mappings.
+func (m *Mock) restoreStores(snap *funcsSnapshot) error {
 	if len(snap.Gen1) > 0 {
 		if err := m.gen1.LoadSnapshot(snap.Gen1); err != nil {
 			return fmt.Errorf("cloudfunctions: restore gen1 metadata: %w", err)

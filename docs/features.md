@@ -347,7 +347,9 @@ A method that returns no error cannot fail, so it is left alone. For time-bounde
 
 ### 5. Latency Simulation
 
-The portable API in `services/<svc>` adds a fixed delay to every operation: `storage.NewBucket(aws.S3, storage.WithLatency(5*time.Millisecond))`.
+`config.WithLatency(20*time.Millisecond)` delays every driver call made from Go once, on the provider's clock. With a `config.FakeClock` the wait returns at once.
+
+`cloudemu serve --latency 20ms` delays every request once, over HTTP and gRPC, error answers included; `/_cloudemu` is not delayed. To slow down chosen calls for a while, use [Chaos](chaos.md).
 
 ### Example
 

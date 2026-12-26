@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -282,7 +283,7 @@ func (h *Handler) listEntities(w http.ResponseWriter, r *http.Request, s *entity
 		for i := range items {
 			b, mErr := xml.Marshal(s.summary(&items[i]))
 			if mErr != nil {
-				writeError(w, http.StatusInternalServerError, "InternalFailure", mErr.Error())
+				writeErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 				return
 			}
 
@@ -303,7 +304,7 @@ func pageParams(w http.ResponseWriter, r *http.Request) (maxItems int, marker st
 	if v := r.URL.Query().Get("MaxItems"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "MaxItems must be an integer")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "MaxItems must be an integer"))
 			return 0, "", false
 		}
 

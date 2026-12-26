@@ -3,6 +3,7 @@ package cloudwatch
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
@@ -30,10 +31,10 @@ func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg st
 
 	switch proto {
 	case protoQuery:
-		writeQueryError(w, http.StatusForbidden, "AccessDenied", msg)
+		writeQueryDriverErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 	case protoJSON:
-		(&jsonWriter{w: w}).writeError(http.StatusForbidden, "AccessDeniedException", "AccessDeniedException", msg)
+		writeDriverErr(&jsonWriter{w: w}, cerrors.New(cerrors.PermissionDenied, msg))
 	case protoCBOR:
-		writeCBORError(w, http.StatusForbidden, "AccessDeniedException", msg)
+		writeDriverErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 	}
 }

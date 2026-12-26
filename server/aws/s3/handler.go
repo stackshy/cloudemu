@@ -247,14 +247,14 @@ func (h *Handler) headBucket(w http.ResponseWriter, r *http.Request, bucket stri
 	}
 
 	// HEAD carries no body, so the SDK infers NoSuchBucket from the 404 status.
-	w.WriteHeader(http.StatusNotFound)
+	w.WriteHeader(bucketErrorTable().Codes[cerrors.NotFound].Status)
 }
 
 // putBucketTagging replaces the bucket's tag set (PUT /{bucket}?tagging).
 func (h *Handler) putBucketTagging(w http.ResponseWriter, r *http.Request, bucket string) {
 	var body tagging
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
@@ -285,7 +285,7 @@ func (h *Handler) getBucketTagging(w http.ResponseWriter, r *http.Request, bucke
 	// Returning an empty 200 diverged from the documented special error and
 	// tripped SDK callers that key off NoSuchTagSet to detect absence.
 	if len(tags) == 0 {
-		writeError(w, http.StatusNotFound, "NoSuchTagSet", "The TagSet does not exist")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchTagSet", "The TagSet does not exist"))
 		return
 	}
 
@@ -367,7 +367,7 @@ const maxCreateBucketBody = 1 << 16
 
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket string) {
 	if !validBucketName(bucket) {
-		writeError(w, http.StatusBadRequest, "InvalidBucketName", "The specified bucket is not valid.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBucketName", "The specified bucket is not valid."))
 		return
 	}
 
@@ -458,7 +458,7 @@ func tagSetMap(set []tagXML) (map[string]string, error) {
 
 	for _, t := range set {
 		if _, dup := tags[t.Key]; dup {
-			return nil, &driver.TagError{Code: "InvalidTag", Message: "Cannot provide multiple Tags with the same key"}
+			return nil, &driver.TagError{Code: codeInvalidTag, Message: "Cannot provide multiple Tags with the same key"}
 		}
 
 		tags[t.Key] = t.Value
@@ -518,7 +518,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key 
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "IncompleteBody", "could not read body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IncompleteBody", "could not read body"))
 		return
 	}
 
@@ -644,8 +644,8 @@ func (h *Handler) storePutConditional(
 	info, err := h.conditional.PutObjectConditional(r.Context(), bucket, key, data, contentType, metadata, pre)
 	if err != nil {
 		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusPreconditionFailed, "PreconditionFailed",
-				"At least one of the preconditions you specified did not hold.")
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "PreconditionFailed",
+				"At least one of the preconditions you specified did not hold."))
 
 			return "", "", false
 		}
@@ -756,8 +756,7 @@ func (*Handler) writeRangedObject(w http.ResponseWriter, obj *driver.Object, hea
 	switch outcome {
 	case rangeUnsatisfiable:
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", total))
-		writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange",
-			"The requested range is not satisfiable")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRange", "The requested range is not satisfiable"))
 	case rangeOK:
 		writeObjectHeaders(w, &obj.Info, end-start+1)
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
@@ -957,8 +956,8 @@ func handleReadConditions(w http.ResponseWriter, hdr http.Header, info *driver.O
 		writeNotModified(w, info)
 		return true
 	case condPreconditionFailed:
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed",
-			"At least one of the preconditions you specified did not hold.")
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "PreconditionFailed",
+			"At least one of the preconditions you specified did not hold."))
 		return true
 	case condProceed:
 		return false
@@ -1187,13 +1186,13 @@ type deleteResultXML struct {
 func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, bucket string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDeleteBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
 	var req deleteObjectsRequest
 	if err := xml.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "malformed Delete request")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "malformed Delete request"))
 		return
 	}
 
@@ -1296,7 +1295,7 @@ func (h *Handler) deleteOneObject(
 func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	srcBucket, srcKey, srcVersionID := parseCopySource(r.Header.Get("X-Amz-Copy-Source"))
 	if srcBucket == "" || srcKey == "" {
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "invalid copy source")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid copy source"))
 		return
 	}
 
@@ -1305,9 +1304,9 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 	// Copying an object onto itself with the default COPY directive, the current
 	// version, and no metadata change is illegal; S3 answers 400 InvalidRequest.
 	if isIllegalSelfCopy(r.Header, replace, srcVersionID, srcBucket, srcKey, bucket, key) {
-		writeError(w, http.StatusBadRequest, "InvalidRequest",
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidRequest,
 			"This copy request is illegal because it is trying to copy an object to itself without "+
-				"changing the object's metadata, storage class, website redirect location or encryption attributes.")
+				"changing the object's metadata, storage class, website redirect location or encryption attributes."))
 
 		return
 	}
@@ -1546,14 +1545,13 @@ func etagHeaderMatches(header, etag string) bool {
 func (h *Handler) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
 	partNumber, ok := parsePartNumber(r.URL.Query())
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"Part number must be an integer between 1 and 10000, inclusive")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Part number must be an integer between 1 and 10000, inclusive"))
 		return
 	}
 
 	srcBucket, srcKey, srcVersionID := parseCopySource(r.Header.Get("X-Amz-Copy-Source"))
 	if srcBucket == "" || srcKey == "" {
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "invalid copy source")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid copy source"))
 		return
 	}
 
@@ -1570,8 +1568,7 @@ func (h *Handler) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket,
 
 	data, ok := sliceCopySourceRange(r.Header.Get("X-Amz-Copy-Source-Range"), obj.Data)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"The x-amz-copy-source-range value must be of the form bytes=first-last")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "The x-amz-copy-source-range value must be of the form bytes=first-last"))
 		return
 	}
 
@@ -1709,8 +1706,7 @@ func (h *Handler) beginMultipartUpload(r *http.Request, bucket, key, contentType
 func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
 	partNumber, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
 	if err != nil || partNumber < 1 || partNumber > maxUploadPartNumber {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"Part number must be an integer between 1 and 10000, inclusive")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Part number must be an integer between 1 and 10000, inclusive"))
 		return
 	}
 
@@ -1718,7 +1714,7 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "IncompleteBody", "could not read body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IncompleteBody", "could not read body"))
 		return
 	}
 
@@ -1739,12 +1735,13 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key
 func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
 	var req completeMultipartUpload
 	if err := xml.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
 	if len(req.Parts) == 0 {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "the CompleteMultipartUpload request must contain at least one part")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML",
+			"the CompleteMultipartUpload request must contain at least one part"))
 		return
 	}
 
@@ -1995,7 +1992,7 @@ func skipToUploadMarker(uploads []driver.MultipartUpload, keyMarker, uploadIDMar
 func (h *Handler) putObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	var body tagging
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
@@ -2047,13 +2044,13 @@ func (h *Handler) deleteObjectTagging(w http.ResponseWriter, r *http.Request, bu
 func (h *Handler) putBucketVersioning(w http.ResponseWriter, r *http.Request, bucket string) {
 	var body versioningConfiguration
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
 	if body.Status != "Enabled" && body.Status != "Suspended" {
-		writeError(w, http.StatusBadRequest, "IllegalVersioningConfigurationException",
-			"the versioning status must be Enabled or Suspended")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IllegalVersioningConfigurationException",
+			"the versioning status must be Enabled or Suspended"))
 		return
 	}
 
@@ -2068,7 +2065,7 @@ func (h *Handler) putBucketVersioning(w http.ResponseWriter, r *http.Request, bu
 		// Suspending versioning on an Object-Lock-enabled bucket is rejected by
 		// real S3 with 409 InvalidBucketState.
 		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusConflict, "InvalidBucketState", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidBucketState", cerrors.Message(err)))
 			return
 		}
 
@@ -2207,7 +2204,7 @@ func writeDeleteMarker(w http.ResponseWriter, err error, versionID string) bool 
 			w.Header().Set("X-Amz-Version-Id", dm.VersionID)
 		}
 
-		writeError(w, http.StatusNotFound, "NoSuchKey", "The specified key does not exist.")
+		writeErr(w, cerrors.New(cerrors.NotFound, "The specified key does not exist."))
 
 		return true
 	}
@@ -2221,8 +2218,7 @@ func writeDeleteMarker(w http.ResponseWriter, err error, versionID string) bool 
 
 	w.Header().Set("X-Amz-Version-Id", versionID)
 
-	writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-		"The specified method is not allowed against this resource.")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", "The specified method is not allowed against this resource."))
 
 	return true
 }
@@ -2234,5 +2230,5 @@ func (*Handler) IAMService() string { return serviceName }
 // WriteAccessDenied writes the 403 this service returns when IAM denies a
 // call, in its own XML error shape.
 func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 }

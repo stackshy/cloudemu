@@ -6,10 +6,6 @@
 // images. Jobs complete synchronously (straight to a terminal state with
 // per-stage times) unless --async-settle is on, when they progress through
 // their stages as the clock advances, so Describe/List calls stay deterministic.
-//
-// This is the Layer-3 driver implementation. The portable Layer-1 service that
-// adds recording/metrics/rate-limiting/error-injection/latency lives in
-// services/sagemaker.
 package sagemaker
 
 import (

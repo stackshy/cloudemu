@@ -70,7 +70,8 @@ func (m *Mock) CreateGen2Function(ctx context.Context, name string, fn driver.Ge
 		return nil, err
 	}
 
-	defer m.deploys.HoldKeys(ctx, id.function)()
+	release := m.deploys.HoldKeys(ctx, id.function)
+	defer release()
 
 	fn = fn.Clone()
 	fn.Revision = 1
@@ -130,7 +131,8 @@ func (m *Mock) UpdateGen2Function(
 		return nil, err
 	}
 
-	defer m.deploys.HoldKeys(ctx, id.function)()
+	release := m.deploys.HoldKeys(ctx, id.function)
+	defer release()
 
 	stored, ok := m.gen2.Get(name)
 	if !ok {
@@ -173,7 +175,8 @@ func (m *Mock) DeleteGen2Function(ctx context.Context, name string) (*driver.Gen
 		return nil, err
 	}
 
-	defer m.deploys.HoldKeys(ctx, id.function)()
+	release := m.deploys.HoldKeys(ctx, id.function)
+	defer release()
 
 	stored, ok := m.gen2.Get(name)
 	if !ok {
@@ -267,7 +270,7 @@ func (m *Mock) gen2Source(fn *driver.Gen2Function) []byte {
 		return nil
 	}
 
-	code, _ := m.uploads.take(strings.TrimSuffix(src.Object, ".zip"))
+	code := m.uploads.take(strings.TrimSuffix(src.Object, ".zip"))
 
 	return code.Bytes()
 }
@@ -277,7 +280,7 @@ func (m *Mock) gen2Source(fn *driver.Gen2Function) []byte {
 func (m *Mock) completeGen2(fn *driver.Gen2Function, id functionID, create bool) {
 	fn.Name = id.parent() + "/functions/" + id.function
 	fn.Environment = "GEN_2"
-	fn.State = "ACTIVE"
+	fn.State = stateActive
 	fn.UpdateTime = m.opts.Clock.Now().UTC().Truncate(time.Second)
 
 	if create {

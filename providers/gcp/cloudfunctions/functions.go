@@ -30,6 +30,7 @@ const (
 	defaultBatchSize = 10
 	stateEnabled     = "Enabled"
 	stateDisabled    = "Disabled"
+	stateActive      = "ACTIVE"
 	timeFormat       = "2006-01-02T15:04:05Z"
 )
 
@@ -165,7 +166,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 
 	info := driver.FunctionInfo{
 		Name: cfg.Name, ARN: arn, Runtime: cfg.Runtime, Handler: cfg.Handler,
-		Memory: cfg.Memory, Timeout: cfg.Timeout, State: "ACTIVE",
+		Memory: cfg.Memory, Timeout: cfg.Timeout, State: stateActive,
 		Environment: env, Tags: tags,
 		LastModified: m.opts.Clock.Now().UTC().Format(time.RFC3339),
 	}

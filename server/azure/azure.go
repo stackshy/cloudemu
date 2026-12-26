@@ -443,8 +443,6 @@ func assemble(d Drivers) http.Handler {
 
 	hs, wired := handlers(d)
 	rgHandler, locksHandler := wired.rg, wired.locks
-	tagsHandler, iamHandler := wired.tags, wired.iam
-	routed := wired.routed
 
 	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
 	// run before handler matching (and before the unmodeled-property overlay
@@ -508,27 +506,32 @@ func assemble(d Drivers) http.Handler {
 
 	router := echoUnmodeledProperties(ops, overlay, wired.evicters, wired.observers)
 
+	wireRouter(&wired, router)
+
+	return router
+}
+
+// wireRouter hands the router to the handlers that call other resources.
+func wireRouter(wired *wiring, router http.Handler) {
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
-	if tagsHandler != nil {
-		tagsHandler.SetRouter(router)
+	if wired.tags != nil {
+		wired.tags.SetRouter(router)
 	}
 
 	if wired.deployments != nil {
-		wireDeployments(&wired, router)
+		wireDeployments(wired, router)
 	}
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.
-	if iamHandler != nil {
-		iamHandler.SetRouter(router)
+	if wired.iam != nil {
+		wired.iam.SetRouter(router)
 	}
 
-	for _, h := range routed {
+	for _, h := range wired.routed {
 		h.SetRouter(router)
 	}
-
-	return router
 }
 
 // wireDeployments connects the deployment engine to the router its resources

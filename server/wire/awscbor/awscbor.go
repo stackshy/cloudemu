@@ -46,28 +46,28 @@ func Errors() wire.Table[Entry] {
 	}}
 }
 
-// WriteError writes an rpc-v2-cbor error.
-func WriteError(w http.ResponseWriter, status int, errType, message string) {
-	WriteErrorFields(w, status, errType, message, nil)
+// Reasons returns the entries of the reasons that are error types themselves,
+// listed by the status they answer with.
+func Reasons(types map[int][]string) map[string]Entry {
+	return wire.Reasons(types, func(status int, errType string) Entry { return Entry{Status: status, Type: errType} })
 }
 
-// WriteErrorFields writes an rpc-v2-cbor error with the extra members of its
-// modeled shape.
-func WriteErrorFields(w http.ResponseWriter, status int, errType, message string, extra map[string]any) {
-	payload := map[string]any{"__type": errType, "message": message}
+// WriteErrorFields writes the answer e with the extra members of its modeled
+// shape.
+func WriteErrorFields(w http.ResponseWriter, e Entry, message string, extra map[string]any) {
+	payload := map[string]any{"__type": e.Type, "message": message}
 	maps.Copy(payload, extra)
 
 	body, _ := cbor.Marshal(payload)
 
-	wire.NoteError(w, errType, message)
+	wire.NoteError(w, e.Type, message)
 	w.Header().Set(ProtocolHeader, Protocol)
 	w.Header().Set("Content-Type", ContentType)
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	_, _ = w.Write(body)
 }
 
 // WriteCErr writes the answer errs holds for err.
 func WriteCErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteError(w, e.Status, e.Type, cerrors.Message(err))
+	WriteErrorFields(w, errs.Resolve(err), cerrors.Message(err), nil)
 }

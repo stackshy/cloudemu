@@ -547,10 +547,10 @@ func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdr
 
 		metas := recorded[infos[i].Name]
 		if len(metas) == 0 {
-			p := h.unrecordedScope(p)
-			p.name = infos[i].Name
+			scope := h.unrecordedScope(p)
+			scope.name = infos[i].Name
 
-			meta, err := h.gcp.Gen1Metadata(ctx, p.fullName())
+			meta, err := h.gcp.Gen1Metadata(ctx, scope.fullName())
 			if err != nil {
 				return nil, err
 			}
@@ -559,8 +559,7 @@ func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdr
 		}
 
 		for j := range metas {
-			scope, ok := parseFunctionsPath("/v1/" + metas[j].Name)
-			if ok && scope.project == p.project && (p.location == anyLocation || scope.location == p.location) {
+			if scope, ok := gen1ScopeIn(p, metas[j].Name); ok {
 				out = append(out, cloudFunctionOf(&infos[i], scope, &metas[j]))
 				break
 			}
@@ -568,6 +567,14 @@ func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdr
 	}
 
 	return out, nil
+}
+
+// gen1ScopeIn returns the scope of the gen1 function name, and whether a list of
+// p shows it.
+func gen1ScopeIn(p functionPath, name string) (functionPath, bool) {
+	scope, ok := parseFunctionsPath("/v1/" + name)
+
+	return scope, ok && scope.project == p.project && (p.location == anyLocation || scope.location == p.location)
 }
 
 // recordedMetadata returns, by function id, which functions are gen2 and the

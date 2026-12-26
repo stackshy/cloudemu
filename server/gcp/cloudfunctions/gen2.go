@@ -303,11 +303,11 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	p.name = name
 
 	fn, err := h.gcp.CreateGen2Function(r.Context(), p.fullName(), body.driver())
-	h.writeV2Deploy(w, r, fn, err)
+	writeV2Deploy(w, r, fn, err)
 }
 
 // writeV2Deploy answers a finished gen2 create or patch.
-func (h *Handler) writeV2Deploy(w http.ResponseWriter, r *http.Request, fn *sdrv.Gen2Function, err error) {
+func writeV2Deploy(w http.ResponseWriter, r *http.Request, fn *sdrv.Gen2Function, err error) {
 	if err != nil {
 		writeDeployErr(w, err)
 		return
@@ -390,7 +390,7 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	}
 
 	fn, err := h.gcp.UpdateGen2Function(r.Context(), p.fullName(), body.driver(), parseUpdateMask(r.URL.Query()))
-	h.writeV2Deploy(w, r, fn, err)
+	writeV2Deploy(w, r, fn, err)
 }
 
 func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
