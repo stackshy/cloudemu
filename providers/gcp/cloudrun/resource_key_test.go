@@ -223,6 +223,9 @@ func TestWildcardParentLists(t *testing.T) {
 	if _, err := m.ListTasks(ctx, "projects/p1/locations/us-central1/jobs/missing/executions/-"); !cerrors.IsNotFound(err) {
 		t.Fatalf("missing job wildcard tasks err = %v, want NotFound", err)
 	}
+
+	_, err = m.ListTasks(ctx, "projects/p1/locations/us-central1/jobs/-/executions/missing")
+	wantCode(t, err, cerrors.NotFound, `execution "missing" not found`)
 }
 
 func TestChildOpsRequireMatchingParent(t *testing.T) {

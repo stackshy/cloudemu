@@ -482,6 +482,13 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 }
 
 func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *crPath) {
+	// A task does not carry its location, so the tasks are read from their
+	// executions. This call answers for a job or execution that does not exist.
+	if _, err := h.cr.ListTasks(r.Context(), p.executionName()); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	execs, err := h.cr.ListExecutions(r.Context(), p.jobName(p.name))
 	if err != nil {
 		writeErr(w, err)
@@ -490,10 +497,6 @@ func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *c
 
 	if p.subName != wildcardID {
 		execs = slices.DeleteFunc(execs, func(e driver.Execution) bool { return e.Name != p.subName })
-		if len(execs) == 0 {
-			writeError(w, http.StatusNotFound, "NOT_FOUND", `execution "`+p.subName+`" not found`)
-			return
-		}
 	}
 
 	var all []taskResource
