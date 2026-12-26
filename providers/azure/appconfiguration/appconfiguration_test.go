@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
+	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 )
 
 func newMock() *appconfiguration.Mock {
@@ -17,12 +18,12 @@ func newMock() *appconfiguration.Mock {
 
 func boolPtr(b bool) *bool { return &b }
 
-func standardInput() *appconfiguration.Input {
-	return &appconfiguration.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Location:            "East US",
 		Tags:                map[string]string{"env": "dev"},
-		Sku:                 &appconfiguration.Sku{Name: "standard"},
-		Identity:            &appconfiguration.Identity{Type: "SystemAssigned"},
+		Sku:                 &driver.Sku{Name: "standard"},
+		Identity:            &driver.Identity{Type: "SystemAssigned"},
 		DisableLocalAuth:    boolPtr(false),
 		PublicNetworkAccess: "Enabled",
 	}
@@ -120,7 +121,7 @@ func TestUpdatePreservesComputedFields(t *testing.T) {
 	}
 
 	in := standardInput()
-	in.Sku = &appconfiguration.Sku{Name: "premium"}
+	in.Sku = &driver.Sku{Name: "premium"}
 	in.Tags = map[string]string{"env": "prod"}
 
 	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", in)
@@ -166,7 +167,7 @@ func TestIdentityNoneResolvesNil(t *testing.T) {
 	m := newMock()
 
 	in := standardInput()
-	in.Identity = &appconfiguration.Identity{Type: "None"}
+	in.Identity = &driver.Identity{Type: "None"}
 
 	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", in)
 	if err != nil {
@@ -182,7 +183,7 @@ func TestValidateRejectsMissingFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", &appconfiguration.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing location: err = %v, want InvalidArgument", err)
 	}
 }

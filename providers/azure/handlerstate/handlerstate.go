@@ -18,32 +18,23 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// Persister is implemented by a handler that owns state worth keeping across a
-// restart. ExportState leaves file bytes out when includeAssets is false
-// (--persist-metadata-only), as S3 leaves object bodies out. ImportState
-// replaces the handler's state with the exported blob.
-type Persister interface {
-	ExportState(includeAssets bool) (json.RawMessage, error)
-	ImportState(json.RawMessage) error
-}
-
 // Mock stores one exported blob per registered handler.
 //
 //cloudemu:nointercept carries handler state into snapshots; no operation reaches it
 type Mock struct {
 	mu         sync.Mutex
 	blobs      *memstore.Store[json.RawMessage]
-	persisters map[string]Persister
+	persisters map[string]snapshot.Persister
 }
 
 // New returns an empty store.
 func New() *Mock {
-	return &Mock{blobs: memstore.New[json.RawMessage](), persisters: map[string]Persister{}}
+	return &Mock{blobs: memstore.New[json.RawMessage](), persisters: map[string]snapshot.Persister{}}
 }
 
 // Register attaches p under name. A blob restored before the handler existed is
 // applied now.
-func (m *Mock) Register(name string, p Persister) error {
+func (m *Mock) Register(name string, p snapshot.Persister) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

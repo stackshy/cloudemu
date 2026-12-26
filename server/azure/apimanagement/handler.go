@@ -27,9 +27,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 const (
@@ -46,19 +46,19 @@ const (
 // satisfies it.
 type Store interface {
 	CreateOrUpdateService(
-		ctx context.Context, sub, rg, name, location string, in *apimanagement.ServiceInput,
-	) (apimanagement.Service, bool, error)
-	UpdateService(ctx context.Context, sub, rg, name string, in *apimanagement.ServiceInput) (apimanagement.Service, error)
-	GetService(ctx context.Context, sub, rg, name string) (apimanagement.Service, error)
+		ctx context.Context, sub, rg, name, location string, in *driver.ServiceInput,
+	) (driver.Service, bool, error)
+	UpdateService(ctx context.Context, sub, rg, name string, in *driver.ServiceInput) (driver.Service, error)
+	GetService(ctx context.Context, sub, rg, name string) (driver.Service, error)
 	DeleteServiceIfMatch(ctx context.Context, sub, rg, name, ifMatch string) (bool, error)
-	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]apimanagement.Service, error)
-	ListServicesBySubscription(ctx context.Context, sub string) ([]apimanagement.Service, error)
+	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Service, error)
+	ListServicesBySubscription(ctx context.Context, sub string) ([]driver.Service, error)
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-	CheckNameAvailability(ctx context.Context, name string) apimanagement.NameAvailability
+	CheckNameAvailability(ctx context.Context, name string) driver.NameAvailability
 
-	GetDeletedService(ctx context.Context, sub, location, name string) (apimanagement.DeletedService, error)
-	ListDeletedServices(ctx context.Context, sub string) ([]apimanagement.DeletedService, error)
-	PurgeDeletedService(ctx context.Context, sub, location, name string) (apimanagement.DeletedService, error)
+	GetDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
+	ListDeletedServices(ctx context.Context, sub string) ([]driver.DeletedService, error)
+	PurgeDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
 
 	childStore
 }
@@ -152,13 +152,13 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
 	switch {
-	case errors.Is(err, apimanagement.ErrLocationMismatch):
+	case errors.Is(err, driver.ErrLocationMismatch):
 		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", msg)
-	case errors.Is(err, apimanagement.ErrNameNotAvailable):
+	case errors.Is(err, driver.ErrNameNotAvailable):
 		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExists", msg)
-	case errors.Is(err, apimanagement.ErrSoftDeleted):
+	case errors.Is(err, driver.ErrSoftDeleted):
 		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExistsInSoftDeletedState", msg)
-	case errors.Is(err, apimanagement.ErrTierNotSupported):
+	case errors.Is(err, driver.ErrTierNotSupported):
 		azurearm.WriteError(w, http.StatusBadRequest, "MethodNotAllowedInPricingTier", msg)
 	case cerrors.IsInvalidArgument(err):
 		azurearm.WriteError(w, http.StatusBadRequest, "ValidationError", msg)
@@ -278,7 +278,7 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	var (
-		items []apimanagement.Service
+		items []driver.Service
 		err   error
 	)
 
@@ -346,7 +346,7 @@ func (h *Handler) serveDeletedService(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	var (
-		d   apimanagement.DeletedService
+		d   driver.DeletedService
 		err error
 	)
 
