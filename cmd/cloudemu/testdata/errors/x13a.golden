@@ -1,0 +1,17 @@
+# https://cloud.google.com/storage/docs/json_api/v1/status-codes
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "object \"missing\" not found in bucket \"x13a-bucket\"",
+        "reason": "notFound"
+      }
+    ],
+    "message": "object \"missing\" not found in bucket \"x13a-bucket\""
+  }
+}
