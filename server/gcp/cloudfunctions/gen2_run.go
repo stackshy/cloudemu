@@ -267,7 +267,7 @@ func runServiceConfig(p v2Path, fn *gen2Function, id string) rundrv.ServiceConfi
 
 func runEnv(fn *gen2Function) []rundrv.EnvVar {
 	sc := fn.ServiceConfig
-	env := make([]rundrv.EnvVar, 0, len(sc.EnvironmentVariables)+len(sc.SecretEnvironmentVariables))
+	env := make([]rundrv.EnvVar, 0, len(sc.EnvironmentVariables))
 
 	for _, k := range slices.Sorted(maps.Keys(sc.EnvironmentVariables)) {
 		env = append(env, rundrv.EnvVar{Name: k, Value: sc.EnvironmentVariables[k]})
