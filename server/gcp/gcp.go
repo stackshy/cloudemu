@@ -670,11 +670,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
 		cfHandler.SetIAMStore(d.ResourceIAM)
 
-		if d.CloudRun != nil {
-			// A 2nd gen function deploys a Cloud Run service.
-			cfHandler.SetRunServices(d.CloudRun)
-		}
-
 		hs = append(hs, cfHandler)
 
 		if d.Operations != nil {

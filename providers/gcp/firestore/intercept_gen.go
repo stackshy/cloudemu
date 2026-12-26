@@ -53,6 +53,9 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 }
 
 func (a *API) BatchWrite(ctx context.Context, project string, database string, writes []driver.FirestoreWrite) (*driver.FirestoreCommitResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchWrite(ctx, project, database, writes)
 	}
@@ -67,6 +70,9 @@ func (a *API) BatchWrite(ctx context.Context, project string, database string, w
 }
 
 func (a *API) BeginTransaction(ctx context.Context, project string, database string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BeginTransaction(ctx, project, database)
 	}
@@ -77,6 +83,9 @@ func (a *API) BeginTransaction(ctx context.Context, project string, database str
 }
 
 func (a *API) Commit(ctx context.Context, commit driver.FirestoreCommit) (*driver.FirestoreCommitResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Commit(ctx, commit)
 	}
@@ -286,6 +295,9 @@ func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.Query
 }
 
 func (a *API) ReadDocuments(ctx context.Context, read driver.FirestoreRead) (*driver.FirestoreReadResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReadDocuments(ctx, read)
 	}
@@ -296,6 +308,9 @@ func (a *API) ReadDocuments(ctx context.Context, read driver.FirestoreRead) (*dr
 }
 
 func (a *API) RollbackTransaction(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RollbackTransaction(ctx, id)
 	}

@@ -183,7 +183,7 @@ func TestSDKGen2TrafficAndConcurrency(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		BuildConfig:   &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
-		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M"},
+		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M", AvailableCpu: "1"},
 	}).FunctionId("traffic").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

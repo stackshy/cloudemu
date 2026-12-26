@@ -7894,6 +7894,36 @@
         ]
       },
       {
+        "name": "FirestoreDocuments",
+        "doc": "FirestoreDocuments is an OPTIONAL capability, discovered by type assertion",
+        "operations": [
+          {
+            "name": "BatchWrite",
+            "doc": "BatchWrite applies each write on its own and reports each outcome."
+          },
+          {
+            "name": "BeginTransaction",
+            "doc": "BeginTransaction opens a transaction on a database and returns its token."
+          },
+          {
+            "name": "Commit",
+            "doc": "Commit applies every write or none. It fails with Aborted when a document"
+          },
+          {
+            "name": "ReadDocuments",
+            "doc": "ReadDocuments reads documents at one point in time. Inside a transaction"
+          },
+          {
+            "name": "ReadTime",
+            "doc": "ReadTime is the time of a read made now: never before a commit already"
+          },
+          {
+            "name": "RollbackTransaction",
+            "doc": "RollbackTransaction drops an open transaction. An unknown token is ignored."
+          }
+        ]
+      },
+      {
         "name": "GlobalTabler",
         "doc": "GlobalTabler is an OPTIONAL capability, discovered by type assertion (like",
         "operations": [
@@ -22076,23 +22106,64 @@
       },
       {
         "name": "FunctionDocuments",
-        "doc": "FunctionDocuments is an optional capability of a Cloud Functions backend. It",
+        "doc": "FunctionDocuments is what GCPFunctions replaced. No backend implements it: it",
         "operations": [
           {
-            "name": "DeleteFunctionDocument",
-            "doc": "DeleteFunctionDocument removes the document of a function. A function"
+            "name": "DeleteFunctionDocument"
           },
           {
-            "name": "Document",
-            "doc": "Document returns the document stored under key (DocumentKey)."
+            "name": "Document"
           },
           {
-            "name": "DocumentKeys",
-            "doc": "DocumentKeys returns the keys that start with prefix, in order."
+            "name": "DocumentKeys"
           },
           {
-            "name": "WriteFunctionDocument",
-            "doc": "WriteFunctionDocument stores the document of a function, replacing any"
+            "name": "WriteFunctionDocument"
+          }
+        ]
+      },
+      {
+        "name": "GCPFunctions",
+        "doc": "GCPFunctions is an optional capability only GCP Cloud Functions has: the",
+        "operations": [
+          {
+            "name": "BumpGen1Metadata",
+            "doc": "BumpGen1Metadata is the last step of a 1st gen update: it merges meta"
+          },
+          {
+            "name": "CreateGen2Function",
+            "doc": "CreateGen2Function deploys fn and the Cloud Run service behind it. Source"
+          },
+          {
+            "name": "DeleteGen1Metadata",
+            "doc": "DeleteGen1Metadata is the last step of a 1st gen delete. A function"
+          },
+          {
+            "name": "DeleteGen2Function",
+            "doc": "DeleteGen2Function removes a function and its Cloud Run service, and"
+          },
+          {
+            "name": "Gen1Metadata",
+            "doc": "Gen1Metadata returns the metadata of a function. One created through the"
+          },
+          {
+            "name": "GetGen2Function"
+          },
+          {
+            "name": "ListGen1Metadata",
+            "doc": "ListGen1Metadata returns the stored metadata, ordered by name."
+          },
+          {
+            "name": "ListGen2Functions",
+            "doc": "ListGen2Functions returns every 2nd gen function, ordered by name."
+          },
+          {
+            "name": "PutGen1Metadata",
+            "doc": "PutGen1Metadata is the last step of a 1st gen create. It fills in what the"
+          },
+          {
+            "name": "UpdateGen2Function",
+            "doc": "UpdateGen2Function merges fn into the function under mask and redeploys"
           }
         ]
       },

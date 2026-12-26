@@ -116,7 +116,7 @@ server/gcp/certificatemanager	debt	G1	G1-def-server-rules	4
 server/gcp/cloudasset	debt	G1	G1-def-server-rules	4
 server/gcp/clouddeploy	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	17
-server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	30
+server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	9
 server/gcp/cloudids	debt	G1	G1-def-server-rules	2
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3
 server/gcp/cloudrun	debt	G1	G1-def-server-rules	7

@@ -31,7 +31,6 @@ server/azure/eventgrid/namespaces.go:import providers/azure/eventgrid	debt	H1	DE
 server/azure/resourcegroups/handler.go:import providers/azure/resourcegroups	debt	H1	DEF-driver-azure-mgmt
 server/gcp/cloudasset/handler.go:import providers/gcp/cloudasset	debt	H1	WS2-27
 server/gcp/clouddns/operations.go:import providers/gcp/clouddns	debt	H1	WS4-02c
-server/gcp/cloudfunctions/gen2.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
 server/gcp/cloudfunctions/handler.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
 server/gcp/cloudfunctions/runtimes.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
 server/gcp/compute/disk_validation.go:import providers/gcp/compute	debt	H1	DEF-driver-partial-ops

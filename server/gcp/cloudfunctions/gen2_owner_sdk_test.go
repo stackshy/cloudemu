@@ -122,15 +122,13 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 	}
 
 	// A function lost while its service remained is redeployed onto it.
-	if err := dst.CloudFunctions.DeleteFunctionDocument(ctx, sdrv.FunctionDocumentDelete{
-		Generation: sdrv.FunctionGen2, Name: name,
-	}); err != nil {
-		t.Fatalf("drop document: %v", err)
-	}
+	dst.CloudFunctions.SetRun(nil)
 
-	if err := dst.CloudFunctions.DeleteFunction(ctx, "kept"); err != nil {
+	if _, err := dst.CloudFunctions.DeleteGen2Function(ctx, name); err != nil {
 		t.Fatalf("drop function: %v", err)
 	}
+
+	dst.CloudFunctions.SetRun(dst.CloudRun.Mock)
 
 	body := gen2Body()
 	body.ServiceConfig = &cloudfunctions2.ServiceConfig{EnvironmentVariables: map[string]string{"NEW": "1"}}

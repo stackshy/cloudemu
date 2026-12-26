@@ -600,9 +600,7 @@ func libGen2ProviderClock(t *testing.T, ctx context.Context) {
 
 	t.Cleanup(func() { _ = c.Close() })
 
-	gap := &servetest.Gap{Issues: []string{"G1"}, Symptom: "updateTime .* want " + want}
-
-	servetest.Expect(t, gap, "gen2 function times", func() error {
+	servetest.Expect(t, nil, "gen2 function times", func() error {
 		op, err := c.CreateFunction(ctx, &functionspb.CreateFunctionRequest{
 			Parent: parent, FunctionId: "clock",
 			Function: &functionspb.Function{BuildConfig: &functionspb.BuildConfig{Runtime: "go121", EntryPoint: "F"}},

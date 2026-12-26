@@ -270,6 +270,8 @@ func New(opts ...config.Option) *Provider {
 	// Cloud Functions invocations write execution logs (and captured stdout/
 	// stderr on the real-engine path) to Cloud Logging.
 	p.CloudFunctions.SetLogSink(p.CloudLogging.Mock)
+	// A 2nd gen function deploys a Cloud Run service.
+	p.CloudFunctions.SetRun(p.CloudRun.Mock)
 	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetStorage(p.GCS.Mock)

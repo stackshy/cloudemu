@@ -9627,14 +9627,33 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 			want: `"name":"projects/p/locations/l/services/web"`,
 		},
 		{
-			name: "functions",
+			name: "functions-gen1",
 			start: func(t *testing.T) (http.Handler, string) {
 				t.Helper()
 
 				p := NewGCP()
-				if err := p.CloudFunctions.WriteFunctionDocument(t.Context(), serverlessdriver.FunctionDocumentWrite{
-					Generation: serverlessdriver.FunctionGen2, Name: "projects/p/locations/l/functions/f", Verb: "create",
-					Document: []byte(`{"function":{"name":"projects/p/locations/l/functions/f"}}`),
+				if _, err := p.CloudFunctions.CreateFunction(t.Context(), serverlessdriver.FunctionConfig{Name: "f", Runtime: "go121"}); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := p.CloudFunctions.PutGen1Metadata(t.Context(), "projects/p/locations/l/functions/f", serverlessdriver.Gen1Metadata{
+					Description: "from the library",
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"description":"from the library"`,
+		},
+		{
+			name: "functions-gen2",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), "projects/p/locations/l/functions/f", serverlessdriver.Gen2Function{
+					BuildConfig: &serverlessdriver.Gen2BuildConfig{Runtime: "go121"},
 				}); err != nil {
 					t.Fatal(err)
 				}

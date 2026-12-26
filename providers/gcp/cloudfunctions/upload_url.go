@@ -62,11 +62,15 @@ func (s *sourceUploads) replace(token string, code memstore.Body) bool {
 	return true
 }
 
-func (s *sourceUploads) take(token string) (memstore.Body, bool) {
+// take returns the code of the slot of token and drops the slot. An unknown
+// token has no code.
+func (s *sourceUploads) take(token string) memstore.Body {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.takeLocked(token)
+	code, _ := s.takeLocked(token)
+
+	return code
 }
 
 func (s *sourceUploads) takeLocked(token string) (memstore.Body, bool) {
@@ -112,7 +116,7 @@ func (m *Mock) PutUpload(_ context.Context, token string, code []byte) error {
 
 // TakeUpload implements driver.SourceUploads.
 func (m *Mock) TakeUpload(_ context.Context, token string) ([]byte, error) {
-	code, _ := m.uploads.take(token)
+	code := m.uploads.take(token)
 
 	return code.Bytes(), nil
 }
