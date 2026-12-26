@@ -9,24 +9,24 @@ import (
 	"net/http"
 	"strconv"
 
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 )
 
 // scriptFamily maps a data-plane path segment to its script kind and the
 // name of the list envelope's array.
 type scriptFamily struct {
-	kind     dbdriver.CosmosScriptKind
+	kind     cosmosprov.ScriptKind
 	listName string
 }
 
 func scriptFamilyFor(seg string) (scriptFamily, bool) {
 	switch seg {
 	case segSprocs:
-		return scriptFamily{dbdriver.CosmosScriptStoredProcedure, "StoredProcedures"}, true
+		return scriptFamily{cosmosprov.ScriptStoredProcedure, "StoredProcedures"}, true
 	case segTriggers:
-		return scriptFamily{dbdriver.CosmosScriptTrigger, "Triggers"}, true
+		return scriptFamily{cosmosprov.ScriptTrigger, "Triggers"}, true
 	case segUDFs:
-		return scriptFamily{dbdriver.CosmosScriptUDF, "UserDefinedFunctions"}, true
+		return scriptFamily{cosmosprov.ScriptUDF, "UserDefinedFunctions"}, true
 	default:
 		return scriptFamily{}, false
 	}
@@ -56,7 +56,7 @@ func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, se
 
 	switch r.Method {
 	case http.MethodGet:
-		sc, err := h.db.Meta().GetScript(table, fam.kind, id)
+		sc, err := h.meta.GetScript(table, fam.kind, id)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -66,7 +66,7 @@ func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, se
 	case http.MethodPut:
 		h.writeScriptRequest(w, r, table, seg, fam, id)
 	case http.MethodDelete:
-		if err := h.db.Meta().DeleteScript(table, fam.kind, id); err != nil {
+		if err := h.meta.DeleteScript(table, fam.kind, id); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -87,7 +87,7 @@ func (h *Handler) scriptCollection(w http.ResponseWriter, r *http.Request, table
 			_, _ = decodeQueryBody(w, r)
 		}
 
-		scripts := h.db.Meta().ListScripts(table, fam.kind)
+		scripts := h.meta.ListScripts(table, fam.kind)
 		out := make([]map[string]any, 0, len(scripts))
 
 		for i := range scripts {
@@ -112,13 +112,13 @@ func (h *Handler) writeScriptRequest(
 		return
 	}
 
-	mode := dbdriver.CosmosScriptCreate
+	mode := cosmosprov.ScriptCreate
 	if isUpsert(r) {
-		mode = dbdriver.CosmosScriptUpsert
+		mode = cosmosprov.ScriptUpsert
 	}
 
 	if urlID != "" {
-		mode = dbdriver.CosmosScriptReplace
+		mode = cosmosprov.ScriptReplace
 
 		if body.ID != urlID {
 			writeError(w, http.StatusBadRequest, "BadRequest", "The id in the body must match the id in the request URI.")
@@ -126,7 +126,7 @@ func (h *Handler) writeScriptRequest(
 		}
 	}
 
-	sc, created, err := h.db.Meta().PutScript(table, fam.kind, &dbdriver.CosmosScript{
+	sc, created, err := h.meta.PutScript(table, fam.kind, &cosmosprov.Script{
 		ID: body.ID, Body: body.Body, TriggerType: body.TriggerType, TriggerOperation: body.TriggerOperation,
 	}, mode)
 	if err != nil {
@@ -142,14 +142,14 @@ func (h *Handler) writeScriptRequest(
 	h.writeScript(w, status, table, seg, &sc)
 }
 
-func (h *Handler) writeScript(w http.ResponseWriter, status int, table, seg string, sc *dbdriver.CosmosScript) {
+func (h *Handler) writeScript(w http.ResponseWriter, status int, table, seg string, sc *cosmosprov.Script) {
 	doc := h.scriptDocument(table, seg, sc)
 	etag, _ := doc[sysEtag].(string)
 	w.Header().Set("ETag", etag)
 	writeJSON(w, status, doc)
 }
 
-func (*Handler) scriptDocument(table, seg string, sc *dbdriver.CosmosScript) map[string]any {
+func (*Handler) scriptDocument(table, seg string, sc *cosmosprov.Script) map[string]any {
 	loc := newDocLocation(table, nil)
 	rid := encodeRID(sha256Prefix(table+"|"+seg+"|"+sc.ID, ridDocumentBytes))
 

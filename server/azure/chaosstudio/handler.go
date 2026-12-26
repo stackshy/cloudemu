@@ -14,9 +14,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/providers/azure/chaosstudio"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
 )
 
 const (
@@ -29,12 +29,12 @@ const (
 // *chaosstudio.Mock satisfies it.
 type Store interface {
 	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *driver.Input,
-	) (driver.Experiment, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (driver.Experiment, error)
+		ctx context.Context, sub, rg, name, location string, in *chaosstudio.Input,
+	) (chaosstudio.Experiment, bool, error)
+	Get(ctx context.Context, sub, rg, name string) (chaosstudio.Experiment, error)
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Experiment, error)
-	ListBySubscription(ctx context.Context, sub string) ([]driver.Experiment, error)
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]chaosstudio.Experiment, error)
+	ListBySubscription(ctx context.Context, sub string) ([]chaosstudio.Experiment, error)
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
@@ -197,7 +197,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []driver.Experiment
+		items []chaosstudio.Experiment
 		err   error
 	)
 
@@ -224,8 +224,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 // selectors/steps and pointer identity are carried through verbatim so an absent
 // field falls back to the stored value in the driver, which makes a PATCH body,
 // where every field is optional, merge correctly on its own.
-func inputFromRequest(req *experimentRequest) driver.Input {
-	in := driver.Input{
+func inputFromRequest(req *experimentRequest) chaosstudio.Input {
+	in := chaosstudio.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
-	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -24,7 +23,7 @@ func (d appConfigurationDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *driver.ConfigurationStore) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *appconfiguration.ConfigurationStore) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceAppConfiguration,
 			Type:    resourcediscovery.TypeConfigurationStore,
@@ -40,7 +39,7 @@ func (d appConfigurationDiscovery) DiscoverResources(
 // appConfigurationProps projects a configuration store's provisioning state into
 // its inventory row's properties bag. Returns nil when unset so an empty
 // properties block is omitted.
-func appConfigurationProps(s *driver.ConfigurationStore) map[string]any {
+func appConfigurationProps(s *appconfiguration.ConfigurationStore) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

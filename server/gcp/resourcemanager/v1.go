@@ -99,7 +99,7 @@ func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, err := h.crm.CreateProject(r.Context(), &driver.CreateProjectInput{
-		ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels, OperationType: driver.OperationV1Create,
+		ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels, OperationKind: driver.OperationV1Create,
 	})
 	if err != nil {
 		writeCErr(w, err)

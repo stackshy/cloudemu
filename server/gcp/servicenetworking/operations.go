@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -34,13 +33,7 @@ func (*OperationsHandler) Matches(r *http.Request) bool {
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name that
 // has none.
 func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimPrefix(r.URL.Path, apiPrefix)
-
-	op, err := h.ops.GetOperation(r.Context(), name)
-	if err == nil && op.Service != driver.OperationService {
-		err = cerrors.Newf(cerrors.NotFound, "operation %s not found", name)
-	}
-
+	op, err := opdriver.ServiceOperation(r.Context(), h.ops, driver.OperationService, strings.TrimPrefix(r.URL.Path, apiPrefix))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

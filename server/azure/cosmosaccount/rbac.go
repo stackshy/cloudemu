@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 const (
@@ -37,10 +37,10 @@ type armRoleDefinition struct {
 }
 
 type armRoleDefinitionProps struct {
-	RoleName         string                          `json:"roleName,omitempty"`
-	Type             string                          `json:"type,omitempty"`
-	AssignableScopes []string                        `json:"assignableScopes,omitempty"`
-	Permissions      []dbdriver.CosmosRolePermission `json:"permissions,omitempty"`
+	RoleName         string                      `json:"roleName,omitempty"`
+	Type             string                      `json:"type,omitempty"`
+	AssignableScopes []string                    `json:"assignableScopes,omitempty"`
+	Permissions      []cosmosprov.RolePermission `json:"permissions,omitempty"`
 }
 
 type armRoleAssignment struct {
@@ -88,7 +88,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, r
 
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		defs := h.db.Meta().ListRoleDefinitions(account, accountID)
+		defs := h.meta.ListRoleDefinitions(account, accountID)
 		out := make([]armRoleDefinition, 0, len(defs))
 
 		for i := range defs {
@@ -101,7 +101,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, r
 	case r.Method == http.MethodPut:
 		h.putRoleDefinition(w, r, account, accountID, id)
 	case r.Method == http.MethodGet:
-		def, err := h.db.Meta().GetRoleDefinition(account, accountID, id)
+		def, err := h.meta.GetRoleDefinition(account, accountID, id)
 		if err != nil {
 			writeRBACErr(w, err)
 			return
@@ -109,7 +109,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, r
 
 		azurearm.WriteJSON(w, http.StatusOK, renderRoleDefinition(accountID, &def))
 	case r.Method == http.MethodDelete:
-		writeRBACDelete(w, h.db.Meta().DeleteRoleDefinition(account, accountID, id))
+		writeRBACDelete(w, h.meta.DeleteRoleDefinition(account, accountID, id))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -121,12 +121,12 @@ func (h *Handler) putRoleDefinition(w http.ResponseWriter, r *http.Request, acco
 		return
 	}
 
-	def := dbdriver.CosmosRoleDefinition{ID: id}
+	def := cosmosprov.RoleDefinition{ID: id}
 	if p := body.Properties; p != nil {
 		def.RoleName, def.Type, def.AssignableScopes, def.Permissions = p.RoleName, p.Type, p.AssignableScopes, p.Permissions
 	}
 
-	stored, _, err := h.db.Meta().PutRoleDefinition(account, accountID, &def)
+	stored, _, err := h.meta.PutRoleDefinition(account, accountID, &def)
 	if err != nil {
 		writeRBACErr(w, err)
 		return
@@ -140,7 +140,7 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, r
 
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		list := h.db.Meta().ListRoleAssignments(account)
+		list := h.meta.ListRoleAssignments(account)
 		out := make([]armRoleAssignment, 0, len(list))
 
 		for i := range list {
@@ -153,7 +153,7 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, r
 	case r.Method == http.MethodPut:
 		h.putRoleAssignment(w, r, account, accountID, id)
 	case r.Method == http.MethodGet:
-		ra, err := h.db.Meta().GetRoleAssignment(account, id)
+		ra, err := h.meta.GetRoleAssignment(account, id)
 		if err != nil {
 			writeRBACErr(w, err)
 			return
@@ -161,7 +161,7 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, r
 
 		azurearm.WriteJSON(w, http.StatusOK, renderRoleAssignment(accountID, &ra))
 	case r.Method == http.MethodDelete:
-		writeRBACDelete(w, h.db.Meta().DeleteRoleAssignment(account, id))
+		writeRBACDelete(w, h.meta.DeleteRoleAssignment(account, id))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -173,12 +173,12 @@ func (h *Handler) putRoleAssignment(w http.ResponseWriter, r *http.Request, acco
 		return
 	}
 
-	ra := dbdriver.CosmosRoleAssignment{ID: id}
+	ra := cosmosprov.RoleAssignment{ID: id}
 	if p := body.Properties; p != nil {
 		ra.RoleDefinitionID, ra.Scope, ra.PrincipalID = p.RoleDefinitionID, p.Scope, p.PrincipalID
 	}
 
-	stored, _, err := h.db.Meta().PutRoleAssignment(account, accountID, &ra)
+	stored, _, err := h.meta.PutRoleAssignment(account, accountID, &ra)
 	if err != nil {
 		writeRBACErr(w, err)
 		return
@@ -198,7 +198,7 @@ func writeMethodNotAllowed(w http.ResponseWriter) {
 	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 }
 
-func renderRoleDefinition(accountID string, d *dbdriver.CosmosRoleDefinition) armRoleDefinition {
+func renderRoleDefinition(accountID string, d *cosmosprov.RoleDefinition) armRoleDefinition {
 	return armRoleDefinition{
 		ID:   accountID + "/sqlRoleDefinitions/" + d.ID,
 		Name: d.ID,
@@ -209,7 +209,7 @@ func renderRoleDefinition(accountID string, d *dbdriver.CosmosRoleDefinition) ar
 	}
 }
 
-func renderRoleAssignment(accountID string, ra *dbdriver.CosmosRoleAssignment) armRoleAssignment {
+func renderRoleAssignment(accountID string, ra *cosmosprov.RoleAssignment) armRoleAssignment {
 	return armRoleAssignment{
 		ID:   accountID + "/sqlRoleAssignments/" + ra.ID,
 		Name: ra.ID,

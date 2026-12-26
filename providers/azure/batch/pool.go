@@ -8,12 +8,58 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
+
+// Pool is a stored Microsoft.Batch/batchAccounts/pools child resource. It is
+// keyed under its parent account; deleting the account cascades to it.
+type Pool struct {
+	Subscription  string            `json:"subscription"`
+	ResourceGroup string            `json:"resourceGroup"`
+	AccountName   string            `json:"accountName"`
+	Name          string            `json:"name"`
+	Tags          map[string]string `json:"tags,omitempty"`
+
+	VMSize      string `json:"vmSize"`
+	DisplayName string `json:"displayName,omitempty"`
+	// DeploymentConfiguration round-trips verbatim (imageReference /
+	// nodeAgentSkuId), so the wire body a caller sends is the one it reads back.
+	DeploymentConfiguration json.RawMessage `json:"deploymentConfiguration,omitempty"`
+
+	TargetDedicatedNodes    int    `json:"targetDedicatedNodes"`
+	TargetLowPriorityNodes  int    `json:"targetLowPriorityNodes"`
+	CurrentDedicatedNodes   int    `json:"currentDedicatedNodes"`
+	CurrentLowPriorityNodes int    `json:"currentLowPriorityNodes"`
+	ResizeTimeout           string `json:"resizeTimeout,omitempty"`
+
+	// Computed, stable fields.
+	AllocationState   string `json:"allocationState"`
+	ProvisioningState string `json:"provisioningState"`
+}
+
+// ARMID returns the fully-qualified ARM resource id of the pool, nested under its
+// parent account.
+func (p *Pool) ARMID() string {
+	return idgen.AzureID(p.Subscription, p.ResourceGroup, providerNamespace, accountType, p.AccountName) +
+		"/" + poolType + "/" + p.Name
+}
+
+// PoolInput carries the mutable fields of a pool create/update request. Pointer
+// fields distinguish "not supplied" (nil, preserve existing) from an explicit
+// value, so a PATCH overlays only what it names.
+type PoolInput struct {
+	Tags                    map[string]string
+	VMSize                  *string
+	DisplayName             *string
+	DeploymentConfiguration json.RawMessage
+	TargetDedicatedNodes    *int
+	TargetLowPriorityNodes  *int
+	ResizeTimeout           *string
+}
 
 // poolKey is the case-insensitive store key for a pool under an account.
 func poolKey(sub, rg, account, name string) string {
-	return accountKey(sub, rg, account) + "/" + driver.PoolType + "/" + strings.ToLower(name)
+	return accountKey(sub, rg, account) + "/" + poolType + "/" + strings.ToLower(name)
 }
 
 // CreateOrUpdatePool creates a new pool or updates an existing one under its
@@ -22,17 +68,17 @@ func poolKey(sub, rg, account, name string) string {
 // the pool settles to Steady with current == target node counts. It returns the
 // stored pool and whether it was newly created.
 func (m *Mock) CreateOrUpdatePool(
-	_ context.Context, sub, rg, account, name string, in *driver.PoolInput,
-) (driver.Pool, bool, error) {
+	_ context.Context, sub, rg, account, name string, in *PoolInput,
+) (Pool, bool, error) {
 	if err := validatePool(sub, rg, account, name); err != nil {
-		return driver.Pool{}, false, err
+		return Pool{}, false, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.accounts.Has(accountKey(sub, rg, account)) {
-		return driver.Pool{}, false, cerrors.Newf(cerrors.NotFound, "batch account %q not found", account)
+		return Pool{}, false, cerrors.Newf(cerrors.NotFound, "batch account %q not found", account)
 	}
 
 	k := poolKey(sub, rg, account, name)
@@ -40,7 +86,7 @@ func (m *Mock) CreateOrUpdatePool(
 	existing, existed := m.pools.Get(k)
 	created := !existed
 
-	var p driver.Pool
+	var p Pool
 	if existed {
 		p = *existing
 	} else {
@@ -65,8 +111,8 @@ func (m *Mock) CreateOrUpdatePool(
 
 // newPool seeds a fresh pool with its immutable identity, its ARM defaults and
 // its computed, stable fields.
-func newPool(sub, rg, account, name string) driver.Pool {
-	return driver.Pool{
+func newPool(sub, rg, account, name string) Pool {
+	return Pool{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		AccountName:       account,
@@ -78,13 +124,13 @@ func newPool(sub, rg, account, name string) driver.Pool {
 }
 
 // GetPool returns the pool, or a NotFound error.
-func (m *Mock) GetPool(_ context.Context, sub, rg, account, name string) (driver.Pool, error) {
+func (m *Mock) GetPool(_ context.Context, sub, rg, account, name string) (Pool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	p, ok := m.pools.Get(poolKey(sub, rg, account, name))
 	if !ok {
-		return driver.Pool{}, cerrors.Newf(cerrors.NotFound, "batch pool %q not found", name)
+		return Pool{}, cerrors.Newf(cerrors.NotFound, "batch pool %q not found", name)
 	}
 
 	return clonePool(p), nil
@@ -99,13 +145,13 @@ func (m *Mock) DeletePool(_ context.Context, sub, rg, account, name string) (boo
 }
 
 // ListPoolsByAccount returns every pool under the account, sorted by name.
-func (m *Mock) ListPoolsByAccount(_ context.Context, sub, rg, account string) ([]driver.Pool, error) {
+func (m *Mock) ListPoolsByAccount(_ context.Context, sub, rg, account string) ([]Pool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	prefix := accountKey(sub, rg, account) + "/" + driver.PoolType + "/"
+	prefix := accountKey(sub, rg, account) + "/" + poolType + "/"
 
-	var out []driver.Pool
+	var out []Pool
 
 	for k, p := range m.pools.All() {
 		if strings.HasPrefix(k, prefix) {
@@ -125,7 +171,7 @@ func (m *Mock) ListPoolsByAccount(_ context.Context, sub, rg, account string) ([
 // target leaves that dimension's target unchanged.
 func (m *Mock) Resize(
 	_ context.Context, sub, rg, account, name string, targetDedicated, targetLowPriority *int,
-) (driver.Pool, error) {
+) (Pool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -133,11 +179,11 @@ func (m *Mock) Resize(
 
 	p, ok := m.pools.Get(k)
 	if !ok {
-		return driver.Pool{}, cerrors.Newf(cerrors.NotFound, "batch pool %q not found", name)
+		return Pool{}, cerrors.Newf(cerrors.NotFound, "batch pool %q not found", name)
 	}
 
 	if p.AllocationState != allocationSteady {
-		return driver.Pool{}, cerrors.Newf(cerrors.FailedPrecondition,
+		return Pool{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"pool %q is already resizing", name)
 	}
 
@@ -161,7 +207,7 @@ func (m *Mock) Resize(
 // Resizing->Steady and settles the current node counts onto the targets. A
 // stopResize on a pool that is not Resizing is rejected with a
 // FailedPrecondition (the ARM 409 real Azure returns for a Steady pool).
-func (m *Mock) StopResize(_ context.Context, sub, rg, account, name string) (driver.Pool, error) {
+func (m *Mock) StopResize(_ context.Context, sub, rg, account, name string) (Pool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -169,11 +215,11 @@ func (m *Mock) StopResize(_ context.Context, sub, rg, account, name string) (dri
 
 	p, ok := m.pools.Get(k)
 	if !ok {
-		return driver.Pool{}, cerrors.Newf(cerrors.NotFound, "batch pool %q not found", name)
+		return Pool{}, cerrors.Newf(cerrors.NotFound, "batch pool %q not found", name)
 	}
 
 	if p.AllocationState != allocationResizing {
-		return driver.Pool{}, cerrors.Newf(cerrors.FailedPrecondition,
+		return Pool{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"pool %q is not resizing", name)
 	}
 
@@ -189,7 +235,7 @@ func (m *Mock) StopResize(_ context.Context, sub, rg, account, name string) (dri
 // applyPoolInput overlays the mutable request fields onto p, leaving the computed
 // fields untouched. A nil pointer/map means "not supplied": the stored (or
 // default) value is preserved, so a PATCH merges only what it names.
-func applyPoolInput(p *driver.Pool, in *driver.PoolInput) {
+func applyPoolInput(p *Pool, in *PoolInput) {
 	if in.Tags != nil {
 		p.Tags = maps.Clone(in.Tags)
 	}
@@ -211,7 +257,7 @@ func applyPoolInput(p *driver.Pool, in *driver.PoolInput) {
 
 // applyPoolScale overlays the fixed-scale node targets and resize timeout,
 // defaulting the timeout when none is set yet.
-func applyPoolScale(p *driver.Pool, in *driver.PoolInput) {
+func applyPoolScale(p *Pool, in *PoolInput) {
 	if in.TargetDedicatedNodes != nil {
 		p.TargetDedicatedNodes = *in.TargetDedicatedNodes
 	}
@@ -246,7 +292,7 @@ func validatePool(sub, rg, account, name string) error {
 }
 
 // clonePool deep-copies a stored pool so callers never alias the backing store.
-func clonePool(p *driver.Pool) driver.Pool {
+func clonePool(p *Pool) Pool {
 	out := *p
 	out.Tags = maps.Clone(p.Tags)
 

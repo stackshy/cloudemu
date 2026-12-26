@@ -3,10 +3,11 @@
 
 provider-native `containerapps` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (42)
+## Operations (45)
 
 | Operation | Description |
 | --- | --- |
+| `ARMID` |  |
 | `ActivateRevision` |  |
 | `CreateOrUpdateApp` |  |
 | `CreateOrUpdateEnvironment` |  |
@@ -20,6 +21,7 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `DiscoverApps` |  |
 | `DiscoverEnvironments` |  |
 | `DiscoverJobs` |  |
+| `DomainVerificationID` |  |
 | `GetApp` |  |
 | `GetDaprComponent` |  |
 | `GetEnvStorage` |  |
@@ -27,6 +29,7 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `GetJob` |  |
 | `GetJobExecution` |  |
 | `GetRevision` |  |
+| `Identity` |  |
 | `ListAppSecrets` |  |
 | `ListAppsByResourceGroup` |  |
 | `ListAppsBySubscription` |  |

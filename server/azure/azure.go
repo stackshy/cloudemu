@@ -11,7 +11,9 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
+	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
 	"github.com/stackshy/cloudemu/v2/server/azure/acr"
@@ -175,9 +177,7 @@ type Drivers struct {
 	// TableStorage serves the Azure Table Storage data-plane REST API against
 	// the tablestorage driver.
 	TableStorage tabledriver.TableStorage
-	// CosmosDB must also carry the Cosmos resource state (cosmosdb.Store), as
-	// the provider's CosmosDB does; a driver without it is not served.
-	CosmosDB dbdriver.Database
+	CosmosDB     dbdriver.Database
 	// ManagedCassandra serves Microsoft.DocumentDB/cassandraClusters (Azure
 	// Managed Instance for Apache Cassandra) via the ARM protocol.
 	ManagedCassandra mcdriver.ManagedCassandra
@@ -227,7 +227,7 @@ type Drivers struct {
 	// HandlerState persists the state of the handlers with no driver of their own
 	// (diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
-	HandlerState HandlerStateStore
+	HandlerState *handlerstate.Mock
 	// ARMDeployments serves Microsoft.Resources/deployments.
 	ARMDeployments deploymentssrv.Backend
 	// DevCenter serves Microsoft.DevCenter/devcenters.
@@ -351,7 +351,7 @@ type Drivers struct {
 	// shared with awsserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI k8sserver.API
+	K8sAPI *kubernetes.APIServer
 	// ResourceGroups stores ARM resource groups. Leave nil for a private
 	// in-memory store that is not part of any snapshot.
 	ResourceGroups resourcegroups.Backend
@@ -396,12 +396,6 @@ type Drivers struct {
 // verifying an account always sees a well-formed tenant GUID.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 
-// HandlerStateStore keeps the state of the wire handlers in the provider's
-// snapshot. The provider's *handlerstate.Mock satisfies it.
-type HandlerStateStore interface {
-	Register(name string, p snapshot.Persister) error
-}
-
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
 // non-nil driver in d. Routing is path-based on
 //
@@ -433,7 +427,7 @@ func assemble(d Drivers) http.Handler {
 	hs, wired := handlers(d)
 	rgHandler, locksHandler := wired.rg, wired.locks
 	tagsHandler, iamHandler := wired.tags, wired.iam
-	routed := wired.routed
+	routed, scopeTags := wired.routed, wired.scopeTags
 
 	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
 	// run before handler matching (and before the unmodeled-property overlay
@@ -489,13 +483,15 @@ func assemble(d Drivers) http.Handler {
 	// unmodeled properties, its management locks and its scope tags.
 	rgHandler.SetMoveObserver(func(mv scope.Move) {
 		overlay.moveTree(mv)
+		scopeTags.MoveTree(mv)
 
 		for _, k := range wired.rekeyers {
 			k.MoveTree(mv)
 		}
 	})
 
-	router := echoUnmodeledProperties(ops, overlay, wired.evicters, wired.observers)
+	router := echoUnmodeledProperties(ops, overlay,
+		append([]treeEvicter{scopeTags}, wired.evicters...), wired.observers)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
@@ -967,10 +963,13 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// /providers/Microsoft.Resources/tags/default is disjoint from the
 	// resource-group paths above and the Microsoft.ResourceGraph/generic-resources
 	// listings, so registration order is unconstrained.
-	tagsHandler := tagssrv.New(d.ScopeTags)
+	scopeTags := d.ScopeTags
+	if scopeTags == nil {
+		scopeTags = tagsatscope.New()
+	}
+
+	tagsHandler := tagssrv.New(scopeTags)
 	hs = append(hs, joined.purging(tagsHandler))
-	joined.evicters = append(joined.evicters, tagsHandler)
-	joined.rekeyers = append(joined.rekeyers, tagsHandler)
 
 	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
 	// The path is disjoint from every other handler's; deployed resources are
@@ -1027,8 +1026,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Cosmos DB matches on /dbs/* paths; register before the catch-all
 	// blob handler.
-	if cosmosDB, ok := d.CosmosDB.(cosmosdb.Store); ok {
-		cosmosDataPlane := cosmosdb.New(cosmosDB)
+	if d.CosmosDB != nil {
+		cosmosDataPlane := cosmosdb.New(d.CosmosDB)
 		hs = append(hs, cosmosDataPlane)
 		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /
 		// throughputSettings). Shares cosmosDataPlane's state so a control-plane
@@ -1050,7 +1049,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// managedcassandra (cassandraClusters), so order is unconstrained. Account
 		// DELETE is delegated to the data-plane handler so the account is torn
 		// down fully (tables, attributes and data-plane bookkeeping).
-		hs = append(hs, joined.purging(cosmosaccount.New(cosmosDB, cosmosDataPlane)))
+		hs = append(hs, joined.purging(cosmosaccount.New(d.CosmosDB, cosmosDataPlane)))
 	}
 
 	// Managed Cassandra matches ARM Microsoft.DocumentDB/cassandraClusters paths
@@ -1555,6 +1554,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		deployments: deploymentsHandler,
 		iam:         iamHandler,
 		routed:      routed,
+		scopeTags:   scopeTags,
 		hooks:       joined,
 	}
 }
@@ -1619,7 +1619,7 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 // persistHandlerState registers h with the handler-state store so a snapshot
 // carries its state. A nil store leaves h in memory only; a restore that cannot
 // be applied leaves h empty rather than failing server construction.
-func persistHandlerState(store HandlerStateStore, name string, h snapshot.Persister) {
+func persistHandlerState(store *handlerstate.Mock, name string, h handlerstate.Persister) {
 	if store == nil {
 		return
 	}

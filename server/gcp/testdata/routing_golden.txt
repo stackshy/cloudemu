@@ -224,6 +224,8 @@ GET - /v1/projects/demo/locations/global/hubs -> *networkconnectivity.Handler
 GET - /v1/projects/demo/locations/us-central1/regions/us-central1/clusters -> *firestore.Handler
 GET - /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 GET - /v1/projects/demo/databases -> *firestore.AdminHandler
+GET - /v1/projects/demo/databases/db/operations/op-1 -> *firestore.OperationsHandler
+GET - /compute/v1/projects/demo/global/operations/op-1 -> *compute.OperationsHandler
 GET - /v1/projects/demo -> *resourcemanager.Handler
 GET - /v1/operations/sn-x -> *servicenetworking.OperationsHandler
 GET - /v1/services/servicenetworking.googleapis.com/connections -> *servicenetworking.Handler

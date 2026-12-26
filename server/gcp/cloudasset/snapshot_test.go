@@ -17,8 +17,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	rmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 // client serves p and returns the real cloudasset/v1 client for it.
@@ -120,14 +120,14 @@ func TestCreateFeedIDInQuery(t *testing.T) {
 func TestFeedByProjectNumber(t *testing.T) {
 	p := cloudemu.NewGCP()
 
-	made, err := p.ResourceManager.Create(&resourcemanager.Project{ID: "made"})
+	made, err := p.ResourceManager.CreateProject(t.Context(), &rmdriver.CreateProjectInput{ID: "made"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	svc := client(t, p)
 
-	for id, number := range map[string]string{p.ProjectID: p.ResourceManager.Get(p.ProjectID).Number, made.ID: made.Number} {
+	for id, number := range map[string]string{p.ProjectID: p.ResourceManager.Mock.NumberForID(p.ProjectID), made.ID: made.Number} {
 		created, err := svc.Feeds.Create("projects/"+id, feedRequest()).Context(t.Context()).Do()
 		if err != nil {
 			t.Fatalf("create in %s: %v", id, err)

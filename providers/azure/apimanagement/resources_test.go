@@ -10,12 +10,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
-	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 func put(
 	m *apimanagement.Mock, key, name, body string, merge bool,
-) (driver.ChildResource, bool, error) {
+) (apimanagement.ChildResource, bool, error) {
 	return m.PutResource(context.Background(), sub, rg, "res1", key, name, json.RawMessage(body), "", merge)
 }
 

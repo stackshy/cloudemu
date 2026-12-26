@@ -3,17 +3,20 @@
 
 provider-native `communication` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (7)
+## Operations (10)
 
 | Operation | Description |
 | --- | --- |
+| `ARMID` |  |
 | `CreateOrUpdate` |  |
 | `Delete` |  |
 | `DiscoverCommunication` |  |
 | `Get` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
+| `PrimaryConnectionString` |  |
 | `PurgeResourceGroup` |  |
+| `SecondaryConnectionString` |  |
 
 ## Not in scope
 

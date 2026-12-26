@@ -7,8 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -44,10 +44,10 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr PropertyChangeError{Property=location}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.PropertyChangeError{Property: "location"})
+		writeErr(w, &aro.PropertyChangeError{Property: "location"})
 	})
 	reason("writeErr PropertyChangeError{Property=properties.clusterProfile.version}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.PropertyChangeError{Property: "properties.clusterProfile.version"})
+		writeErr(w, &aro.PropertyChangeError{Property: "properties.clusterProfile.version"})
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/chaosstudio"
-	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +22,7 @@ func (d chaosStudioDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *driver.Experiment) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *chaosstudio.Experiment) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceChaosStudio,
 			Type:    resourcediscovery.TypeChaosExperiment,
@@ -39,7 +38,7 @@ func (d chaosStudioDiscovery) DiscoverResources(
 // chaosStudioProps projects an experiment's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func chaosStudioProps(s *driver.Experiment) map[string]any {
+func chaosStudioProps(s *chaosstudio.Experiment) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

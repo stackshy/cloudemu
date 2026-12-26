@@ -3,12 +3,13 @@ package containerapps
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 // Trigger types of a job. Any job can also be started by hand.
@@ -19,15 +20,160 @@ const (
 )
 
 const (
+	typeJobs = "jobs"
+
 	// Documented defaults of the trigger settings.
 	defaultJobReplicas     = 1
 	defaultPollingInterval = 30
 	defaultMaxExecutions   = 100
 )
 
+// JobReplicas is the replica setting every trigger type shares.
+type JobReplicas struct {
+	ReplicaCompletionCount *int32 `json:"replicaCompletionCount,omitempty"`
+	Parallelism            *int32 `json:"parallelism,omitempty"`
+}
+
+// JobSchedule is configuration.scheduleTriggerConfig. The cron expression is
+// evaluated in UTC.
+type JobSchedule struct {
+	JobReplicas
+	CronExpression string `json:"cronExpression"`
+}
+
+// JobEvent is configuration.eventTriggerConfig.
+type JobEvent struct {
+	JobReplicas
+	Scale *JobScale `json:"scale,omitempty"`
+}
+
+// JobScale is the scaling setting of an event-driven job.
+type JobScale struct {
+	PollingInterval *int32         `json:"pollingInterval,omitempty"`
+	MinExecutions   *int32         `json:"minExecutions,omitempty"`
+	MaxExecutions   *int32         `json:"maxExecutions,omitempty"`
+	Rules           []JobScaleRule `json:"rules,omitempty"`
+}
+
+// JobScaleRule is one scaler of an event-driven job.
+type JobScaleRule struct {
+	Name     string          `json:"name,omitempty"`
+	Type     string          `json:"type,omitempty"`
+	Metadata map[string]any  `json:"metadata,omitempty"`
+	Auth     []ScaleRuleAuth `json:"auth,omitempty"`
+	Identity string          `json:"identity,omitempty"`
+}
+
+// ScaleRuleAuth passes a job secret to a scaler parameter.
+type ScaleRuleAuth struct {
+	SecretRef        string `json:"secretRef,omitempty"`
+	TriggerParameter string `json:"triggerParameter,omitempty"`
+}
+
+// RegistryCredentials is one private registry a job pulls from.
+// PasswordSecretRef names a secret, it is not the password.
+type RegistryCredentials struct {
+	Server            string `json:"server,omitempty"`
+	Username          string `json:"username,omitempty"`
+	PasswordSecretRef string `json:"passwordSecretRef,omitempty"`
+	Identity          string `json:"identity,omitempty"`
+}
+
+// IdentitySetting says in which phase a managed identity is available.
+type IdentitySetting struct {
+	Identity  string `json:"identity"`
+	Lifecycle string `json:"lifecycle,omitempty"`
+}
+
+// JobConfiguration is properties.configuration of a job. The JSON names are the
+// ARM names.
+type JobConfiguration struct {
+	TriggerType           string                `json:"triggerType,omitempty"`
+	ReplicaTimeout        int32                 `json:"replicaTimeout,omitempty"`
+	ReplicaRetryLimit     *int32                `json:"replicaRetryLimit,omitempty"`
+	ManualTriggerConfig   *JobReplicas          `json:"manualTriggerConfig,omitempty"`
+	ScheduleTriggerConfig *JobSchedule          `json:"scheduleTriggerConfig,omitempty"`
+	EventTriggerConfig    *JobEvent             `json:"eventTriggerConfig,omitempty"`
+	Registries            []RegistryCredentials `json:"registries,omitempty"`
+	Secrets               []AppSecret           `json:"secrets,omitempty"`
+	IdentitySettings      []IdentitySetting     `json:"identitySettings,omitempty"`
+}
+
+// VolumeMount mounts one of the template's volumes into a container.
+type VolumeMount struct {
+	VolumeName string `json:"volumeName,omitempty"`
+	MountPath  string `json:"mountPath,omitempty"`
+	SubPath    string `json:"subPath,omitempty"`
+}
+
+// JobContainer is one container or init container of a job. Probes are kept as
+// sent.
+type JobContainer struct {
+	Container
+	Command      []string        `json:"command,omitempty"`
+	Args         []string        `json:"args,omitempty"`
+	VolumeMounts []VolumeMount   `json:"volumeMounts,omitempty"`
+	Probes       json.RawMessage `json:"probes,omitempty"`
+}
+
+// SecretVolumeItem maps a secret to a file in a secret volume.
+type SecretVolumeItem struct {
+	SecretRef string `json:"secretRef,omitempty"`
+	Path      string `json:"path,omitempty"`
+}
+
+// Volume is one volume of a job template.
+type Volume struct {
+	Name         string             `json:"name,omitempty"`
+	StorageType  string             `json:"storageType,omitempty"`
+	StorageName  string             `json:"storageName,omitempty"`
+	MountOptions string             `json:"mountOptions,omitempty"`
+	Secrets      []SecretVolumeItem `json:"secrets,omitempty"`
+}
+
+// JobTemplate is properties.template of a job.
+type JobTemplate struct {
+	Containers     []JobContainer `json:"containers,omitempty"`
+	InitContainers []JobContainer `json:"initContainers,omitempty"`
+	Volumes        []Volume       `json:"volumes,omitempty"`
+}
+
+// Job is a stored Container Apps job.
+type Job struct {
+	ManagedIdentity
+	Subscription        string            `json:"subscription"`
+	ResourceGroup       string            `json:"resourceGroup"`
+	Name                string            `json:"name"`
+	Location            string            `json:"location"`
+	Tags                map[string]string `json:"tags,omitempty"`
+	EnvironmentID       string            `json:"environmentId,omitempty"`
+	WorkloadProfileName string            `json:"workloadProfileName,omitempty"`
+	Configuration       JobConfiguration  `json:"configuration"`
+	Template            JobTemplate       `json:"template"`
+	// ScheduledThrough is the time up to which scheduled runs are recorded.
+	ScheduledThrough time.Time `json:"scheduledThrough"`
+}
+
+// ARMID returns the fully-qualified ARM id for the job.
+func (j *Job) ARMID() string {
+	return armID(j.Subscription, j.ResourceGroup, typeJobs, j.Name)
+}
+
+// JobInput carries the mutable fields of a job create or update.
+type JobInput struct {
+	Location            string
+	Tags                map[string]string
+	EnvironmentID       string
+	WorkloadProfileName string
+	Configuration       JobConfiguration
+	Template            JobTemplate
+	IdentityType        string
+	UserAssignedIDs     []string
+}
+
 // CreateOrUpdateJob creates or replaces a job. Its environment must exist. It
 // returns the stored job and whether it is new.
-func (m *Mock) CreateOrUpdateJob(_ context.Context, sub, rg, name string, in *driver.JobInput) (driver.Job, bool, error) {
+func (m *Mock) CreateOrUpdateJob(_ context.Context, sub, rg, name string, in *JobInput) (Job, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -38,19 +184,19 @@ func (m *Mock) CreateOrUpdateJob(_ context.Context, sub, rg, name string, in *dr
 // included, and returns the new input; it runs under the lock and must not call
 // back into the mock.
 func (m *Mock) UpdateJob(
-	_ context.Context, sub, rg, name string, change func(driver.Job) (*driver.JobInput, error),
-) (driver.Job, error) {
+	_ context.Context, sub, rg, name string, change func(Job) (*JobInput, error),
+) (Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(key(sub, rg, driver.TypeJobs, name))
+	job, ok := m.jobs.Get(key(sub, rg, typeJobs, name))
 	if !ok {
-		return driver.Job{}, jobNotFound(name)
+		return Job{}, jobNotFound(name)
 	}
 
 	in, err := change(cloneJob(&job))
 	if err != nil {
-		return driver.Job{}, err
+		return Job{}, err
 	}
 
 	dropOldTrigger(&in.Configuration, job.Configuration.TriggerType)
@@ -60,30 +206,30 @@ func (m *Mock) UpdateJob(
 	return job, err
 }
 
-func (m *Mock) putJobLocked(sub, rg, name string, in *driver.JobInput) (driver.Job, bool, error) {
+func (m *Mock) putJobLocked(sub, rg, name string, in *JobInput) (Job, bool, error) {
 	cfg := cloneJobConfiguration(&in.Configuration)
 	if err := prepareJobConfiguration(&cfg); err != nil {
-		return driver.Job{}, false, err
+		return Job{}, false, err
 	}
 
-	k := key(sub, rg, driver.TypeJobs, name)
+	k := key(sub, rg, typeJobs, name)
 
 	job, existed := m.jobs.Get(k)
 
 	location, err := keepLocation(rg, name, job.Location, in.Location)
 	if err != nil {
-		return driver.Job{}, false, err
+		return Job{}, false, err
 	}
 
 	if err := m.checkEnvironmentLocked(in.EnvironmentID, location); err != nil {
-		return driver.Job{}, false, err
+		return Job{}, false, err
 	}
 
 	if existed {
 		// Runs that were due under the old schedule still happened.
 		m.recordDueRunsLocked(k, &job)
 	} else {
-		job = driver.Job{Subscription: sub, ResourceGroup: rg, Name: name}
+		job = Job{Subscription: sub, ResourceGroup: rg, Name: name}
 	}
 
 	job.Location = location
@@ -101,13 +247,13 @@ func (m *Mock) putJobLocked(sub, rg, name string, in *driver.JobInput) (driver.J
 }
 
 // GetJob returns the job or a NotFound error.
-func (m *Mock) GetJob(_ context.Context, sub, rg, name string) (driver.Job, error) {
+func (m *Mock) GetJob(_ context.Context, sub, rg, name string) (Job, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	job, ok := m.jobs.Get(key(sub, rg, driver.TypeJobs, name))
+	job, ok := m.jobs.Get(key(sub, rg, typeJobs, name))
 	if !ok {
-		return driver.Job{}, jobNotFound(name)
+		return Job{}, jobNotFound(name)
 	}
 
 	return cloneJob(&job), nil
@@ -118,7 +264,7 @@ func (m *Mock) DeleteJob(_ context.Context, sub, rg, name string) (bool, error) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.deleteJobLocked(key(sub, rg, driver.TypeJobs, name)), nil
+	return m.deleteJobLocked(key(sub, rg, typeJobs, name)), nil
 }
 
 func (m *Mock) deleteJobLocked(k string) bool {
@@ -130,7 +276,7 @@ func (m *Mock) deleteJobLocked(k string) bool {
 }
 
 // ListJobSecrets returns the job's secrets with their values.
-func (m *Mock) ListJobSecrets(ctx context.Context, sub, rg, name string) ([]driver.AppSecret, error) {
+func (m *Mock) ListJobSecrets(ctx context.Context, sub, rg, name string) ([]AppSecret, error) {
 	job, err := m.GetJob(ctx, sub, rg, name)
 	if err != nil {
 		return nil, err
@@ -140,27 +286,27 @@ func (m *Mock) ListJobSecrets(ctx context.Context, sub, rg, name string) ([]driv
 }
 
 // ListJobsByResourceGroup returns every job in sub/rg by name.
-func (m *Mock) ListJobsByResourceGroup(_ context.Context, sub, rg string) ([]driver.Job, error) {
-	return m.filterJobs(func(j *driver.Job) bool {
+func (m *Mock) ListJobsByResourceGroup(_ context.Context, sub, rg string) ([]Job, error) {
+	return m.filterJobs(func(j *Job) bool {
 		return strings.EqualFold(j.Subscription, sub) && strings.EqualFold(j.ResourceGroup, rg)
 	}), nil
 }
 
 // ListJobsBySubscription returns every job in sub by name.
-func (m *Mock) ListJobsBySubscription(_ context.Context, sub string) ([]driver.Job, error) {
-	return m.filterJobs(func(j *driver.Job) bool { return strings.EqualFold(j.Subscription, sub) }), nil
+func (m *Mock) ListJobsBySubscription(_ context.Context, sub string) ([]Job, error) {
+	return m.filterJobs(func(j *Job) bool { return strings.EqualFold(j.Subscription, sub) }), nil
 }
 
 // DiscoverJobs returns every stored job, for the inventory walk.
-func (m *Mock) DiscoverJobs(_ context.Context) ([]driver.Job, error) {
-	return m.filterJobs(func(*driver.Job) bool { return true }), nil
+func (m *Mock) DiscoverJobs(_ context.Context) ([]Job, error) {
+	return m.filterJobs(func(*Job) bool { return true }), nil
 }
 
-func (m *Mock) filterJobs(pred func(*driver.Job) bool) []driver.Job {
+func (m *Mock) filterJobs(pred func(*Job) bool) []Job {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := filterSorted(m.jobs.SortedValues(), pred, func(j *driver.Job) string { return j.Name })
+	out := filterSorted(m.jobs.SortedValues(), pred, func(j *Job) string { return j.Name })
 	for i := range out {
 		out[i] = cloneJob(&out[i])
 	}
@@ -174,7 +320,7 @@ func jobNotFound(name string) error {
 
 // dropOldTrigger removes the settings of the previous trigger type when an update
 // changes the type.
-func dropOldTrigger(cfg *driver.JobConfiguration, oldType string) {
+func dropOldTrigger(cfg *JobConfiguration, oldType string) {
 	if cmp.Or(cfg.TriggerType, TriggerManual) == oldType {
 		return
 	}
@@ -191,7 +337,7 @@ func dropOldTrigger(cfg *driver.JobConfiguration, oldType string) {
 
 // prepareJobConfiguration checks the trigger settings and fills in the
 // documented defaults.
-func prepareJobConfiguration(cfg *driver.JobConfiguration) error {
+func prepareJobConfiguration(cfg *JobConfiguration) error {
 	if cfg.ReplicaTimeout < 1 {
 		return cerrors.New(cerrors.InvalidArgument, "configuration.replicaTimeout is required and must be at least 1.")
 	}
@@ -201,7 +347,7 @@ func prepareJobConfiguration(cfg *driver.JobConfiguration) error {
 		cfg.TriggerType = TriggerManual
 
 		if cfg.ManualTriggerConfig == nil {
-			cfg.ManualTriggerConfig = &driver.JobReplicas{}
+			cfg.ManualTriggerConfig = &JobReplicas{}
 		}
 
 		defaultReplicas(cfg.ManualTriggerConfig)
@@ -218,7 +364,7 @@ func prepareJobConfiguration(cfg *driver.JobConfiguration) error {
 		defaultReplicas(&cfg.ScheduleTriggerConfig.JobReplicas)
 	case TriggerEvent:
 		if cfg.EventTriggerConfig == nil {
-			cfg.EventTriggerConfig = &driver.JobEvent{}
+			cfg.EventTriggerConfig = &JobEvent{}
 		}
 
 		defaultEvent(cfg.EventTriggerConfig)
@@ -230,16 +376,16 @@ func prepareJobConfiguration(cfg *driver.JobConfiguration) error {
 	return nil
 }
 
-func defaultReplicas(r *driver.JobReplicas) {
+func defaultReplicas(r *JobReplicas) {
 	setDefault(&r.ReplicaCompletionCount, defaultJobReplicas)
 	setDefault(&r.Parallelism, defaultJobReplicas)
 }
 
-func defaultEvent(e *driver.JobEvent) {
+func defaultEvent(e *JobEvent) {
 	defaultReplicas(&e.JobReplicas)
 
 	if e.Scale == nil {
-		e.Scale = &driver.JobScale{}
+		e.Scale = &JobScale{}
 	}
 
 	setDefault(&e.Scale.PollingInterval, defaultPollingInterval)
@@ -263,7 +409,7 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
-func cloneJob(j *driver.Job) driver.Job {
+func cloneJob(j *Job) Job {
 	out := *j
 	out.Tags = maps.Clone(j.Tags)
 	out.UserAssignedIdentities = maps.Clone(j.UserAssignedIdentities)
@@ -273,13 +419,13 @@ func cloneJob(j *driver.Job) driver.Job {
 	return out
 }
 
-func cloneReplicas(r *driver.JobReplicas) driver.JobReplicas {
-	return driver.JobReplicas{
+func cloneReplicas(r *JobReplicas) JobReplicas {
+	return JobReplicas{
 		ReplicaCompletionCount: clonePtr(r.ReplicaCompletionCount), Parallelism: clonePtr(r.Parallelism),
 	}
 }
 
-func cloneJobConfiguration(c *driver.JobConfiguration) driver.JobConfiguration {
+func cloneJobConfiguration(c *JobConfiguration) JobConfiguration {
 	out := *c
 	out.ReplicaRetryLimit = clonePtr(c.ReplicaRetryLimit)
 	out.Registries = slices.Clone(c.Registries)
@@ -292,22 +438,22 @@ func cloneJobConfiguration(c *driver.JobConfiguration) driver.JobConfiguration {
 	}
 
 	if s := c.ScheduleTriggerConfig; s != nil {
-		out.ScheduleTriggerConfig = &driver.JobSchedule{JobReplicas: cloneReplicas(&s.JobReplicas), CronExpression: s.CronExpression}
+		out.ScheduleTriggerConfig = &JobSchedule{JobReplicas: cloneReplicas(&s.JobReplicas), CronExpression: s.CronExpression}
 	}
 
 	if e := c.EventTriggerConfig; e != nil {
-		out.EventTriggerConfig = &driver.JobEvent{JobReplicas: cloneReplicas(&e.JobReplicas), Scale: cloneJobScale(e.Scale)}
+		out.EventTriggerConfig = &JobEvent{JobReplicas: cloneReplicas(&e.JobReplicas), Scale: cloneJobScale(e.Scale)}
 	}
 
 	return out
 }
 
-func cloneJobScale(s *driver.JobScale) *driver.JobScale {
+func cloneJobScale(s *JobScale) *JobScale {
 	if s == nil {
 		return nil
 	}
 
-	out := &driver.JobScale{
+	out := &JobScale{
 		PollingInterval: clonePtr(s.PollingInterval),
 		MinExecutions:   clonePtr(s.MinExecutions),
 		MaxExecutions:   clonePtr(s.MaxExecutions),
@@ -322,8 +468,8 @@ func cloneJobScale(s *driver.JobScale) *driver.JobScale {
 	return out
 }
 
-func cloneJobTemplate(t *driver.JobTemplate) driver.JobTemplate {
-	out := driver.JobTemplate{
+func cloneJobTemplate(t *JobTemplate) JobTemplate {
+	out := JobTemplate{
 		Containers:     cloneJobContainers(t.Containers),
 		InitContainers: cloneJobContainers(t.InitContainers),
 		Volumes:        slices.Clone(t.Volumes),
@@ -336,7 +482,7 @@ func cloneJobTemplate(t *driver.JobTemplate) driver.JobTemplate {
 	return out
 }
 
-func cloneJobContainers(in []driver.JobContainer) []driver.JobContainer {
+func cloneJobContainers(in []JobContainer) []JobContainer {
 	out := slices.Clone(in)
 
 	for i := range out {

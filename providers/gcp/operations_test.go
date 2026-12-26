@@ -1,14 +1,23 @@
 package gcp_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	fndriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
@@ -43,7 +52,7 @@ func TestFactoryBuildsOperations(t *testing.T) {
 func TestFactoryRecordsMarkedOperations(t *testing.T) {
 	const parent = "projects/p/locations/us-central1"
 
-	p := gcp.New(config.WithContainerEngine(nil))
+	p := gcp.New(config.WithContainerEngine(nil), config.WithProjectID("p"), config.WithRegion("us-central1"))
 
 	if _, err := p.CloudRun.CreateService(t.Context(), rundriver.ServiceConfig{
 		Name: "web", Project: "p", Location: "us-central1", Containers: []rundriver.Container{{Image: "img"}},
@@ -68,15 +77,146 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := p.AlloyDB.CreateAlloyDBCluster(t.Context(), rdsdriver.AlloyDBClusterConfig{ID: "c"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.ArtifactRegistry.CreateRepository(t.Context(), crdriver.RepositoryConfig{Name: "r"}); err != nil {
+		t.Fatal(err)
+	}
+
+	channel := ebdriver.EventarcRef{Project: "p", Location: "us-central1", Kind: ebdriver.EventarcChannel, ID: "ch"}
+	if _, err := p.Eventarc.CreateEventarcResource(t.Context(), channel, map[string]any{}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.Memorystore.CreateCache(t.Context(), cachedriver.CacheConfig{Name: "i", Engine: "redis"}); err != nil {
+		t.Fatal(err)
+	}
+
 	for service, target := range map[string]string{
 		assetdriver.OperationService:      "projects/p",
 		sndriver.OperationService:         network,
 		rundriver.OperationService:        parent + "/services/web",
 		fndriver.FunctionOperationService: parent + "/functions/f",
+
+		rdsdriver.AlloyDBOperationService:         parent + "/clusters/c",
+		crdriver.ArtifactRegistryOperationService: parent + "/repositories/r",
+		ebdriver.EventarcOperationService:         channel.Name(),
+		cachedriver.RedisOperationService:         parent + "/instances/i",
 	} {
 		ops, err := p.Operations.ListOperations(t.Context(), "projects/p", opdriver.Filter{Service: service, ParentPrefix: true})
 		if err != nil || len(ops) != 1 || ops[0].Target != target || ops[0].Kind != opdriver.KindLRO {
 			t.Errorf("%s operations = %+v, %v; want one on %s", service, ops, err, target)
 		}
+	}
+}
+
+// TestComputeInsertOperation: a library insert into the compute, networking or
+// load balancing service leaves a compute operation, listed in the scope of the
+// resource.
+func TestComputeInsertOperation(t *testing.T) {
+	const global = "projects/p/global"
+
+	for name, tc := range map[string]struct {
+		insert       func(t *testing.T, p *gcp.Provider) error
+		parent, path string // path of the target below parent
+	}{
+		"instance": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				_, err := p.GCE.RunInstances(t.Context(), computedriver.InstanceConfig{
+					ImageID: "debian-12", InstanceType: "e2-small", Tags: map[string]string{compute.NameTag: "vm"},
+				}, 1)
+
+				return err
+			},
+			parent: "projects/p/zones/us-east1-a", path: "instances/vm",
+		},
+		"disk": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				_, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{compute.DiskNameTag: "d"},
+				})
+
+				return err
+			},
+			parent: "projects/p/zones/us-east1-b", path: "disks/d",
+		},
+		"instance template": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				return p.GCE.CreateInstanceTemplateGCP(t.Context(), compute.InstanceTemplate{Name: "tpl"})
+			},
+			parent: global, path: "instanceTemplates/tpl",
+		},
+		"firewall": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				vpc, err := p.VPC.CreateVPC(t.Context(), netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+				if err != nil {
+					return err
+				}
+
+				_, err = p.VPC.CreateSecurityGroup(t.Context(), netdriver.SecurityGroupConfig{Name: "fw", VPCID: vpc.ID})
+
+				return err
+			},
+			parent: global, path: "firewalls/fw",
+		},
+		"address": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				return p.VPC.InsertGCPAddress(t.Context(), netdriver.GCPAddress{
+					Project: "p", Scope: "us-east1", Name: "ip", Body: []byte(`{"name":"ip"}`),
+				})
+			},
+			parent: "projects/p/regions/us-east1", path: "addresses/ip",
+		},
+		"backend service": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				_, err := p.LB.CreateTargetGroup(t.Context(), lbdriver.TargetGroupConfig{Name: "bs", Protocol: "HTTP", Port: 80})
+
+				return err
+			},
+			parent: global, path: "backendServices/bs",
+		},
+		"forwarding rule": {
+			insert: func(t *testing.T, p *gcp.Provider) error {
+				t.Helper()
+
+				_, err := p.LB.CreateLoadBalancer(t.Context(), lbdriver.LBConfig{Name: "fr"})
+
+				return err
+			},
+			parent: global, path: "forwardingRules/fr",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := gcp.New(config.WithProjectID("p"), config.WithRegion("us-east1"))
+
+			if err := tc.insert(t, p); err != nil {
+				t.Fatal(err)
+			}
+
+			ops, err := p.Operations.ListOperations(t.Context(), tc.parent, opdriver.Filter{Kind: opdriver.KindCompute})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !slices.ContainsFunc(ops, func(op opdriver.Operation) bool {
+				return op.Target == tc.parent+"/"+tc.path && op.Type == "insert" && op.Done
+			}) {
+				t.Errorf("operations of %s = %+v, want an insert of %s", tc.parent, ops, tc.path)
+			}
+		})
 	}
 }

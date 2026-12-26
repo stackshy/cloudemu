@@ -7,8 +7,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 const (
@@ -30,31 +30,31 @@ const (
 
 // JobStore is the jobs part of the Container Apps backend.
 type JobStore interface {
-	CreateOrUpdateJob(ctx context.Context, sub, rg, name string, in *driver.JobInput) (driver.Job, bool, error)
+	CreateOrUpdateJob(ctx context.Context, sub, rg, name string, in *containerapps.JobInput) (containerapps.Job, bool, error)
 	UpdateJob(
-		ctx context.Context, sub, rg, name string, change func(driver.Job) (*driver.JobInput, error),
-	) (driver.Job, error)
-	GetJob(ctx context.Context, sub, rg, name string) (driver.Job, error)
+		ctx context.Context, sub, rg, name string, change func(containerapps.Job) (*containerapps.JobInput, error),
+	) (containerapps.Job, error)
+	GetJob(ctx context.Context, sub, rg, name string) (containerapps.Job, error)
 	DeleteJob(ctx context.Context, sub, rg, name string) (bool, error)
-	ListJobsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Job, error)
-	ListJobsBySubscription(ctx context.Context, sub string) ([]driver.Job, error)
-	ListJobSecrets(ctx context.Context, sub, rg, name string) ([]driver.AppSecret, error)
+	ListJobsByResourceGroup(ctx context.Context, sub, rg string) ([]containerapps.Job, error)
+	ListJobsBySubscription(ctx context.Context, sub string) ([]containerapps.Job, error)
+	ListJobSecrets(ctx context.Context, sub, rg, name string) ([]containerapps.AppSecret, error)
 
 	StartJob(
-		ctx context.Context, sub, rg, name string, override *driver.JobTemplate,
-	) (driver.JobExecution, error)
-	StopJob(ctx context.Context, sub, rg, name string) ([]driver.JobExecution, error)
+		ctx context.Context, sub, rg, name string, override *containerapps.JobTemplate,
+	) (containerapps.JobExecution, error)
+	StopJob(ctx context.Context, sub, rg, name string) ([]containerapps.JobExecution, error)
 	StopJobExecution(ctx context.Context, sub, rg, name, execution string) error
-	ListJobExecutions(ctx context.Context, sub, rg, name string) ([]driver.JobExecution, error)
-	GetJobExecution(ctx context.Context, sub, rg, name, execution string) (driver.JobExecution, error)
+	ListJobExecutions(ctx context.Context, sub, rg, name string) ([]containerapps.JobExecution, error)
+	GetJobExecution(ctx context.Context, sub, rg, name, execution string) (containerapps.JobExecution, error)
 }
 
 type jobProps struct {
-	ProvisioningState   string                   `json:"provisioningState,omitempty"`
-	EnvironmentID       string                   `json:"environmentId,omitempty"`
-	WorkloadProfileName string                   `json:"workloadProfileName,omitempty"`
-	Configuration       *driver.JobConfiguration `json:"configuration,omitempty"`
-	Template            *driver.JobTemplate      `json:"template,omitempty"`
+	ProvisioningState   string                          `json:"provisioningState,omitempty"`
+	EnvironmentID       string                          `json:"environmentId,omitempty"`
+	WorkloadProfileName string                          `json:"workloadProfileName,omitempty"`
+	Configuration       *containerapps.JobConfiguration `json:"configuration,omitempty"`
+	Template            *containerapps.JobTemplate      `json:"template,omitempty"`
 }
 
 // jobResource is the ARM body of a job, in requests and responses.
@@ -69,8 +69,8 @@ type jobResource struct {
 }
 
 type executionTemplate struct {
-	Containers     []driver.JobContainer `json:"containers,omitempty"`
-	InitContainers []driver.JobContainer `json:"initContainers,omitempty"`
+	Containers     []containerapps.JobContainer `json:"containers,omitempty"`
+	InitContainers []containerapps.JobContainer `json:"initContainers,omitempty"`
 }
 
 type executionProps struct {
@@ -169,7 +169,7 @@ func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	delete(patch, "location")
 
 	job, err := h.store.UpdateJob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		func(cur driver.Job) (*driver.JobInput, error) {
+		func(cur containerapps.Job) (*containerapps.JobInput, error) {
 			body := jobBody(&cur)
 
 			var merged jobResource
@@ -201,7 +201,7 @@ func (h *Handler) startJob(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	}
 
 	exec, err := h.store.StartJob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		&driver.JobTemplate{Containers: body.Containers, InitContainers: body.InitContainers})
+		&containerapps.JobTemplate{Containers: body.Containers, InitContainers: body.InitContainers})
 	if err != nil {
 		writeJobErr(w, rp, err)
 		return
@@ -295,7 +295,7 @@ func (h *Handler) listJobSecrets(w http.ResponseWriter, r *http.Request, rp *azu
 	writeSecrets(w, secrets)
 }
 
-func writeExecutions(w http.ResponseWriter, execs []driver.JobExecution) {
+func writeExecutions(w http.ResponseWriter, execs []containerapps.JobExecution) {
 	out := listEnvelope[executionResource]{Value: make([]executionResource, 0, len(execs))}
 	for i := range execs {
 		out.Value = append(out.Value, toExecutionResponse(&execs[i]))
@@ -326,11 +326,11 @@ func (h *Handler) writeExecutionErr(w http.ResponseWriter, r *http.Request, rp *
 	writeJobErr(w, rp, err)
 }
 
-func executionID(e *driver.JobExecution) string {
+func executionID(e *containerapps.JobExecution) string {
 	return e.JobID + "/" + subResExecutions + "/" + e.Name
 }
 
-func toExecutionResponse(e *driver.JobExecution) executionResource {
+func toExecutionResponse(e *containerapps.JobExecution) executionResource {
 	props := executionProps{
 		Status:    e.Status,
 		StartTime: e.StartTime.UTC().Format(time.RFC3339),
@@ -345,7 +345,7 @@ func toExecutionResponse(e *driver.JobExecution) executionResource {
 
 // jobBody renders the stored job with its secret values. Only toJobResponse may
 // be sent to a client.
-func jobBody(j *driver.Job) jobResource {
+func jobBody(j *containerapps.Job) jobResource {
 	return jobResource{
 		ID: j.ARMID(), Name: j.Name, Type: armTypeJob, Location: j.Location, Tags: j.Tags,
 		Identity: toIdentityResponse(&j.ManagedIdentity),
@@ -360,9 +360,9 @@ func jobBody(j *driver.Job) jobResource {
 }
 
 // toJobResponse renders the job as a read returns it: secrets carry no value.
-func toJobResponse(j *driver.Job) jobResource {
+func toJobResponse(j *containerapps.Job) jobResource {
 	cfg := j.Configuration
-	cfg.Secrets = make([]driver.AppSecret, 0, len(j.Configuration.Secrets))
+	cfg.Secrets = make([]containerapps.AppSecret, 0, len(j.Configuration.Secrets))
 
 	for _, s := range j.Configuration.Secrets {
 		s.Value = ""
@@ -375,8 +375,8 @@ func toJobResponse(j *driver.Job) jobResource {
 	return out
 }
 
-func toJobInput(req *jobResource) *driver.JobInput {
-	in := &driver.JobInput{
+func toJobInput(req *jobResource) *containerapps.JobInput {
+	in := &containerapps.JobInput{
 		Location: req.Location, Tags: req.Tags,
 		EnvironmentID: req.Properties.EnvironmentID, WorkloadProfileName: req.Properties.WorkloadProfileName,
 	}

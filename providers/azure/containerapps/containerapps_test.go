@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
-	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 const (
@@ -21,13 +20,13 @@ const (
 
 func newMock() *containerapps.Mock { return containerapps.New(nil) }
 
-func mustEnv(t *testing.T, m *containerapps.Mock) driver.Environment {
+func mustEnv(t *testing.T, m *containerapps.Mock) containerapps.Environment {
 	t.Helper()
 
-	env, created, err := m.CreateOrUpdateEnvironment(context.Background(), sub, rg, envNm, driver.EnvironmentInput{
+	env, created, err := m.CreateOrUpdateEnvironment(context.Background(), sub, rg, envNm, containerapps.EnvironmentInput{
 		Location: region,
 		Tags:     map[string]string{"team": "core"},
-		AppLogs:  &driver.AppLogsConfiguration{Destination: "log-analytics"},
+		AppLogs:  &containerapps.AppLogsConfiguration{Destination: "log-analytics"},
 	})
 	if err != nil {
 		t.Fatalf("CreateOrUpdateEnvironment: %v", err)
@@ -53,7 +52,7 @@ func TestEnvironmentMintsStableDomainAndIP(t *testing.T) {
 	}
 
 	// An update preserves the minted domain and IP.
-	updated, created, err := m.CreateOrUpdateEnvironment(context.Background(), sub, rg, envNm, driver.EnvironmentInput{
+	updated, created, err := m.CreateOrUpdateEnvironment(context.Background(), sub, rg, envNm, containerapps.EnvironmentInput{
 		Location: region, Tags: map[string]string{"team": "platform"},
 	})
 	if err != nil {
@@ -78,15 +77,15 @@ func TestAppFqdnDerivedFromEnvironment(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
 
-	app, created, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, &driver.AppInput{
+	app, created, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, &containerapps.AppInput{
 		Location:      region,
 		EnvironmentID: env.ARMID(),
-		Ingress:       &driver.Ingress{External: true, TargetPort: 8080},
-		Template: driver.Template{
-			Containers: []driver.Container{{
-				Name: "main", Image: "nginx", Resources: &driver.ContainerResources{CPU: 0.25, Memory: "0.5Gi"},
+		Ingress:       &containerapps.Ingress{External: true, TargetPort: 8080},
+		Template: containerapps.Template{
+			Containers: []containerapps.Container{{
+				Name: "main", Image: "nginx", Resources: &containerapps.ContainerResources{CPU: 0.25, Memory: "0.5Gi"},
 			}},
-			Scale: &driver.Scale{MinReplicas: ptr(int32(1)), MaxReplicas: ptr(int32(5))},
+			Scale: &containerapps.Scale{MinReplicas: ptr(int32(1)), MaxReplicas: ptr(int32(5))},
 		},
 	})
 	if err != nil {
@@ -115,12 +114,12 @@ func TestAppDefaultsFilled(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
 
-	app, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, &driver.AppInput{
+	app, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, &containerapps.AppInput{
 		Location:      region,
 		EnvironmentID: env.ARMID(),
-		Ingress:       &driver.Ingress{External: true, TargetPort: 80},
-		Template: driver.Template{
-			Containers: []driver.Container{{Name: "main", Image: "nginx"}},
+		Ingress:       &containerapps.Ingress{External: true, TargetPort: 80},
+		Template: containerapps.Template{
+			Containers: []containerapps.Container{{Name: "main", Image: "nginx"}},
 		},
 	})
 	if err != nil {
@@ -145,12 +144,12 @@ func TestAppDefaultsFilled(t *testing.T) {
 	}
 
 	// An explicit maxReplicas is preserved, not overwritten by the default.
-	app2, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, "app-2", &driver.AppInput{
+	app2, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, "app-2", &containerapps.AppInput{
 		Location:      region,
 		EnvironmentID: env.ARMID(),
-		Template: driver.Template{
-			Containers: []driver.Container{{Name: "main", Image: "nginx"}},
-			Scale:      &driver.Scale{MaxReplicas: ptr(int32(3))},
+		Template: containerapps.Template{
+			Containers: []containerapps.Container{{Name: "main", Image: "nginx"}},
+			Scale:      &containerapps.Scale{MaxReplicas: ptr(int32(3))},
 		},
 	})
 	if err != nil {
@@ -166,7 +165,7 @@ func TestAppWithoutIngressHasNoFqdn(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
 
-	app, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, &driver.AppInput{
+	app, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(),
 	})
 	if err != nil {
@@ -183,7 +182,7 @@ func TestListAndDelete(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &driver.AppInput{
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(),
 	}); err != nil {
 		t.Fatalf("create app: %v", err)
@@ -219,7 +218,7 @@ func TestPurgeResourceGroupCascades(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &driver.AppInput{
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(),
 	}); err != nil {
 		t.Fatalf("create app: %v", err)
@@ -242,10 +241,10 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &driver.AppInput{
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(),
-		Ingress:  &driver.Ingress{External: true, TargetPort: 80},
-		Template: driver.Template{Scale: &driver.Scale{MinReplicas: ptr(int32(3))}},
+		Ingress:  &containerapps.Ingress{External: true, TargetPort: 80},
+		Template: containerapps.Template{Scale: &containerapps.Scale{MinReplicas: ptr(int32(3))}},
 	}); err != nil {
 		t.Fatalf("create app: %v", err)
 	}
@@ -279,7 +278,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 }
 
-func mustApp(t *testing.T, m *containerapps.Mock, in *driver.AppInput) driver.ContainerApp {
+func mustApp(t *testing.T, m *containerapps.Mock, in *containerapps.AppInput) containerapps.ContainerApp {
 	t.Helper()
 
 	app, _, err := m.CreateOrUpdateApp(context.Background(), sub, rg, appNm, in)
@@ -297,13 +296,13 @@ func TestRevisionMaterializedOnTemplateChange(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	base := func(suffix, image string) *driver.AppInput {
-		return &driver.AppInput{
+	base := func(suffix, image string) *containerapps.AppInput {
+		return &containerapps.AppInput{
 			Location: region, EnvironmentID: env.ARMID(), ActiveRevMode: "Multiple",
-			Ingress: &driver.Ingress{External: true, TargetPort: 80},
-			Template: driver.Template{
+			Ingress: &containerapps.Ingress{External: true, TargetPort: 80},
+			Template: containerapps.Template{
 				RevisionSuffix: suffix,
-				Containers:     []driver.Container{{Name: "main", Image: image}},
+				Containers:     []containerapps.Container{{Name: "main", Image: image}},
 			},
 		}
 	}
@@ -344,10 +343,10 @@ func TestSingleModeSupersedesRevision(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	mk := func(suffix string) *driver.AppInput {
-		return &driver.AppInput{
+	mk := func(suffix string) *containerapps.AppInput {
+		return &containerapps.AppInput{
 			Location: region, EnvironmentID: env.ARMID(), ActiveRevMode: "Single",
-			Template: driver.Template{RevisionSuffix: suffix},
+			Template: containerapps.Template{RevisionSuffix: suffix},
 		}
 	}
 
@@ -376,9 +375,9 @@ func TestActivateDeactivateRestartRevision(t *testing.T) {
 	ctx := context.Background()
 	rev := appNm + "--v1"
 
-	mustApp(t, m, &driver.AppInput{
+	mustApp(t, m, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(),
-		Template: driver.Template{RevisionSuffix: "v1"},
+		Template: containerapps.Template{RevisionSuffix: "v1"},
 	})
 
 	if err := m.DeactivateRevision(ctx, sub, rg, appNm, rev); err != nil {
@@ -418,10 +417,10 @@ func TestSingleModeActivateKeepsOneActive(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	mk := func(suffix string) *driver.AppInput {
-		return &driver.AppInput{
+	mk := func(suffix string) *containerapps.AppInput {
+		return &containerapps.AppInput{
 			Location: region, EnvironmentID: env.ARMID(), ActiveRevMode: "Single",
-			Template: driver.Template{RevisionSuffix: suffix},
+			Template: containerapps.Template{RevisionSuffix: suffix},
 		}
 	}
 
@@ -460,12 +459,12 @@ func TestDuplicateRevisionSuffixRejected(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	mk := func(image string) *driver.AppInput {
-		return &driver.AppInput{
+	mk := func(image string) *containerapps.AppInput {
+		return &containerapps.AppInput{
 			Location: region, EnvironmentID: env.ARMID(),
-			Template: driver.Template{
+			Template: containerapps.Template{
 				RevisionSuffix: "v1",
-				Containers:     []driver.Container{{Name: "main", Image: image}},
+				Containers:     []containerapps.Container{{Name: "main", Image: image}},
 			},
 		}
 	}
@@ -495,11 +494,11 @@ func TestTrafficWeightValidation(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	mk := func(suffix string, traffic []driver.TrafficWeight) *driver.AppInput {
-		return &driver.AppInput{
+	mk := func(suffix string, traffic []containerapps.TrafficWeight) *containerapps.AppInput {
+		return &containerapps.AppInput{
 			Location: region, EnvironmentID: env.ARMID(), ActiveRevMode: "Multiple",
-			Ingress:  &driver.Ingress{External: true, TargetPort: 80, Traffic: traffic},
-			Template: driver.Template{RevisionSuffix: suffix},
+			Ingress:  &containerapps.Ingress{External: true, TargetPort: 80, Traffic: traffic},
+			Template: containerapps.Template{RevisionSuffix: suffix},
 		}
 	}
 
@@ -509,7 +508,7 @@ func TestTrafficWeightValidation(t *testing.T) {
 	rev1, rev2 := appNm+"--v1", appNm+"--v2"
 
 	// A balanced split is accepted and reflected in per-revision weights.
-	mustApp(t, m, mk("v2", []driver.TrafficWeight{
+	mustApp(t, m, mk("v2", []containerapps.TrafficWeight{
 		{RevisionName: rev1, Weight: 60}, {RevisionName: rev2, Weight: 40},
 	}))
 
@@ -519,7 +518,7 @@ func TestTrafficWeightValidation(t *testing.T) {
 	}
 
 	// An unbalanced split is rejected...
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, mk("v2", []driver.TrafficWeight{
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, mk("v2", []containerapps.TrafficWeight{
 		{RevisionName: rev1, Weight: 60}, {RevisionName: rev2, Weight: 30},
 	})); err == nil {
 		t.Fatal("split summing to 90 accepted, want InvalidArgument")
@@ -531,7 +530,7 @@ func TestTrafficWeightValidation(t *testing.T) {
 	}
 
 	// A split naming an unknown revision is rejected.
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, mk("v2", []driver.TrafficWeight{
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, mk("v2", []containerapps.TrafficWeight{
 		{RevisionName: appNm + "--ghost", Weight: 100},
 	})); err == nil {
 		t.Fatal("split referencing unknown revision accepted, want InvalidArgument")
@@ -545,13 +544,13 @@ func TestRevisionsSurviveSnapshot(t *testing.T) {
 	env := mustEnv(t, m)
 	ctx := context.Background()
 
-	mustApp(t, m, &driver.AppInput{
+	mustApp(t, m, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(), ActiveRevMode: "Multiple",
-		Template: driver.Template{RevisionSuffix: "v1"},
+		Template: containerapps.Template{RevisionSuffix: "v1"},
 	})
-	mustApp(t, m, &driver.AppInput{
+	mustApp(t, m, &containerapps.AppInput{
 		Location: region, EnvironmentID: env.ARMID(), ActiveRevMode: "Multiple",
-		Template: driver.Template{RevisionSuffix: "v2"},
+		Template: containerapps.Template{RevisionSuffix: "v2"},
 	})
 
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{})

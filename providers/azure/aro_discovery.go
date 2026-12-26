@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
-	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -15,7 +14,7 @@ import (
 type aroDiscovery struct{ m *aro.Mock }
 
 func (d aroDiscovery) DiscoverResources(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	return projectDiscovery(d.m.ListAllClusters(ctx), func(c *driver.OpenShiftCluster) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(d.m.ListAllClusters(ctx), func(c *aro.OpenShiftCluster) resourcediscovery.DiscoveredResource {
 		props := map[string]any{"provisioningState": c.ProvisioningState}
 		if c.Version != "" {
 			props["clusterProfile"] = map[string]any{"version": c.Version}

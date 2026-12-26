@@ -21,6 +21,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
@@ -39,14 +40,16 @@ type state struct {
 // Mock is the project store.
 type Mock struct {
 	clock config.Clock
+	ops   opdriver.Store
 
 	mu sync.RWMutex
 	st state
 }
 
-// New returns an empty store that stamps projects with clock.
-func New(clock config.Clock) *Mock {
-	return &Mock{clock: clock, st: newState()}
+// New returns an empty store that stamps projects with clock and keeps the
+// operations of project changes in ops.
+func New(clock config.Clock, ops opdriver.Store) *Mock {
+	return &Mock{clock: clock, ops: ops, st: newState()}
 }
 
 func newState() state {

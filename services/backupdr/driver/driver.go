@@ -131,7 +131,6 @@ type BackupDR interface {
 	// DeleteBackupVault deletes a vault, honoring force, allowMissing and etag.
 	DeleteBackupVault(ctx context.Context, req *DeleteBackupVaultRequest) (*Operation, error)
 
-	// GetOperation resolves a (done) long-running operation by name, for a
-	// standalone package server's own operations poll.
+	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 }

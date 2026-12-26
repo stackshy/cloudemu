@@ -8,12 +8,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	datafusionprovider "github.com/stackshy/cloudemu/v2/providers/gcp/datafusion"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 )
 
 func newHandler() *Handler {
-	mock := datafusionprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := datafusionprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	return New(mock)
 }
@@ -71,7 +71,7 @@ func TestMatchesNarrowing(t *testing.T) {
 // owns the instance (so Redis/Filestore items on the shared path fall through,
 // but Data Fusion's own do not).
 func TestMatchesOwnedItem(t *testing.T) {
-	mock := datafusionprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := datafusionprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 	h := New(mock)
 	base := "/v1/projects/p/locations/us-central1"
 
@@ -93,22 +93,10 @@ func TestMatchesOwnedItem(t *testing.T) {
 	}
 }
 
-// TestMatchesOperationsYieldToPoller verifies the handler claims operation polls
-// only when it has no shared LRO registry: a standalone package server answers
-// its own polls, while in an assembled server the shared poller wins (so it
-// never regresses another service's operations into a 404).
-func TestMatchesOperationsYieldToPoller(t *testing.T) {
-	standalone := newHandler()
-
-	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
-	if !standalone.Matches(request(http.MethodGet, opPath, "")) {
-		t.Fatalf("standalone handler should claim its own operation polls")
-	}
-
-	shared := newHandler()
-	shared.SetOperationRegistry(lro.NewRegistry())
-
-	if shared.Matches(request(http.MethodGet, opPath, "")) {
-		t.Fatalf("handler with shared registry must yield operation polls to the poller")
+// TestMatchesLeavesOperationsToPoller: server/gcp/lro answers every operation
+// poll, also with 404 for a name nobody made, so this handler claims none.
+func TestMatchesLeavesOperationsToPoller(t *testing.T) {
+	if newHandler().Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/operations/op-1", "")) {
+		t.Fatal("handler claims an operation poll")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -19,7 +20,7 @@ func newTestAPI() (*API, *operations.Mock) {
 	opts := config.NewOptions(config.WithClock(config.NewFakeClock(time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC))))
 	ops := operations.New(opts.Clock, operations.Limits{})
 
-	return NewAPI(New(opts.Clock), intercept.New(opts, "gcp", intercept.WithOperations(ops)), "resourcemanager"), ops
+	return NewAPI(New(opts.Clock, ops), intercept.New(opts, "gcp", intercept.WithOperations(ops)), "resourcemanager"), ops
 }
 
 // TestProjectOperations: each change records its operation with the project it
@@ -46,7 +47,7 @@ func TestProjectOperations(t *testing.T) {
 		func() error { _, err := api.DeleteProject(ctx, "proj-1"); return err },
 		func() error { _, err := api.UndeleteProject(ctx, "proj-1"); return err },
 		func() error {
-			_, err := api.CreateProject(ctx, &driver.CreateProjectInput{ID: "proj-2", OperationType: driver.OperationV1Create})
+			_, err := api.CreateProject(ctx, &driver.CreateProjectInput{ID: "proj-2", OperationKind: driver.OperationV1Create})
 			return err
 		},
 	} {
@@ -85,10 +86,28 @@ func TestProjectOperations(t *testing.T) {
 	}
 }
 
+// TestRecordOperation: an operation recorded by hand reads back like one a
+// change left, and an unknown name is NotFound.
+func TestRecordOperation(t *testing.T) {
+	api, _ := newTestAPI()
+	ctx := t.Context()
+
+	name := api.RecordOperation(ctx, driver.Operation{Kind: driver.OperationMove, Project: &driver.Project{ID: "proj-1"}})
+
+	got, err := api.GetOperation(ctx, name)
+	if err != nil || got.Kind != driver.OperationMove || got.Project.ID != "proj-1" {
+		t.Errorf("GetOperation(%q) = %+v, %v", name, got, err)
+	}
+
+	if _, err := api.GetOperation(ctx, "operations/mp.1"); !cerrors.IsNotFound(err) {
+		t.Errorf("unknown operation: %v, want NotFound", err)
+	}
+}
+
 // TestProjectSnapshot: projects survive a round trip, and a new project does
 // not get the number of a restored one.
 func TestProjectSnapshot(t *testing.T) {
-	src, dst := New(config.RealClock{}), New(config.RealClock{})
+	src, dst := New(config.RealClock{}, nil), New(config.RealClock{}, nil)
 	ctx := t.Context()
 
 	want, err := src.CreateProject(ctx, &driver.CreateProjectInput{ID: "proj-1", Labels: map[string]string{"env": "dev"}})

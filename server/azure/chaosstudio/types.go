@@ -3,7 +3,7 @@ package chaosstudio
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
+	"github.com/stackshy/cloudemu/v2/providers/azure/chaosstudio"
 )
 
 // experimentRequest is the ARM PUT/PATCH body. location, tags and identity are
@@ -72,7 +72,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *driver.Experiment) experimentResponse {
+func toResponse(s *chaosstudio.Experiment) experimentResponse {
 	return experimentResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -84,7 +84,7 @@ func toResponse(s *driver.Experiment) experimentResponse {
 	}
 }
 
-func toPropertiesResponse(s *driver.Experiment) propertiesResponse {
+func toPropertiesResponse(s *chaosstudio.Experiment) propertiesResponse {
 	out := propertiesResponse{
 		ProvisioningState: s.ProvisioningState,
 		Selectors:         s.Selectors,
@@ -104,7 +104,7 @@ func toPropertiesResponse(s *driver.Experiment) propertiesResponse {
 	return out
 }
 
-func toIdentityResponse(in *driver.Identity) *identityResponse {
+func toIdentityResponse(in *chaosstudio.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -123,17 +123,17 @@ func toIdentityResponse(in *driver.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *driver.Identity {
+func toDriverIdentity(in *identityRequest) *chaosstudio.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &driver.Identity{Type: in.Type}
+	out := &chaosstudio.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]chaosstudio.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = driver.UserAssignedValue{}
+			out.UserAssigned[id] = chaosstudio.UserAssignedValue{}
 		}
 	}
 

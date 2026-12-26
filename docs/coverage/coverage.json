@@ -3163,7 +3163,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "ListBackupVaults",
@@ -7883,6 +7883,58 @@
         ]
       },
       {
+        "name": "FirestoreAdmin",
+        "doc": "FirestoreAdmin is the Firestore Admin API: databases, composite indexes and",
+        "operations": [
+          {
+            "name": "CreateFirestoreDatabase",
+            "doc": "CreateFirestoreDatabase stores db with its UID, etag and times, and"
+          },
+          {
+            "name": "CreateFirestoreIndex",
+            "doc": "CreateFirestoreIndex stores index under a new IndexID and returns it."
+          },
+          {
+            "name": "DeleteFirestoreDatabase",
+            "doc": "DeleteFirestoreDatabase removes the database with its documents, indexes"
+          },
+          {
+            "name": "DeleteFirestoreIndex"
+          },
+          {
+            "name": "FinishFirestoreTransfer",
+            "doc": "FinishFirestoreTransfer is the last step of an export or import, after the"
+          },
+          {
+            "name": "GetFirestoreDatabase"
+          },
+          {
+            "name": "GetFirestoreField",
+            "doc": "GetFirestoreField returns the configuration of a field, the inherited one"
+          },
+          {
+            "name": "GetFirestoreIndex"
+          },
+          {
+            "name": "ListFirestoreDatabases"
+          },
+          {
+            "name": "ListFirestoreFields",
+            "doc": "ListFirestoreFields lists the configured fields of a collection group."
+          },
+          {
+            "name": "ListFirestoreIndexes",
+            "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
+          },
+          {
+            "name": "UpdateFirestoreDatabase"
+          },
+          {
+            "name": "UpdateFirestoreField"
+          }
+        ]
+      },
+      {
         "name": "GlobalTabler",
         "doc": "GlobalTabler is an OPTIONAL capability, discovered by type assertion (like",
         "operations": [
@@ -8533,7 +8585,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "GetStream"
@@ -9598,11 +9650,19 @@
       },
       {
         "name": "EventarcTriggers",
-        "doc": "EventarcTriggers creates GCP Eventarc triggers.",
+        "doc": "EventarcTriggers is the optional capability behind the triggers of GCP",
         "operations": [
           {
             "name": "CreateEventarcTrigger",
             "doc": "CreateEventarcTrigger stores a trigger whose name is free on its bus."
+          },
+          {
+            "name": "DeleteEventarcTrigger",
+            "doc": "DeleteEventarcTrigger removes a trigger and returns it."
+          },
+          {
+            "name": "PutEventarcTrigger",
+            "doc": "PutEventarcTrigger stores a trigger, replacing any previous one, and"
           }
         ]
       }
@@ -17769,6 +17829,32 @@
             "doc": "Record stores the operation s describes and returns the record. A record"
           }
         ]
+      },
+      {
+        "name": "Store",
+        "doc": "Store is both sides of the registry. A provider whose driver calls return",
+        "operations": [
+          {
+            "name": "CancelOperation",
+            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+          },
+          {
+            "name": "DeleteOperation",
+            "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "GetOperation",
+            "doc": "GetOperation returns the record named name, or a NotFound error."
+          },
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the records of parent in creation order."
+          },
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
       }
     ],
     "providers": {}
@@ -19453,6 +19539,9 @@
         "doc": "GetAncestry returns the project and the resources above it, bottom up."
       },
       {
+        "name": "GetOperation"
+      },
+      {
         "name": "GetProject"
       },
       {
@@ -19462,6 +19551,10 @@
       {
         "name": "MoveProject",
         "doc": "MoveProject puts an ACTIVE project under parent."
+      },
+      {
+        "name": "RecordOperation",
+        "doc": "RecordOperation stores a completed operation that no change above left,"
       },
       {
         "name": "SearchProjects",

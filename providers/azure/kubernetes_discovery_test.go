@@ -7,8 +7,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
-	arodriver "github.com/stackshy/cloudemu/v2/services/aro/driver"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -18,14 +18,14 @@ func TestResourceDiscoverySurfacesAKS(t *testing.T) {
 	ctx := context.Background()
 	p := New()
 
-	if _, err := p.AKS.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	if _, err := p.AKS.CreateOrUpdateCluster(ctx, aks.ClusterInput{
 		ResourceGroup: "rg-1", Name: "prod", Location: "eastus",
 		Tags: map[string]string{"env": "prod"},
 	}); err != nil {
 		t.Fatalf("CreateOrUpdateCluster: %v", err)
 	}
 
-	if _, err := p.AKS.CreateOrUpdateAgentPool(ctx, "rg-1", "prod", driver.AgentPoolInput{
+	if _, err := p.AKS.CreateOrUpdateAgentPool(ctx, "rg-1", "prod", aks.AgentPoolInput{
 		Name: "ap-1", Count: to.Ptr[int32](1),
 	}); err != nil {
 		t.Fatalf("CreateOrUpdateAgentPool: %v", err)
@@ -69,7 +69,7 @@ func TestResourceDiscoveryAKSSameNameDistinctARNs(t *testing.T) {
 	p := New()
 
 	for _, rg := range []string{"rg-a", "rg-b"} {
-		if _, err := p.AKS.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+		if _, err := p.AKS.CreateOrUpdateCluster(ctx, aks.ClusterInput{
 			ResourceGroup: rg, Name: "prod", Location: "eastus",
 		}); err != nil {
 			t.Fatalf("CreateOrUpdateCluster %s: %v", rg, err)
@@ -115,7 +115,7 @@ func TestResourceDiscoverySurfacesARO(t *testing.T) {
 	ctx := context.Background()
 	p := New()
 
-	if _, err := p.ARO.CreateOrUpdateCluster(ctx, arodriver.ClusterInput{
+	if _, err := p.ARO.CreateOrUpdateCluster(ctx, aro.ClusterInput{
 		Subscription: p.SubscriptionID, ResourceGroup: "rg-ocp", Name: "ocp1", Location: "eastus",
 		Version: "4.14.16", Tags: map[string]string{"env": "prod"},
 	}); err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
-	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -27,7 +26,7 @@ func (d apiManagementDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *driver.Service) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *apimanagement.Service) resourcediscovery.DiscoveredResource {
 		props := map[string]any{
 			propProvisioningState: s.ProvisioningState,
 			"gatewayUrl":          s.Endpoints().Gateway,

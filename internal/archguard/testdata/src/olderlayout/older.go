@@ -7,7 +7,6 @@ import "log"
 func readV1() {}
 
 func restore() {
-	// A snapshot of an older version may hold a longer id. // want
 	// The field predates format 6, so fill it in. // want
 	log.Print("snapshot written before tags were stored") // want
 }

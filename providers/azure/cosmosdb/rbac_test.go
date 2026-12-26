@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 const (
@@ -16,12 +15,12 @@ const (
 	testPrincipal = "22222222-2222-2222-2222-222222222222"
 )
 
-func customRole() *driver.CosmosRoleDefinition {
-	return &driver.CosmosRoleDefinition{
+func customRole() *RoleDefinition {
+	return &RoleDefinition{
 		ID:               testRoleID,
 		RoleName:         "reader",
 		AssignableScopes: []string{testAccountID + "/dbs/db1"},
-		Permissions:      []driver.CosmosRolePermission{{DataActions: []string{"Microsoft.DocumentDB/databaseAccounts/readMetadata"}}},
+		Permissions:      []RolePermission{{DataActions: []string{"Microsoft.DocumentDB/databaseAccounts/readMetadata"}}},
 	}
 }
 
@@ -53,18 +52,16 @@ func TestRoleDefinitionLifecycle(t *testing.T) {
 func TestRoleDefinitionValidation(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*driver.CosmosRoleDefinition)
+		mutate func(*RoleDefinition)
 	}{
-		{"bad id", func(d *driver.CosmosRoleDefinition) { d.ID = "not-a-guid" }},
-		{"no name", func(d *driver.CosmosRoleDefinition) { d.RoleName = "" }},
-		{"built-in type", func(d *driver.CosmosRoleDefinition) { d.Type = RoleTypeBuiltIn }},
-		{"no scopes", func(d *driver.CosmosRoleDefinition) { d.AssignableScopes = nil }},
-		{"foreign scope", func(d *driver.CosmosRoleDefinition) {
-			d.AssignableScopes = []string{"/subscriptions/s1/resourceGroups/rg1"}
-		}},
-		{"no permissions", func(d *driver.CosmosRoleDefinition) { d.Permissions = nil }},
-		{"empty data actions", func(d *driver.CosmosRoleDefinition) { d.Permissions = []driver.CosmosRolePermission{{}} }},
-		{"overwrite built-in", func(d *driver.CosmosRoleDefinition) { d.ID = builtInDataContributorID }},
+		{"bad id", func(d *RoleDefinition) { d.ID = "not-a-guid" }},
+		{"no name", func(d *RoleDefinition) { d.RoleName = "" }},
+		{"built-in type", func(d *RoleDefinition) { d.Type = RoleTypeBuiltIn }},
+		{"no scopes", func(d *RoleDefinition) { d.AssignableScopes = nil }},
+		{"foreign scope", func(d *RoleDefinition) { d.AssignableScopes = []string{"/subscriptions/s1/resourceGroups/rg1"} }},
+		{"no permissions", func(d *RoleDefinition) { d.Permissions = nil }},
+		{"empty data actions", func(d *RoleDefinition) { d.Permissions = []RolePermission{{}} }},
+		{"overwrite built-in", func(d *RoleDefinition) { d.ID = builtInDataContributorID }},
 	}
 
 	for _, tc := range tests {
@@ -94,7 +91,7 @@ func TestRoleAssignmentLifecycle(t *testing.T) {
 	_, _, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
 	require.NoError(t, err)
 
-	ra := &driver.CosmosRoleAssignment{
+	ra := &RoleAssignment{
 		ID:               "33333333-3333-3333-3333-333333333333",
 		RoleDefinitionID: testAccountID + "/sqlRoleDefinitions/" + testRoleID,
 		Scope:            testAccountID + "/dbs/db1/colls/c1",
@@ -127,7 +124,7 @@ func TestRoleAssignmentValidation(t *testing.T) {
 	_, _, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
 	require.NoError(t, err)
 
-	valid := driver.CosmosRoleAssignment{
+	valid := RoleAssignment{
 		ID:               "33333333-3333-3333-3333-333333333333",
 		RoleDefinitionID: testAccountID + "/sqlRoleDefinitions/" + testRoleID,
 		Scope:            testAccountID + "/dbs/db1",
@@ -136,16 +133,16 @@ func TestRoleAssignmentValidation(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*driver.CosmosRoleAssignment)
+		mutate func(*RoleAssignment)
 	}{
-		{"bad id", func(a *driver.CosmosRoleAssignment) { a.ID = "x" }},
-		{"bad principal", func(a *driver.CosmosRoleAssignment) { a.PrincipalID = "nobody" }},
-		{"scope outside account", func(a *driver.CosmosRoleAssignment) { a.Scope = "/subscriptions/s1" }},
-		{"scope outside role", func(a *driver.CosmosRoleAssignment) { a.Scope = testAccountID + "/dbs/db2" }},
-		{"missing role", func(a *driver.CosmosRoleAssignment) {
+		{"bad id", func(a *RoleAssignment) { a.ID = "x" }},
+		{"bad principal", func(a *RoleAssignment) { a.PrincipalID = "nobody" }},
+		{"scope outside account", func(a *RoleAssignment) { a.Scope = "/subscriptions/s1" }},
+		{"scope outside role", func(a *RoleAssignment) { a.Scope = testAccountID + "/dbs/db2" }},
+		{"missing role", func(a *RoleAssignment) {
 			a.RoleDefinitionID = testAccountID + "/sqlRoleDefinitions/99999999-9999-9999-9999-999999999999"
 		}},
-		{"role of another account", func(a *driver.CosmosRoleAssignment) {
+		{"role of another account", func(a *RoleAssignment) {
 			a.RoleDefinitionID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.DocumentDB/" +
 				"databaseAccounts/other/sqlRoleDefinitions/" + testRoleID
 		}},

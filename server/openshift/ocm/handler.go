@@ -48,7 +48,7 @@ type Backend interface {
 	GetCluster(ctx context.Context, id string) (*ocm.Cluster, error)
 	ListClusters(ctx context.Context) []ocm.Cluster
 	DeleteCluster(ctx context.Context, id string) error
-	Kubeconfig(ctx context.Context, id string) ([]byte, error)
+	Kubeconfig(id string) ([]byte, error)
 	MintToken() ocm.AccessToken
 }
 

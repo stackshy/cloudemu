@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 )
 
 // offerState is the provisioned throughput recorded for a container.
@@ -38,7 +38,7 @@ func (h *Handler) recordOffer(key string, r *http.Request) {
 		return
 	}
 
-	h.db.Meta().SetOffer(key, st.toOffer())
+	h.meta.SetOffer(key, st.toOffer())
 }
 
 // setOffer stores the provisioned throughput for the resource named by key (a
@@ -47,24 +47,24 @@ func (h *Handler) recordOffer(key string, r *http.Request) {
 // versa: both planes share the one offer store. It returns the offer as stored,
 // with its write time.
 func (h *Handler) setOffer(key string, st offerState) offerState {
-	return fromOffer(h.db.Meta().SetOffer(key, st.toOffer()))
+	return fromOffer(h.meta.SetOffer(key, st.toOffer()))
 }
 
 // getOffer returns the provisioned throughput for the resource named by key, or
 // ok=false when none is provisioned (a shared/serverless resource).
 func (h *Handler) getOffer(key string) (offerState, bool) {
-	o, ok := h.db.Meta().Offer(key)
+	o, ok := h.meta.Offer(key)
 
 	return fromOffer(o), ok
 }
 
-func fromOffer(o dbdriver.CosmosOffer) offerState {
+func fromOffer(o cosmosprov.Offer) offerState {
 	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}
 }
 
 // offerKeyByRID resolves an offer's resource id back to the resource key.
 func (h *Handler) offerKeyByRID(rid string) (string, bool) {
-	for _, key := range h.db.Meta().OfferKeys() {
+	for _, key := range h.meta.OfferKeys() {
 		if resourceRID(key) == rid {
 			return key, true
 		}
@@ -83,8 +83,8 @@ func (h *Handler) offerByID(rid string) (offerState, bool) {
 	return h.getOffer(key)
 }
 
-func (st offerState) toOffer() dbdriver.CosmosOffer {
-	return dbdriver.CosmosOffer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
+func (st offerState) toOffer() cosmosprov.Offer {
+	return cosmosprov.Offer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
 }
 
 // parseOfferHeaders reads the manual (x-ms-offer-throughput) or autoscale

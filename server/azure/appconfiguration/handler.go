@@ -16,9 +16,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 )
 
 const (
@@ -31,12 +31,12 @@ const (
 // *appconfiguration.Mock satisfies it.
 type Store interface {
 	CreateOrUpdate(
-		ctx context.Context, sub, rg, name string, in *driver.Input,
-	) (driver.ConfigurationStore, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (driver.ConfigurationStore, error)
+		ctx context.Context, sub, rg, name string, in *appconfiguration.Input,
+	) (appconfiguration.ConfigurationStore, bool, error)
+	Get(ctx context.Context, sub, rg, name string) (appconfiguration.ConfigurationStore, error)
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.ConfigurationStore, error)
-	ListBySubscription(ctx context.Context, sub string) ([]driver.ConfigurationStore, error)
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]appconfiguration.ConfigurationStore, error)
+	ListBySubscription(ctx context.Context, sub string) ([]appconfiguration.ConfigurationStore, error)
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
@@ -256,7 +256,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []driver.ConfigurationStore
+		items []appconfiguration.ConfigurationStore
 		err   error
 	)
 
@@ -280,8 +280,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a full create/update Input from a request body.
-func inputFromRequest(req *configStoreRequest) driver.Input {
-	in := driver.Input{
+func inputFromRequest(req *configStoreRequest) appconfiguration.Input {
+	in := appconfiguration.Input{
 		Location: req.Location,
 		Tags:     req.Tags,
 		Sku:      toDriverSku(req.Sku),
@@ -294,7 +294,7 @@ func inputFromRequest(req *configStoreRequest) driver.Input {
 }
 
 // applyProperties overlays a properties block onto in.
-func applyProperties(in *driver.Input, p *propertiesRequest) {
+func applyProperties(in *appconfiguration.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -310,7 +310,7 @@ func applyProperties(in *driver.Input, p *propertiesRequest) {
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *driver.ConfigurationStore, req *configStoreRequest) driver.Input {
+func mergePatch(existing *appconfiguration.ConfigurationStore, req *configStoreRequest) appconfiguration.Input {
 	in := inputFromExisting(existing)
 
 	if req.Tags != nil {
@@ -331,7 +331,7 @@ func mergePatch(existing *driver.ConfigurationStore, req *configStoreRequest) dr
 }
 
 // mergeProperties overlays the properties present in p onto in.
-func mergeProperties(in *driver.Input, p *propertiesRequest) {
+func mergeProperties(in *appconfiguration.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -364,8 +364,8 @@ func mergeProperties(in *driver.Input, p *propertiesRequest) {
 // inputFromExisting rebuilds a create/update input from a stored resource so a
 // PATCH that omits a field preserves it. The identity type and user-assigned id
 // keys are carried; the mock re-mints the ids deterministically.
-func inputFromExisting(s *driver.ConfigurationStore) driver.Input {
-	return driver.Input{
+func inputFromExisting(s *appconfiguration.ConfigurationStore) appconfiguration.Input {
+	return appconfiguration.Input{
 		Location:                  s.Location,
 		Tags:                      s.Tags,
 		Sku:                       s.Sku,
@@ -381,17 +381,17 @@ func inputFromExisting(s *driver.ConfigurationStore) driver.Input {
 
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity. Only the type and the user-assigned id keys are carried.
-func identityInputFrom(in *driver.Identity) *driver.Identity {
+func identityInputFrom(in *appconfiguration.Identity) *appconfiguration.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &driver.Identity{Type: in.Type}
+	out := &appconfiguration.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]appconfiguration.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = driver.UserAssignedValue{}
+			out.UserAssigned[id] = appconfiguration.UserAssignedValue{}
 		}
 	}
 

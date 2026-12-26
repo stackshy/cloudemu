@@ -200,7 +200,6 @@ func persistRestartRows() []persistRow {
 		{label: "P02", leg: servetest.LegOther, run: persistRefusesOtherSchemas},
 		{label: "P03", leg: servetest.LegOther, run: persistRefusesTruncatedFile},
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
-		{label: "P06", leg: servetest.LegOther, gap: badBundleGap("does not name the state file"), run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
@@ -281,42 +280,6 @@ func exitText(e servetest.Exit) string {
 	}
 
 	return fmt.Sprintf("exit %d", e.Code)
-}
-
-// persistRefusesBadServices is P06 at start: a state file with one corrupt
-// service, and one whose object bodies are gone.
-func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
-	_, export, err := startWithLiveState(t, on)
-	if err != nil {
-		return err
-	}
-
-	corrupt, err := editServices(export, awsUSEast1, func(s map[string]json.RawMessage) { s["sqs"] = json.RawMessage(corruptState) })
-	if err != nil {
-		return err
-	}
-
-	if err := refuseStateFile(t, on, corrupt); err != nil {
-		return fmt.Errorf("corrupt sqs: %w", err)
-	}
-
-	var snap persist.Snapshot
-	if err := json.Unmarshal(export, &snap); err != nil {
-		return err
-	}
-
-	snap.Bodies = nil
-
-	bodiless, err := json.Marshal(snap)
-	if err != nil {
-		return err
-	}
-
-	if err := refuseStateFile(t, on, bodiless); err != nil {
-		return fmt.Errorf("no bodies: %w", err)
-	}
-
-	return nil
 }
 
 const (

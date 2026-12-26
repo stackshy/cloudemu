@@ -55,3 +55,17 @@ func TestCurrentUserIsTheCaller(t *testing.T) {
 	assertEqual(t, principal.ID, user.ID)
 	assertEqual(t, "", user.Email)
 }
+
+// TestCurrentUserOfAnOlderSnapshot reads a workspace whose id is too large
+// for the int64 the SDK parses, which older versions could make.
+func TestCurrentUserOfAnOlderSnapshot(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	host := "adb-18446744073709551615.7.azuredatabricks.net"
+
+	m.workspaces.Set("rg/old", &driver.Workspace{WorkspaceID: "18446744073709551615", WorkspaceURL: host})
+
+	u, err := m.CurrentUser(ctx, host)
+	requireNoError(t, err)
+	assertEqual(t, workspaceID("rg/old"), strconv.FormatInt(u.WorkspaceID, 10))
+}

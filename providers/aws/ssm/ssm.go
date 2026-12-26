@@ -606,7 +606,7 @@ func (m *Mock) overwriteParameter(
 }
 
 // errStaleOverwrite aborts an overwrite whose plan was worked out from an
-// earlier version. It never leaves overwriteParameter.
+// older version. It never leaves overwriteParameter.
 var errStaleOverwrite = stderrors.New("parameter changed while its value was sealed")
 
 // overwritePlan is the version an overwrite appends, worked out from the
@@ -670,7 +670,7 @@ func (m *Mock) planOverwrite(
 
 // keptAttrs returns what an overwrite takes from the current version unless
 // the request sets it: the policies, the KMS key and the data type. Kept
-// policies are copied, so earlier versions keep their own status.
+// policies are copied, so older versions keep their own status.
 func keptAttrs(existing *paramData, cfg *driver.PutConfig, sent []*policy) (policies []*policy, prevKeyID, dataType string) {
 	policies, dataType = sent, defaultDataType
 
@@ -1126,7 +1126,7 @@ func (m *Mock) GetParameterHistory(ctx context.Context, name string, withDecrypt
 
 // LabelParameterVersion attaches labels to a specific version (0 = latest),
 // returning the version the labels were applied to and any labels rejected.
-// A label attached to a new version is removed from any earlier version that held
+// A label attached to a new version is removed from any older version that held
 // it, matching real SSM semantics.
 func (m *Mock) LabelParameterVersion(
 	ctx context.Context, name string, ver int64, labels []string,

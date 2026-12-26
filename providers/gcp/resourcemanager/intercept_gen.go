@@ -72,6 +72,19 @@ func (a *API) GetAncestry(ctx context.Context, id string) ([]driver.ResourceID, 
 		func(ctx context.Context) ([]driver.ResourceID, error) { return a.Mock.GetAncestry(ctx, id) })
 }
 
+func (a *API) GetOperation(ctx context.Context, name string) (driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetOperation(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcemanager", Native: a.native, Operation: "GetOperation", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (driver.Operation, error) { return a.Mock.GetOperation(ctx, name) })
+}
+
 func (a *API) GetProject(ctx context.Context, id string) (*driver.Project, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

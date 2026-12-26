@@ -3,10 +3,11 @@
 
 provider-native `batch-azure` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (16)
+## Operations (17)
 
 | Operation | Description |
 | --- | --- |
+| `ARMID` |  |
 | `AccountExists` |  |
 | `CreateOrUpdateAccount` |  |
 | `CreateOrUpdatePool` |  |

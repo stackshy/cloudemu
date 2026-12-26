@@ -170,7 +170,12 @@ func (m *Mock) CreateCertificateMapEntry(_ context.Context, cfg *cmdriver.Config
 
 	out := res.Clone()
 
-	return &out, m.newOp(cfg.Project, cfg.Location, "create", key), nil
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &out, op, nil
 }
 
 // validatedEntryFields clones the body, drops the output-only state and checks
@@ -281,7 +286,12 @@ func (m *Mock) PatchCertificateMapEntry(_ context.Context, cfg *cmdriver.Config,
 
 	out := r.Clone()
 
-	return &out, m.newOp(cfg.Project, cfg.Location, "update", key), nil
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &out, op, nil
 }
 
 // maskField returns the top-level field a mask path names.
@@ -312,7 +322,7 @@ func (m *Mock) DeleteCertificateMapEntry(_ context.Context, project, location, m
 
 	m.entries.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // mapHasEntries reports whether any entry belongs to the map. The caller holds a lock.

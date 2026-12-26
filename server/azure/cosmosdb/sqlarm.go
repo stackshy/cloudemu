@@ -372,7 +372,7 @@ func (a *ARMHandler) renderContainer(
 				UniqueKeyPolicy: uniqueKeyPolicyFromDef(attrs.uniqueKeys),
 				IndexingPolicy:  attrs.indexingPolicy,
 				RID:             resourceRID(table),
-				TS:              tsOf(a.h.db.Meta().ContainerUpdatedAt(table)),
+				TS:              tsOf(a.h.meta.ContainerUpdatedAt(table)),
 				ETag:            azurearm.ETag(id),
 			},
 		},

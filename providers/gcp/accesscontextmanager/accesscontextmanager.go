@@ -12,6 +12,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
+	"path"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -20,7 +22,9 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ acmdriver.AccessContextManager = (*Mock)(nil)
@@ -28,6 +32,14 @@ var _ acmdriver.AccessContextManager = (*Mock)(nil)
 const (
 	accessLevelsColl      = "accessLevels"
 	servicePerimetersColl = "servicePerimeters"
+
+	// policiesColl is also the scope the operations are listed in: an access
+	// policy belongs to an organization, not to a project.
+	policiesColl = "accessPolicies"
+
+	kindPolicy           = "policy"
+	kindAccessLevel      = "accessLevel"
+	kindServicePerimeter = "servicePerimeter"
 
 	// policyNumberSpan and policyNumberBase bound a minted policy number to a
 	// stable 13-digit range, matching the shape of a real access-policy number.
@@ -50,30 +62,31 @@ type Mock struct {
 	policies   *memstore.Store[acmdriver.Policy]
 	levels     *memstore.Store[acmdriver.Child]
 	perimeters *memstore.Store[acmdriver.Child]
-	operations *memstore.Store[acmdriver.Operation]
 
-	opSeq   atomic.Uint64
 	etagSeq atomic.Uint64
 	opts    *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
 // New creates a new Access Context Manager mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
 		policies:   memstore.New[acmdriver.Policy](),
 		levels:     memstore.New[acmdriver.Child](),
 		perimeters: memstore.New[acmdriver.Child](),
-		operations: memstore.New[acmdriver.Operation](),
 		opts:       opts,
+		ops:        ops,
 	}
 }
 
 // policyName builds the full resource name of a policy.
-func policyName(number string) string { return "accessPolicies/" + number }
+func policyName(number string) string { return policiesColl + "/" + number }
 
 // childName builds the full resource name of a child (level or perimeter).
 func childName(coll, policyNumber, id string) string {
-	return "accessPolicies/" + policyNumber + "/" + coll + "/" + id
+	return policiesColl + "/" + policyNumber + "/" + coll + "/" + id
 }
 
 // policyNumber mints the stable numeric name component for a policy,
@@ -99,44 +112,80 @@ func (m *Mock) nextEtag(name string) string {
 	return base64.StdEncoding.EncodeToString(sum[:etagBytes])
 }
 
-// newOp records a completed operation and returns it. The caller holds the write
-// lock.
-func (m *Mock) newOp(kind, opType, target string) *acmdriver.Operation {
-	op := acmdriver.Operation{
-		Name:       "operations/" + strconv.FormatUint(m.opSeq.Add(1), 10) + "-" + idgen.UUID(),
-		Done:       true,
-		TargetName: target,
-		Kind:       kind,
-		Type:       opType,
-	}
-	m.operations.Set(op.Name, op)
-
-	return &op
-}
-
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*acmdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &acmdriver.Operation{Name: name, Done: true}, nil
+// newOp records the completed operation that did opType on target and returns
+// it. policy or child is the resource as the call left it, both nil after a
+// delete. The caller holds the write lock.
+func (m *Mock) newOp(kind, opType, target string, policy *acmdriver.Policy, child *acmdriver.Child) (*acmdriver.Operation, error) {
+	start := opdriver.Start{
+		Name: "operations/" + idgen.GCPOperationID(m.opts.Clock.Now()), Kind: opdriver.KindLRO,
+		Service: acmdriver.OperationService, Parent: policiesColl, Type: opType, Target: target,
 	}
 
-	out := op
+	var (
+		rec opdriver.Operation
+		err error
+	)
 
-	return &out, nil
+	if kind == kindPolicy {
+		rec, err = operations.RecordResult(m.ops, start, policy)
+	} else {
+		rec, err = operations.RecordResult(m.ops, start, child)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &acmdriver.Operation{
+		Name: rec.Name, Done: rec.Done, TargetName: target, Kind: kind, Type: opType, Policy: policy, Child: child,
+	}, nil
 }
 
-// HasOperation reports whether name was minted by this backend.
-func (m *Mock) HasOperation(_ context.Context, name string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+// GetOperation returns an operation of this service, with the resource as the
+// call left it.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*acmdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, acmdriver.OperationService, name)
+	if err != nil {
+		return nil, err
+	}
 
-	return m.operations.Has(name)
+	op := &acmdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Kind: kindOf(rec.Target), Type: rec.Type}
+	if rec.Result == nil {
+		return op, nil
+	}
+
+	if op.Kind == kindPolicy {
+		op.Policy = &acmdriver.Policy{}
+		err = json.Unmarshal(rec.Result, op.Policy)
+	} else {
+		op.Child = &acmdriver.Child{}
+		err = json.Unmarshal(rec.Result, op.Child)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return op, nil
+}
+
+// kindOf is the kind of the resource with this name.
+func kindOf(target string) string {
+	switch path.Base(path.Dir(target)) {
+	case accessLevelsColl:
+		return kindAccessLevel
+	case servicePerimetersColl:
+		return kindServicePerimeter
+	default:
+		return kindPolicy
+	}
+}
+
+// HasOperation reports whether name is an operation of this service.
+func (m *Mock) HasOperation(ctx context.Context, name string) bool {
+	_, err := operations.Owned(ctx, m.ops, acmdriver.OperationService, name)
+
+	return err == nil
 }
 
 // notFound builds the NOT_FOUND error carrying the full resource name.

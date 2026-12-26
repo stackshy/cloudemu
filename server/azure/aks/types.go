@@ -1,7 +1,7 @@
 package aks
 
 import (
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 )
 
 // ARM resource type identifiers.
@@ -155,7 +155,7 @@ type armAgentPoolUpgradeSettings struct {
 // applyTo copies the submitted advanced fields onto a driver AgentPoolInput.
 // Shared by the inline and standalone agent-pool wire paths so both behave
 // identically.
-func (a *armAgentPoolAdvanced) applyTo(in *driver.AgentPoolInput) {
+func (a *armAgentPoolAdvanced) applyTo(in *aks.AgentPoolInput) {
 	in.AvailabilityZones = a.AvailabilityZones
 	in.EnableAutoScaling = a.EnableAutoScaling
 	in.MinCount = a.MinCount
@@ -175,12 +175,12 @@ func (a *armAgentPoolAdvanced) applyTo(in *driver.AgentPoolInput) {
 }
 
 // upgradeSettingsInput maps the submitted upgradeSettings onto the driver type.
-func (a *armAgentPoolAdvanced) upgradeSettingsInput() *driver.AgentPoolUpgradeSettings {
+func (a *armAgentPoolAdvanced) upgradeSettingsInput() *aks.AgentPoolUpgradeSettings {
 	if a.UpgradeSettings == nil {
 		return nil
 	}
 
-	return &driver.AgentPoolUpgradeSettings{
+	return &aks.AgentPoolUpgradeSettings{
 		MaxSurge:                  a.UpgradeSettings.MaxSurge,
 		DrainTimeoutInMinutes:     a.UpgradeSettings.DrainTimeoutInMinutes,
 		NodeSoakDurationInMinutes: a.UpgradeSettings.NodeSoakDurationInMinutes,
@@ -250,10 +250,10 @@ type armList[T any] struct {
 // toARMCluster converts the in-memory cluster + its pools to the ARM JSON
 // shape returned by the SDK. Pools are listed inline under
 // properties.agentPoolProfiles for parity with the real API.
-func toARMCluster(c *driver.ManagedCluster, pools []driver.AgentPool, subscription string) armManagedCluster {
+func toARMCluster(c *aks.ManagedCluster, pools []aks.AgentPool, subscription string) armManagedCluster {
 	enableRBAC := c.EnableRBAC
 	out := armManagedCluster{
-		ID:       driver.ClusterResourceID(subscription, c.ResourceGroup, c.Name),
+		ID:       aks.ClusterResourceID(subscription, c.ResourceGroup, c.Name),
 		Name:     c.Name,
 		Type:     resourceTypeManagedClusterFull,
 		Location: c.Location,
@@ -288,7 +288,7 @@ func toARMCluster(c *driver.ManagedCluster, pools []driver.AgentPool, subscripti
 
 // toOIDCIssuerProfile renders the stored OIDC issuer state. Real AKS always
 // returns the profile, with issuerURL only once the issuer is enabled.
-func toOIDCIssuerProfile(c *driver.ManagedCluster) *armOIDCIssuerProfile {
+func toOIDCIssuerProfile(c *aks.ManagedCluster) *armOIDCIssuerProfile {
 	enabled := c.OIDCIssuerEnabled
 	out := &armOIDCIssuerProfile{Enabled: &enabled}
 
@@ -301,7 +301,7 @@ func toOIDCIssuerProfile(c *driver.ManagedCluster) *armOIDCIssuerProfile {
 
 // toUserAssignedIdentities renders the stored user-assigned identity map onto
 // the ARM identity shape.
-func toUserAssignedIdentities(in map[string]driver.UserAssignedIdentity) map[string]*armUserAssignedValue {
+func toUserAssignedIdentities(in map[string]aks.UserAssignedIdentity) map[string]*armUserAssignedValue {
 	if len(in) == 0 {
 		return nil
 	}
@@ -319,7 +319,7 @@ func toUserAssignedIdentities(in map[string]driver.UserAssignedIdentity) map[str
 // values, or the AKS defaults when the caller omitted networkProfile. Every
 // field is omitempty, so a sub-key the caller never set is not emitted (and a
 // sub-key the emulator does not model still round-trips via the overlay).
-func toNetworkProfile(np *driver.NetworkProfile) *armNetworkProfile {
+func toNetworkProfile(np *aks.NetworkProfile) *armNetworkProfile {
 	return &armNetworkProfile{
 		NetworkPlugin:   np.NetworkPlugin,
 		NetworkPolicy:   np.NetworkPolicy,
@@ -333,7 +333,7 @@ func toNetworkProfile(np *driver.NetworkProfile) *armNetworkProfile {
 
 // toAgentPoolAdvanced renders the optional advanced pool fields onto the shared
 // embedded ARM shape used by both the inline and standalone pool responses.
-func toAgentPoolAdvanced(p *driver.AgentPool) armAgentPoolAdvanced {
+func toAgentPoolAdvanced(p *aks.AgentPool) armAgentPoolAdvanced {
 	return armAgentPoolAdvanced{
 		AvailabilityZones:      p.AvailabilityZones,
 		EnableAutoScaling:      p.EnableAutoScaling,
@@ -355,7 +355,7 @@ func toAgentPoolAdvanced(p *driver.AgentPool) armAgentPoolAdvanced {
 }
 
 // toUpgradeSettings renders the stored upgrade settings onto the ARM shape.
-func toUpgradeSettings(s *driver.AgentPoolUpgradeSettings) *armAgentPoolUpgradeSettings {
+func toUpgradeSettings(s *aks.AgentPoolUpgradeSettings) *armAgentPoolUpgradeSettings {
 	if s == nil {
 		return nil
 	}
@@ -367,7 +367,7 @@ func toUpgradeSettings(s *driver.AgentPoolUpgradeSettings) *armAgentPoolUpgradeS
 	}
 }
 
-func toAgentPoolProfiles(pools []driver.AgentPool) []armAgentPoolProfile {
+func toAgentPoolProfiles(pools []aks.AgentPool) []armAgentPoolProfile {
 	if len(pools) == 0 {
 		return nil
 	}
@@ -400,9 +400,9 @@ func toAgentPoolProfiles(pools []driver.AgentPool) []armAgentPoolProfile {
 
 // toARMAgentPool converts an in-memory agent pool to the ARM JSON shape used
 // by the standalone agentPools/{name} endpoint.
-func toARMAgentPool(p *driver.AgentPool, subscription string) armAgentPool {
+func toARMAgentPool(p *aks.AgentPool, subscription string) armAgentPool {
 	return armAgentPool{
-		ID:   driver.AgentPoolResourceID(subscription, p.ResourceGroup, p.ClusterName, p.Name),
+		ID:   aks.AgentPoolResourceID(subscription, p.ResourceGroup, p.ClusterName, p.Name),
 		Name: p.Name,
 		Type: resourceTypeAgentPool,
 		Properties: &armAgentPoolProperties{
@@ -427,9 +427,9 @@ func toARMAgentPool(p *driver.AgentPool, subscription string) armAgentPool {
 }
 
 // toARMMaintenance converts an in-memory maintenance config to ARM JSON.
-func toARMMaintenance(mc *driver.MaintenanceConfig, subscription string) armMaintenanceConfig {
+func toARMMaintenance(mc *aks.MaintenanceConfig, subscription string) armMaintenanceConfig {
 	return armMaintenanceConfig{
-		ID:         driver.MaintenanceConfigResourceID(subscription, mc.ResourceGroup, mc.ClusterName, mc.Name),
+		ID:         aks.MaintenanceConfigResourceID(subscription, mc.ResourceGroup, mc.ClusterName, mc.Name),
 		Name:       mc.Name,
 		Type:       resourceTypeMaintenanceConfig,
 		Properties: mc.Properties,

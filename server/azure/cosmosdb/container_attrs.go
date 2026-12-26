@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -34,7 +35,7 @@ type containerAttrs struct {
 // (unlike the generic driver) has no absolute-timestamp TTL attribute to reuse:
 // Cosmos TTL is seconds-since-last-write, not an absolute epoch).
 type attrsStore struct {
-	meta dbdriver.CosmosMeta
+	meta *cosmosprov.Meta
 
 	mu sync.RWMutex
 	// expiry maps an item identity (table|partitionValue|id) to its computed
@@ -46,12 +47,12 @@ type attrsStore struct {
 	clock config.Clock
 }
 
-func newAttrsStore(clock config.Clock, meta dbdriver.CosmosMeta) *attrsStore {
+func newAttrsStore(clock config.Clock, meta *cosmosprov.Meta) *attrsStore {
 	return &attrsStore{meta: meta, expiry: make(map[string]time.Time), clock: clock}
 }
 
 func (s *attrsStore) set(table string, ttl *int32, uk *uniqueKeyPolicy, indexing map[string]any) {
-	settings := dbdriver.CosmosContainerSettings{DefaultTTL: ttl, IndexingPolicy: indexing}
+	settings := cosmosprov.ContainerSettings{DefaultTTL: ttl, IndexingPolicy: indexing}
 
 	if uk != nil {
 		for _, k := range uk.UniqueKeys {

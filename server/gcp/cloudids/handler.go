@@ -19,19 +19,16 @@
 //
 // Location-scoped operations: an endpoint's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server (no registry)
-// serves its own polls. The endpoints resource-type guard keeps this handler
-// disjoint from every other /v1/projects/ handler (Composer's environments,
-// Datastream's streams, Certificate Manager's certificates, VPC Access's
-// connectors, Service Directory's namespaces, …).
+// poller owns. This handler never claims them. The endpoints resource-type
+// guard keeps this handler disjoint from every other /v1/projects/ handler
+// (Composer's environments, Datastream's streams, Certificate Manager's
+// certificates, VPC Access's connectors, Service Directory's namespaces, …).
 package cloudids
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 )
@@ -40,7 +37,6 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
-	operationsSeg    = "operations"
 	endpointsColl    = "endpoints"
 	endpointIDParam  = "endpointId"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
@@ -57,12 +53,6 @@ const (
 type Handler struct {
 	db idsdriver.CloudIDs
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown names
-	// 404). Nil in a standalone package server, where this handler serves its own
-	// /operations/ poll.
-	ops *lro.Registry
-
 	// shared turns on the endpoints rules for a server that also mounts
 	// Vertex AI; see shared.go.
 	shared bool
@@ -71,20 +61,16 @@ type Handler struct {
 // New returns a Cloud IDS handler backed by db.
 func New(db idsdriver.CloudIDs) *Handler { return &Handler{db: db} }
 
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
 // route holds the parsed components of a Cloud IDS v1 path.
 type route struct {
 	project  string
 	location string
-	resource string // "endpoints" | "operations"
-	name     string // endpoint id or operation id; empty for the collection
+	resource string // "endpoints"
+	name     string // endpoint id; empty for the collection
 }
 
-// parseRoute extracts the components of a Cloud IDS v1 path. It recognizes only
-// the endpoints and operations resources under a locations scope.
+// parseRoute extracts the components of a Cloud IDS v1 path. It recognizes
+// only the endpoints resource under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -116,22 +102,16 @@ func parseRoute(urlPath string) (route, bool) {
 
 // knownResource reports whether seg is a resource collection this handler serves.
 func knownResource(seg string) bool {
-	return seg == endpointsColl || seg == operationsSeg
+	return seg == endpointsColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{endpoints|operations}[/…] paths.
-// The resource-segment guard keeps it disjoint from the other /v1/projects/
-// handlers. An operations path is claimed only when this handler has no shared
-// LRO registry (a standalone package server); in an assembled server the shared
-// poller owns it.
+// Matches claims /v1/projects/{p}/locations/{l}/endpoints[/…] paths. The
+// resource-segment guard keeps it disjoint from the other /v1/projects/
+// handlers. The shared poller (server/gcp/lro) serves the operations.
 func (h *Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
-	}
-
-	if rt.resource == operationsSeg {
-		return h.ops == nil
 	}
 
 	return h.matchesShared(r, &rt)
@@ -142,11 +122,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud IDS path")
-		return
-	}
-
-	if rt.resource == operationsSeg {
-		h.serveOperation(w, r)
 		return
 	}
 

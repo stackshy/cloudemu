@@ -269,7 +269,7 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 // Kubeconfig returns the admin kubeconfig for a cluster (the OCM
 // clusters/{id}/credentials response), pointing at the OpenShift data plane when
 // wired.
-func (m *Mock) Kubeconfig(_ context.Context, id string) ([]byte, error) {
+func (m *Mock) Kubeconfig(id string) ([]byte, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
