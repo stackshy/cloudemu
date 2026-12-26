@@ -38,7 +38,7 @@ func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"View": viewToWire(v, h.accountID),
+		keyView: viewToWire(v, h.accountID),
 	})
 }
 
@@ -56,7 +56,7 @@ func (h *Handler) deleteView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"ViewArn": req.ViewArn})
+	wire.WriteJSON(w, map[string]any{keyViewArn: req.ViewArn})
 }
 
 func (h *Handler) listViews(w http.ResponseWriter, r *http.Request) {
@@ -85,8 +85,8 @@ func (h *Handler) getView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"View": viewToWire(v, h.accountID),
-		"Tags": v.Tags,
+		keyView: viewToWire(v, h.accountID),
+		keyTags: v.Tags,
 	})
 }
 
@@ -114,7 +114,7 @@ func (h *Handler) getDefaultView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"ViewArn": arn})
+	wire.WriteJSON(w, map[string]any{keyViewArn: arn})
 }
 
 func viewToWire(v *driver.View, owner string) map[string]any {
@@ -124,7 +124,7 @@ func viewToWire(v *driver.View, owner string) map[string]any {
 	}
 
 	return map[string]any{
-		"ViewArn":            v.ARN,
+		keyViewArn:           v.ARN,
 		"ViewName":           v.Name,
 		"Filters":            map[string]any{"FilterString": v.QueryString},
 		"IncludedProperties": props,
