@@ -145,7 +145,7 @@ func TestListObjectsPortable(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	b, _ := newTestBucket(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -172,7 +172,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	b, _ := newTestBucket(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -187,7 +187,7 @@ func TestWithRecorderOnError(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	b, _ := newTestBucket(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -210,7 +210,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	b, _ := newTestBucket(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -228,7 +228,7 @@ func TestWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("storage", "CreateBucket", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "storage", Operation: "CreateBucket"}, injectedErr, inject.Always{})
 
 	err := b.CreateBucket(ctx, "fail-bucket")
 	require.Error(t, err)
@@ -236,13 +236,13 @@ func TestWithErrorInjection(t *testing.T) {
 }
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	b, _ := newTestBucket(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("storage", "PutObject", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "storage", Operation: "PutObject"}, injectedErr, inject.Always{})
 
 	err := b.CreateBucket(ctx, "inj-bucket")
 	require.NoError(t, err)
@@ -261,12 +261,12 @@ func TestWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("storage", "CreateBucket", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "storage", Operation: "CreateBucket"}, injectedErr, inject.Always{})
 
 	err := b.CreateBucket(ctx, "test")
 	require.Error(t, err)
 
-	inj.Remove("storage", "CreateBucket")
+	inj.Remove(inject.Rule{Service: "storage", Operation: "CreateBucket"})
 
 	err = b.CreateBucket(ctx, "test")
 	require.NoError(t, err)
@@ -301,8 +301,8 @@ func TestWithLatency(t *testing.T) {
 }
 
 func TestAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

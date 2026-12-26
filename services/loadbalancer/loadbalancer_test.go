@@ -507,7 +507,7 @@ func TestSetTargetHealth(t *testing.T) {
 }
 
 func TestLBWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	lb := newTestLB(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -522,7 +522,7 @@ func TestLBWithRecorder(t *testing.T) {
 }
 
 func TestLBWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	lb := newTestLB(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -537,7 +537,7 @@ func TestLBWithRecorderOnError(t *testing.T) {
 }
 
 func TestLBWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	lb := newTestLB(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -554,7 +554,7 @@ func TestLBWithMetrics(t *testing.T) {
 }
 
 func TestLBWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	lb := newTestLB(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -572,7 +572,7 @@ func TestLBWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("loadbalancer", "CreateLoadBalancer", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "loadbalancer", Operation: "CreateLoadBalancer"}, injectedErr, inject.Always{})
 
 	_, err := lb.CreateLoadBalancer(ctx, driver.LBConfig{Name: "fail-lb"})
 	require.Error(t, err)
@@ -580,13 +580,13 @@ func TestLBWithErrorInjection(t *testing.T) {
 }
 
 func TestLBWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	lb := newTestLB(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("loadbalancer", "DeleteLoadBalancer", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "loadbalancer", Operation: "DeleteLoadBalancer"}, injectedErr, inject.Always{})
 
 	_, err := lb.CreateLoadBalancer(ctx, driver.LBConfig{Name: "inj-lb"})
 	require.NoError(t, err)
@@ -605,12 +605,12 @@ func TestLBWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("loadbalancer", "CreateLoadBalancer", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "loadbalancer", Operation: "CreateLoadBalancer"}, injectedErr, inject.Always{})
 
 	_, err := lb.CreateLoadBalancer(ctx, driver.LBConfig{Name: "test"})
 	require.Error(t, err)
 
-	inj.Remove("loadbalancer", "CreateLoadBalancer")
+	inj.Remove(inject.Rule{Service: "loadbalancer", Operation: "CreateLoadBalancer"})
 
 	_, err = lb.CreateLoadBalancer(ctx, driver.LBConfig{Name: "test"})
 	require.NoError(t, err)
@@ -807,8 +807,8 @@ func TestLBWithRateLimiter(t *testing.T) {
 }
 
 func TestLBAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

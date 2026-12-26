@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
@@ -804,7 +805,7 @@ func TestDeleteFunctionConcurrency(t *testing.T) {
 }
 
 func TestServerlessWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	s := newTestServerless(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -825,7 +826,7 @@ func TestServerlessWithRecorder(t *testing.T) {
 }
 
 func TestServerlessWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	s := newTestServerless(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -840,7 +841,7 @@ func TestServerlessWithRecorderOnError(t *testing.T) {
 }
 
 func TestServerlessWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestServerless(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -860,7 +861,7 @@ func TestServerlessWithMetrics(t *testing.T) {
 }
 
 func TestServerlessWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestServerless(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -878,7 +879,7 @@ func TestServerlessWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("serverless", "CreateFunction", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "serverless", Operation: "CreateFunction"}, injectedErr, inject.Always{})
 
 	_, err := s.CreateFunction(ctx, driver.FunctionConfig{Name: "fail-func"})
 	require.Error(t, err)
@@ -886,13 +887,13 @@ func TestServerlessWithErrorInjection(t *testing.T) {
 }
 
 func TestServerlessWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	s := newTestServerless(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("serverless", "GetFunction", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "serverless", Operation: "GetFunction"}, injectedErr, inject.Always{})
 
 	_, err := s.CreateFunction(ctx, driver.FunctionConfig{Name: "inj-func", Runtime: "go1.x"})
 	require.NoError(t, err)
@@ -911,12 +912,12 @@ func TestServerlessWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("serverless", "CreateFunction", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "serverless", Operation: "CreateFunction"}, injectedErr, inject.Always{})
 
 	_, err := s.CreateFunction(ctx, driver.FunctionConfig{Name: "test"})
 	require.Error(t, err)
 
-	inj.Remove("serverless", "CreateFunction")
+	inj.Remove(inject.Rule{Service: "serverless", Operation: "CreateFunction"})
 
 	_, err = s.CreateFunction(ctx, driver.FunctionConfig{Name: "test"})
 	require.NoError(t, err)
@@ -936,8 +937,8 @@ func TestServerlessWithLatency(t *testing.T) {
 }
 
 func TestServerlessAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

@@ -232,8 +232,8 @@ func TestServiceEveryBaseOperation(t *testing.T) {
 	ctx := context.Background()
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	drv := provider.New(config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1")))
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	svc := NewBedrockAgent(drv, WithRecorder(rec), WithMetrics(mc), WithLatency(time.Nanosecond))
 
 	first := baseCalls(ctx, svc, seed(t, svc))
@@ -259,11 +259,11 @@ func TestServiceEveryBaseOperation(t *testing.T) {
 	for _, op := range []string{
 		"CreateAgent", "CreateKnowledgeBase", "CreateFlow", "CreatePrompt", "ListTagsForResource", "TagResource", "UntagResource",
 	} {
-		inj.Set(service, op, errors.New("injected"), inject.Always{})
+		inj.Set(inject.Rule{Service: service, Operation: op}, errors.New("injected"), inject.Always{})
 	}
 
 	for op := range first {
-		inj.Set(service, op, errors.New("injected"), inject.Always{})
+		inj.Set(inject.Rule{Service: service, Operation: op}, errors.New("injected"), inject.Always{})
 	}
 
 	for op, err := range baseCalls(ctx, failing, ids) {

@@ -164,7 +164,7 @@ func TestTagImagePortable(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	cr, _ := newTestContainerRegistry(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -191,7 +191,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	cr, _ := newTestContainerRegistry(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -206,7 +206,7 @@ func TestWithRecorderOnError(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	cr, _ := newTestContainerRegistry(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -229,7 +229,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	cr, _ := newTestContainerRegistry(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -247,7 +247,7 @@ func TestWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("containerregistry", "CreateRepository", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "containerregistry", Operation: "CreateRepository"}, injectedErr, inject.Always{})
 
 	_, err := cr.CreateRepository(ctx, driver.RepositoryConfig{Name: "fail-repo"})
 	require.Error(t, err)
@@ -255,13 +255,13 @@ func TestWithErrorInjection(t *testing.T) {
 }
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	cr, _ := newTestContainerRegistry(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("containerregistry", "GetRepository", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "containerregistry", Operation: "GetRepository"}, injectedErr, inject.Always{})
 
 	_, err := cr.CreateRepository(ctx, driver.RepositoryConfig{Name: "inj-repo"})
 	require.NoError(t, err)
@@ -280,12 +280,12 @@ func TestWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("containerregistry", "CreateRepository", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "containerregistry", Operation: "CreateRepository"}, injectedErr, inject.Always{})
 
 	_, err := cr.CreateRepository(ctx, driver.RepositoryConfig{Name: "test"})
 	require.Error(t, err)
 
-	inj.Remove("containerregistry", "CreateRepository")
+	inj.Remove(inject.Rule{Service: "containerregistry", Operation: "CreateRepository"})
 
 	_, err = cr.CreateRepository(ctx, driver.RepositoryConfig{Name: "test"})
 	require.NoError(t, err)
@@ -320,8 +320,8 @@ func TestWithLatency(t *testing.T) {
 }
 
 func TestAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

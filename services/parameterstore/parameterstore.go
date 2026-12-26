@@ -7,12 +7,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "ssm"
 
 // ParameterStore is the portable Parameter Store type wrapping a driver with
 // cross-cutting concerns.
@@ -57,7 +61,7 @@ func (p *ParameterStore) do(_ context.Context, op string, input any, fn func() (
 	start := time.Now()
 
 	if p.injector != nil {
-		if err := p.injector.Check("ssm", op); err != nil {
+		if err := p.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			p.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -78,7 +82,7 @@ func (p *ParameterStore) do(_ context.Context, op string, input any, fn func() (
 	dur := time.Since(start)
 
 	if p.metrics != nil {
-		labels := map[string]string{"service": "ssm", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		p.metrics.Counter("calls_total", 1, labels)
 		p.metrics.Histogram("call_duration", dur, labels)
 
@@ -94,7 +98,9 @@ func (p *ParameterStore) do(_ context.Context, op string, input any, fn func() (
 
 func (p *ParameterStore) rec(op string, input, output any, err error, dur time.Duration) {
 	if p.recorder != nil {
-		p.recorder.Record("ssm", op, input, output, err, dur)
+		p.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

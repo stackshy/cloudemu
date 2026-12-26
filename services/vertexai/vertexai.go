@@ -13,12 +13,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "vertexai"
 
 // Compile-time check that the portable type implements the full service.
 var _ driver.VertexAI = (*VertexAI)(nil)
@@ -67,7 +71,7 @@ func (v *VertexAI) do(_ context.Context, op string, input any, fn func() (any, e
 	start := time.Now()
 
 	if v.injector != nil {
-		if err := v.injector.Check("vertexai", op); err != nil {
+		if err := v.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			v.rec(op, input, nil, err, time.Since(start))
 
 			return nil, err
@@ -90,7 +94,7 @@ func (v *VertexAI) do(_ context.Context, op string, input any, fn func() (any, e
 	dur := time.Since(start)
 
 	if v.metrics != nil {
-		labels := map[string]string{"service": "vertexai", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		v.metrics.Counter("calls_total", 1, labels)
 		v.metrics.Histogram("call_duration", dur, labels)
 
@@ -106,7 +110,9 @@ func (v *VertexAI) do(_ context.Context, op string, input any, fn func() (any, e
 
 func (v *VertexAI) rec(op string, input, output any, err error, dur time.Duration) {
 	if v.recorder != nil {
-		v.recorder.Record("vertexai", op, input, output, err, dur)
+		v.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

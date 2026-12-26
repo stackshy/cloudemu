@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "database"
 
 // Database is the portable database type wrapping a driver.
 type Database struct {
@@ -45,7 +49,7 @@ func (db *Database) do(_ context.Context, op string, input any, fn func() (any, 
 	start := time.Now()
 
 	if db.injector != nil {
-		if err := db.injector.Check("database", op); err != nil {
+		if err := db.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			db.record(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -66,7 +70,7 @@ func (db *Database) do(_ context.Context, op string, input any, fn func() (any, 
 	dur := time.Since(start)
 
 	if db.metrics != nil {
-		labels := map[string]string{"service": "database", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		db.metrics.Counter("calls_total", 1, labels)
 		db.metrics.Histogram("call_duration", dur, labels)
 
@@ -82,7 +86,9 @@ func (db *Database) do(_ context.Context, op string, input any, fn func() (any, 
 
 func (db *Database) record(op string, input, output any, err error, dur time.Duration) {
 	if db.recorder != nil {
-		db.recorder.Record("database", op, input, output, err, dur)
+		db.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

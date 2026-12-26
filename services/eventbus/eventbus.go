@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
@@ -12,6 +13,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "eventbus"
 
 // EventBus is the portable event bus type wrapping a driver with cross-cutting concerns.
 type EventBus struct {
@@ -55,7 +59,7 @@ func (eb *EventBus) do(_ context.Context, op string, input any, fn func() (any, 
 	start := time.Now()
 
 	if eb.injector != nil {
-		if err := eb.injector.Check("eventbus", op); err != nil {
+		if err := eb.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			eb.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -76,7 +80,7 @@ func (eb *EventBus) do(_ context.Context, op string, input any, fn func() (any, 
 	dur := time.Since(start)
 
 	if eb.metrics != nil {
-		labels := map[string]string{"service": "eventbus", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		eb.metrics.Counter("calls_total", 1, labels)
 		eb.metrics.Histogram("call_duration", dur, labels)
 
@@ -92,7 +96,9 @@ func (eb *EventBus) do(_ context.Context, op string, input any, fn func() (any, 
 
 func (eb *EventBus) rec(op string, input, output any, err error, dur time.Duration) {
 	if eb.recorder != nil {
-		eb.recorder.Record("eventbus", op, input, output, err, dur)
+		eb.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

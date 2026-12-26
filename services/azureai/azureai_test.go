@@ -25,8 +25,8 @@ func newPortable(opts ...azureai.Option) *azureai.AzureAI {
 }
 
 func TestPortableRecordsAndCountsCalls(t *testing.T) {
-	rec := recorder.New()
-	col := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	col := metrics.NewCollector(config.RealClock{})
 	a := newPortable(azureai.WithRecorder(rec), azureai.WithMetrics(col))
 
 	_, err := a.CreateAccount(context.Background(), driver.AccountConfig{
@@ -41,7 +41,7 @@ func TestPortableRecordsAndCountsCalls(t *testing.T) {
 func TestPortableErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	boom := errors.New("injected")
-	inj.Set("azureai", "CreateMLWorkspace", boom, inject.Always{})
+	inj.Set(inject.Rule{Service: "azureai", Operation: "CreateMLWorkspace"}, boom, inject.Always{})
 
 	a := newPortable(azureai.WithErrorInjection(inj))
 

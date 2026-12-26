@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "secrets"
 
 // Secrets is the portable secrets type wrapping a driver with cross-cutting concerns.
 type Secrets struct {
@@ -54,7 +58,7 @@ func (s *Secrets) do(_ context.Context, op string, input any, fn func() (any, er
 	start := time.Now()
 
 	if s.injector != nil {
-		if err := s.injector.Check("secrets", op); err != nil {
+		if err := s.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			s.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -75,7 +79,7 @@ func (s *Secrets) do(_ context.Context, op string, input any, fn func() (any, er
 	dur := time.Since(start)
 
 	if s.metrics != nil {
-		labels := map[string]string{"service": "secrets", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		s.metrics.Counter("calls_total", 1, labels)
 		s.metrics.Histogram("call_duration", dur, labels)
 
@@ -91,7 +95,9 @@ func (s *Secrets) do(_ context.Context, op string, input any, fn func() (any, er
 
 func (s *Secrets) rec(op string, input, output any, err error, dur time.Duration) {
 	if s.recorder != nil {
-		s.recorder.Record("secrets", op, input, output, err, dur)
+		s.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

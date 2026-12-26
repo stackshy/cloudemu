@@ -96,7 +96,7 @@ func TestInvokeAndConverse(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	b := newTestBedrock(WithRecorder(rec))
 
 	_, err := b.ListFoundationModels(context.Background(), driver.FoundationModelFilter{})
@@ -109,7 +109,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	b := newTestBedrock(WithMetrics(mc))
 
 	_, err := b.ListFoundationModels(context.Background(), driver.FoundationModelFilter{})
@@ -123,7 +123,7 @@ func TestWithErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	b := newTestBedrock(WithErrorInjection(inj))
 
-	inj.Set("bedrock", "ListFoundationModels", fmt.Errorf("injected failure"), inject.Always{})
+	inj.Set(inject.Rule{Service: "bedrock", Operation: "ListFoundationModels"}, fmt.Errorf("injected failure"), inject.Always{})
 
 	_, err := b.ListFoundationModels(context.Background(), driver.FoundationModelFilter{})
 	require.Error(t, err)

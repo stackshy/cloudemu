@@ -87,8 +87,8 @@ func TestDataPlaneLifecycle(t *testing.T) {
 }
 
 func TestDataPlaneCrossCutting(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	dp := newTestDataPlane(WithDataPlaneRecorder(rec), WithDataPlaneMetrics(mc), WithDataPlaneErrorInjection(inj))
 
@@ -99,7 +99,7 @@ func TestDataPlaneCrossCutting(t *testing.T) {
 	assert.Equal(t, "databricks-dataplane", rec.Calls()[0].Service)
 	assert.GreaterOrEqual(t, metrics.NewQuery(mc).ByName("calls_total").Count(), 1)
 
-	inj.Set("databricks-dataplane", "ListClusters", fmt.Errorf("boom"), inject.Always{})
+	inj.Set(inject.Rule{Service: "databricks-dataplane", Operation: "ListClusters"}, fmt.Errorf("boom"), inject.Always{})
 	_, err = dp.ListClusters(context.Background())
 	require.Error(t, err)
 }
