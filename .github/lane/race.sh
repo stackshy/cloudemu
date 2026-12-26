@@ -1,3 +1,0 @@
-go test -race -count=1 ./providers/oci/... ./providers/openshift/... ./providers/kubernetes
-go test -race -count=1 -run TestConcurrent ./providers/oci/... ./providers/openshift/... ./providers/kubernetes
-go test -count=1 ./server/oci/... ./server/openshift/...

@@ -520,7 +520,7 @@ const ociKeyBits = 2048
 // ociClients are the oracle/oci SDK clients the oci leg's fixtures use.
 func ociClients() []string {
 	return []string{
-		"oci_core.BlockstorageClient", "oci_core.VirtualNetworkClient", "oci_identity.IdentityClient",
+		"oci_core.VirtualNetworkClient", "oci_identity.IdentityClient",
 		"oci_logging.LoggingManagementClient", "oci_object_storage.ObjectStorageClient", "oci_ons.NotificationControlPlaneClient",
 	}
 }

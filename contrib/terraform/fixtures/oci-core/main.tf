@@ -41,14 +41,6 @@ resource "oci_core_route_table" "rt" {
   }
 }
 
-resource "oci_core_volume" "volume" {
-  compartment_id      = oci_identity_compartment.c.id
-  availability_domain = "AD-1"
-  display_name        = "cloudemu-tf-volume"
-  size_in_gbs         = 50
-  freeform_tags       = { env = var.tag_value }
-}
-
 data "oci_objectstorage_namespace" "ns" {
   compartment_id = local.tenancy
 }

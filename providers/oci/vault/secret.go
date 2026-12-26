@@ -339,8 +339,8 @@ func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (strin
 		return "", err
 	}
 
-	if err = checkMove(compartmentID, s.Etag, ifMatch); err != nil {
-		return "", err
+	if moveErr := checkMove(compartmentID, s.Etag, ifMatch); moveErr != nil {
+		return "", moveErr
 	}
 
 	info, err := m.changeSecretLocked(id, func(s *secretData) error {
