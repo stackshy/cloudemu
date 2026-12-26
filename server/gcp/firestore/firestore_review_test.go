@@ -103,7 +103,7 @@ func TestReviewDeletedDatabaseForgetsIndexes(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=gone",
 		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPost, db+"/collectionGroups/c/indexes",
-		`{"fields":[{"fieldPath":"a","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
+		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPatch, db+"/collectionGroups/c/fields/ts", `{"ttlConfig":{}}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodDelete, db, "", http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=gone",

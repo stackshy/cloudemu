@@ -873,3 +873,109 @@ func TestFirestoreAdminFieldConfigMustBeObject(t *testing.T) {
 		t.Errorf("null ttlConfig did not turn TTL off: %s", out)
 	}
 }
+
+const indexTestPath = "/v1/projects/p1/databases/(default)/collectionGroups/c/indexes"
+
+// TestFirestoreAdminCreateIndexRejectsInvalid checks the composite index rules
+// of google.firestore.admin.v1.Index: 2 to 100 fields, a path for each field
+// and one value mode per field.
+func TestFirestoreAdminCreateIndexRejectsInvalid(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	many := strings.TrimSuffix(strings.Repeat(`{"fieldPath":"f","order":"ASCENDING"},`, 101), ",")
+
+	for _, tc := range []struct{ body, want string }{
+		{`{}`, "got 0"},
+		{`{"fields":[]}`, "got 0"},
+		{`{"fields":[` + many + `]}`, "got 101"},
+		{`{"fields":[{"fieldPath":"a","order":"ASCENDING"}]}`, "single field index controls"},
+		{`{"fields":[{"fieldPath":"a","order":"ASCENDING"}],"density":"SPARSE_ALL"}`, "single field index controls"},
+		{`{"fields":[{"fieldPath":"","order":"ASCENDING"},{"fieldPath":"b","order":"ASCENDING"}]}`, "index.fields[0].fieldPath"},
+		{`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"order":"ASCENDING"}]}`, "index.fields[1].fieldPath"},
+		{`{"fields":[{"fieldPath":"tags","order":"ASCENDING","arrayConfig":"CONTAINS"}]}`, "Cannot set 'arrayConfig'"},
+		{
+			`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"v","order":"ASCENDING","vectorConfig":{"dimension":3,"flat":{}}}]}`,
+			"index.fields[1]",
+		},
+	} {
+		out := expectREST(t, ts, http.MethodPost, indexTestPath, tc.body, http.StatusBadRequest, "INVALID_ARGUMENT")
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("POST %.120s: %s does not contain %s", tc.body, out, tc.want)
+		}
+	}
+
+	if out := expectREST(t, ts, http.MethodGet, indexTestPath, "", http.StatusOK, ""); strings.Contains(out, "indexes") {
+		t.Errorf("rejected indexes were stored: %s", out)
+	}
+}
+
+// TestFirestoreAdminCreateIndexDuplicate checks that an index with the same
+// definition as an existing one is refused, also when only the implied last
+// __name__ field is spelled out, and that the remaining forms Google documents,
+// including one-field ones, are accepted.
+func TestFirestoreAdminCreateIndexDuplicate(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const first = `{"queryScope":"COLLECTION","fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`
+
+	expectREST(t, ts, http.MethodPost, indexTestPath, first, http.StatusOK, `"done":true`)
+
+	for _, body := range []string{
+		first,
+		`{"queryScope":1,"apiScope":0,"fields":[{"fieldPath":"a","order":1},{"fieldPath":"b","order":2}]}`,
+		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]}`,
+	} {
+		expectREST(t, ts, http.MethodPost, indexTestPath, body, http.StatusConflict, "ALREADY_EXISTS")
+	}
+
+	for _, body := range []string{
+		`{"queryScope":"COLLECTION_GROUP","fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
+		`{"fields":[{"fieldPath":"b","order":"DESCENDING"},{"fieldPath":"a","order":"ASCENDING"}]}`,
+		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"},{"fieldPath":"__name__","order":"ASCENDING"}]}`,
+		`{"fields":[{"fieldPath":"__name__","order":"DESCENDING"}]}`,
+		`{"fields":[{"fieldPath":"v","vectorConfig":{"dimension":3,"flat":{}}}]}`,
+		`{"fields":[{"fieldPath":"v","vectorConfig":{"dimension":4,"flat":{}}}]}`,
+		`{"apiScope":"MONGODB_COMPATIBLE_API","fields":[{"fieldPath":"a","order":"ASCENDING"}]}`,
+		`{"density":"SPARSE_ANY","fields":[{"fieldPath":"a","order":"ASCENDING"}]}`,
+	} {
+		expectREST(t, ts, http.MethodPost, indexTestPath, body, http.StatusOK, `"done":true`)
+	}
+
+	// The same definition in another collection group is another index.
+	expectREST(t, ts, http.MethodPost, strings.Replace(indexTestPath, "/c/", "/d/", 1), first, http.StatusOK, `"done":true`)
+}
+
+// TestFirestoreAdminCreateIndexConcurrentDuplicate checks that only one of
+// several simultaneous creates of the same index succeeds.
+func TestFirestoreAdminCreateIndexConcurrentDuplicate(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const (
+		calls = 8
+		body  = `{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"ASCENDING"}]}`
+	)
+
+	codes := make(chan int, calls)
+
+	for range calls {
+		go func() {
+			resp, err := ts.Client().Post(ts.URL+indexTestPath, "application/json", strings.NewReader(body))
+			if err != nil {
+				codes <- 0
+				return
+			}
+
+			_ = resp.Body.Close()
+			codes <- resp.StatusCode
+		}()
+	}
+
+	got := map[int]int{}
+	for range calls {
+		got[<-codes]++
+	}
+
+	if got[http.StatusOK] != 1 || got[http.StatusConflict] != calls-1 {
+		t.Errorf("status counts = %v, want one 200 and %d 409", got, calls-1)
+	}
+}

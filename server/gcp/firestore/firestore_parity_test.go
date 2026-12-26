@@ -141,7 +141,7 @@ func TestParityDatabaseMustExist(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, named+"?documentId=d", `{}`, http.StatusNotFound, "NOT_FOUND")
 	// (default) needs no creation, for documents or for index operations.
 	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases/(default)/collectionGroups/c/indexes",
-		`{"fields":[{"fieldPath":"a","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
+		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
 
 	expectREST(t, ts, http.MethodGet, "/v1/projects/par/databases/(default)/collectionGroups/-/indexes", "",
 		http.StatusOK, "/collectionGroups/c/indexes/")

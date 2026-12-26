@@ -1,6 +1,9 @@
 package firestore
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -13,7 +16,10 @@ const (
 	queryScopeCollection      = "COLLECTION"
 	queryScopeCollectionGroup = "COLLECTION_GROUP"
 
-	apiScopeAny = "ANY_API"
+	apiScopeAny     = "ANY_API"
+	apiScopeMongoDB = "MONGODB_COMPATIBLE_API"
+
+	densitySparseAll = "SPARSE_ALL"
 
 	orderAscending  = "ASCENDING"
 	orderDescending = "DESCENDING"
@@ -23,13 +29,32 @@ const (
 	indexStateReady = "READY"
 )
 
+// Number of fields a composite index may have.
+const (
+	minIndexFields = 2
+	maxIndexFields = 100
+)
+
+// indexIDBytes is how much of the definition's hash an index id carries.
+const indexIDBytes = 8
+
+// Value modes of an index field, a oneof in google.firestore.admin.v1.Index.
+const (
+	jsonOrder        = "order"
+	jsonArrayConfig  = "arrayConfig"
+	jsonVectorConfig = "vectorConfig"
+	jsonSearchConfig = "searchConfig"
+)
+
 //nolint:gochecknoglobals // static enum lookup tables (int→name) for index request normalization.
 var (
 	queryScopeByInt = map[int32]string{
 		1: queryScopeCollection, 2: queryScopeCollectionGroup, 3: "COLLECTION_RECURSIVE",
 	}
 
-	apiScopeByInt = map[int32]string{0: apiScopeAny, 1: "DATASTORE_MODE_API", 2: "MONGODB_COMPATIBLE_API"}
+	apiScopeByInt = map[int32]string{0: apiScopeAny, 1: "DATASTORE_MODE_API", 2: apiScopeMongoDB}
+
+	densityByInt = map[int32]string{1: densitySparseAll, 2: "SPARSE_ANY", 3: "DENSE"}
 
 	orderByInt = map[int32]string{1: orderAscending, 2: orderDescending}
 
@@ -134,7 +159,13 @@ func (h *AdminHandler) createIndex(w http.ResponseWriter, r *http.Request, p *ad
 	}
 
 	name := indexKey(rec.project, rec.database, rec.collGroup, rec.indexID)
-	h.indexes.Set(name, rec)
+
+	// The id is derived from the definition, so claiming the name also refuses
+	// a second index with the same definition.
+	if !h.indexes.SetIfAbsent(name, rec) {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "index already exists: %s", name))
+		return
+	}
 
 	// IndexOperationMetadata carries the server-assigned index name; the
 	// Terraform firestore_index resource reads it out of metadata.index because
@@ -204,7 +235,6 @@ func buildIndexRecord(p *adminPath, body map[string]any) (indexRecord, error) {
 		project:    p.project,
 		database:   p.database,
 		collGroup:  p.collGroup,
-		indexID:    "index-" + randHex(),
 		queryScope: queryScopeCollection,
 		apiScope:   apiScopeAny,
 	}
@@ -234,7 +264,100 @@ func buildIndexRecord(p *adminPath, body map[string]any) (indexRecord, error) {
 
 	rec.fields = fields
 
-	return rec, nil
+	density, err := indexDensity(body)
+	if err != nil {
+		return indexRecord{}, err
+	}
+
+	// Only Enterprise edition databases have the MongoDB compatible API and a
+	// density other than SPARSE_ALL.
+	enterprise := rec.apiScope == apiScopeMongoDB || density != densitySparseAll
+
+	if err := validateIndexFields(&rec, enterprise); err != nil {
+		return indexRecord{}, err
+	}
+
+	rec.indexID, err = indexIDOf(&rec, body, density, enterprise)
+
+	return rec, err
+}
+
+// indexDensity returns the density of an index create body. SPARSE_ALL is the
+// default of a Standard edition database.
+func indexDensity(body map[string]any) (string, error) {
+	raw, present := body["density"]
+	if !present || raw == "DENSITY_UNSPECIFIED" || raw == float64(0) {
+		return densitySparseAll, nil
+	}
+
+	return enumValue(raw, densityByInt, "density")
+}
+
+// validateIndexFields checks the number of fields of a composite index and
+// that each names a path. One field is enough where automatic single-field
+// indexes do not cover it: in Enterprise edition databases, for __name__, and
+// for a vector or search config (a field with neither order nor arrayConfig).
+func validateIndexFields(rec *indexRecord, enterprise bool) error {
+	for i, f := range rec.fields {
+		if f.fieldPath == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "index.fields[%d].fieldPath must not be empty", i)
+		}
+	}
+
+	n := len(rec.fields)
+
+	if n == 1 {
+		f := rec.fields[0]
+		if enterprise || f.fieldPath == fieldName || (f.order == "" && f.arrayConfig == "") {
+			return nil
+		}
+
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"this index is not necessary, configure field %q using single field index controls", f.fieldPath)
+	}
+
+	if n < minIndexFields || n > maxIndexFields {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"index.fields must have %d to %d fields, got %d", minIndexFields, maxIndexFields, n)
+	}
+
+	return nil
+}
+
+// indexIDOf derives the index id from the definition: what the record holds
+// plus the settings of body that the record does not model.
+func indexIDOf(rec *indexRecord, body map[string]any, density string, enterprise bool) (string, error) {
+	modes := make([][]any, 0, len(rec.fields))
+	named := false
+
+	list, _ := body["fields"].([]any)
+	for i, f := range rec.fields {
+		m, _ := list[i].(map[string]any)
+		modes = append(modes, []any{f.fieldPath, f.order, f.arrayConfig, m[jsonVectorConfig], m[jsonSearchConfig]})
+		named = named || f.fieldPath == fieldName
+	}
+
+	// Standard edition adds __name__ as the last field, in the direction of
+	// the field before it, or ascending after a field that has none.
+	if !named && !enterprise {
+		order := rec.fields[len(rec.fields)-1].order
+		if order == "" {
+			order = orderAscending
+		}
+
+		modes = append(modes, []any{fieldName, order, "", nil, nil})
+	}
+
+	definition, err := json.Marshal([]any{
+		rec.queryScope, rec.apiScope, density, body["multikey"], body["unique"], body["searchIndexOptions"], modes,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	sum := sha256.Sum256(definition)
+
+	return "index-" + hex.EncodeToString(sum[:indexIDBytes]), nil
 }
 
 // parseIndexFields normalizes the fields array of an index create body.
@@ -246,7 +369,7 @@ func parseIndexFields(raw any) ([]indexFieldRec, error) {
 
 	out := make([]indexFieldRec, 0, len(list))
 
-	for _, item := range list {
+	for i, item := range list {
 		m, ok := item.(map[string]any)
 		if !ok {
 			return nil, cerrors.New(cerrors.InvalidArgument, "invalid index field")
@@ -254,7 +377,7 @@ func parseIndexFields(raw any) ([]indexFieldRec, error) {
 
 		fr := indexFieldRec{fieldPath: stringField(m, "fieldPath")}
 
-		if err := assignFieldMode(&fr, m); err != nil {
+		if err := assignFieldMode(&fr, m, i); err != nil {
 			return nil, err
 		}
 
@@ -264,10 +387,27 @@ func parseIndexFields(raw any) ([]indexFieldRec, error) {
 	return out, nil
 }
 
-// assignFieldMode sets the order or arrayConfig of one index field.
-func assignFieldMode(fr *indexFieldRec, m map[string]any) error {
-	if raw, present := m["order"]; present {
-		v, err := enumValue(raw, orderByInt, "order")
+// assignFieldMode sets the order or arrayConfig of index field i, which may
+// carry one value mode only.
+func assignFieldMode(fr *indexFieldRec, m map[string]any, i int) error {
+	set := ""
+
+	for _, mode := range []string{jsonOrder, jsonArrayConfig, jsonVectorConfig, jsonSearchConfig} {
+		if m[mode] == nil {
+			continue
+		}
+
+		if set != "" {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value at 'index.fields[%d]' (oneof), oneof field 'value_mode' is already set to '%s'. Cannot set '%s'",
+				i, set, mode)
+		}
+
+		set = mode
+	}
+
+	if raw, present := m[jsonOrder]; present {
+		v, err := enumValue(raw, orderByInt, jsonOrder)
 		if err != nil {
 			return err
 		}
@@ -275,8 +415,8 @@ func assignFieldMode(fr *indexFieldRec, m map[string]any) error {
 		fr.order = v
 	}
 
-	if raw, present := m["arrayConfig"]; present {
-		v, err := enumValue(raw, arrayConfigByInt, "arrayConfig")
+	if raw, present := m[jsonArrayConfig]; present {
+		v, err := enumValue(raw, arrayConfigByInt, jsonArrayConfig)
 		if err != nil {
 			return err
 		}
@@ -296,11 +436,11 @@ func renderIndexFields(fields []indexFieldRec) []map[string]any {
 	for _, f := range fields {
 		fm := map[string]any{"fieldPath": f.fieldPath}
 		if f.order != "" {
-			fm["order"] = f.order
+			fm[jsonOrder] = f.order
 		}
 
 		if f.arrayConfig != "" {
-			fm["arrayConfig"] = f.arrayConfig
+			fm[jsonArrayConfig] = f.arrayConfig
 		}
 
 		out = append(out, fm)
