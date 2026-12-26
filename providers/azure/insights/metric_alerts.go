@@ -1,11 +1,11 @@
-package monitor
+package insights
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -14,18 +14,67 @@ const (
 	opGreaterThan        = "GreaterThanThreshold"
 )
 
-// multiCriteriaAlarmer is the optional backend capability behind an alert
-// with more than one allOf criterion.
-type multiCriteriaAlarmer interface {
+// alarmEngine is the part of the Azure Monitor service that evaluates metric
+// alerts and delivers to the receivers of an action group.
+type alarmEngine interface {
+	CreateAlarm(ctx context.Context, cfg mondriver.AlarmConfig) error
+	// CreateAlarmAllOf creates an alarm that fires only when every criterion is met.
 	CreateAlarmAllOf(ctx context.Context, cfgs []mondriver.AlarmConfig) error
+	DeleteAlarm(ctx context.Context, name string) error
+	RegisterActionGroup(id string, properties map[string]any)
+	UnregisterActionGroup(id string)
 }
 
-// registerAlarm bridges an Azure metric-alert definition onto the monitoring
-// driver so its metrics are actually evaluated. Every static threshold
-// criterion in properties.criteria.allOf is mapped onto an AlarmConfig. An
-// alert with several criteria fires only when all are met. A definition with
-// no usable criterion is stored (echoed on read) but not evaluated.
-func (h *Handler) registerAlarm(r *http.Request, name string, props map[string]any) error {
+// wire hands a stored resource to the alarm engine: a metric alert becomes an
+// alarm, an action group registers its receivers.
+func (m *Mock) wire(ctx context.Context, res *driver.Resource) error {
+	if m.alarms == nil {
+		return nil
+	}
+
+	switch res.Type {
+	case driver.TypeMetricAlerts:
+		return m.registerAlarm(ctx, res.Name, res.Properties)
+	case driver.TypeActionGroups:
+		m.alarms.RegisterActionGroup(resourceID(res), res.Properties)
+	}
+
+	return nil
+}
+
+// unwire takes a deleted resource back out of the alarm engine. The engine keys
+// alarms on the bare name, so an alarm stays while another resource group still
+// holds an alert of that name.
+func (m *Mock) unwire(ctx context.Context, res *driver.Resource) {
+	if m.alarms == nil {
+		return
+	}
+
+	switch res.Type {
+	case driver.TypeMetricAlerts:
+		if !m.alertNameInUse(res.Name) {
+			_ = m.alarms.DeleteAlarm(ctx, res.Name)
+		}
+	case driver.TypeActionGroups:
+		m.alarms.UnregisterActionGroup(resourceID(res))
+	}
+}
+
+func (m *Mock) alertNameInUse(name string) bool {
+	for _, res := range m.ofType(driver.TypeMetricAlerts) { //nolint:gocritic // the store holds values
+		if res.Name == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+// registerAlarm maps every static threshold criterion in
+// properties.criteria.allOf onto an alarm. An alert with several criteria fires
+// only when all are met. A definition with no usable criterion is stored but
+// not evaluated.
+func (m *Mock) registerAlarm(ctx context.Context, name string, props map[string]any) error {
 	criteria := allCriteria(props)
 	if len(criteria) == 0 {
 		return nil
@@ -49,11 +98,11 @@ func (h *Handler) registerAlarm(r *http.Request, name string, props map[string]a
 		})
 	}
 
-	if multi, ok := h.mon.(multiCriteriaAlarmer); ok && len(cfgs) > 1 {
-		return multi.CreateAlarmAllOf(r.Context(), cfgs)
+	if len(cfgs) > 1 {
+		return m.alarms.CreateAlarmAllOf(ctx, cfgs)
 	}
 
-	return h.mon.CreateAlarm(r.Context(), cfgs[0])
+	return m.alarms.CreateAlarm(ctx, cfgs[0])
 }
 
 // alarmDimensions maps a metric-alert's evaluation scope onto the driver's
@@ -116,7 +165,7 @@ func actionGroupIDs(props map[string]any) []string {
 			continue
 		}
 
-		if id := stringField(item, "actionGroupId"); id != "" {
+		if id := str(item, "actionGroupId"); id != "" {
 			ids = append(ids, id)
 		}
 	}
@@ -162,10 +211,10 @@ func allCriteria(props map[string]any) []criterion {
 
 		out = append(out, criterion{
 			metricName:      name,
-			metricNamespace: stringField(item, "metricNamespace"),
-			operator:        stringField(item, "operator"),
+			metricNamespace: str(item, "metricNamespace"),
+			operator:        str(item, "operator"),
 			threshold:       floatField(item["threshold"]),
-			timeAggregation: stringField(item, "timeAggregation"),
+			timeAggregation: str(item, "timeAggregation"),
 			dimensions:      criterionDimensions(item),
 		})
 	}
@@ -209,14 +258,14 @@ func singleValueDimension(entry any) (name, value string, ok bool) {
 		return "", "", false
 	}
 
-	name = stringField(dim, "name")
+	name = str(dim, "name")
 	values, valuesOK := dim["values"].([]any)
 
 	if name == "" || !valuesOK || len(values) != 1 {
 		return "", "", false
 	}
 
-	if op := stringField(dim, "operator"); op != "" && op != "Include" {
+	if op := str(dim, "operator"); op != "" && op != "Include" {
 		return "", "", false
 	}
 
@@ -226,12 +275,6 @@ func singleValueDimension(entry any) (name, value string, ok bool) {
 	}
 
 	return name, value, true
-}
-
-func stringField(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-
-	return s
 }
 
 // floatField coerces a JSON number (float64) or numeric string to float64.
@@ -266,7 +309,7 @@ func mapOperator(op string) string {
 // mapAggregation maps an Azure timeAggregation to a driver statistic.
 func mapAggregation(agg string) string {
 	switch agg {
-	case aggTotal:
+	case "Total":
 		return "Sum"
 	case "Count":
 		return "SampleCount"

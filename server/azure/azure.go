@@ -13,8 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
-	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
-	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
 	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
@@ -134,6 +132,8 @@ import (
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
+	appinsightsdriver "github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
@@ -201,15 +201,16 @@ type Drivers struct {
 	DigitalTwins digitaltwinssrv.Store
 	// ManagedGrafana serves Microsoft.Dashboard/grafana.
 	ManagedGrafana managedgrafanasrv.Store
-	// AppInsights, ManagementLocks and ScopeTags are the persisted stores behind
-	// the always-on components, locks and tags-at-scope handlers. A nil store
-	// gives that handler a private, unpersisted one.
-	AppInsights     *aiprov.Mock
+	// AppInsights serves Microsoft.Insights/components.
+	AppInsights appinsightsdriver.Components
+	// ManagementLocks and ScopeTags are the persisted stores behind the always-on
+	// locks and tags-at-scope handlers. A nil store gives that handler a private,
+	// unpersisted one.
 	ManagementLocks *lockprov.Mock
-	// Insights is the persisted store behind the Azure Monitor ARM resources
-	// (alerts, action groups, autoscale, query rules, data collection rules, web
-	// tests, solutions) and diagnostic settings. Nil gives a private one.
-	Insights  *insightsprov.Mock
+	// Insights serves the Azure Monitor ARM resources (alerts, action groups,
+	// autoscale, query rules, data collection rules, web tests, solutions) and
+	// diagnostic settings.
+	Insights  insightsdriver.Insights
 	ScopeTags ScopeTagStore
 	// PredefinedTags holds the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames). Nil gives the handler a private store.
@@ -422,12 +423,6 @@ func New(d Drivers) http.Handler {
 func assemble(d Drivers) http.Handler {
 	if d.Clock == nil {
 		d.Clock = config.NewOptions().Clock
-	}
-
-	// A store that stamps times takes the clock, so its private default is
-	// built here rather than in the handler.
-	if d.AppInsights == nil {
-		d.AppInsights = aiprov.New(d.Clock)
 	}
 
 	hs, wired := handlers(d)
@@ -944,11 +939,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		containerAppsHandler = containerappssrv.New(d.ContainerApps)
 	}
 
-	// Application Insights components (Microsoft.Insights/components) are
-	// resource-group-scoped, so the (always-on, driverless) handler joins the
-	// purge cascade. Registered further below.
-	appInsightsHandler := appinsightssrv.New(d.AppInsights)
-
 	// Data Factory (Microsoft.DataFactory/factories) is a resource-group-scoped
 	// resource, so its handler joins the purge cascade. Registered further below.
 	var dataFactoryHandler *datafactorysrv.Handler
@@ -993,17 +983,21 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		metricsHandler := monitor.NewMetricsHandler(d.Monitor)
 		hs = append(hs, metricsHandler)
 
-		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
-		hs = append(hs, joined.purging(diagSettings))
-		joined.rekeyers = append(joined.rekeyers, diagSettings)
-
-		routed = append(routed, metricsHandler, diagSettings)
+		routed = append(routed, metricsHandler)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
 		if alh := monitor.NewActivityLogHandler(d.Monitor); alh != nil {
 			hs = append(hs, alh)
 		}
+	}
+
+	if d.Insights != nil {
+		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
+		hs = append(hs, joined.purging(diagSettings))
+		joined.rekeyers = append(joined.rekeyers, diagSettings)
+
+		routed = append(routed, diagSettings)
 	}
 
 	// Register more-specific compute resource handlers first so their
@@ -1174,8 +1168,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, notificationhubssrv.NewRegistrationHandler(d.NotificationHubs))
 	}
 
-	if d.Monitor != nil {
-		monitorHandler := monitor.New(d.Monitor, d.Insights)
+	if d.Insights != nil {
+		monitorHandler := monitor.New(d.Insights)
 		hs = append(hs, joined.purging(monitorHandler))
 
 		routed = append(routed, monitorHandler)
@@ -1221,10 +1215,9 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Application Insights components share the microsoft.insights ARM provider
 	// with the Azure Monitor handler above but claim the disjoint "components"
 	// resource type, so registration order relative to it is unconstrained.
-	// Driverless and always registered; must precede the BlobStorage fallback so
-	// a components request is not swallowed as a blob call. Created above and
-	// joined to the resource-group purge cascade.
-	hs = append(hs, joined.purging(appInsightsHandler))
+	if d.AppInsights != nil {
+		hs = append(hs, joined.purging(appinsightssrv.New(d.AppInsights)))
+	}
 
 	// Microsoft.Sql provider: distinct ARM provider name from compute and
 	// network so registration order is unconstrained.

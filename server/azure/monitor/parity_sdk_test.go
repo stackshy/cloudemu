@@ -271,7 +271,7 @@ func TestSDKDiagnosticSettingsCategoriesAndRules(t *testing.T) {
 
 func TestSDKMetricsRegionTimespanAndNamespaces(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, VirtualMachines: cloudP.VirtualMachines}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights, VirtualMachines: cloudP.VirtualMachines}))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")

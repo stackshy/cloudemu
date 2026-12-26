@@ -1,22 +1,17 @@
 package insights
 
-import "strings"
+import (
+	"context"
+	"strings"
 
-// Category types and groups of diagnostic settings categories.
-const (
-	CategoryLogs    = "Logs"
-	CategoryMetrics = "Metrics"
-	GroupAllLogs    = "allLogs"
-	GroupAudit      = "audit"
-	allMetrics      = "AllMetrics"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
-// Category is one diagnostic settings category of a resource type.
-type Category struct {
-	Name   string
-	Type   string
-	Groups []string
-}
+const (
+	groupAllLogs = "allLogs"
+	groupAudit   = "audit"
+	allMetrics   = "AllMetrics"
+)
 
 // catalogEntry lists a resource type's log categories (audit ones flagged) and
 // metric categories.
@@ -78,33 +73,41 @@ func resourceTypeOf(uri string) string {
 	return strings.ToLower(strings.Join(typ, "/"))
 }
 
-// Categories returns the diagnostic settings categories of the resource uri,
+// ListDiagnosticSettingsCategories returns the categories the type of uri can
+// send.
+func (*Mock) ListDiagnosticSettingsCategories(_ context.Context, uri string) ([]driver.DiagnosticSettingsCategory, error) {
+	cats, _ := categories(uri)
+
+	return cats, nil
+}
+
+// categories returns the diagnostic settings categories of the resource uri,
 // and whether its type is cataloged. An uncataloged type reports AllMetrics.
-func Categories(uri string) ([]Category, bool) {
+func categories(uri string) ([]driver.DiagnosticSettingsCategory, bool) {
 	entry, ok := categoryCatalog()[resourceTypeOf(uri)]
 	if !ok {
-		return []Category{{Name: allMetrics, Type: CategoryMetrics, Groups: []string{}}}, false
+		return []driver.DiagnosticSettingsCategory{{Name: allMetrics, Type: driver.CategoryMetrics, Groups: []string{}}}, false
 	}
 
-	var out []Category
+	var out []driver.DiagnosticSettingsCategory
 
 	for _, name := range entry.audit {
-		out = append(out, Category{Name: name, Type: CategoryLogs, Groups: []string{GroupAudit, GroupAllLogs}})
+		out = append(out, driver.DiagnosticSettingsCategory{Name: name, Type: driver.CategoryLogs, Groups: []string{groupAudit, groupAllLogs}})
 	}
 
 	for _, name := range entry.logs {
-		out = append(out, Category{Name: name, Type: CategoryLogs, Groups: []string{GroupAllLogs}})
+		out = append(out, driver.DiagnosticSettingsCategory{Name: name, Type: driver.CategoryLogs, Groups: []string{groupAllLogs}})
 	}
 
 	for _, name := range entry.metrics {
-		out = append(out, Category{Name: name, Type: CategoryMetrics, Groups: []string{}})
+		out = append(out, driver.DiagnosticSettingsCategory{Name: name, Type: driver.CategoryMetrics, Groups: []string{}})
 	}
 
 	return out, true
 }
 
 // findCategory returns the named category of a cataloged type.
-func findCategory(cats []Category, name, typ string) bool {
+func findCategory(cats []driver.DiagnosticSettingsCategory, name, typ string) bool {
 	for _, c := range cats {
 		if c.Type == typ && strings.EqualFold(c.Name, name) {
 			return true
@@ -115,11 +118,11 @@ func findCategory(cats []Category, name, typ string) bool {
 }
 
 // expandGroup returns the log category names a category group covers.
-func expandGroup(cats []Category, group string) []string {
+func expandGroup(cats []driver.DiagnosticSettingsCategory, group string) []string {
 	var out []string
 
 	for _, c := range cats {
-		if c.Type != CategoryLogs {
+		if c.Type != driver.CategoryLogs {
 			continue
 		}
 

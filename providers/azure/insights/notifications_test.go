@@ -18,9 +18,9 @@ func TestNotificationIDNotReusedAfterRestore(t *testing.T) {
 	opts := config.NewOptions(config.WithClock(config.NewFakeClock(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))))
 	body := map[string]any{"alertType": "budget", "emailReceivers": []any{map[string]any{"name": "ops"}}}
 
-	before := New(opts)
+	before, ag := newWithActionGroup(t, opts)
 
-	first, err := before.CreateTestNotification("ag", body)
+	first, err := before.CreateTestNotification(ctx, ag, body)
 	if err != nil {
 		t.Fatalf("first notification: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestNotificationIDNotReusedAfterRestore(t *testing.T) {
 		t.Fatalf("restore: %v", err)
 	}
 
-	second, err := after.CreateTestNotification("ag", body)
+	second, err := after.CreateTestNotification(ctx, ag, body)
 	if err != nil {
 		t.Fatalf("notification after restore: %v", err)
 	}
@@ -44,8 +44,8 @@ func TestNotificationIDNotReusedAfterRestore(t *testing.T) {
 		t.Fatalf("notification after restore reused id %s", first.ID)
 	}
 
-	got, ok := after.TestNotificationByID(first.ID)
-	if !ok || got.ActionGroupID != "ag" {
-		t.Fatalf("notification %s after restore = %+v, %v; want the one sent before", first.ID, got, ok)
+	got, err := after.GetTestNotification(ctx, ag, first.ID)
+	if err != nil || got.ActionGroupID != actionGroupID(ag) {
+		t.Fatalf("notification %s after restore = %+v, %v; want the one sent before", first.ID, got, err)
 	}
 }

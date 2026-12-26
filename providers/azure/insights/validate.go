@@ -3,9 +3,9 @@ package insights
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 const (
@@ -29,21 +29,21 @@ func metricAlertWindows() []string {
 }
 
 // validate applies the per-type rules.
-func validate(res *Resource) error {
+func validate(res *driver.Resource) error {
 	switch res.Type {
-	case TypeActionGroups:
+	case driver.TypeActionGroups:
 		return validateActionGroup(res.Properties)
-	case TypeMetricAlerts:
+	case driver.TypeMetricAlerts:
 		return validateMetricAlert(res.Properties)
-	case TypeAutoscaleSettings:
+	case driver.TypeAutoscaleSettings:
 		return validateAutoscale(res.Properties)
-	case TypeScheduledQueryRules:
+	case driver.TypeScheduledQueryRules:
 		return validateScheduledQueryRule(res.Properties)
-	case TypeDataCollectionRules:
+	case driver.TypeDataCollectionRules:
 		return validateDataCollectionRule(res.Properties)
-	case TypeWebTests:
+	case driver.TypeWebTests:
 		return validateWebTest(res.Properties)
-	case TypeSolutions:
+	case driver.TypeSolutions:
 		return validateSolution(res)
 	}
 
@@ -81,8 +81,8 @@ func validateMetricAlert(p map[string]any) error {
 	}
 
 	if freq != "" && window != "" {
-		f, _ := ParseDuration(freq)
-		w, _ := ParseDuration(window)
+		f, _ := driver.ParseDuration(freq)
+		w, _ := driver.ParseDuration(window)
 
 		if w < f {
 			return badRequest("Window size '%s' must be greater than or equal to the evaluation frequency '%s'.", window, freq)
@@ -171,7 +171,7 @@ func validateScheduledQueryRule(p map[string]any) error {
 func validateDurations(p map[string]any, fields ...string) error {
 	for _, f := range fields {
 		if v := str(p, f); v != "" {
-			if _, ok := ParseDuration(v); !ok {
+			if _, ok := driver.ParseDuration(v); !ok {
 				return badRequest("The %s '%s' is not a valid ISO 8601 duration.", f, v)
 			}
 		}
@@ -255,7 +255,7 @@ func validateWebTest(p map[string]any) error {
 	return nil
 }
 
-func validateSolution(res *Resource) error {
+func validateSolution(res *driver.Resource) error {
 	plan, _ := res.Extra["plan"].(map[string]any)
 	if str(plan, "name") == "" || str(plan, "publisher") == "" || str(plan, "product") == "" {
 		return cerrors.New(cerrors.InvalidArgument, "The solution plan must set name, publisher and product.")
@@ -310,50 +310,4 @@ func oneOf(v string, allowed []string) bool {
 	}
 
 	return false
-}
-
-// ParseDuration parses the ISO 8601 durations Azure Monitor uses
-// (P1D, PT5M, PT1H30M, PT30S). It reports false for anything else.
-func ParseDuration(s string) (time.Duration, bool) {
-	s = strings.ToUpper(s)
-	if !strings.HasPrefix(s, "P") || len(s) < 3 {
-		return 0, false
-	}
-
-	datePart, timePart, _ := strings.Cut(s[1:], "T")
-
-	total, ok := sumUnits(datePart, map[byte]time.Duration{'D': 24 * time.Hour, 'W': 7 * 24 * time.Hour})
-	if !ok {
-		return 0, false
-	}
-
-	t, ok := sumUnits(timePart, map[byte]time.Duration{'H': time.Hour, 'M': time.Minute, 'S': time.Second})
-	if !ok {
-		return 0, false
-	}
-
-	return total + t, total+t > 0
-}
-
-func sumUnits(s string, units map[byte]time.Duration) (time.Duration, bool) {
-	var total time.Duration
-
-	start := 0
-
-	for i := 0; i < len(s); i++ {
-		unit, isUnit := units[s[i]]
-		if !isUnit {
-			continue
-		}
-
-		n, err := strconv.Atoi(s[start:i])
-		if err != nil || n < 0 {
-			return 0, false
-		}
-
-		total += time.Duration(n) * unit
-		start = i + 1
-	}
-
-	return total, start == len(s)
 }

@@ -1,132 +1,256 @@
-// Package insightscomponents holds Azure Application Insights components
-// (Microsoft.Insights/components) in a persisted store, so serve --persist keeps
-// them, their computed keys and their billing features across a restart. The ARM
-// wire handler in server/azure/appinsights owns the request semantics.
+// Package insightscomponents is the in-memory backend of Azure Application
+// Insights components (Microsoft.Insights/components), their billing features
+// and their API keys.
 package insightscomponents
 
 import (
-	"sort"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 )
 
 // creationDateFormat is the offset form Azure emits for CreationDate and an API
 // key's createdDate (e.g. 2017-01-24T01:05:38.5934061+00:00).
 const creationDateFormat = "2006-01-02T15:04:05.9999999-07:00"
 
-// Component is a stored Application Insights component. The writable properties
-// are kept in Props as a generic map so a GET/LIST echoes back exactly what the
-// caller PUT (plus the injected defaults), while the fields Azure computes ONCE
-// at create (InstrumentationKey, AppID, TenantID, CreationDate) are held as
-// dedicated fields so they never change on a subsequent PUT/PATCH. Real Azure
-// documents that "you cannot specify a different value for InstrumentationKey
-// nor AppId in the Put operation", so regenerating them per-GET would be
-// perpetual Terraform drift.
-type Component struct {
-	Subscription  string
-	ResourceGroup string
-	Name          string
-	Location      string
-	Kind          string
-	Tags          map[string]string
+// Property defaults documented for Microsoft.Insights/components. A create that
+// omits one reads back what Azure fills in, so a Terraform plan does not drift.
+const (
+	defaultAppType       = "web"
+	defaultFlowType      = "Bluefield"
+	defaultRequestSource = "rest"
+	defaultRetentionDays = 90
+	defaultIngestionMode = "ApplicationInsights"
+	accessEnabled        = "Enabled"
+)
 
-	// Computed once at create and never mutated afterwards.
-	InstrumentationKey string
-	AppID              string
-	TenantID           string
-	CreationDate       string
-
-	// Writable properties (Application_Type, Flow_Type, RetentionInDays, ...) as
-	// supplied by the caller with defaults filled in.
-	Props map[string]any
-
-	// Billing is the currentbillingfeatures child as last PUT, nil until the
-	// first write (a read then returns the defaults). It lives and dies with the
-	// component.
-	Billing map[string]any
-
-	// APIKeys are the component's API keys, in creation order.
-	APIKeys []APIKey
-}
+var _ driver.Components = (*Mock)(nil)
 
 // Mock is the component store, keyed case-insensitively by the component's full
-// (subscription, resourceGroup, name) scope. Component names are unique only
-// within a subscription and resource group, so all three segments key the entry.
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
+// (subscription, resourceGroup, name) scope: a component name is unique only
+// within its resource group.
 type Mock struct {
-	store *memstore.Store[*Component]
+	store *memstore.Store[driver.Component]
 	clock config.Clock
 }
 
 // New returns an empty component store whose create times come from clock.
 func New(clock config.Clock) *Mock {
-	return &Mock{store: memstore.New[*Component](), clock: clock}
+	return &Mock{store: memstore.New[driver.Component](), clock: clock}
 }
 
 func (m *Mock) now() string { return m.clock.Now().UTC().Format(creationDateFormat) }
 
-func key(sub, rg, name string) string {
-	return strings.ToLower(sub + "/" + rg + "/" + name)
+func key(ref driver.ComponentRef) string {
+	return strings.ToLower(ref.Subscription + "/" + ref.ResourceGroup + "/" + ref.Name)
 }
 
-// Get returns the component at sub/rg/name. Callers copy before mutating.
-func (m *Mock) Get(sub, rg, name string) (*Component, bool) {
-	return m.store.Get(key(sub, rg, name))
+func notFound(ref driver.ComponentRef) error {
+	return cerrors.Newf(cerrors.NotFound,
+		"The Resource 'Microsoft.Insights/components/%s' under resource group '%s' was not found.", ref.Name, ref.ResourceGroup)
 }
 
-// Set stores c under its (subscription, resourceGroup, name) scope. A
-// component without a CreationDate is a new one: Set stamps it in c.
-func (m *Mock) Set(c *Component) {
-	if c.CreationDate == "" {
-		c.CreationDate = m.now()
-	}
+// mutate edits the component under the store lock and returns a copy of the
+// result.
+func (m *Mock) mutate(ref driver.ComponentRef, edit func(*driver.Component) error) (*driver.Component, error) {
+	var out driver.Component
 
-	m.store.Set(key(c.Subscription, c.ResourceGroup, c.Name), c)
-}
-
-// Delete removes the component at sub/rg/name, reporting whether it existed.
-func (m *Mock) Delete(sub, rg, name string) bool {
-	return m.store.Delete(key(sub, rg, name))
-}
-
-// ListBy returns every component in a subscription, optionally narrowed to one
-// resource group (an empty resourceGroup lists the whole subscription), sorted
-// by store key so the list order is deterministic.
-func (m *Mock) ListBy(sub, resourceGroup string) []*Component {
-	all := m.store.All()
-
-	keys := make([]string, 0, len(all))
-
-	for k, c := range all {
-		if !strings.EqualFold(c.Subscription, sub) {
-			continue
+	found, err := m.store.Mutate(key(ref), func(c *driver.Component) error {
+		if err := edit(c); err != nil {
+			return err
 		}
 
-		if resourceGroup != "" && !strings.EqualFold(c.ResourceGroup, resourceGroup) {
-			continue
-		}
+		out = c.Clone()
 
-		keys = append(keys, k)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	sort.Strings(keys)
+	if !found {
+		return nil, notFound(ref)
+	}
 
-	out := make([]*Component, 0, len(keys))
+	return &out, nil
+}
+
+// CreateOrUpdateComponent stores a component. A new one gets its instrumentation
+// key, app id, tenant id and creation date; Azure never lets a later write
+// change them, so an existing one keeps its own.
+func (m *Mock) CreateOrUpdateComponent(
+	_ context.Context, ref driver.ComponentRef, in *driver.ComponentInput,
+) (*driver.Component, error) {
+	for {
+		fresh := m.newComponent(ref, in)
+		if m.store.SetIfAbsent(key(ref), fresh) {
+			out := fresh.Clone()
+
+			return &out, nil
+		}
+
+		c, err := m.mutate(ref, func(c *driver.Component) error {
+			fresh.InstrumentationKey, fresh.AppID = c.InstrumentationKey, c.AppID
+			fresh.TenantID, fresh.CreationDate = c.TenantID, c.CreationDate
+			fresh.Billing, fresh.APIKeys = c.Billing, c.APIKeys
+			*c = fresh
+
+			return nil
+		})
+
+		// The component went away between the two steps: create it.
+		if !cerrors.IsNotFound(err) {
+			return c, err
+		}
+	}
+}
+
+func (m *Mock) newComponent(ref driver.ComponentRef, in *driver.ComponentInput) driver.Component {
+	id := componentID(ref)
+
+	return driver.Component{
+		Subscription:       ref.Subscription,
+		ResourceGroup:      ref.ResourceGroup,
+		Name:               ref.Name,
+		Location:           in.Location,
+		Kind:               in.Kind,
+		Tags:               cloneTags(in.Tags),
+		InstrumentationKey: stableGUID("appinsights-ikey", id),
+		AppID:              stableGUID("appinsights-appid", id),
+		TenantID:           stableGUID("appinsights-tenant", ref.Subscription),
+		CreationDate:       m.now(),
+		Props:              withDefaults(in.Properties),
+	}
+}
+
+// UpdateComponent merges in over the stored component.
+func (m *Mock) UpdateComponent(
+	_ context.Context, ref driver.ComponentRef, in *driver.ComponentInput,
+) (*driver.Component, error) {
+	return m.mutate(ref, func(c *driver.Component) error {
+		if c.Props == nil {
+			c.Props = map[string]any{}
+		}
+
+		setWritable(c.Props, in.Properties)
+
+		if in.Location != "" {
+			c.Location = in.Location
+		}
+
+		if in.Kind != "" {
+			c.Kind = in.Kind
+		}
+
+		if in.Tags != nil {
+			c.Tags = cloneTags(in.Tags)
+		}
+
+		return nil
+	})
+}
+
+// GetComponent returns one component.
+func (m *Mock) GetComponent(_ context.Context, ref driver.ComponentRef) (*driver.Component, error) {
+	c, ok := m.store.Get(key(ref))
+	if !ok {
+		return nil, notFound(ref)
+	}
+
+	out := c.Clone()
+
+	return &out, nil
+}
+
+// DeleteComponent removes a component, reporting whether it existed.
+func (m *Mock) DeleteComponent(_ context.Context, ref driver.ComponentRef) (bool, error) {
+	return m.store.Delete(key(ref)), nil
+}
+
+// ListComponents returns the components of a subscription, narrowed to one
+// resource group when resourceGroup is not empty, sorted by group and name.
+func (m *Mock) ListComponents(_ context.Context, subscription, resourceGroup string) ([]driver.Component, error) {
+	found := m.store.Filter(func(_ string, c driver.Component) bool { //nolint:gocritic // the store holds values
+		return strings.EqualFold(c.Subscription, subscription) &&
+			(resourceGroup == "" || strings.EqualFold(c.ResourceGroup, resourceGroup))
+	})
+
+	keys := slices.Sorted(maps.Keys(found))
+
+	out := make([]driver.Component, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, all[k])
+		out = append(out, found[k].Clone())
 	}
+
+	return out, nil
+}
+
+// PurgeResourceGroup deletes every component of a resource group.
+func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+	_, err := m.store.DeleteWhere(func(_ string, c driver.Component) (bool, error) { //nolint:gocritic // the store holds values
+		return strings.EqualFold(c.Subscription, subscription) && strings.EqualFold(c.ResourceGroup, resourceGroup), nil
+	})
+
+	return err
+}
+
+func componentID(ref driver.ComponentRef) string {
+	return idgen.AzureID(ref.Subscription, ref.ResourceGroup, "Microsoft.Insights", "components", ref.Name)
+}
+
+// stableGUID derives a GUID from parts, so a component that is deleted and
+// created again gets the same keys. Every component of a subscription reports
+// the same tenant id for the same reason.
+func stableGUID(parts ...string) string {
+	h := sha256.Sum256([]byte(strings.Join(parts, "/")))
+
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+// cloneTags copies a tag map; an empty one clears the set.
+func cloneTags(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+
+	return maps.Clone(in)
+}
+
+// withDefaults returns a copy of the writable properties with the documented
+// defaults filled in.
+func withDefaults(props map[string]any) map[string]any {
+	out := map[string]any{
+		"Application_Type":                defaultAppType,
+		"Flow_Type":                       defaultFlowType,
+		"Request_Source":                  defaultRequestSource,
+		"RetentionInDays":                 defaultRetentionDays,
+		"IngestionMode":                   defaultIngestionMode,
+		"publicNetworkAccessForIngestion": accessEnabled,
+		"publicNetworkAccessForQuery":     accessEnabled,
+	}
+
+	setWritable(out, props)
 
 	return out
 }
 
-// Purge deletes every component under sub/rg, backing the resource-group cascade.
-func (m *Mock) Purge(sub, rg string) {
-	for k, c := range m.store.All() {
-		if strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg) {
-			m.store.Delete(k)
+// setWritable copies each writable property of props into dst. The ones Azure
+// computes are dropped, so a caller can never pin an InstrumentationKey or AppId.
+func setWritable(dst, props map[string]any) {
+	for k, v := range props {
+		switch strings.ToLower(k) {
+		case "instrumentationkey", "appid", "applicationid", "connectionstring", "provisioningstate", "creationdate", "tenantid":
+		default:
+			dst[k] = memstore.CloneTree(v)
 		}
 	}
 }

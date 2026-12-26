@@ -728,8 +728,13 @@ func activityLogWrite(_ *testing.T, src *azure.Provider) (libraryRead[*azure.Pro
 	}
 	src.Monitor.RecordActivityLogEvent(ev)
 
-	return func(_ *testing.T, p *azure.Provider) error {
-		for _, e := range p.Monitor.ListActivityLogEvents(mondriver.ActivityLogQuery{ResourceID: rg}) {
+	return func(t *testing.T, p *azure.Provider) error {
+		events, err := p.Monitor.ListActivityLogEvents(t.Context(), mondriver.ActivityLogQuery{ResourceID: rg})
+		if err != nil {
+			return err
+		}
+
+		for _, e := range events {
 			if e.EventID == ev.EventID && e.OperationName == ev.OperationName {
 				return nil
 			}
