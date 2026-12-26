@@ -182,6 +182,12 @@ type permission struct {
 	CustomRolesSupportLevel string `json:"customRolesSupportLevel,omitempty"`
 }
 
+type queryPermissionsRequest struct {
+	FullResourceName string `json:"fullResourceName"`
+	PageSize         int    `json:"pageSize"`
+	PageToken        string `json:"pageToken"`
+}
+
 type queryPermissionsResponse struct {
 	Permissions   []permission `json:"permissions"`
 	NextPageToken string       `json:"nextPageToken,omitempty"`
@@ -195,7 +201,7 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var in queryRolesRequest
+	var in queryPermissionsRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
 	}

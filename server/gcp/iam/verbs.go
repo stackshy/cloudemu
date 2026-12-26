@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -101,7 +100,7 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 		Permissions []string `json:"permissions"`
 	}
 
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 
@@ -206,9 +205,11 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 	var body struct {
 		Scope    []string `json:"scope"`
 		Lifetime string   `json:"lifetime"`
+		// Delegates is accepted and not checked: cloudemu has no caller identity.
+		Delegates []string `json:"delegates"`
 	}
 
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 
@@ -327,14 +328,4 @@ func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, 
 	}
 
 	writeJSON(w, map[string]any{})
-}
-
-// decodeJSON decodes a JSON request body, writing a 400 on failure.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalidArgument", "invalid JSON: "+err.Error())
-		return false
-	}
-
-	return true
 }

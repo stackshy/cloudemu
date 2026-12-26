@@ -452,6 +452,14 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 
 // undeleteRole restores a custom role deleted in the last 7 days.
 func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
+	var in struct {
+		Etag string `json:"etag"`
+	}
+
+	if !decodeOptionalJSONBody(w, r, &in) {
+		return
+	}
+
 	h.replaceMu.Lock()
 	defer h.replaceMu.Unlock()
 
@@ -459,13 +467,6 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 	if !ok {
 		return
 	}
-
-	var in struct {
-		Etag string `json:"etag"`
-	}
-
-	// The body is optional.
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
 
 	if tomb, found := s.DeletedRole(r.Context(), roleID); found {
 		props, _ := decodeRoleProps(tomb.AssumeRolePolicyDoc)
@@ -656,14 +657,7 @@ type createKeyRequest struct {
 
 func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, email string) {
 	var in createKeyRequest
-
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
-	if err == nil && len(raw) > 0 {
-		err = json.Unmarshal(raw, &in)
-	}
-
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "could not parse JSON body: "+err.Error())
+	if !decodeOptionalJSONBody(w, r, &in) {
 		return
 	}
 
@@ -1063,32 +1057,6 @@ func requireEmptyBody(w http.ResponseWriter, r *http.Request) bool {
 
 	if len(raw) > 0 {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request body must be empty.")
-		return false
-	}
-
-	return true
-}
-
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	defer func() { _ = r.Body.Close() }()
-
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"could not read request body: "+err.Error())
-		return false
-	}
-
-	if len(raw) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"empty request body")
-		return false
-	}
-
-	if err := json.Unmarshal(raw, v); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"could not parse JSON body: "+err.Error())
 		return false
 	}
 
