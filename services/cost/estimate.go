@@ -85,14 +85,23 @@ func Estimate(ctx context.Context, inv Inventory) ([]Line, float64, error) {
 // the grouped FinOps responses build on, so callers never re-implement the
 // price-then-bucket walk.
 func ServiceMonthly(ctx context.Context, inv Inventory) (map[string]float64, error) {
+	return FilteredServiceMonthly(ctx, inv, nil)
+}
+
+// FilteredServiceMonthly is ServiceMonthly over the lines keep selects (every
+// line when keep is nil).
+func FilteredServiceMonthly(ctx context.Context, inv Inventory, keep LinePredicate) (map[string]float64, error) {
 	lines, _, err := Estimate(ctx, inv)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make(map[string]float64, len(lines))
+
 	for i := range lines {
-		out[lines[i].Service] += lines[i].MonthlyUSD
+		if keep == nil || keep(&lines[i]) {
+			out[lines[i].Service] += lines[i].MonthlyUSD
+		}
 	}
 
 	return out, nil

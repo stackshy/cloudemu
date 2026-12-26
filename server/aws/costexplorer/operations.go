@@ -31,7 +31,7 @@ func (h *Handler) doGetCostAndUsage(ctx context.Context, in *getCostAndUsageInpu
 		return nil, err
 	}
 
-	pred, err := compileFilter(in.Filter, h.accountID())
+	pred, err := h.compileFilter(in.Filter)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (h *Handler) doGetCostAndUsage(ctx context.Context, in *getCostAndUsageInpu
 		metrics = []string{"UnblendedCost"}
 	}
 
-	byService, err := filteredServiceMonthly(ctx, h.inv, pred)
+	byService, err := cost.FilteredServiceMonthly(ctx, h.inv, pred)
 	if err != nil {
 		return nil, err
 	}
@@ -119,12 +119,12 @@ func (h *Handler) doGetCostForecast(ctx context.Context, in *getCostForecastInpu
 		return nil, err
 	}
 
-	pred, err := compileFilter(in.Filter, h.accountID())
+	pred, err := h.compileFilter(in.Filter)
 	if err != nil {
 		return nil, err
 	}
 
-	byService, err := filteredServiceMonthly(ctx, h.inv, pred)
+	byService, err := cost.FilteredServiceMonthly(ctx, h.inv, pred)
 	if err != nil {
 		return nil, err
 	}
