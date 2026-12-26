@@ -170,7 +170,7 @@ func snapshotMultiparts(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bo
 
 	bs.Multiparts = make(map[string]*multipartSnapshot, bkt.multiparts.Len())
 
-	for id, mp := range bkt.multiparts.All() {
+	for _, mp := range bkt.multiparts.All() {
 		ms := &multipartSnapshot{
 			Object: mp.object, ContentType: mp.contentType, Metadata: mp.metadata,
 			StorageTier: mp.storageTier, TimeCreated: mp.timeCreated,
@@ -183,7 +183,7 @@ func snapshotMultiparts(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bo
 			}
 		}
 
-		bs.Multiparts[id] = ms
+		bs.Multiparts[mp.id] = ms
 	}
 }
 

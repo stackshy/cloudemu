@@ -182,8 +182,8 @@ func snapshotMultiparts(bkt *bucketMeta, bodies *snapshot.Bodies) map[string]*mu
 
 	out := make(map[string]*multipartSnapshot, bkt.multiparts.Len())
 
-	for id, mp := range bkt.multiparts.All() {
-		out[id] = &multipartSnapshot{
+	for _, mp := range bkt.multiparts.All() {
+		out[mp.id] = &multipartSnapshot{
 			Key: mp.key, ContentType: mp.contentType, Parts: bodies.Pieces(mp.parts), CreatedAt: mp.createdAt,
 		}
 	}

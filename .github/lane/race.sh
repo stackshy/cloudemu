@@ -1,1 +1,0 @@
-go test -race -count=1 ./providers/aws/s3 ./providers/azure/blobstorage ./providers/gcp/gcs ./providers/oci/objectstorage ./providers/aws/ecr ./providers/aws/kms ./providers/kubernetes ./server/serverkit

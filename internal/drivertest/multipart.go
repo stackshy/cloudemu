@@ -23,6 +23,10 @@ const (
 	mpBucket = "multipart-snapshot"
 	mpKey    = "big/object.bin"
 
+	firstPart  = 1
+	secondPart = 2
+	thirdPart  = 3
+
 	// mpWriters and mpParts size the concurrent test.
 	mpWriters = 4
 	mpParts   = 20
@@ -47,7 +51,7 @@ func testMultipartRestored(t *testing.T, newDriver func() SnapshotBucket) {
 	ctx := context.Background()
 	src := newDriver()
 	id := startUpload(t, src)
-	sent := []storagedriver.UploadPart{sendPart(t, src, id, 1, "first,"), sendPart(t, src, id, 2, "second,")}
+	sent := []storagedriver.UploadPart{sendPart(t, src, id, firstPart, "first,"), sendPart(t, src, id, secondPart, "second,")}
 
 	dst := restored(t, src, newDriver(), snapshot.Options{IncludeBodies: true})
 
@@ -68,7 +72,7 @@ func testMultipartRestored(t *testing.T, newDriver func() SnapshotBucket) {
 		t.Fatalf("parts after restore = %+v, want %+v", parts, sent)
 	}
 
-	completeUpload(t, dst, id, append(parts, sendPart(t, dst, id, 3, "third")), "first,second,third")
+	completeUpload(t, dst, id, append(parts, sendPart(t, dst, id, thirdPart, "third")), "first,second,third")
 
 	left, err := src.ListParts(ctx, mpBucket, mpKey, id)
 	requireNoError(t, err, "ListParts on the source")
@@ -85,7 +89,7 @@ func testMultipartWithoutBodies(t *testing.T, newDriver func() SnapshotBucket) {
 
 	src := newDriver()
 	id := startUpload(t, src)
-	sendPart(t, src, id, 1, "lost")
+	sendPart(t, src, id, firstPart, "lost")
 
 	dst := restored(t, src, newDriver(), snapshot.Options{})
 
@@ -96,7 +100,7 @@ func testMultipartWithoutBodies(t *testing.T, newDriver func() SnapshotBucket) {
 		t.Fatalf("parts after a metadata-only restore = %+v, want none", parts)
 	}
 
-	completeUpload(t, dst, id, []storagedriver.UploadPart{sendPart(t, dst, id, 1, "again")}, "again")
+	completeUpload(t, dst, id, []storagedriver.UploadPart{sendPart(t, dst, id, firstPart, "again")}, "again")
 }
 
 func testMultipartAbortRestored(t *testing.T, newDriver func() SnapshotBucket) {

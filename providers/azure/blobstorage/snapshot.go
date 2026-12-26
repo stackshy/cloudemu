@@ -206,12 +206,12 @@ func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies, now time.Time)
 // snapshotUploads captures the uploads in progress and the uncommitted blocks
 // that have not expired. Blocks without their bytes are left out.
 func snapshotUploads(c *containerMeta, cs *containerSnapshot, bodies *snapshot.Bodies, now time.Time) {
-	for id, mp := range c.multiparts.All() {
+	for _, mp := range c.multiparts.All() {
 		if cs.Multiparts == nil {
 			cs.Multiparts = make(map[string]*multipartSnapshot)
 		}
 
-		cs.Multiparts[id] = &multipartSnapshot{
+		cs.Multiparts[mp.id] = &multipartSnapshot{
 			Key: mp.key, ContentType: mp.contentType, Parts: bodies.Pieces(mp.parts), CreatedAt: mp.createdAt,
 		}
 	}
