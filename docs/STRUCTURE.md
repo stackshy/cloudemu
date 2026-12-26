@@ -180,6 +180,8 @@ subpackage. These are not portable-API services, so they have no `driver/`:
 
 `services/cost` is such a utility too. Its `driver/` holds only the Azure Cost Management query, which `providers/azure/costmanagement` implements over the estimate.
 
+The template engines of the deployment services hold no state, so they sit next to their driver: `services/cloudformation` and `services/armdeployments/template`.
+
 A new portable-API service must have `driver/`. `services/operations` has only its `driver/`:
 providers start operations and handlers read them, so there is no portable API to wrap.
 
