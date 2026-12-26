@@ -24,6 +24,7 @@ import (
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/storage"
+	apigateway "google.golang.org/api/apigateway/v1"
 	billingbudgets "google.golang.org/api/billingbudgets/v1"
 	cloudasset "google.golang.org/api/cloudasset/v1"
 	cloudbilling "google.golang.org/api/cloudbilling/v1"
@@ -32,6 +33,7 @@ import (
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/container/v1"
+	datastream "google.golang.org/api/datastream/v1"
 	file "google.golang.org/api/file/v1"
 	"google.golang.org/api/googleapi"
 	gcpiam "google.golang.org/api/iam/v1"
@@ -101,10 +103,12 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
 		},
+		{Name: "gcp/operation/apigateway", Create: apiOpCreate, Read: apiOpRead, Want: apiOpWant(), Gap: gcpOperationLost()},
 		{
 			Name: "gcp/operation/cancel-delete", Create: cancelDeleteCreate, Read: cancelDeleteRead, Check: cancelDeleteCheck,
 			Want: cancelDeleteWant(),
 		},
+		{Name: "gcp/operation/datastream", Create: profileOpCreate, Read: profileOpRead, Want: profileOpWant(), Gap: gcpOperationLost()},
 		{Name: "gcp/operation/memorystore", Create: redisOpCreate, Read: redisOpRead, Want: redisOpWant()},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
@@ -1628,6 +1632,135 @@ func cancelDeleteCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) e
 	}
 
 	return nil
+}
+
+// The handler keeps the operations of this service in a registry of its own,
+// so no snapshot has them.
+func gcpOperationLost() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`}
+}
+
+// apiOpCreate creates an API Gateway API and keeps its operation.
+func apiOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := apigateway.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Projects.Locations.Apis.Create("projects/"+gcpProject+"/locations/global", &apigateway.ApigatewayApi{
+		DisplayName: "rt api", Labels: map[string]string{"env": "prod"},
+	}).ApiId("rt-api").Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+func apiOpWant() servetest.Observed {
+	const name = `"projects/` + gcpProject + `/locations/global/apis/rt-api"`
+
+	return servetest.Observed{
+		"api.displayName":                `"rt api"`,
+		"api.labels.env":                 `"prod"`,
+		"api.name":                       name,
+		"operation.done":                 "true",
+		"operation.response.displayName": `"rt api"`,
+		"operation.response.labels.env":  `"prod"`,
+		"operation.response.name":        name,
+	}
+}
+
+func apiOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := apigateway.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	api, err := svc.Projects.Locations.Apis.Get("projects/" + gcpProject + "/locations/global/apis/rt-api").Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	op, err := svc.Projects.Locations.Operations.Get(r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["operation"], err))
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "api", api); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "operation", op)
+}
+
+// profileOpCreate creates a Datastream connection profile and keeps its
+// operation.
+func profileOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := datastream.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Projects.Locations.ConnectionProfiles.Create(s107Parent, &datastream.ConnectionProfile{
+		DisplayName: "rt profile", Labels: map[string]string{"env": "prod"},
+		GcsProfile: &datastream.GcsProfile{Bucket: "rt-bucket", RootPath: "/changes"},
+	}).ConnectionProfileId("rt-profile").Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+func profileOpWant() servetest.Observed {
+	const name = `"` + s107Parent + `/connectionProfiles/rt-profile"`
+
+	return servetest.Observed{
+		"operation.done":                       "true",
+		"operation.response.displayName":       `"rt profile"`,
+		"operation.response.gcsProfile.bucket": `"rt-bucket"`,
+		"operation.response.labels.env":        `"prod"`,
+		"operation.response.name":              name,
+		"profile.displayName":                  `"rt profile"`,
+		"profile.gcsProfile.bucket":            `"rt-bucket"`,
+		"profile.gcsProfile.rootPath":          `"/changes"`,
+		"profile.labels.env":                   `"prod"`,
+		"profile.name":                         name,
+	}
+}
+
+func profileOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := datastream.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	profile, err := svc.Projects.Locations.ConnectionProfiles.Get(s107Parent + "/connectionProfiles/rt-profile").Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	op, err := svc.Projects.Locations.Operations.Get(r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["operation"], err))
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "profile", profile); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "operation", op)
 }
 
 // redisOpCreate starts a Memorystore create and keeps its operation.
