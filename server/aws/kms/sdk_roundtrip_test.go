@@ -14,13 +14,19 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func newKMSClient(t *testing.T) *awskms.Client {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	return kmsClientFor(t, cloudemu.NewAWS())
+}
+
+func kmsClientFor(t *testing.T, cloud *awsprovider.Provider) *awskms.Client {
+	t.Helper()
+
 	srv := awsserver.New(awsserver.Drivers{KMS: cloud.KMS})
 
 	ts := httptest.NewServer(srv)

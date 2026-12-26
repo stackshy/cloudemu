@@ -69,7 +69,7 @@ func azureRows() []servetest.Case {
 		},
 		{
 			Name: "azure/blob/staged-blocks", Create: azStagedCreate, Read: azStagedRead, Check: azStagedCheck,
-			Want: azStagedWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "InvalidBlockList|not found|NotFound"},
+			Want: azStagedWant(),
 		},
 		{Name: "azure/servicebus/namespace+queue", Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
 		{Name: "azure/cosmosdb/account+db+container+document", Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},

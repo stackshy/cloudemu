@@ -100,6 +100,22 @@ func (s *Bodies) Ref(b memstore.Body) *BodyRef {
 	return ref
 }
 
+// Pieces returns a ref per piece of an upload in progress. Without
+// IncludeBodies it returns nil: the upload is saved with no pieces, and its
+// client sends them again.
+func (s *Bodies) Pieces(pieces *memstore.Store[[]byte]) map[string]*BodyRef {
+	if !s.IncludeBodies || pieces.Len() == 0 {
+		return nil
+	}
+
+	out := make(map[string]*BodyRef, pieces.Len())
+	for id, b := range pieces.All() {
+		out[id] = s.Ref(memstore.NewBody(b))
+	}
+
+	return out
+}
+
 // Frozen returns the state v, which holds refs from Ref, as a Frozen. v is
 // encoded later: it must hold only copies and values that writers replace
 // whole.
