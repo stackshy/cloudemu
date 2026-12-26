@@ -238,3 +238,36 @@ func TestBucketIndexConfigValidation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, b.IndexConfigs)
 }
+
+func TestWriteEntriesRejectsTwoPayloads(t *testing.T) {
+	m := newTestMock()
+	object := map[string]any{"a": 1}
+
+	for name, tc := range map[string]struct {
+		entry driver.GCPLogEntry
+		want  string
+	}{
+		"text and json":  {driver.GCPLogEntry{TextPayload: "hi", JSONPayload: object}, "Cannot set 'jsonPayload'"},
+		"text and proto": {driver.GCPLogEntry{TextPayload: "hi", ProtoPayload: object}, "Cannot set 'protoPayload'"},
+		"json and proto": {driver.GCPLogEntry{JSONPayload: object, ProtoPayload: object}, "Cannot set 'protoPayload'"},
+		"empty json":     {driver.GCPLogEntry{TextPayload: "hi", JSONPayload: map[string]any{}}, "Cannot set 'jsonPayload'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The request does not parse, so partialSuccess stores nothing either.
+			err := m.WriteEntries(context.Background(), &driver.WriteEntriesRequest{
+				LogName: entriesLog, PartialSuccess: true,
+				Entries: []driver.GCPLogEntry{{TextPayload: "fine"}, tc.entry},
+			})
+			assert.True(t, errors.IsInvalidArgument(err), "%v", err)
+			assert.ErrorContains(t, err, "entries[1]")
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	assert.Empty(t, list(t, m, ""))
+
+	require.NoError(t, write(m,
+		driver.GCPLogEntry{TextPayload: "hi"}, driver.GCPLogEntry{JSONPayload: object},
+		driver.GCPLogEntry{ProtoPayload: object}, driver.GCPLogEntry{Severity: "INFO"}))
+	assert.Len(t, list(t, m, ""), 4)
+}

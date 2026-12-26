@@ -127,6 +127,10 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 			"Request payload size exceeds the limit: %d bytes.", maxRequestBytes)
 	}
 
+	if err := checkPayloads(req.Entries); err != nil {
+		return err
+	}
+
 	now := m.opts.Clock.Now().UTC()
 	valid, failed, first := prepareEntries(req, now)
 
@@ -142,6 +146,33 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 
 	if first != nil {
 		return &driver.EntryErrors{Err: first, Entries: failed}
+	}
+
+	return nil
+}
+
+// checkPayloads rejects an entry with more than one payload. The payload is a
+// protobuf oneof, so such a request does not parse and fails as a whole, also
+// with PartialSuccess.
+func checkPayloads(entries []driver.GCPLogEntry) error {
+	for i := range entries {
+		e := &entries[i]
+		set := e.TextPayload != ""
+
+		for _, p := range []struct {
+			field   string
+			present bool
+		}{
+			{"jsonPayload", e.JSONPayload != nil},
+			{"protoPayload", e.ProtoPayload != nil},
+		} {
+			if p.present && set {
+				return errors.Newf(errors.InvalidArgument,
+					"Invalid value at 'entries[%d]' (oneof), oneof field 'payload' is already set. Cannot set '%s'", i, p.field)
+			}
+
+			set = set || p.present
+		}
 	}
 
 	return nil
