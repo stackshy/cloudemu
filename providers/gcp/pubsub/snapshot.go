@@ -123,6 +123,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return err
 	}
 
+	// The deliveries on their way belong to the state this one replaces.
+	m.dropDeliveries()
+
 	if err := m.subs.load(&snap); err != nil {
 		return err
 	}
@@ -138,14 +141,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		if len(st.Revisions) > 0 {
 			m.schemas.Set(key, st)
 		}
-	}
-
-	m.mu.RLock()
-	d := m.deliverer
-	m.mu.RUnlock()
-
-	if d != nil {
-		d.DropDeliveries()
 	}
 
 	return nil

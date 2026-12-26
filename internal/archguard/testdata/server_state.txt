@@ -156,15 +156,6 @@ server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
 server/gcp/oauth.Store.mu	debt	A7	WS2-40
 server/gcp/oauth.Store.tokens	debt	A7	WS2-40
-server/gcp/pubsub.Handler.closed	debt	I1	WS2-52
-server/gcp/pubsub.Handler.mu	debt	I1	WS2-52
-server/gcp/pubsub.Handler.retryAt	debt	I1	WS2-52
-server/gcp/pubsub.Handler.retryTimer	debt	I1	WS2-52
-server/gcp/pubsub.Handler.triggerCancel	debt	I1	WS2-52
-server/gcp/pubsub.Handler.triggerCtx	debt	I1	WS2-52
-server/gcp/pubsub.Handler.triggerGen	debt	I1	WS2-52
-server/gcp/pubsub.Handler.triggerQueue	debt	I1	WS2-52
-server/gcp/pubsub.Handler.triggerWorkers	debt	I1	WS2-52
 server/oci/workrequest.Store.mu	debt	C1	WS2-14
 server/oci/workrequest.Store.order	debt	C1	WS2-14
 server/oci/workrequest.Store.requests	debt	C1	WS2-14

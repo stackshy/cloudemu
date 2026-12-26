@@ -2,102 +2,25 @@ package pubsub
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-// pushDeliveryTimeout bounds a single push POST so a slow or unresponsive
-// endpoint can never stall a publish. It mirrors the Azure Monitor webhook /
-// Event Grid deliverers.
-const pushDeliveryTimeout = 10 * time.Second
-
-// pushEnvelope is the body real Pub/Sub POSTs to a push subscription's endpoint:
-// the message plus the subscription resource name it was delivered for.
-type pushEnvelope struct {
-	Message      pubsubMessage `json:"message"`
-	Subscription string        `json:"subscription"`
-}
-
-// publishedMessage pairs a just-stored message's topic-log index (so a
-// successful push can auto-ack it for that subscription) with the wire message
-// pushed / delivered to a function.
-type publishedMessage struct {
-	idx int
-	msg pubsubMessage
-}
-
-// PushDeliverer POSTs a push envelope to a subscription's endpoint, reporting
-// whether the endpoint accepted it (a 2xx). New() installs a real-HTTP default,
-// so a push subscription delivers in production without any wiring;
-// SetPushDeliverer is a test seam that swaps in a fake to assert delivery.
-type PushDeliverer interface {
-	Deliver(ctx context.Context, endpoint string, body []byte) bool
-}
-
 // FunctionInvoker delivers a published message to every Cloud Function whose
-// eventTrigger targets the topic. The Cloud Functions handler implements it and
-// is wired in on server construction; publish calls it best-effort so a slow or
-// failing function never fails the publish.
-type FunctionInvoker interface {
+// eventTrigger targets the topic. The Cloud Functions handler implements it. A
+// slow or failing function never fails the publish.
+type FunctionInvoker = interface {
 	InvokeForTopic(ctx context.Context, project, topic string, event []byte)
-}
-
-// httpPushDeliverer is the production PushDeliverer: a best-effort real HTTP
-// POST with a bounded client. Transport errors and non-2xx responses report
-// "not accepted" so the message stays available for redelivery / pull.
-type httpPushDeliverer struct {
-	client outbound.Client
-}
-
-func newHTTPPushDeliverer() *httpPushDeliverer {
-	return &httpPushDeliverer{client: outbound.New(pushDeliveryTimeout)}
-}
-
-func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body []byte) bool {
-	resp, err := d.client.Do(ctx, outbound.Request{
-		Method: outbound.MethodPost, URL: endpoint, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
-	})
-
-	return err == nil && resp.OK()
-}
-
-// deliverOne POSTs one message to a push endpoint, reporting whether it can be
-// acked.
-func (h *Handler) deliverOne(ctx context.Context, to *mqdriver.PubSubPushTarget, msg *pubsubMessage) bool {
-	if h.pushDeliverer == nil {
-		return false
-	}
-
-	body, err := json.Marshal(pushEnvelope{Message: *msg, Subscription: subscriptionName(to.Project, to.Name)})
-
-	return err == nil && h.pushDeliverer.Deliver(ctx, to.Endpoint, body)
-}
-
-// SetPushDeliverer overrides the push deliverer. Test seam: a test injects a
-// fake to observe delivery without a live receiver. New() already installs a
-// real-HTTP default, so production never calls this.
-func (h *Handler) SetPushDeliverer(d PushDeliverer) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.pushDeliverer = d
 }
 
 // SetFunctionInvoker wires the Cloud Functions backend so a publish invokes any
 // function whose eventTrigger targets the topic. Nil (the default) leaves
 // function delivery a no-op.
-func (h *Handler) SetFunctionInvoker(fi FunctionInvoker) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (h *Handler) SetFunctionInvoker(fi FunctionInvoker) { h.ps.SetFunctionInvoker(fi) }
 
-	h.functionInvoker = fi
-}
-
-// buildPubsubMessage renders a stored message as the wire message shape carried
-// by a pull response, a push envelope and a Cloud Function event.
+// buildPubsubMessage renders a stored message as the wire message of a pull
+// response.
 func buildPubsubMessage(msg *mqdriver.PubSubMessage) pubsubMessage {
 	return pubsubMessage{
 		MessageID:   msg.ID,
@@ -113,60 +36,4 @@ func buildPubsubMessage(msg *mqdriver.PubSubMessage) pubsubMessage {
 // an empty body.
 func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string, data []byte, attributes map[string]string) {
 	h.PublishMessage(ctx, project, topicShort, data, attributes)
-}
-
-// dispatchPublished performs the cross-service delivery a publish triggers,
-// outside h.mu so slow HTTP / function calls never hold the lock:
-//
-//   - every Cloud Function whose eventTrigger targets the topic is invoked with
-//     each message as its event (best-effort);
-//   - every push subscription's endpoint is POSTed each message's push envelope;
-//     a message a push endpoint accepts (2xx) is auto-acked for that
-//     subscription so a fallback pull does not redeliver it, while an
-//     unaccepted message is left for redelivery / pull;
-//   - Eventarc trigger subscriptions are queued for asynchronous delivery.
-func (h *Handler) dispatchPublished(
-	ctx context.Context, project, topicShort string, msgs []publishedMessage, targets []mqdriver.PubSubPushTarget,
-) {
-	var plain, triggers []mqdriver.PubSubPushTarget
-
-	for i := range targets {
-		if targets[i].Trigger != "" {
-			triggers = append(triggers, targets[i])
-		} else {
-			plain = append(plain, targets[i])
-		}
-	}
-
-	if len(triggers) > 0 {
-		h.queueTriggers(triggers, h.now(), maxTriggerQueue)
-	}
-
-	h.invokeFunctions(ctx, project, topicShort, msgs)
-	h.deliverPush(ctx, plain, msgs)
-}
-
-func (h *Handler) invokeFunctions(ctx context.Context, project, topicShort string, msgs []publishedMessage) {
-	if h.functionInvoker == nil {
-		return
-	}
-
-	for i := range msgs {
-		event, err := json.Marshal(msgs[i].msg)
-		if err != nil {
-			continue
-		}
-
-		h.functionInvoker.InvokeForTopic(ctx, project, topicShort, event)
-	}
-}
-
-func (h *Handler) deliverPush(ctx context.Context, targets []mqdriver.PubSubPushTarget, msgs []publishedMessage) {
-	for i := range targets {
-		for j := range msgs {
-			if h.deliverOne(ctx, &targets[i], &msgs[j].msg) {
-				h.ps.AckPushed(targets[i].Project, targets[i].Name, msgs[j].idx)
-			}
-		}
-	}
 }
