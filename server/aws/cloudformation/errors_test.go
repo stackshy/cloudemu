@@ -61,17 +61,17 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeErr NewException(TokenAlreadyExistsException)", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cloudformation.NewException("TokenAlreadyExistsException", new(cerrors.Error)))
 	})
-	pair("awsquery.WriteXMLError 400 AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "AlreadyExistsException", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "AlreadyExistsException", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "ValidationError", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "ValidationError", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

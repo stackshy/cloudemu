@@ -4,84 +4,84 @@ status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DuplicateLoadBalancerName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>DuplicateLoadBalancerName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>DuplicateLoadBalancerName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr InvalidArgument
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ResourceInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ResourceInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Internal
 status: 500
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr ResourceExhausted
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TooManyCertificates</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TooManyCertificates</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TooManyCertificates</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [reasons]
 ## writeErr CodedError{Code=AssociationNotFound}
@@ -89,265 +89,265 @@ status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>AssociationNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>AssociationNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>AssociationNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=CaCertificatesBundleNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>CaCertificatesBundleNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CaCertificatesBundleNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>CaCertificatesBundleNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=CapacityDecreaseRequestLimitExceeded}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>CapacityDecreaseRequestLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CapacityDecreaseRequestLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>CapacityDecreaseRequestLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=CapacityReservationPending}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>CapacityReservationPending</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CapacityReservationPending</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>CapacityReservationPending</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=CapacityUnitsLimitExceeded}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>CapacityUnitsLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>CapacityUnitsLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>CapacityUnitsLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=DeleteAssociationSameAccount}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DeleteAssociationSameAccount</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>DeleteAssociationSameAccount</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>DeleteAssociationSameAccount</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=DuplicateTrustStoreName}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DuplicateTrustStoreName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>DuplicateTrustStoreName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>DuplicateTrustStoreName</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=InvalidCaCertificatesBundle}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidCaCertificatesBundle</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidCaCertificatesBundle</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidCaCertificatesBundle</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=InvalidConfigurationRequest}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidConfigurationRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidConfigurationRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidConfigurationRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=InvalidRevocationContent}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidRevocationContent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidRevocationContent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidRevocationContent</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=InvalidTarget}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidTarget</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidTarget</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidTarget</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=LoadBalancerNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>LoadBalancerNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>LoadBalancerNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>LoadBalancerNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=ResourceNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ResourceNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=RevocationContentNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>RevocationContentNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>RevocationContentNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>RevocationContentNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=RevocationIdNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>RevocationIdNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>RevocationIdNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>RevocationIdNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=SSLPolicyNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>SSLPolicyNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>SSLPolicyNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>SSLPolicyNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=TooManyTargets}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TooManyTargets</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TooManyTargets</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TooManyTargets</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=TooManyTrustStoreRevocationEntries}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TooManyTrustStoreRevocationEntries</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TooManyTrustStoreRevocationEntries</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TooManyTrustStoreRevocationEntries</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=TooManyTrustStores}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TooManyTrustStores</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TooManyTrustStores</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TooManyTrustStores</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=TrustStoreInUse}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TrustStoreInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TrustStoreInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreInUse</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=TrustStoreNotFound}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TrustStoreNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TrustStoreNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr CodedError{Code=TrustStoreNotReady}
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TrustStoreNotReady</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TrustStoreNotReady</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreNotReady</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "IpAddressType"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidConfigurationRequest</Code><Message>IpAddressType</Message></Error></Errors><Error><Code>InvalidConfigurationRequest</Code><Message>IpAddressType</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidConfigurationRequest</Code><Message>IpAddressType</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "default certificate"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>OperationNotPermitted</Code><Message>default certificate</Message></Error></Errors><Error><Code>OperationNotPermitted</Code><Message>default certificate</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>OperationNotPermitted</Code><Message>default certificate</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "deletion protection"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>OperationNotPermitted</Code><Message>deletion protection</Message></Error></Errors><Error><Code>OperationNotPermitted</Code><Message>deletion protection</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>OperationNotPermitted</Code><Message>deletion protection</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "listener"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ListenerNotFound</Code><Message>listener</Message></Error></Errors><Error><Code>ListenerNotFound</Code><Message>listener</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ListenerNotFound</Code><Message>listener</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "load balancer"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>LoadBalancerNotFound</Code><Message>load balancer</Message></Error></Errors><Error><Code>LoadBalancerNotFound</Code><Message>load balancer</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>LoadBalancerNotFound</Code><Message>load balancer</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "priority"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>PriorityInUse</Code><Message>priority</Message></Error></Errors><Error><Code>PriorityInUse</Code><Message>priority</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>PriorityInUse</Code><Message>priority</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "rule"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>RuleNotFound</Code><Message>rule</Message></Error></Errors><Error><Code>RuleNotFound</Code><Message>rule</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>RuleNotFound</Code><Message>rule</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "target"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TargetGroupNotFound</Code><Message>target</Message></Error></Errors><Error><Code>TargetGroupNotFound</Code><Message>target</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TargetGroupNotFound</Code><Message>target</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "target group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TargetGroupNotFound</Code><Message>target group</Message></Error></Errors><Error><Code>TargetGroupNotFound</Code><Message>target group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TargetGroupNotFound</Code><Message>target group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "target group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DuplicateTargetGroupName</Code><Message>target group</Message></Error></Errors><Error><Code>DuplicateTargetGroupName</Code><Message>target group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>DuplicateTargetGroupName</Code><Message>target group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
-## awsquery.WriteXMLError 400 InvalidAction
+## awsquery.WriteQueryError 400 InvalidAction
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 400 TooManyCertificates
+## awsquery.WriteQueryError 400 TooManyCertificates
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>TooManyCertificates</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>TooManyCertificates</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TooManyCertificates</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 400 UnsupportedProtocol
+## awsquery.WriteQueryError 400 UnsupportedProtocol
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>UnsupportedProtocol</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>UnsupportedProtocol</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>UnsupportedProtocol</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 400 ValidationError
+## awsquery.WriteQueryError 400 ValidationError
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 500 InternalFailure
+## awsquery.WriteQueryError 500 InternalFailure
 status: 500
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeUnsupported
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>UnsupportedProtocol</Code><Message>operation not supported by this backend: op</Message></Error></Errors><Error><Code>UnsupportedProtocol</Code><Message>operation not supported by this backend: op</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>UnsupportedProtocol</Code><Message>operation not supported by this backend: op</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 

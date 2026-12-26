@@ -29,19 +29,19 @@ X-Amzn-Errortype: UnknownOperationException
   "__type": "UnknownOperationException"
 }
 
-## awsquery.WriteXMLError 400 InvalidAction
+## awsquery.WriteRequestError 400 InvalidAction
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 403 AccessDenied
+## awsquery.WriteRequestError 403 AccessDenied
 status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeAccessDenied
 status: 403

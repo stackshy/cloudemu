@@ -96,7 +96,7 @@ func (h *Handler) userBoundaryXML(ctx context.Context, userName string) *permiss
 func (h *Handler) putRolePermissionsBoundary(w http.ResponseWriter, r *http.Request) {
 	mgr := h.boundaryManager()
 	if mgr == nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
 		return
 	}
 
@@ -115,7 +115,7 @@ func (h *Handler) putRolePermissionsBoundary(w http.ResponseWriter, r *http.Requ
 func (h *Handler) deleteRolePermissionsBoundary(w http.ResponseWriter, r *http.Request) {
 	mgr := h.boundaryManager()
 	if mgr == nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
 		return
 	}
 
@@ -133,7 +133,7 @@ func (h *Handler) deleteRolePermissionsBoundary(w http.ResponseWriter, r *http.R
 func (h *Handler) putUserPermissionsBoundary(w http.ResponseWriter, r *http.Request) {
 	mgr := h.boundaryManager()
 	if mgr == nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
 		return
 	}
 
@@ -152,7 +152,7 @@ func (h *Handler) putUserPermissionsBoundary(w http.ResponseWriter, r *http.Requ
 func (h *Handler) deleteUserPermissionsBoundary(w http.ResponseWriter, r *http.Request) {
 	mgr := h.boundaryManager()
 	if mgr == nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "permissions boundaries not supported")
 		return
 	}
 

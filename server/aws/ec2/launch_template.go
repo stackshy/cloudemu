@@ -149,7 +149,7 @@ func (h *Handler) deleteLaunchTemplate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyLaunchTemplate(w http.ResponseWriter, r *http.Request) {
 	modifier, ok := h.compute.(computedriver.LaunchTemplateModifier)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
 			"ModifyLaunchTemplate is not supported")
 
 		return
@@ -212,7 +212,7 @@ func (h *Handler) describeLaunchTemplates(w http.ResponseWriter, r *http.Request
 func (h *Handler) createLaunchTemplateVersion(w http.ResponseWriter, r *http.Request) {
 	lt, ok := h.compute.(computedriver.LaunchTemplateVersioner)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
 			"CreateLaunchTemplateVersion is not supported")
 
 		return
@@ -240,7 +240,7 @@ func (h *Handler) createLaunchTemplateVersion(w http.ResponseWriter, r *http.Req
 func (h *Handler) describeLaunchTemplateVersions(w http.ResponseWriter, r *http.Request) {
 	lt, ok := h.compute.(computedriver.LaunchTemplateVersioner)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
 			"DescribeLaunchTemplateVersions is not supported")
 
 		return
@@ -277,7 +277,7 @@ func (h *Handler) describeLaunchTemplateVersions(w http.ResponseWriter, r *http.
 func (h *Handler) getLaunchTemplateData(w http.ResponseWriter, r *http.Request) {
 	lt, ok := h.compute.(computedriver.LaunchTemplateVersioner)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
 			"GetLaunchTemplateData is not supported")
 
 		return
@@ -357,7 +357,7 @@ func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDat
 // ResourceAlreadyExists; other codes use the shared mapping.
 func writeLaunchTemplateErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
+		awsquery.WriteEC2Error(w, http.StatusBadRequest,
 			"InvalidLaunchTemplateName.AlreadyExistsException", cerrors.Message(err))
 
 		return

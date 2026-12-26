@@ -126,7 +126,7 @@ func (h *Handler) createAutoScalingGroup(w http.ResponseWriter, r *http.Request)
 	// A create with none is a client ValidationError, not a silent empty group.
 	if lcName == "" && ltName == "" && ltID == "" &&
 		r.Form.Get("InstanceId") == "" && !asgHasPrefix(r.Form, "MixedInstancesPolicy.") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError",
+		awsquery.WriteQueryError(w, asgNamespace, http.StatusBadRequest, "ValidationError",
 			"Valid requests must contain either a LaunchTemplate, LaunchConfigurationName, "+
 				"InstanceId or MixedInstancesPolicy parameter.")
 
@@ -424,10 +424,4 @@ func (h *Handler) listASGs(r *http.Request) ([]computedriver.AutoScalingGroup, e
 	}
 
 	return groups, nil
-}
-
-func writeASGErr(w http.ResponseWriter, err error) {
-	// A FailedPrecondition from the ASG driver is a delete blocked by live
-	// instances (no ForceDelete); AWS answers that with ResourceInUse (400).
-	writeErrWithNotFound(w, err, "AutoScalingGroupNotFound", "ResourceInUse")
 }

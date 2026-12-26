@@ -31,7 +31,7 @@ type createServiceLinkedRoleResult struct {
 func (h *Handler) createServiceLinkedRole(w http.ResponseWriter, r *http.Request) {
 	creator, ok := h.iam.(serviceLinkedRoleCreator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "service-linked roles not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "service-linked roles not supported")
 		return
 	}
 

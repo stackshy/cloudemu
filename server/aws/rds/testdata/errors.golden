@@ -4,84 +4,84 @@ status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr InvalidArgument
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBInstanceState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidDBInstanceState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBInstanceState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Internal
 status: 500
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>LimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [reasons]
 ## writeErr driver.ErrInvalidParameterCombination
@@ -89,258 +89,258 @@ status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameterCombination</Code><Message>InvalidParameterCombination</Message></Error></Errors><Error><Code>InvalidParameterCombination</Code><Message>InvalidParameterCombination</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>InvalidParameterCombination</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "DB cluster"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterNotFoundFault</Code><Message>DB cluster</Message></Error></Errors><Error><Code>DBClusterNotFoundFault</Code><Message>DB cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterNotFoundFault</Code><Message>DB cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "DB cluster"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterAlreadyExistsFault</Code><Message>DB cluster</Message></Error></Errors><Error><Code>DBClusterAlreadyExistsFault</Code><Message>DB cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterAlreadyExistsFault</Code><Message>DB cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "DB cluster"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster</Message></Error></Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBClusterStateFault</Code><Message>DB cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "DB cluster endpoint"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterEndpointNotFoundFault</Code><Message>DB cluster endpoint</Message></Error></Errors><Error><Code>DBClusterEndpointNotFoundFault</Code><Message>DB cluster endpoint</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterEndpointNotFoundFault</Code><Message>DB cluster endpoint</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "DB cluster endpoint"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterEndpointAlreadyExistsFault</Code><Message>DB cluster endpoint</Message></Error></Errors><Error><Code>DBClusterEndpointAlreadyExistsFault</Code><Message>DB cluster endpoint</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterEndpointAlreadyExistsFault</Code><Message>DB cluster endpoint</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "DB cluster endpoint"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster endpoint</Message></Error></Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster endpoint</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBClusterStateFault</Code><Message>DB cluster endpoint</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "DB cluster snapshot"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterSnapshotNotFoundFault</Code><Message>DB cluster snapshot</Message></Error></Errors><Error><Code>DBClusterSnapshotNotFoundFault</Code><Message>DB cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterSnapshotNotFoundFault</Code><Message>DB cluster snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "DB cluster snapshot"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterSnapshotAlreadyExistsFault</Code><Message>DB cluster snapshot</Message></Error></Errors><Error><Code>DBClusterSnapshotAlreadyExistsFault</Code><Message>DB cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterSnapshotAlreadyExistsFault</Code><Message>DB cluster snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "DB cluster snapshot"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster snapshot</Message></Error></Errors><Error><Code>InvalidDBClusterStateFault</Code><Message>DB cluster snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBClusterStateFault</Code><Message>DB cluster snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "DB instance"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBInstanceNotFound</Code><Message>DB instance</Message></Error></Errors><Error><Code>DBInstanceNotFound</Code><Message>DB instance</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBInstanceNotFound</Code><Message>DB instance</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "DB instance"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBInstanceAlreadyExists</Code><Message>DB instance</Message></Error></Errors><Error><Code>DBInstanceAlreadyExists</Code><Message>DB instance</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBInstanceAlreadyExists</Code><Message>DB instance</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "DB proxy"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBProxyNotFoundFault</Code><Message>DB proxy</Message></Error></Errors><Error><Code>DBProxyNotFoundFault</Code><Message>DB proxy</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBProxyNotFoundFault</Code><Message>DB proxy</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "DB proxy"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBProxyAlreadyExistsFault</Code><Message>DB proxy</Message></Error></Errors><Error><Code>DBProxyAlreadyExistsFault</Code><Message>DB proxy</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBProxyAlreadyExistsFault</Code><Message>DB proxy</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "DB snapshot"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBSnapshotNotFound</Code><Message>DB snapshot</Message></Error></Errors><Error><Code>DBSnapshotNotFound</Code><Message>DB snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBSnapshotNotFound</Code><Message>DB snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "DB snapshot"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBSnapshotAlreadyExists</Code><Message>DB snapshot</Message></Error></Errors><Error><Code>DBSnapshotAlreadyExists</Code><Message>DB snapshot</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBSnapshotAlreadyExists</Code><Message>DB snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "IAM role"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterRoleNotFound</Code><Message>IAM role</Message></Error></Errors><Error><Code>DBClusterRoleNotFound</Code><Message>IAM role</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterRoleNotFound</Code><Message>IAM role</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "IAM role"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBClusterRoleAlreadyExists</Code><Message>IAM role</Message></Error></Errors><Error><Code>DBClusterRoleAlreadyExists</Code><Message>IAM role</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterRoleAlreadyExists</Code><Message>IAM role</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "db subnet group"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBSubnetGroupNotFoundFault</Code><Message>db subnet group</Message></Error></Errors><Error><Code>DBSubnetGroupNotFoundFault</Code><Message>db subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBSubnetGroupNotFoundFault</Code><Message>db subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "db subnet group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBSubnetGroupAlreadyExists</Code><Message>db subnet group</Message></Error></Errors><Error><Code>DBSubnetGroupAlreadyExists</Code><Message>db subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBSubnetGroupAlreadyExists</Code><Message>db subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "db subnet group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>db subnet group</Message></Error></Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>db subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBSubnetGroupStateFault</Code><Message>db subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "event subscription"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>SubscriptionNotFound</Code><Message>event subscription</Message></Error></Errors><Error><Code>SubscriptionNotFound</Code><Message>event subscription</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>SubscriptionNotFound</Code><Message>event subscription</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "event subscription"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>event subscription</Message></Error></Errors><Error><Code>SubscriptionAlreadyExist</Code><Message>event subscription</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>SubscriptionAlreadyExist</Code><Message>event subscription</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "global cluster"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>GlobalClusterNotFoundFault</Code><Message>global cluster</Message></Error></Errors><Error><Code>GlobalClusterNotFoundFault</Code><Message>global cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>GlobalClusterNotFoundFault</Code><Message>global cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "global cluster"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>GlobalClusterAlreadyExistsFault</Code><Message>global cluster</Message></Error></Errors><Error><Code>GlobalClusterAlreadyExistsFault</Code><Message>global cluster</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>GlobalClusterAlreadyExistsFault</Code><Message>global cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "option group"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>OptionGroupNotFoundFault</Code><Message>option group</Message></Error></Errors><Error><Code>OptionGroupNotFoundFault</Code><Message>option group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>OptionGroupNotFoundFault</Code><Message>option group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "option group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>OptionGroupAlreadyExistsFault</Code><Message>option group</Message></Error></Errors><Error><Code>OptionGroupAlreadyExistsFault</Code><Message>option group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>OptionGroupAlreadyExistsFault</Code><Message>option group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "option group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidOptionGroupStateFault</Code><Message>option group</Message></Error></Errors><Error><Code>InvalidOptionGroupStateFault</Code><Message>option group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidOptionGroupStateFault</Code><Message>option group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr NotFound "parameter group"
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBParameterGroupNotFound</Code><Message>parameter group</Message></Error></Errors><Error><Code>DBParameterGroupNotFound</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBParameterGroupNotFound</Code><Message>parameter group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists "parameter group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>DBParameterGroupAlreadyExists</Code><Message>parameter group</Message></Error></Errors><Error><Code>DBParameterGroupAlreadyExists</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBParameterGroupAlreadyExists</Code><Message>parameter group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "parameter group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBParameterGroupState</Code><Message>parameter group</Message></Error></Errors><Error><Code>InvalidDBParameterGroupState</Code><Message>parameter group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBParameterGroupState</Code><Message>parameter group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition "subnet group"
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>subnet group</Message></Error></Errors><Error><Code>InvalidDBSubnetGroupStateFault</Code><Message>subnet group</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidDBSubnetGroupStateFault</Code><Message>subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
-## awsquery.WriteXMLError 400 InvalidAction
+## awsquery.WriteQueryError 400 InvalidAction
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 400 InvalidParameterCombination
+## awsquery.WriteQueryError 400 InvalidParameterCombination
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 400 InvalidParameterValue
+## awsquery.WriteQueryError 400 InvalidParameterValue
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 500 InternalFailure
+## awsquery.WriteQueryError 500 InternalFailure
 status: 500
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeUnsupported
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>this driver does not model what</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
