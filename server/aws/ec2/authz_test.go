@@ -6,10 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 func queryRequest(body string) *http.Request {
@@ -61,7 +59,7 @@ func TestDenialShape(t *testing.T) {
 		},
 		"Action=CreateAutoScalingGroup": {"<ErrorResponse xmlns=\"" + asgNamespace + "\">", "<Code>AccessDenied</Code>"},
 	} {
-		rec := servetest.Refuse(h, queryRequest(body), cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, "User: u is not authorized"))
+		rec := servetest.Deny(h, queryRequest(body), "User: u is not authorized")
 
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s: status %d, want 403", body, rec.Code)

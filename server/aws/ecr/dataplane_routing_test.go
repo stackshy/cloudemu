@@ -9,7 +9,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/acr"
 	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
@@ -278,7 +277,7 @@ func TestDataPlaneAuthErrors(t *testing.T) {
 
 	assertOCICode(t, rec, "UNAUTHORIZED")
 
-	rec = servetest.Refuse(dp, req, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, "not authorized to perform: ecr:BatchGetImage"))
+	rec = servetest.Deny(dp, req, "not authorized to perform: ecr:BatchGetImage")
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("denial: status = %d, want 403", rec.Code)

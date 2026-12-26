@@ -8,11 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
-	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 const monitoringAuth = "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=0"
@@ -80,6 +78,10 @@ func TestIAMChecksFollowsDispatch(t *testing.T) {
 	}
 }
 
+// signature is the Authorization header of a signed query request, the only kind
+// the gate can deny.
+const signature = "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=x"
+
 // TestDenialPerProtocol: an IAM denial answers in the protocol of the request.
 func TestDenialPerProtocol(t *testing.T) {
 	h := New(nil)
@@ -90,14 +92,14 @@ func TestDenialPerProtocol(t *testing.T) {
 		ctype  string
 		code   string
 	}{
-		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", map[string]string{"Authorization": "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=x"}),
+		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", map[string]string{"Authorization": signature}),
 			http.StatusForbidden, "text/xml", "<Code>AccessDenied</Code>"},
 		"json": {cwRequest("/", "application/x-amz-json-1.0", "{}", map[string]string{jsonTargetHeader: jsonTargetPrefix + "PutMetricData"}),
 			http.StatusBadRequest, jsonContentType, "AccessDeniedException"},
 		"cbor": {cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
 			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), http.StatusForbidden, "application/cbor", "AccessDeniedException"},
 	} {
-		rec := servetest.Refuse(h, tc.req, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, "denied"))
+		rec := servetest.Deny(h, tc.req, "denied")
 
 		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.code) ||
 			!strings.HasPrefix(rec.Header().Get("Content-Type"), tc.ctype) {

@@ -70,6 +70,12 @@ func TestRoutesLeaveBodyIntact(t *testing.T) {
 	servetest.CheckBodyIntact(t, hs)
 }
 
+// TestGuardRouteCodecs checks that every route names the codec of its errors.
+func TestGuardRouteCodecs(t *testing.T) {
+	_, _, hs := goldenAssemble(t)
+	servetest.CheckCodecs(t, hs)
+}
+
 // Marker bodies of the seeded same-name storage.
 const (
 	markerAccount = "account"

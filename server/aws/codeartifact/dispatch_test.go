@@ -6,10 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/codeartifact"
-	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // TestMatches verifies the handler claims exactly the CodeArtifact path shapes,
@@ -74,7 +72,8 @@ func TestMatchesIgnoresS3VirtualHostedRequests(t *testing.T) {
 	}
 
 	r = httptest.NewRequest(http.MethodGet, "http://localhost:4566/v1/domain?domain=d", nil)
-	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
+	r.Header.Set("Authorization",
+		"AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
 
 	if !servetest.Claims(h, r) {
 		t.Error("did not claim a request signed for codeartifact")
@@ -85,9 +84,10 @@ func TestMatchesIgnoresS3VirtualHostedRequests(t *testing.T) {
 func TestDenialIsRestJSON(t *testing.T) {
 	h := codeartifact.New(nil)
 	r := httptest.NewRequest(http.MethodGet, "/v1/domain?domain=d", nil)
-	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
+	r.Header.Set("Authorization",
+		"AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
 
-	w := servetest.Refuse(h, r, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, "nope"))
+	w := servetest.Deny(h, r, "nope")
 
 	if w.Code != http.StatusForbidden || w.Header().Get("X-Amzn-Errortype") != "AccessDeniedException" {
 		t.Fatalf("status=%d errortype=%q", w.Code, w.Header().Get("X-Amzn-Errortype"))
