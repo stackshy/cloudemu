@@ -26,7 +26,7 @@ func TestServeChaos(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{
 			Name: "serve/chaos-gcs-latency", Leg: servetest.LegGCP, Opts: []servetest.Option{servetest.WithProviders(servetest.GCP)},
-			Gap: &servetest.Gap{Issues: []string{"H1"}, Symptom: `chaos: 404`}, Run: chaosGCSLatency,
+			Run: chaosGCSLatency,
 		},
 	})
 }
