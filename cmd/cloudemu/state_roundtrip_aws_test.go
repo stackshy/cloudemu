@@ -7,7 +7,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -24,8 +27,12 @@ import (
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
@@ -56,6 +63,18 @@ func awsRows() []servetest.Case {
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
+		{
+			Name: "aws/s3/multipart-upload", Create: s3MultipartCreate, Read: s3MultipartRead, Check: s3MultipartCheck,
+			Want: s3MultipartWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload"},
+		},
+		{
+			Name: "aws/ecr/layer-upload", Create: ecrUploadCreate, Read: ecrUploadRead, Check: ecrUploadCheck,
+			Want: ecrUploadWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "UploadNotFoundException"},
+		},
+		{
+			Name: "aws/kms/import-token", Create: kmsImportCreate, Read: kmsImportRead, Check: kmsImportCheck,
+			Want: kmsImportWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "invalid or expired import token"},
+		},
 	}
 }
 
@@ -1028,4 +1047,281 @@ func layerCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	}
 
 	return nil
+}
+
+const (
+	s3UploadBucket = "rt-s3-multipart"
+	s3UploadKey    = "big/object.bin"
+	s3UploadPart   = "the one part sent before the round trip"
+)
+
+// s3MultipartCreate starts a multipart upload and sends one part.
+func s3MultipartCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsS3(e.Inst)
+	b, k := aws.String(s3UploadBucket), aws.String(s3UploadKey)
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: b}); err != nil {
+		return nil, err
+	}
+
+	up, err := c.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+		Bucket: b, Key: k, ContentType: aws.String("text/plain"), Tagging: aws.String("env=prod"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.UploadPart(ctx, &s3.UploadPartInput{
+		Bucket: b, Key: k, UploadId: up.UploadId, PartNumber: aws.Int32(1), Body: strings.NewReader(s3UploadPart),
+	}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"upload": aws.ToString(up.UploadId)}, nil
+}
+
+// s3MultipartWant is what s3MultipartCreate wrote, as s3MultipartRead reports it.
+func s3MultipartWant() servetest.Observed {
+	return servetest.Observed{
+		"part.1.etag": fmt.Sprintf(`"%x"`, md5.Sum([]byte(s3UploadPart))),
+		"part.1.size": strconv.Itoa(len(s3UploadPart)),
+		"upload.key":  s3UploadKey,
+	}
+}
+
+func s3MultipartRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsS3(e.Inst)
+	b := aws.String(s3UploadBucket)
+
+	parts, err := c.ListParts(ctx, &s3.ListPartsInput{Bucket: b, Key: aws.String(s3UploadKey), UploadId: aws.String(r["upload"])})
+	if err != nil {
+		return nil, notFound(err, "NoSuchUpload")
+	}
+
+	obs := servetest.Observed{}
+
+	for _, p := range parts.Parts {
+		pre := fmt.Sprintf("part.%d.", aws.ToInt32(p.PartNumber))
+		obs[pre+"etag"], obs[pre+"size"] = aws.ToString(p.ETag), strconv.FormatInt(aws.ToInt64(p.Size), 10)
+	}
+
+	ups, err := c.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: b})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, u := range ups.Uploads {
+		if aws.ToString(u.UploadId) == r["upload"] {
+			obs["upload.key"], obs["upload.initiated"] = aws.ToString(u.Key), fmtTime(u.Initiated)
+		}
+	}
+
+	return obs, nil
+}
+
+// s3MultipartCheck completes the upload and reads the object, which has the
+// content type and tags given when the upload started.
+func s3MultipartCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c := awsS3(e.Inst)
+	b, k := aws.String(s3UploadBucket), aws.String(s3UploadKey)
+
+	if _, err := c.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+		Bucket: b, Key: k, UploadId: aws.String(r["upload"]),
+		MultipartUpload: &s3types.CompletedMultipartUpload{Parts: []s3types.CompletedPart{
+			{PartNumber: aws.Int32(1), ETag: aws.String(s3MultipartWant()["part.1.etag"])},
+		}},
+	}); err != nil {
+		return err
+	}
+
+	out, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: b, Key: k})
+	if err != nil {
+		return err
+	}
+	defer out.Body.Close()
+
+	body, err := io.ReadAll(out.Body)
+	if err != nil {
+		return err
+	}
+
+	got := fmt.Sprintf("%s, type %s, %d tags", body, aws.ToString(out.ContentType), aws.ToInt32(out.TagCount))
+	if want := s3UploadPart + ", type text/plain, 1 tags"; got != want {
+		return fmt.Errorf("%w: object %q, want %q", errMismatch, got, want)
+	}
+
+	return nil
+}
+
+const (
+	ecrUploadRepo  = "rt/layer-upload"
+	ecrUploadFirst = "first half of a layer, "
+	ecrUploadLast  = "second half"
+)
+
+func awsECR(inst *servetest.Instance) *ecr.Client {
+	return ecr.NewFromConfig(awsConfig(inst, awsRegion, fakeAWSKey))
+}
+
+func ecrLayerPart(ctx context.Context, e *servetest.Env, uploadID, part string, first int) error {
+	_, err := awsECR(e.Inst).UploadLayerPart(ctx, &ecr.UploadLayerPartInput{
+		RepositoryName: aws.String(ecrUploadRepo), UploadId: aws.String(uploadID), LayerPartBlob: []byte(part),
+		PartFirstByte: aws.Int64(int64(first)), PartLastByte: aws.Int64(int64(first + len(part) - 1)),
+	})
+
+	return err
+}
+
+// ecrUploadCreate opens a layer upload and sends the first of its two parts.
+func ecrUploadCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsECR(e.Inst)
+
+	if _, err := c.CreateRepository(ctx, &ecr.CreateRepositoryInput{
+		RepositoryName: aws.String(ecrUploadRepo), ImageTagMutability: ecrtypes.ImageTagMutabilityImmutable,
+	}); err != nil {
+		return nil, err
+	}
+
+	up, err := c.InitiateLayerUpload(ctx, &ecr.InitiateLayerUploadInput{RepositoryName: aws.String(ecrUploadRepo)})
+	if err != nil {
+		return nil, err
+	}
+
+	id := aws.ToString(up.UploadId)
+
+	return servetest.Ref{"upload": id}, ecrLayerPart(ctx, e, id, ecrUploadFirst, 0)
+}
+
+// ecrUploadWant is what ecrUploadCreate wrote, as ecrUploadRead reports it.
+func ecrUploadWant() servetest.Observed {
+	return servetest.Observed{"repo.RepositoryName": strconv.Quote(ecrUploadRepo), "repo.ImageTagMutability": `"IMMUTABLE"`}
+}
+
+// ecrUploadRead reads the repository: no ECR operation reads an open upload.
+func ecrUploadRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	out, err := awsECR(e.Inst).DescribeRepositories(ctx, &ecr.DescribeRepositoriesInput{RepositoryNames: []string{ecrUploadRepo}})
+	if err != nil {
+		return nil, notFound(err, "RepositoryNotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "repo", out.Repositories[0])
+}
+
+// ecrUploadCheck sends the last part and completes the upload with the digest
+// of the whole layer.
+func ecrUploadCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	if err := ecrLayerPart(ctx, e, r["upload"], ecrUploadLast, len(ecrUploadFirst)); err != nil {
+		return err
+	}
+
+	c := awsECR(e.Inst)
+	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(ecrUploadFirst+ecrUploadLast)))
+
+	if _, err := c.CompleteLayerUpload(ctx, &ecr.CompleteLayerUploadInput{
+		RepositoryName: aws.String(ecrUploadRepo), UploadId: aws.String(r["upload"]), LayerDigests: []string{digest},
+	}); err != nil {
+		return err
+	}
+
+	out, err := c.BatchCheckLayerAvailability(ctx, &ecr.BatchCheckLayerAvailabilityInput{
+		RepositoryName: aws.String(ecrUploadRepo), LayerDigests: []string{digest},
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(out.Layers) != 1 || out.Layers[0].LayerAvailability != ecrtypes.LayerAvailabilityAvailable {
+		return fmt.Errorf("%w: layers %+v, want %s available", errMismatch, out.Layers, digest)
+	}
+
+	return nil
+}
+
+func awsKMS(inst *servetest.Instance) *kms.Client {
+	return kms.NewFromConfig(awsConfig(inst, awsRegion, fakeAWSKey))
+}
+
+// kmsImportCreate gets import parameters for an EXTERNAL key and wraps 32
+// bytes of key material with them.
+func kmsImportCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsKMS(e.Inst)
+
+	key, err := c.CreateKey(ctx, &kms.CreateKeyInput{Origin: kmstypes.OriginTypeExternal, Description: aws.String("rt import")})
+	if err != nil {
+		return nil, err
+	}
+
+	params, err := c.GetParametersForImport(ctx, &kms.GetParametersForImportInput{
+		KeyId: key.KeyMetadata.KeyId, WrappingAlgorithm: kmstypes.AlgorithmSpecRsaesOaepSha256,
+		WrappingKeySpec: kmstypes.WrappingKeySpecRsa2048,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	pub, err := x509.ParsePKIXPublicKey(params.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+
+	rsaPub, ok := pub.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("%w: wrapping key is a %T, want RSA", errUnexpected, pub)
+	}
+
+	wrapped, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, bytes.Repeat([]byte("k"), 32), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{
+		"key": aws.ToString(key.KeyMetadata.KeyId), "token": base64.StdEncoding.EncodeToString(params.ImportToken),
+		"wrapped": base64.StdEncoding.EncodeToString(wrapped),
+	}, nil
+}
+
+// kmsImportWant is what kmsImportCreate wrote, as kmsImportRead reports it.
+func kmsImportWant() servetest.Observed {
+	return servetest.Observed{
+		"key.Description": `"rt import"`, "key.KeyState": `"PendingImport"`, "key.Origin": `"EXTERNAL"`,
+	}
+}
+
+func kmsImportRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	out, err := awsKMS(e.Inst).DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(r["key"])})
+	if err != nil {
+		return nil, notFound(err, "NotFoundException")
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "key", out.KeyMetadata)
+}
+
+// kmsImportCheck imports the wrapped material with the token and uses the key.
+func kmsImportCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c := awsKMS(e.Inst)
+
+	token, err := base64.StdEncoding.DecodeString(r["token"])
+	if err != nil {
+		return err
+	}
+
+	wrapped, err := base64.StdEncoding.DecodeString(r["wrapped"])
+	if err != nil {
+		return err
+	}
+
+	if _, err := c.ImportKeyMaterial(ctx, &kms.ImportKeyMaterialInput{
+		KeyId: aws.String(r["key"]), ImportToken: token, EncryptedKeyMaterial: wrapped,
+		ExpirationModel: kmstypes.ExpirationModelTypeKeyMaterialDoesNotExpire,
+	}); err != nil {
+		return err
+	}
+
+	_, err = c.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(r["key"]), Plaintext: []byte("imported")})
+
+	return err
 }

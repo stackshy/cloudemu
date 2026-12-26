@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
@@ -39,6 +41,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -61,6 +64,10 @@ func azureRows() []servetest.Case {
 			Name: "azure/blob/default-cert", DefaultTLS: true,
 			Create: azBlobCreate("rt-container-tls"), Read: azBlobRead, Check: azDefaultCertCheck,
 			Want: azBlobWant(),
+		},
+		{
+			Name: "azure/blob/staged-blocks", Create: azStagedCreate, Read: azStagedRead, Check: azStagedCheck,
+			Want: azStagedWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "InvalidBlockList|not found|NotFound"},
 		},
 		{Name: "azure/servicebus/namespace+queue", Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
 		{Name: "azure/cosmosdb/account+db+container+document", Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
@@ -2035,4 +2042,99 @@ func azActivityRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 		"status": deref(ev.Status.Value), "id": deref(ev.EventDataID), "caller": deref(ev.Caller),
 		"time": ev.EventTimestamp.UTC().Format(time.RFC3339Nano),
 	}, nil
+}
+
+const (
+	stagedRowContainer = "rt-staged"
+	stagedRowBlob      = "staged.txt"
+	stagedRowBody      = "one block staged before the round trip"
+)
+
+func stagedBlockID() string { return base64.StdEncoding.EncodeToString([]byte("block-000001")) }
+
+func azStagedBlob(inst *servetest.Instance) (*blockblob.Client, error) {
+	c, err := azBlobClient(inst)
+	if err != nil {
+		return nil, err
+	}
+
+	return c.ServiceClient().NewContainerClient(stagedRowContainer).NewBlockBlobClient(stagedRowBlob), nil
+}
+
+// azStagedCreate stages one block and does not commit it.
+func azStagedCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azureEnsureSubscription(ctx, e.Inst); err != nil {
+		return nil, err
+	}
+
+	c, err := azBlobClient(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateContainer(ctx, stagedRowContainer, nil); err != nil {
+		return nil, err
+	}
+
+	bb, err := azStagedBlob(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = bb.StageBlock(ctx, stagedBlockID(), streaming.NopCloser(strings.NewReader(stagedRowBody)), nil)
+
+	return servetest.Ref{"blob": stagedRowBlob}, err
+}
+
+// azStagedWant is what azStagedCreate wrote, as azStagedRead reports it.
+func azStagedWant() servetest.Observed {
+	return servetest.Observed{"uncommitted." + stagedBlockID(): fmt.Sprint(len(stagedRowBody))}
+}
+
+func azStagedRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	bb, err := azStagedBlob(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := bb.GetBlockList(ctx, blockblob.BlockListTypeAll, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	for _, b := range out.UncommittedBlocks {
+		obs["uncommitted."+deref(b.Name)] = fmt.Sprint(deref64(b.Size))
+	}
+
+	return obs, nil
+}
+
+// azStagedCheck commits the staged block and downloads the blob.
+func azStagedCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	bb, err := azStagedBlob(e.Inst)
+	if err != nil {
+		return err
+	}
+
+	if _, err := bb.CommitBlockList(ctx, []string{stagedBlockID()}, nil); err != nil {
+		return err
+	}
+
+	out, err := bb.DownloadStream(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer out.Body.Close()
+
+	b, err := io.ReadAll(out.Body)
+	if err != nil {
+		return err
+	}
+
+	if string(b) != stagedRowBody {
+		return fmt.Errorf("%w: blob body %q, want %q", errMismatch, b, stagedRowBody)
+	}
+
+	return nil
 }
