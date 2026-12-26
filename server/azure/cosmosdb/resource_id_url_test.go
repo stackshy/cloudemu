@@ -71,7 +71,7 @@ func TestSQLControlPlaneValidatesURLResourceName(t *testing.T) {
 
 	long := strings.Repeat("é", 256)
 
-	for _, name := range []string{"a#b", "a?b", `a\b`, long} {
+	for _, name := range []string{"a#b", "a?b", `a\b`, "trail ", long} {
 		status := armPutRaw(t, env, dbPath(name), `{"properties":{"resource":{"id":"ab"}}}`)
 		assert.Equal(t, http.StatusBadRequest, status, "database URL name %q with valid body id", name)
 		assert.Equal(t, http.StatusNotFound, armGetRaw(t, env, dbPath(name)), "database %q must not be created", name)
@@ -94,7 +94,7 @@ func TestSQLControlPlaneValidatesURLResourceName(t *testing.T) {
 
 	const containerBody = `{"properties":{"resource":{"id":"ab","partitionKey":{"paths":["/pk"]}}}}`
 
-	for _, name := range []string{"a#b", "a?b", `a\b`, long} {
+	for _, name := range []string{"a#b", "a?b", `a\b`, "trail ", long} {
 		status := armPutRaw(t, env, collPath(name), containerBody)
 		assert.Equal(t, http.StatusBadRequest, status, "container URL name %q with valid body id", name)
 		assert.Equal(t, http.StatusNotFound, armGetRaw(t, env, collPath(name)), "container %q must not be created", name)
@@ -127,7 +127,7 @@ func TestMongoControlPlaneValidatesURLResourceName(t *testing.T) {
 
 	long := strings.Repeat("é", 256)
 
-	for _, name := range []string{"a#b", "a?b", `a\b`, long} {
+	for _, name := range []string{"a#b", "a?b", `a\b`, "trail ", long} {
 		status := put(dbPath(name), `{"properties":{"resource":{"id":"ab"}}}`)
 		assert.Equal(t, http.StatusBadRequest, status, "mongo database URL name %q with valid body id", name)
 		assert.Equal(t, http.StatusNotFound, get(dbPath(name)), "mongo database %q must not be created", name)
@@ -140,7 +140,7 @@ func TestMongoControlPlaneValidatesURLResourceName(t *testing.T) {
 
 	const collectionBody = `{"properties":{"resource":{"id":"ab"}}}`
 
-	for _, name := range []string{"a#b", "a?b", `a\b`, long} {
+	for _, name := range []string{"a#b", "a?b", `a\b`, "trail ", long} {
 		status := put(collPath(name), collectionBody)
 		assert.Equal(t, http.StatusBadRequest, status, "collection URL name %q with valid body id", name)
 		assert.Equal(t, http.StatusNotFound, get(collPath(name)), "collection %q must not be created", name)
@@ -157,7 +157,7 @@ func TestMongoControlPlaneValidatesURLResourceName(t *testing.T) {
 	}
 
 	// An invalid body id is rejected when the URL name is valid.
-	for _, id := range []string{"a#b", "a?b", `a\b`, "a/b", long} {
+	for _, id := range []string{"a#b", "a?b", `a\b`, "a/b", "trail ", "a\tb", "a\rb", "a\nb", long} {
 		encoded, err := json.Marshal(map[string]any{"properties": map[string]any{"resource": map[string]any{"id": id}}})
 		require.NoError(t, err)
 		body := string(encoded)
