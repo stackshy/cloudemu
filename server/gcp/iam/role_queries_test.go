@@ -1,6 +1,7 @@
 package iam_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -184,6 +185,115 @@ func TestMalformedFullResourceNameIsRejected(t *testing.T) {
 		} {
 			if code, out := call(name); code != http.StatusOK {
 				t.Errorf("%s %s = HTTP %d %v", path, name, code, out)
+			}
+		}
+	}
+}
+
+// grantableOn returns the names of every role grantable on a resource.
+func grantableOn(t *testing.T, svc *iamv1.Service, resource string) map[string]bool {
+	t.Helper()
+
+	names := map[string]bool{}
+
+	err := svc.Roles.QueryGrantableRoles(&iamv1.QueryGrantableRolesRequest{FullResourceName: resource, PageSize: 2000}).
+		Pages(context.Background(), func(p *iamv1.QueryGrantableRolesResponse) error {
+			for _, r := range p.Roles {
+				names[r.Name] = true
+
+				if len(r.IncludedPermissions) != 0 {
+					t.Errorf("BASIC view of %s carries permissions", r.Name)
+				}
+			}
+
+			return nil
+		})
+	if err != nil {
+		t.Fatalf("queryGrantableRoles %s: %v", resource, err)
+	}
+
+	return names
+}
+
+// TestQueryGrantableRolesMatchesResourceType pins GCP-079: a role is grantable
+// when it has a permission for the resource type or for a type below it.
+func TestQueryGrantableRolesMatchesResourceType(t *testing.T) {
+	svc := newSDKService(t)
+	parent := "projects/" + testProject
+	saRole, instanceRole := parent+"/roles/saRole", createMaskRole(t, svc, parent)
+
+	if _, err := svc.Projects.Roles.Create(parent, &iamv1.CreateRoleRequest{
+		RoleId: "saRole",
+		Role:   &iamv1.Role{Title: "sa", IncludedPermissions: []string{"iam.serviceAccounts.get"}},
+	}).Do(); err != nil {
+		t.Fatalf("create role: %v", err)
+	}
+
+	const (
+		objectViewer = "roles/storage.objectViewer"
+		instances    = "roles/compute.instanceAdmin.v1"
+		saUser       = "roles/iam.serviceAccountUser"
+		keyAdmin     = "roles/iam.serviceAccountKeyAdmin"
+		subscriber   = "roles/pubsub.subscriber"
+		wiPoolAdmin  = "roles/iam.workloadIdentityPoolAdmin"
+	)
+
+	for _, tc := range []struct {
+		resource  string
+		want, not []string
+	}{
+		{
+			"//iam.googleapis.com/" + newSA(t, svc, "grantable-sa").Name,
+			[]string{saUser, keyAdmin, "roles/owner", saRole},
+			[]string{objectViewer, instances, wiPoolAdmin, instanceRole},
+		},
+		{
+			"//storage.googleapis.com/projects/_/buckets/media",
+			[]string{objectViewer, "roles/storage.admin"},
+			[]string{instances, saUser},
+		},
+		{
+			"//compute.googleapis.com/" + parent + "/zones/us-central1-a/instances/vm-1",
+			[]string{instances, "roles/compute.admin", instanceRole},
+			[]string{objectViewer, saUser, "roles/compute.publicIpAdmin", saRole},
+		},
+		{
+			"//cloudresourcemanager.googleapis.com/" + parent,
+			[]string{objectViewer, instances, saUser, subscriber, saRole, instanceRole},
+			nil,
+		},
+		{
+			"//iam.googleapis.com/" + parent + "/serviceAccounts/x@y.iam.gserviceaccount.com/keys/k",
+			[]string{keyAdmin},
+			[]string{objectViewer, "roles/iam.serviceAccountTokenCreator", saRole},
+		},
+		{
+			"//compute.googleapis.com/" + parent + "/global/networks/default",
+			[]string{"roles/compute.networkAdmin"},
+			[]string{objectViewer, instanceRole},
+		},
+		{
+			"//cloudbilling.googleapis.com/billingAccounts/012345-567890-ABCDEF",
+			[]string{"roles/billing.viewer"},
+			[]string{objectViewer, instances, saRole},
+		},
+		{
+			"//cloudresourcemanager.googleapis.com/folders/123",
+			[]string{objectViewer, instances, saUser},
+			[]string{saRole},
+		},
+	} {
+		got := grantableOn(t, svc, tc.resource)
+
+		for _, name := range tc.want {
+			if !got[name] {
+				t.Errorf("%s: %s is missing", tc.resource, name)
+			}
+		}
+
+		for _, name := range tc.not {
+			if got[name] {
+				t.Errorf("%s: %s is not grantable there", tc.resource, name)
 			}
 		}
 	}

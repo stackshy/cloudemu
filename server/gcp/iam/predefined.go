@@ -129,8 +129,10 @@ type queryRolesRequest struct {
 	PageToken        string `json:"pageToken"`
 }
 
-// queryGrantableRoles answers roles:queryGrantableRoles: every predefined role
-// plus the custom roles of the project or organization the resource lives in.
+// queryGrantableRoles answers roles:queryGrantableRoles: the predefined roles,
+// and the custom roles of the project or organization the resource lives in,
+// that have a permission for the resource or for the resources below it.
+// https://cloud.google.com/iam/docs/viewing-grantable-roles
 func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "queryGrantableRoles requires POST")
@@ -159,16 +161,17 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	scope := scopeOfResource(resource, rolecatalog.HasResource)
 	all := rolecatalog.Roles()
 	items := make([]role, 0, len(all))
 
 	for i := range all {
-		items = append(items, predefinedRoleJSON(&all[i], full))
+		if scope.includesAny(all[i].Permissions) {
+			items = append(items, predefinedRoleJSON(&all[i], full))
+		}
 	}
 
-	if scope := resource.customRoleScope(); scope != "" {
-		items = append(items, h.customRolesOf(r, scope, full)...)
-	}
+	items = append(items, h.grantableCustomRoles(r, resource, &scope, full)...)
 
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 

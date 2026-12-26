@@ -85,6 +85,13 @@ func Valid(p string) bool {
 	return ok && perm.Support != supportNone
 }
 
+// HasResource reports whether any permission is for the resource type named
+// resource ("storage.objects").
+func HasResource(resource string) bool {
+	_, ok := permissions().byResource[resource]
+	return ok
+}
+
 // Held returns the permissions the predefined role name grants, or nil when
 // name is not a predefined role.
 func Held(name string) []string {

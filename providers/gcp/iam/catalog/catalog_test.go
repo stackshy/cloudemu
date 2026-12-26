@@ -82,6 +82,16 @@ func TestValid(t *testing.T) {
 	}
 }
 
+func TestHasResource(t *testing.T) {
+	for resource, want := range map[string]bool{
+		"storage.objects": true, "iam.serviceAccountKeys": true, "storage.objects.get": false, "storage": false, "": false,
+	} {
+		if got := HasResource(resource); got != want {
+			t.Errorf("HasResource(%q) = %v, want %v", resource, got, want)
+		}
+	}
+}
+
 func compare(a, b string) int {
 	switch {
 	case a < b:
