@@ -1,0 +1,7 @@
+# https://learn.microsoft.com/en-us/rest/api/storageservices/common-rest-api-error-codes
+status: 503
+Content-Type: application/xml
+X-Ms-Error-Code: ServerBusy
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ServerBusy</Code><Message>injected throttle</Message></Error>
