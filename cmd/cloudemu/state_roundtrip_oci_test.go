@@ -14,6 +14,7 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/identity"
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
+	"github.com/oracle/oci-go-sdk/v65/workrequests"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
@@ -28,6 +29,10 @@ func ociRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},
 		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
+		{
+			Name: "oci/work-request", Create: ociWorkRequestCreate, Read: ociWorkRequestRead, Want: ociWorkRequestWant(),
+			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `work request .*404`},
+		},
 		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
 		{
 			Name: "oci/objectstorage/multipart", Create: ociUploadCreate, Read: ociUploadRead, Check: ociUploadCheck,
@@ -171,6 +176,79 @@ func ociObjectStorage(inst *servetest.Instance) (objectstorage.ObjectStorageClie
 	c.Host = inst.URL[servetest.OCI]
 
 	return c, err
+}
+
+// ociWorkRequestCreate deletes a compartment, which OCI runs as a work request.
+func ociWorkRequestCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := ociIdentity(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	made, err := c.CreateCompartment(ctx, identity.CreateCompartmentRequest{
+		CreateCompartmentDetails: identity.CreateCompartmentDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), Name: common.String("rt-work-request"),
+			Description: common.String("deleted before the round trip"),
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	gone, err := c.DeleteCompartment(ctx, identity.DeleteCompartmentRequest{
+		CompartmentId: made.Id, RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"workRequest": deref(gone.OpcWorkRequestId), "compartment": *made.Id}, nil
+}
+
+// ociWorkRequestWant is the finished delete, as ociWorkRequestRead reports it.
+func ociWorkRequestWant() servetest.Observed {
+	return servetest.Observed{
+		"operation":  "DELETE_COMPARTMENT",
+		"status":     "SUCCEEDED",
+		"percent":    "100",
+		"action":     "DELETED",
+		"sameTarget": "true",
+	}
+}
+
+func ociWorkRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	cfg, err := sdkconfig.OCI()
+	if err != nil {
+		return nil, err
+	}
+
+	c, err := workrequests.NewWorkRequestClientWithConfigurationProvider(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	c.Host = e.Inst.URL[servetest.OCI]
+
+	out, err := c.GetWorkRequest(ctx, workrequests.GetWorkRequestRequest{
+		WorkRequestId: common.String(r["workRequest"]), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, notFound(fmt.Errorf("work request %s: %w", r["workRequest"], err))
+	}
+
+	obs := servetest.Observed{
+		"operation": deref(out.OperationType), "status": string(out.Status), "compartment": deref(out.CompartmentId),
+		"percent":  strconv.FormatFloat(float64(*out.PercentComplete), 'f', -1, 32),
+		"accepted": out.TimeAccepted.UTC().Format(time.RFC3339Nano),
+	}
+
+	if len(out.Resources) == 1 {
+		obs["action"] = string(out.Resources[0].ActionType)
+		obs["sameTarget"] = strconv.FormatBool(deref(out.Resources[0].Identifier) == r["compartment"])
+	}
+
+	return obs, nil
 }
 
 func ociObjectStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
