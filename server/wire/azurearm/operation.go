@@ -2,20 +2,23 @@ package azurearm
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-// operationLocationHeader is the poll URL header of the services that follow
-// the Azure REST guidelines instead of ARM's own.
-const operationLocationHeader = "Operation-Location"
+// The poll URL headers: ARM's own, in ARM's spelling, and the one of the
+// services that follow the Azure REST guidelines instead.
+const (
+	asyncOperationHeader    = "Azure-AsyncOperation"
+	operationLocationHeader = "Operation-Location"
+)
 
 // The terminal states of an ARM operation.
 const (
@@ -30,6 +33,14 @@ type ResultRenderer interface {
 	// RenderOperationResult returns the JSON body the result URL answers, nil
 	// when the operation has none.
 	RenderOperationResult(op *opdriver.Operation) (json.RawMessage, error)
+}
+
+// DetailRenderer is a ResultRenderer of a service whose failed operations
+// report inner errors.
+type DetailRenderer interface {
+	// RenderErrorDetails returns the JSON of error.details, from the Detail of
+	// the record.
+	RenderErrorDetails(op *opdriver.Operation) (json.RawMessage, error)
 }
 
 // AcceptAsync points the client at the operation that r's driver call
@@ -57,30 +68,60 @@ func AcceptAsync(w http.ResponseWriter, r *http.Request) {
 		header = operationLocationHeader
 	}
 
-	if op.ResultPath != op.Name {
+	location := op.ResultPath
+
+	if location == op.Name {
+		location = armCase(&op)
+	} else {
 		// Assigned directly to keep ARM's spelling of the header.
-		w.Header()[header] = []string{pollURL(op.Name)}
+		w.Header()[header] = []string{pollURL(armCase(&op))}
 	}
 
-	if op.ResultPath != "" {
-		w.Header().Set("Location", pollURL(op.ResultPath))
+	if location != "" {
+		w.Header().Set("Location", pollURL(location))
 	}
 
 	w.Header().Set(retryAfterHeader, "0")
 }
 
+// armCase returns the poll path of op, whose name is in lower case, in the
+// spelling ARM sends. The resource provider answers in camel case, ARM itself
+// (/subscriptions/{sub}/operationresults/{id}) in lower case.
+func armCase(op *opdriver.Operation) string {
+	sub, rest, ok := strings.Cut(op.Name, "/providers/")
+	if !ok {
+		return op.Name
+	}
+
+	rest = strings.NewReplacer(
+		"/operationstatuses/", "/operationStatuses/",
+		"/operationresults/", "/operationResults/",
+		"/azureasyncoperation/", "/azureAsyncOperation/",
+		"/whatifoperationresults/", "/whatIfOperationResults/",
+	).Replace(strings.TrimPrefix(rest, strings.ToLower(op.Service)))
+
+	return sub + "/providers/" + op.Service + rest
+}
+
 // operationStatus is the body of an operation status poll.
 type operationStatus struct {
-	EndTime   string     `json:"endTime"`
-	Error     *errorBody `json:"error,omitempty"`
-	Name      string     `json:"name"`
-	StartTime string     `json:"startTime"`
-	Status    string     `json:"status"`
+	EndTime   string          `json:"endTime"`
+	Error     *operationFault `json:"error,omitempty"`
+	Name      string          `json:"name"`
+	StartTime string          `json:"startTime"`
+	Status    string          `json:"status"`
+}
+
+// operationFault is the error of a failed operation.
+type operationFault struct {
+	errorBody
+	Details json.RawMessage `json:"details,omitempty"`
 }
 
 // WriteOperationStatus answers a poll of op's status URL. The poll itself
 // succeeds whatever became of the operation, so the reply is always 200.
-func WriteOperationStatus(w http.ResponseWriter, op *opdriver.Operation) {
+// details are the inner errors of a failed operation, nil when it has none.
+func WriteOperationStatus(w http.ResponseWriter, op *opdriver.Operation, details json.RawMessage) {
 	body := operationStatus{
 		EndTime:   op.Ended.UTC().Format(time.RFC3339),
 		Name:      path.Base(op.Name),
@@ -94,7 +135,7 @@ func WriteOperationStatus(w http.ResponseWriter, op *opdriver.Operation) {
 	case op.Err != nil:
 		_, code := operationError(op.Err)
 		body.Status = statusFailed
-		body.Error = &errorBody{Code: code, Message: op.Err.Message}
+		body.Error = &operationFault{errorBody: errorBody{Code: code, Message: op.Err.Message}, Details: details}
 	}
 
 	WriteJSON(w, http.StatusOK, body)
@@ -135,21 +176,4 @@ func operationError(e *opdriver.Error) (status int, code string) {
 	entry := Errors().Resolve(cerrors.New(e.Code, ""))
 
 	return entry.Status, cmp.Or(e.Reason, entry.Code)
-}
-
-type operationStartKey struct{}
-
-// WithOperationStart returns ctx carrying the time an asynchronous operation
-// was issued, so the handler that answers its status poll can report when it
-// started instead of inventing a timestamp.
-func WithOperationStart(ctx context.Context, start time.Time) context.Context {
-	return context.WithValue(ctx, operationStartKey{}, start)
-}
-
-// OperationStart returns the issue time of the operation a poll request asks
-// about. ok is false when the poll did not go through the operation registry.
-func OperationStart(ctx context.Context) (time.Time, bool) {
-	t, ok := ctx.Value(operationStartKey{}).(time.Time)
-
-	return t, ok
 }

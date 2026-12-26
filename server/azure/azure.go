@@ -80,6 +80,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/monitor"
 	"github.com/stackshy/cloudemu/v2/server/azure/mysqlflex"
 	notificationhubssrv "github.com/stackshy/cloudemu/v2/server/azure/notificationhubs"
+	operationssrv "github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/azure/postgresflex"
 	privatednssrv "github.com/stackshy/cloudemu/v2/server/azure/privatedns"
 	providerssrv "github.com/stackshy/cloudemu/v2/server/azure/providers"
@@ -147,6 +148,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	predefinedtagsdriver "github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	purviewdriver "github.com/stackshy/cloudemu/v2/services/purview/driver"
@@ -241,6 +243,9 @@ type Drivers struct {
 	HandlerState HandlerStateStore
 	// ARMDeployments serves Microsoft.Resources/deployments.
 	ARMDeployments deploymentssrv.Backend
+	// Operations are the records of the long-running operations the drivers
+	// started. Without them every poll reports success and no result.
+	Operations opdriver.Operations
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter dcdriver.DevCenters
 	// Purview serves Microsoft.Purview/accounts.
@@ -469,13 +474,9 @@ func assemble(d Drivers) http.Handler {
 		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-
-	ops := newAsyncOps(srv, d.Clock)
-	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
-
-	srv.SetPreDispatch(composePreDispatch(authGate, ops.poll, newAPIVersionGate(d.Clock),
+	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
 		newRegistrationGate(wired.providers), newResourceGroupGate(rgHandler),
-		newLockGate(locksHandler)))
+		newLockGate(locksHandler), stampSubscription))
 
 	// When the monitoring backend can record Activity Log events, observe every
 	// served ARM request and log a management event so the Activity Log API
@@ -504,7 +505,7 @@ func assemble(d Drivers) http.Handler {
 		}
 	})
 
-	router := echoUnmodeledProperties(ops, overlay, wired.evicters, wired.observers)
+	router := echoUnmodeledProperties(srv, overlay, wired.evicters, wired.observers)
 
 	wireRouter(&wired, router)
 
@@ -971,8 +972,14 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// the purgers (complete once every handler is listed) cascade a group
 	// delete into its resources.
 	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
-	persistHandlerState(d.HandlerState, "azure/resourcegroup-operations", rgHandler)
 	hs = append(hs, rgHandler)
+
+	// The poll URLs of every service's operations.
+	hs = append(hs, operationssrv.New(d.Operations, map[string]azurearm.ResultRenderer{
+		"Microsoft.Compute":    virtualmachines.OperationResults{},
+		"Microsoft.DocumentDB": managedcassandra.OperationResults{},
+		"Microsoft.Resources":  deploymentssrv.OperationResults{},
+	}))
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
 	// and resource scopes read and write the resource's own tags through the

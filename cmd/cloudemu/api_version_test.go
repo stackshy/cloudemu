@@ -16,10 +16,7 @@ func TestServeAPIVersion(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "azure/api-version/resources-missing", Run: azureResourcesMissingAPIVersion},
 		{Name: "azure/api-version/newer-vnet", Run: azureNewerVNetAPIVersion},
-		{
-			Name: "azure/operations/api-version-location", Run: azurePollURLsCarryAPIVersion,
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "without api-version"},
-		},
+		{Name: "azure/operations/api-version-location", Run: azurePollURLsCarryAPIVersion},
 	})
 }
 

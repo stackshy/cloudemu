@@ -57,9 +57,8 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)
 }
 
-// claims accepts ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths, the
-// subscription-scoped checkNameAvailability path, and the
-// locations/operationStatuses paths its long-running actions poll.
+// claims accepts ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths and the
+// subscription-scoped checkNameAvailability path.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
@@ -70,19 +69,12 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	switch rp.ResourceType {
-	case resourceType, resourceCheckName:
-		return true
-	case resourceLocations:
-		return rp.SubResource == subOperationStatuses
-	default:
-		return false
-	}
+	return rp.ResourceType == resourceType || rp.ResourceType == resourceCheckName
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceType, resourceCheckName, resourceLocations+"/"+subOperationStatuses)
+	return server.ARMRoutes(providerName, h.claims, resourceType, resourceCheckName)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -94,8 +86,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch rp.ResourceType {
-	case resourceLocations:
-		h.operationStatus(w, r)
 	case resourceCheckName:
 		h.checkNameAvailability(w, r)
 	case resourceType:

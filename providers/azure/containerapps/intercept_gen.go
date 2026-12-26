@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -49,10 +50,13 @@ func (a *API) CreateOrUpdateApp(ctx context.Context, sub string, rg string, name
 		return a.Mock.CreateOrUpdateApp(ctx, sub, rg, name, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateApp", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateApp", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
 		func(ctx context.Context) (driver.ContainerApp, bool, error) {
 			return a.Mock.CreateOrUpdateApp(ctx, sub, rg, name, in)
+		},
+		func(ctx context.Context, out driver.ContainerApp, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateAppOperation(ctx, sub, rg, name, in, out, out2)
 		})
 }
 
@@ -64,10 +68,13 @@ func (a *API) CreateOrUpdateEnvironment(ctx context.Context, sub string, rg stri
 		return a.Mock.CreateOrUpdateEnvironment(ctx, sub, rg, name, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateEnvironment", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateEnvironment", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
 		func(ctx context.Context) (driver.Environment, bool, error) {
 			return a.Mock.CreateOrUpdateEnvironment(ctx, sub, rg, name, in)
+		},
+		func(ctx context.Context, out driver.Environment, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateEnvironmentOperation(ctx, sub, rg, name, in, out, out2)
 		})
 }
 
@@ -79,10 +86,13 @@ func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name
 		return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateJob", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateJob", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
 		func(ctx context.Context) (driver.Job, bool, error) {
 			return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, in)
+		},
+		func(ctx context.Context, out driver.Job, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateJobOperation(ctx, sub, rg, name, in, out, out2)
 		})
 }
 

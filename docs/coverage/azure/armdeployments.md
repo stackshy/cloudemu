@@ -3,7 +3,7 @@
 
 Azure's `armdeployments` service · portable interface `driver.Deployments` · [Azure index](./README.md)
 
-## Operations (5)
+## Operations (6)
 
 | Operation | Description |
 | --- | --- |
@@ -12,6 +12,7 @@ Azure's `armdeployments` service · portable interface `driver.Deployments` · [
 | `GetDeployment` |  |
 | `ListDeployments` | ListDeployments lists the deployments of one scope, newest first. |
 | `PurgeResourceGroup` | PurgeResourceGroup deletes every deployment of a resource group. |
+| `RecordWhatIf` | RecordWhatIf takes the finished preview of the deployment at scope, its |
 
 ## Optional capabilities
 

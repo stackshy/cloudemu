@@ -314,8 +314,7 @@ func serveReservation(
 		withView := strings.EqualFold(r.URL.Query().Get(expandParam), expandInstanceView)
 		azurearm.WriteJSON(w, http.StatusOK, toReservationResponse(res, withView))
 	case r.Method == http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription,
-			store.DeleteCapacityReservation(ctx, rp.Subscription, rp.ResourceGroup, group, name), codeOperationNotAllowed)
+		writeAsyncDelete(w, r, store.DeleteCapacityReservation(ctx, rp.Subscription, rp.ResourceGroup, group, name), codeOperationNotAllowed)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
@@ -368,7 +367,7 @@ func putReservation(
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toReservationResponse(stored, false))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toReservationResponse(stored, false))
 }
 
 func (req *reservationRequest) mergeInto(res *computedriver.AzureCapacityReservation, replace bool) {

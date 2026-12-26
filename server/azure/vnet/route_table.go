@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // RouteTable operations (RouteTablesClient / azurerm_route_table). Mirrors the
@@ -93,7 +94,7 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		})
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "routetable-create-"+rp.ResourceName, h.routeTableResponse(r.Context(), info, rp))
+	writeAcceptedAsync(w, r, h.routeTableResponse(r.Context(), info, rp))
 }
 
 // upsertRouteTable reuses an existing route table of the same name (idempotent
@@ -111,7 +112,7 @@ func (h *Handler) upsertRouteTable(ctx context.Context, rg, name string) (*netdr
 	if len(vpcs) > 0 {
 		anchor = vpcs[0].ID
 	} else {
-		v, vErr := h.net.CreateVPC(ctx, netdriver.VPCConfig{
+		v, vErr := h.net.CreateVPC(opdriver.WithoutSlot(ctx), netdriver.VPCConfig{
 			CIDRBlock: "10.0.0.0/16",
 			Tags:      map[string]string{armSyntheticAnchorTag: "true"},
 		})
@@ -207,7 +208,7 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "routetable-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // findRouteTableInGroup resolves a route table by both its ARM name and resource

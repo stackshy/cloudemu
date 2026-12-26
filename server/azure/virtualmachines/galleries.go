@@ -126,7 +126,7 @@ func serveGalleryItem(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 
 		azurearm.WriteJSON(w, http.StatusOK, toGalleryResponse(g))
 	case http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription, store.DeleteGallery(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName),
+		writeAsyncDelete(w, r, store.DeleteGallery(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName),
 			codeCannotDeleteResource)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
@@ -171,7 +171,7 @@ func putGallery(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toGalleryResponse(stored))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toGalleryResponse(stored))
 }
 
 // mergeInto copies the fields the request carries onto g. A PUT replaces the

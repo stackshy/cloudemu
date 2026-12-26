@@ -146,8 +146,7 @@ func (h *Handler) createPublicIPPrefix(w http.ResponseWriter, r *http.Request, r
 
 	stored := svc.PutAzurePublicIPPrefix(r.Context(), prefix)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "pipprefix-create-"+rp.ResourceName,
-		h.publicIPPrefixResponse(r.Context(), stored, rp))
+	writeAcceptedAsync(w, r, h.publicIPPrefixResponse(r.Context(), stored, rp))
 }
 
 // patchPublicIPPrefix applies an ARM UpdateTags PATCH (PublicIPPrefixesClient.
@@ -194,7 +193,7 @@ func (*Handler) deletePublicIPPrefix(w http.ResponseWriter, r *http.Request, rp 
 	// A missing prefix deletes idempotently; either way the poller completes on
 	// the async operationStatuses Succeeded, matching armnetwork's BeginDelete.
 	svc.DeleteAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "pipprefix-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic // rp is a request-scoped value

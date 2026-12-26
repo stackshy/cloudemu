@@ -21,7 +21,9 @@ func TestInstanceViewTimeFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(now)
 	cloudP := cloudemu.NewAzure(config.WithClock(fc))
 
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, Clock: fc}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
+		VirtualMachines: cloudP.VirtualMachines, Operations: cloudP.Operations, Clock: fc,
+	}))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 

@@ -127,8 +127,7 @@ func (h *Handler) putRoute(w http.ResponseWriter, r *http.Request, rp azurearm.R
 
 	rtID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeRouteTable, rp.ResourceName)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "route-create-"+rp.ResourceName+"-"+rp.SubResourceName,
-		fromAzureRoutes(rtID, []netdriver.AzureRoute{rt})[0])
+	writeAcceptedAsync(w, r, fromAzureRoutes(rtID, []netdriver.AzureRoute{rt})[0])
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -152,7 +151,7 @@ func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp azurear
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "route-delete-"+rp.ResourceName+"-"+rp.SubResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // storedRoutes returns the routes stored for the route table with the given

@@ -134,7 +134,7 @@ func (*Handler) putDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm
 		out = existing
 	}
 
-	writeAccepted(w, r, rp, toARMDatabase(out, rp))
+	writeAccepted(w, r, toARMDatabase(out, rp))
 }
 
 func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases) {
@@ -155,7 +155,7 @@ func (*Handler) deleteDatabase(
 		return
 	}
 
-	writeAccepted(w, r, rp, nil)
+	writeAccepted(w, r, nil)
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -242,7 +242,7 @@ func (*Handler) putFirewallRule(
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMFirewallRule(out, rp))
+	writeAccepted(w, r, toARMFirewallRule(out, rp))
 }
 
 func (*Handler) getFirewallRule(
@@ -265,7 +265,7 @@ func (*Handler) deleteFirewallRule(
 		return
 	}
 
-	writeAccepted(w, r, rp, nil)
+	writeAccepted(w, r, nil)
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -351,7 +351,7 @@ func (*Handler) putConfiguration(
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMConfiguration(out, rp))
+	writeAccepted(w, r, toARMConfiguration(out, rp))
 }
 
 func (*Handler) getConfiguration(

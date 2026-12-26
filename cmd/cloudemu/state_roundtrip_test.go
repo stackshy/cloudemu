@@ -99,6 +99,10 @@ func readLines(t *testing.T, path string) []string {
 		t.Fatal(err)
 	}
 
+	if len(b) == 0 {
+		return nil
+	}
+
 	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	if !slices.IsSorted(lines) || len(slices.Compact(slices.Clone(lines))) != len(lines) {
 		t.Errorf("%s: lines must be sorted and unique", path)

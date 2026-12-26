@@ -1,7 +1,9 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -21,6 +23,16 @@ const (
 	typeGalleries         = "galleries"
 	typeHostGroups        = "hostGroups"
 	typeReservationGroups = "capacityReservationGroups"
+)
+
+// The types of the operations with a result.
+const (
+	// OperationAssessPatches is a patch assessment. Its Result is a
+	// driver.AzurePatchAssessment.
+	OperationAssessPatches = "assessPatches"
+	// OperationRunCommand is a run command. Its Result is a
+	// driver.AzureCommandOutput.
+	OperationRunCommand = "runCommand"
 )
 
 // The describe functions of the methods marked //cloudemu:operation: the
@@ -109,8 +121,50 @@ func (m *Mock) deallocateOperation(ctx context.Context, instanceID string) (opdr
 	return m.acceptedOperation(ctx, "deallocate", m.instanceTarget(instanceID)), true
 }
 
-func (m *Mock) assessPatchesOperation(ctx context.Context, instanceID string, _ time.Time) (opdriver.Start, bool) {
-	return m.acceptedOperation(ctx, "assessPatches", m.instanceTarget(instanceID)), true
+func (m *Mock) assessPatchesOperation(ctx context.Context, instanceID string, started time.Time) (opdriver.Start, bool) {
+	inst, ok := m.instances.Get(instanceID)
+	if !ok {
+		return opdriver.Start{}, false
+	}
+
+	return m.resultOperation(ctx, OperationAssessPatches, inst,
+		driver.AzurePatchAssessment{InstanceID: instanceID, OSType: inst.OSType, Started: started})
+}
+
+func (m *Mock) runCommandOperation(ctx context.Context, instanceID string, out *driver.AzureCommandOutput) (opdriver.Start, bool) {
+	inst, ok := m.instances.Get(instanceID)
+	if !ok {
+		return opdriver.Start{}, false
+	}
+
+	return m.resultOperation(ctx, OperationRunCommand, inst, out)
+}
+
+func (m *Mock) reapplyOperation(ctx context.Context, instanceID string) (opdriver.Start, bool) {
+	return m.acceptedOperation(ctx, "reapply", m.instanceTarget(instanceID)), true
+}
+
+func (m *Mock) redeployDedicatedHostOperation(
+	ctx context.Context, subscription, resourceGroup, group, name string,
+) (opdriver.Start, bool) {
+	return m.acceptedOperation(ctx, "redeploy", resourceID(subscription, resourceGroup, typeHostGroups, group, "hosts", name)), true
+}
+
+// resultOperation describes an action on inst whose Location URL returns
+// result.
+func (m *Mock) resultOperation(ctx context.Context, verb string, inst *instanceData, result any) (opdriver.Start, bool) {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return opdriver.Start{}, false
+	}
+
+	sub, loc, id := scope.SubscriptionOr(ctx, m.opts.AccountID), cmp.Or(inst.Region, operationLocation), idgen.UUID()
+
+	s := opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, providerNamespace, id), providerNamespace, verb, m.armResourceID(inst))
+	s.ResultPath = idgen.AzureLocationPath(sub, loc, providerNamespace, "operationresults", id)
+	s.Result = raw
+
+	return s, true
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.

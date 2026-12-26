@@ -1,11 +1,13 @@
 package deployments
 
 import (
+	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const timeLayout = "2006-01-02T15:04:05.0000000Z"
@@ -297,4 +299,36 @@ func renderOperation(d *driver.Deployment, op *driver.Operation) operationBody {
 	}
 
 	return operationBody{ID: deploymentID(d) + "/operations/" + op.OperationID, OperationID: op.OperationID, Properties: props}
+}
+
+// OperationResults renders the outcome of Microsoft.Resources operations.
+type OperationResults struct{}
+
+// RenderOperationResult returns a what-if result, the only one with a body.
+func (OperationResults) RenderOperationResult(op *opdriver.Operation) (json.RawMessage, error) {
+	if op.Result == nil {
+		return nil, nil
+	}
+
+	var res whatIfResult
+	if err := json.Unmarshal(op.Result, &res); err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(res)
+}
+
+// RenderErrorDetails returns the errors of the resources a deployment failed
+// on.
+func (OperationResults) RenderErrorDetails(op *opdriver.Operation) (json.RawMessage, error) {
+	if op.Detail == nil {
+		return nil, nil
+	}
+
+	var details []driver.ErrorDetail
+	if err := json.Unmarshal(op.Detail, &details); err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(renderDetails(details))
 }

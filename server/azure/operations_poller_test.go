@@ -1,6 +1,10 @@
 package azure_test
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +17,10 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 const pollerSub = "00000000-0000-0000-0000-000000000000"
@@ -151,5 +159,56 @@ func createNIC(t *testing.T, opts *arm.ClientOptions) {
 
 	if _, err := nic.PollUntilDone(t.Context(), fastPoll()); err != nil {
 		t.Fatalf("network interface create: %v", err)
+	}
+}
+
+// TestAsyncOpsRejectsUnknownAndServesIssued: a poll of an operation nobody
+// started is 404; an issued one answers with the time it was issued, also
+// when azurerm joins an endpoint ending in "/" with the issued path.
+func TestAsyncOpsRejectsUnknownAndServesIssued(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2030, 5, 6, 7, 8, 9, 0, time.UTC))
+	srv := azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock)))
+
+	do := func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer t")
+
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, r)
+
+		return rec
+	}
+
+	const (
+		sub     = "/subscriptions/" + pollerSub
+		compute = sub + "/providers/Microsoft.Compute/locations/eastus/"
+	)
+
+	for _, p := range []string{compute + "operationStatuses/totally-bogus", compute + "operationresults/nope", sub + "/operationresults/nope"} {
+		if rec := do(http.MethodGet, p+"?api-version=2023-09-01", ""); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", p, rec.Code)
+		}
+	}
+
+	if rec := do(http.MethodPut, sub+"/resourceGroups/rg?api-version=2021-04-01", `{"location":"eastus"}`); rec.Code >= http.StatusBadRequest {
+		t.Fatalf("PUT resource group = %d %s", rec.Code, rec.Body)
+	}
+
+	started := do(http.MethodPut, sub+"/resourceGroups/rg/providers/Microsoft.Compute/disks/d?api-version=2023-04-02",
+		`{"location":"eastus","properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":4}}`)
+
+	// ARM's spelling of the header is not the canonical one Get looks up.
+	issued, err := url.Parse(strings.Join(started.Header()["Azure-AsyncOperation"], ""))
+	if err != nil || issued.Path == "" {
+		t.Fatalf("PUT disk = %d %s, async header %v (%v)", started.Code, started.Body, started.Header(), err)
+	}
+
+	clock.Advance(time.Hour)
+
+	for _, p := range []string{issued.Path, "/" + issued.Path} {
+		rec := do(http.MethodGet, "https://management.azure.com"+p+"?"+issued.RawQuery, "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"startTime":"2030-05-06T07:08:09Z"`) {
+			t.Errorf("GET %s = %d %q, want 200 with the issue time", p, rec.Code, rec.Body)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -752,11 +753,14 @@ func (a *API) PurgeDeletedVault(ctx context.Context, subscription string, locati
 		return a.Mock.PurgeDeletedVault(ctx, subscription, location, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "PurgeDeletedVault", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "PurgeDeletedVault", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "location": location, "name": name}
 		},
-		func(ctx context.Context) error { return a.Mock.PurgeDeletedVault(ctx, subscription, location, name) })
+		func(ctx context.Context) error { return a.Mock.PurgeDeletedVault(ctx, subscription, location, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.purgeDeletedVaultOperation(ctx, subscription, location, name)
+		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {

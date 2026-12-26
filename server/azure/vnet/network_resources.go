@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -142,7 +141,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, rp az
 func writeDeleteResult(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, err error) {
 	switch {
 	case err == nil:
-		writeAcceptedAsync(w, r, rp.Subscription, idgen.UUID(), nil)
+		writeAcceptedAsync(w, r, nil)
 	case cerrors.IsNotFound(err):
 		w.WriteHeader(http.StatusNoContent)
 	default:

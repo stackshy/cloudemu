@@ -27,9 +27,7 @@ const (
 	actionStop    = "stop"
 	actionPromote = "promote"
 
-	resourceCheckName    = "checkNameAvailability"
-	resourceLocations    = "locations"
-	subOperationStatuses = "operationStatuses"
+	resourceCheckName = "checkNameAvailability"
 
 	clusterResourceType = providerName + "/" + resourceType
 )

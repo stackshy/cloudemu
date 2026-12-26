@@ -107,10 +107,10 @@ func codeOf(out map[string]any) string {
 	return c
 }
 
-func newMoveHandler(t *testing.T, groups ...string) *resourcegroups.Handler {
+func newMoveHandler(t *testing.T, groups ...string) *groupServer {
 	t.Helper()
 
-	h := resourcegroups.New(nil)
+	h := serveGroups(t)
 	for _, g := range groups {
 		if code, out, _ := call(t, h, http.MethodPut, groupPath(g), `{"location":"eastus"}`); code != http.StatusCreated {
 			t.Fatalf("create %s: %d %v", g, code, out)

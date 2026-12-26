@@ -7,14 +7,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-// moveOperationPrefix marks the operation id of a move or validation, so it
-// never shares an id with a group delete, whose id is the group's name.
-const moveOperationPrefix = "move-"
 
 // maxMoveResources is the most resources one moveResources or
 // validateMoveResources request may list. Resource Manager rejects a larger
@@ -173,19 +169,18 @@ func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name st
 	}
 
 	if apply {
-		if err := h.runMove(r.Context(), sub, name, plan); err != nil {
+		if err := h.runMove(opdriver.WithoutSlot(r.Context()), sub, name, plan); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
 		}
 	}
 
-	// Record the outcome so the poll finds it: Azure answers a finished move
-	// or validation with 204 No Content.
-	opID := moveOperationPrefix + idgen.UUID()
-	h.recordOp(sub, opID, operation{status: http.StatusNoContent})
+	if err := h.store.RecordMove(r.Context(), sub, name); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
-	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+opID))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 

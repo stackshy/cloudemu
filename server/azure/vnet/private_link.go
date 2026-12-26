@@ -243,7 +243,7 @@ func (*Handler) createPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 	// Create is a long LRO in real Azure; a sync 200 with a terminal
 	// provisioningState completes the armnetwork poller immediately (the same
 	// convention the vnet/gateway creates use), so the SDK never hangs.
-	writeAcceptedAsync(w, r, rp.Subscription, "pe-create-"+rp.ResourceName, privateEndpointResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, privateEndpointResponseFrom(stored, rp))
 }
 
 // toRecordConnections maps decoded privateLinkServiceConnections to driver
@@ -299,7 +299,7 @@ func (*Handler) deletePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 	svc netdriver.AzurePrivateLink,
 ) {
 	svc.DeleteAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "pe-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listPrivateLinkServices over a distinct resource type
@@ -435,7 +435,7 @@ func (*Handler) createPrivateLinkService(w http.ResponseWriter, r *http.Request,
 
 	stored := svc.PutAzurePrivateLinkService(r.Context(), plsRecord(rp, loc, &req))
 
-	writeAcceptedAsync(w, r, rp.Subscription, "pls-create-"+rp.ResourceName, privateLinkServiceResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, privateLinkServiceResponseFrom(stored, rp))
 }
 
 // plsRecord maps a decoded PUT body to the driver record.
@@ -508,7 +508,7 @@ func (*Handler) deletePrivateLinkService(w http.ResponseWriter, r *http.Request,
 	svc netdriver.AzurePrivateLink,
 ) {
 	svc.DeleteAzurePrivateLinkService(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "pls-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listPrivateEndpoints over a distinct resource type

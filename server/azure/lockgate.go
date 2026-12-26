@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/azure/locks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // preDispatch is the shape of a server pre-dispatch hook: it may rewrite the
@@ -111,4 +112,15 @@ func composePreDispatch(hooks ...preDispatch) preDispatch {
 
 		return r, true
 	}
+}
+
+// stampSubscription puts the subscription of an ARM path in the request
+// context, where the providers read whose operation a call starts.
+func stampSubscription(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	segs := strings.SplitN(strings.TrimLeft(r.URL.Path, "/"), "/", 3) //nolint:mnd // subscriptions, id, rest
+	if len(segs) < 2 || !strings.EqualFold(segs[0], "subscriptions") {
+		return r, true
+	}
+
+	return r.WithContext(scope.WithSubscription(r.Context(), segs[1])), true
 }

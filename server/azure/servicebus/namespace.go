@@ -4,9 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -72,7 +70,7 @@ func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 		status = http.StatusCreated
 	}
 
-	setAsyncOperation(w, r, sp.sub, ns.Location)
+	azurearm.AcceptAsync(w, r)
 	azurearm.WriteJSON(w, status, toNamespaceResource(ns))
 }
 
@@ -86,44 +84,6 @@ func toNamespaceInput(req *namespaceRequest) *mqdriver.AzureNamespaceInput {
 	}
 
 	return in
-}
-
-// opStatusSegments is the locations/{loc}/operationStatuses/{id} tail of an
-// operation-status URL.
-const opStatusSegments = 4
-
-// setAsyncOperation adds the Azure-AsyncOperation header a namespace
-// createOrUpdate answers with. The namespace is ready as soon as the PUT
-// returns, so the operation reports Succeeded on its first poll.
-// https://learn.microsoft.com/rest/api/servicebus/controlplane-stable/namespaces/create-or-update
-func setAsyncOperation(w http.ResponseWriter, r *http.Request, subscription, location string) {
-	loc := strings.ToLower(strings.ReplaceAll(location, " ", ""))
-	w.Header()["Azure-AsyncOperation"] = []string{
-		azurearm.OperationStatusURL(r, subscription, providerName, loc, idgen.UUID()),
-	}
-	w.Header().Set("Retry-After", "0")
-}
-
-// isOpStatusPath reports whether the segments after the provider name are
-// locations/{loc}/operationStatuses/{id}.
-func isOpStatusPath(rest []string) bool {
-	return len(rest) == opStatusSegments && strings.EqualFold(rest[0], "locations") &&
-		strings.EqualFold(rest[2], "operationStatuses")
-}
-
-// serveOpStatus answers an operation-status poll. Every Service Bus operation
-// finishes before its reply is sent, so a known operation has Succeeded.
-func serveOpStatus(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
-		"id":     r.URL.Path,
-		"name":   sp.segs[3],
-		"status": provisioningSucceeded,
-	})
 }
 
 func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, sp sbPath) {

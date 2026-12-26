@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -413,4 +414,77 @@ func withOperations(f *ast.File, e ast.Expr) bool {
 
 		return ok
 	})
+}
+
+// The files that own the Azure operation protocol: the codec writes the
+// headers, the operations handler serves the URLs in them.
+const (
+	azureAsyncCodec = "server/wire/azurearm/operation.go"
+	azurePollRoutes = "server/azure/operations/"
+)
+
+// TestGuardAzureAsyncHeaders keeps the headers of an accepted ARM call in the
+// codec, which writes them from the operation's record.
+func TestGuardAzureAsyncHeaders(t *testing.T) {
+	s := repo(t)
+	files := prodFiles(s.files, []string{"server/azure/", "server/wire/azurearm/"}, azureAsyncCodec)
+
+	for _, st := range s.ruleSites(t, files, "", azureAsyncHeaders) {
+		t.Errorf("%s: %s names an async operation header: call azurearm.AcceptAsync", st.pos, st.key)
+	}
+
+	b, err := s.read(azureAsyncCodec)
+	if err != nil || !strings.Contains(string(b), `"Azure-AsyncOperation"`) {
+		t.Errorf("%s no longer writes Azure-AsyncOperation (%v): name the file that does", azureAsyncCodec, err)
+	}
+}
+
+func TestAzureAsyncHeadersFixtures(t *testing.T) {
+	checkFixtures(t, "azureasync", azureAsyncHeaders)
+}
+
+func azureAsyncHeaders(fset *token.FileSet, rel string, f *ast.File) []site {
+	return declSites(fset, rel, f, func(n ast.Node, _ ast.Decl) bool {
+		return literalMatches(n, func(s string) bool { return s == "azure-asyncoperation" || s == "operation-location" })
+	})
+}
+
+// TestGuardAzureOperationPolls keeps the poll URLs in the operations handler:
+// no other handler knows their path segments. The role catalog of the iam
+// package names them in the actions of built-in roles.
+func TestGuardAzureOperationPolls(t *testing.T) {
+	s := repo(t)
+	files := prodFiles(s.files, []string{"server/azure/", "server/wire/azurearm/"},
+		azureAsyncCodec, azurePollRoutes, "server/azure/iam/builtins")
+
+	for _, st := range s.ruleSites(t, files, "", azurePollSegments) {
+		t.Errorf("%s: %s names an operation poll path: %s serves those from the operation records", st.pos, st.key, azurePollRoutes)
+	}
+}
+
+func TestAzureOperationPollsFixtures(t *testing.T) {
+	checkFixtures(t, "azurepoll", azurePollSegments)
+}
+
+func azurePollSegments(fset *token.FileSet, rel string, f *ast.File) []site {
+	return declSites(fset, rel, f, func(n ast.Node, _ ast.Decl) bool {
+		return literalMatches(n, func(s string) bool {
+			return slices.ContainsFunc([]string{
+				"operationstatuses", "operationresults", "asyncoperations", "azureasyncoperation",
+			}, func(seg string) bool { return strings.Contains(s, seg) })
+		})
+	})
+}
+
+// literalMatches reports whether n is a string literal whose lower-case value
+// matches.
+func literalMatches(n ast.Node, match func(string) bool) bool {
+	lit, ok := n.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return false
+	}
+
+	v, err := strconv.Unquote(lit.Value)
+
+	return err == nil && match(strings.ToLower(v))
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -156,7 +157,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// ARM CreateOrUpdate is idempotent: replace an existing image in place
 	// rather than accumulating a duplicate under the same name.
 	if existing, findErr := findImageByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
-		_ = h.compute.DeregisterImage(r.Context(), existing.ID)
+		_ = h.compute.DeregisterImage(opdriver.WithoutSlot(r.Context()), existing.ID)
 	}
 
 	img, err := h.compute.CreateImage(r.Context(), cfg)
@@ -253,7 +254,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeImageAsync(w, r, rp.Subscription, "img-delete-"+rp.ResourceName, nil)
+	writeImageAsync(w, r, nil)
 }
 
 func findImageByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.ImageInfo, error) {
@@ -517,29 +518,6 @@ func (h *Handler) sourceOSType(ctx context.Context, instanceID string) string {
 	return insts[0].OSType
 }
 
-func writeImageAsync(w http.ResponseWriter, r *http.Request, sub, opID string, body any) {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	statusURL := scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/Microsoft.Compute/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-
-	if body != nil {
-		azurearm.WriteJSON(w, http.StatusAccepted, body)
-		return
-	}
-
-	w.WriteHeader(http.StatusAccepted)
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func toImageResponse(img *computedriver.ImageInfo, rp azurearm.ResourcePath, location string) imageResponse {
 	if location == "" {
@@ -694,4 +672,17 @@ func stripInternalTags(in map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// writeImageAsync answers 202 with the poll URLs of the operation, and body when
+// it is not nil.
+func writeImageAsync(w http.ResponseWriter, r *http.Request, body any) {
+	azurearm.AcceptAsync(w, r)
+
+	if body != nil {
+		azurearm.WriteJSON(w, http.StatusAccepted, body)
+		return
+	}
+
+	w.WriteHeader(http.StatusAccepted)
 }

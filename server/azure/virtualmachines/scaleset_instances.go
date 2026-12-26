@@ -65,7 +65,7 @@ func scaleSetPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-"+strings.ToLower(rp.SubResource)+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // decodeScaleSetInstanceIDs best-effort reads the optional {"instanceIds":[...]}
@@ -185,7 +185,7 @@ func deleteScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-vm-delete-"+rp.ResourceName+"-"+rp.SubResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // scaleSetVMPowerAction handles the POST power actions on a single instance
@@ -201,7 +201,7 @@ func scaleSetVMPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-vm-"+rp.SubResourceAction+"-"+rp.ResourceName+"-"+rp.SubResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // scaleSetVMInstanceView handles GET .../virtualMachines/{instanceId}/instanceView,

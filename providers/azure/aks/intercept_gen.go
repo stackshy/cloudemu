@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -247,9 +248,12 @@ func (a *API) StartCluster(ctx context.Context, rg string, name string) (*driver
 		return a.Mock.StartCluster(ctx, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "StartCluster", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "StartCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.StartCluster(ctx, rg, name) })
+		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.StartCluster(ctx, rg, name) },
+		func(ctx context.Context, out *driver.ManagedCluster) (opdriver.Start, bool) {
+			return a.Mock.startClusterOperation(ctx, rg, name, out)
+		})
 }
 
 func (a *API) StopCluster(ctx context.Context, rg string, name string) (*driver.ManagedCluster, error) {
@@ -260,9 +264,12 @@ func (a *API) StopCluster(ctx context.Context, rg string, name string) (*driver.
 		return a.Mock.StopCluster(ctx, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "StopCluster", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "StopCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.StopCluster(ctx, rg, name) })
+		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.StopCluster(ctx, rg, name) },
+		func(ctx context.Context, out *driver.ManagedCluster) (opdriver.Start, bool) {
+			return a.Mock.stopClusterOperation(ctx, rg, name, out)
+		})
 }
 
 func (a *API) UpdateClusterTags(ctx context.Context, rg string, name string, tags map[string]string) (*driver.ManagedCluster, error) {
