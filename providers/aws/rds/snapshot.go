@@ -1,11 +1,16 @@
 package rds
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -35,6 +40,7 @@ type rdsSnapshot struct {
 	ClusterCreds    map[string]clusterCredSnapshot     `json:"clusterCreds,omitempty"`
 	GroupTags       map[string]map[string]string       `json:"groupTags,omitempty"`
 	RootPasswords   map[string]string                  `json:"rootPasswords,omitempty"`
+	EngineDBNames   map[string]string                  `json:"engineDbNames,omitempty"`
 	PendingModSched map[string]pendingModEntry         `json:"pendingModSchedule,omitempty"`
 	PendingMaint    map[string]pendingMaintenanceEntry `json:"pendingMaint,omitempty"`
 	Events          []eventRecord                      `json:"events,omitempty"`
@@ -108,6 +114,7 @@ func (m *Mock) snapshotScalarStateLocked(snap *rdsSnapshot) {
 
 	snap.GroupTags = m.groupTags
 	snap.RootPasswords = m.rootPasswords
+	snap.EngineDBNames = m.engineDBNames
 
 	m.snapshotPendingStateLocked(snap)
 
@@ -215,6 +222,10 @@ func (m *Mock) restoreScalarState(snap *rdsSnapshot) {
 		m.rootPasswords = snap.RootPasswords
 	}
 
+	if snap.EngineDBNames != nil {
+		m.engineDBNames = snap.EngineDBNames
+	}
+
 	m.restorePendingStateLocked(snap)
 
 	if snap.Events != nil {
@@ -249,5 +260,96 @@ func (m *Mock) restorePendingStateLocked(snap *rdsSnapshot) {
 		m.pendingMaint = pm
 	} else {
 		m.pendingMaint = map[string]*pendingMaintenanceEntry{}
+	}
+}
+
+// ReconcileEngines gives every instance an empty real database with the master
+// password it had. The members of an Aurora cluster share the one of the
+// cluster, and a read replica uses the one of its source.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return errors.Join(
+		reconcile.Each("DB cluster", m.clusters.Keys(), func(id string) error { return m.reconcileCluster(ctx, id) }),
+		reconcile.Each("DB instance", m.instances.Keys(), func(id string) error { return m.reconcileInstance(ctx, id) }),
+	)
+}
+
+func (m *Mock) reconcileCluster(ctx context.Context, id string) error {
+	release := m.engineOps.HoldKeys(ctx, clusterOp(id))
+	defer release()
+
+	m.mu.RLock()
+	cluster, ok := m.clusters.Get(id)
+	creds := m.clusterCreds[id]
+	m.mu.RUnlock()
+
+	if !ok || !m.sourceEngineBacked(cluster.Engine) {
+		return nil
+	}
+
+	shared := rdsdriver.Instance{ID: id, Engine: cluster.Engine, DBName: id, MasterUsername: creds.user}
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &shared, creds.pass); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cluster, ok = m.clusters.Get(id); !ok {
+		return nil
+	}
+
+	cluster.Endpoint, cluster.ReaderEndpoint, cluster.Port = shared.Endpoint, shared.Endpoint, shared.Port
+	m.clusters.Set(id, cluster)
+
+	for _, member := range cluster.Members {
+		m.moveInstanceLocked(member, shared.Endpoint, shared.Port)
+	}
+
+	return nil
+}
+
+func (m *Mock) reconcileInstance(ctx context.Context, id string) error {
+	release := m.engineOps.HoldKeys(ctx, instanceOp(id))
+	defer release()
+
+	m.mu.RLock()
+	inst, ok := m.instances.Get(id)
+	password := m.rootPasswords[id]
+	inst.DBName = cmp.Or(m.engineDBNames[id], inst.DBName)
+	m.mu.RUnlock()
+
+	if !ok || inst.ClusterID != "" || inst.ReadReplicaSource != "" || !m.sourceEngineBacked(inst.Engine) {
+		return nil
+	}
+
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.moveInstanceLocked(id, inst.Endpoint, inst.Port)
+
+	return nil
+}
+
+// moveInstanceLocked points an instance and its read replicas at the real
+// database behind them. The caller holds m.mu.
+func (m *Mock) moveInstanceLocked(id, endpoint string, port int) {
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return
+	}
+
+	inst.Endpoint, inst.Port = endpoint, port
+	m.instances.Set(id, inst)
+
+	for _, replica := range inst.ReadReplicaTargets {
+		m.moveInstanceLocked(replica, endpoint, port)
 	}
 }
