@@ -105,7 +105,7 @@ func serveOpenAPIV2(w http.ResponseWriter, r *http.Request, version string) {
 
 		b, err := proto.Marshal(doc)
 		if err != nil {
-			k8sstatus.WriteError(w, cerrors.New(cerrors.Internal, "k8s api: encode openapi: "+err.Error()))
+			k8sstatus.WriteError(w, cerrors.New(cerrors.Internal, "encode openapi: "+err.Error()))
 
 			return
 		}

@@ -57,7 +57,7 @@ func dashboardNotFound(err error) error {
 		return err
 	}
 
-	return &wireError{code: errResourceNotFound, shape: errDashboardNotFound, msg: err.Error(), status: http.StatusNotFound}
+	return &wireError{code: errResourceNotFound, shape: errDashboardNotFound, msg: cerrors.Message(err), status: http.StatusNotFound}
 }
 
 // asWireError reports whether err is a wireError.

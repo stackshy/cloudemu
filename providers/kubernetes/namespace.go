@@ -17,7 +17,7 @@ const namespacesSegment = "namespaces"
 // cluster-scoped, so the request's namespace is ignored.
 func (s *ClusterState) doNamespaces(req *Request) (*Result, error) {
 	if req.Group != "" || req.Version != apiVersionV1 {
-		return nil, notFound("k8s api: namespaces are only served at /api/v1")
+		return nil, notFound("namespaces are only served at /api/v1")
 	}
 
 	if req.Name == "" {
@@ -27,7 +27,7 @@ func (s *ClusterState) doNamespaces(req *Request) (*Result, error) {
 		case VerbCreate:
 			return s.createNamespace(req)
 		default:
-			return nil, methodNotAllowed("k8s api: namespaces collection: method not allowed: " + req.method())
+			return nil, methodNotAllowed("namespaces collection: method not allowed: " + req.method())
 		}
 	}
 
@@ -41,7 +41,7 @@ func (s *ClusterState) doNamespaces(req *Request) (*Result, error) {
 	case VerbDelete:
 		return s.deleteNamespace(req, req.Name)
 	default:
-		return nil, methodNotAllowed("k8s api: namespace item: method not allowed: " + req.method())
+		return nil, methodNotAllowed("namespace item: method not allowed: " + req.method())
 	}
 }
 
@@ -62,14 +62,14 @@ func (s *ClusterState) createNamespace(req *Request) (*Result, error) {
 	}
 
 	if in.Name == "" {
-		return nil, badRequest("k8s api: namespace: metadata.name is required")
+		return nil, badRequest("namespace: metadata.name is required")
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, ok := s.namespaces[in.Name]; ok {
-		return nil, alreadyExists("k8s api: namespace already exists: " + in.Name)
+		return nil, objectAlreadyExists("", resourceNamespaces, in.Name)
 	}
 
 	ns := s.newNamespaceObject(in.Name)
@@ -130,7 +130,7 @@ func (s *ClusterState) getNamespace(req *Request, name string) (*Result, error) 
 
 	ns, ok := s.namespaces[name]
 	if !ok {
-		return nil, notFound("k8s api: namespace not found: " + name)
+		return nil, objectNotFound("", resourceNamespaces, name)
 	}
 
 	return typedObject(ns.DeepCopy()), nil
@@ -152,7 +152,7 @@ func (s *ClusterState) updateNamespace(req *Request, name string) (*Result, erro
 
 	cur, ok := s.namespaces[name]
 	if !ok {
-		return nil, notFound("k8s api: namespace not found: " + name)
+		return nil, objectNotFound("", resourceNamespaces, name)
 	}
 
 	in.UID = cur.UID
@@ -194,7 +194,7 @@ func (s *ClusterState) patchNamespace(req *Request, name string) (*Result, error
 
 	cur, ok := s.namespaces[name]
 	if !ok {
-		return nil, notFound("k8s api: namespace not found: " + name)
+		return nil, objectNotFound("", resourceNamespaces, name)
 	}
 
 	patched, err := patchTyped(req, cur)
@@ -243,7 +243,7 @@ func (s *ClusterState) deleteNamespace(req *Request, name string) (*Result, erro
 
 	ns, ok := s.namespaces[name]
 	if !ok {
-		return nil, notFound("k8s api: namespace not found: " + name)
+		return nil, objectNotFound("", resourceNamespaces, name)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, kindNamespace, ns); err != nil {
