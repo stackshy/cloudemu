@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // ActivityLogEvent is one Azure Activity Log entry: a management-plane
 // operation recorded automatically as ARM traffic flows through the wire
@@ -36,5 +39,5 @@ type ActivityLogQuery struct {
 // kept off the mandatory Monitoring interface.
 type ActivityLogRecorder interface {
 	RecordActivityLogEvent(e *ActivityLogEvent)
-	ListActivityLogEvents(q ActivityLogQuery) []ActivityLogEvent
+	ListActivityLogEvents(ctx context.Context, q ActivityLogQuery) ([]ActivityLogEvent, error)
 }

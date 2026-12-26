@@ -56,7 +56,7 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 	cloudP.Monitor.SetWebhookDeliverer(webhookPoster{})
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -138,7 +138,7 @@ func TestSDKDimensionScopedAlertIgnoresOtherResource(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -266,7 +266,7 @@ func TestSDKAlarmBreachDefaultDelivererPOSTsWebhook(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 	// Deliberately no SetWebhookDeliverer: the production default must deliver.
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -309,7 +309,7 @@ func TestSDKAlarmBreachUnreachableWebhookBestEffort(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 

@@ -20,7 +20,8 @@ func TestRecordAndListActivityLog(t *testing.T) {
 		OperationName: "Microsoft.Compute/virtualMachines/write", ResourceGroup: "rg-b",
 	})
 
-	all := m.ListActivityLogEvents(driver.ActivityLogQuery{})
+	all, err := m.ListActivityLogEvents(t.Context(), driver.ActivityLogQuery{})
+	require.NoError(t, err)
 	require.Len(t, all, 2)
 
 	// Newest first: the compute event was recorded last.
@@ -31,7 +32,8 @@ func TestRecordAndListActivityLog(t *testing.T) {
 	assert.Equal(t, "Succeeded", all[0].Status)
 	assert.False(t, all[0].EventTimestamp.IsZero())
 
-	filtered := m.ListActivityLogEvents(driver.ActivityLogQuery{ResourceGroup: "rg-a"})
+	filtered, err := m.ListActivityLogEvents(t.Context(), driver.ActivityLogQuery{ResourceGroup: "rg-a"})
+	require.NoError(t, err)
 	require.Len(t, filtered, 1)
 	assert.Equal(t, "rg-a", filtered[0].ResourceGroup)
 }
@@ -40,5 +42,8 @@ func TestRecordAndListActivityLog(t *testing.T) {
 func TestActivityLogNilEventIgnored(t *testing.T) {
 	m, _ := newTestMock()
 	m.RecordActivityLogEvent(nil)
-	assert.Empty(t, m.ListActivityLogEvents(driver.ActivityLogQuery{}))
+
+	events, err := m.ListActivityLogEvents(t.Context(), driver.ActivityLogQuery{})
+	require.NoError(t, err)
+	assert.Empty(t, events)
 }
