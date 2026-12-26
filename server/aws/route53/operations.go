@@ -158,7 +158,7 @@ func (h *Handler) updateHostedZoneComment(w http.ResponseWriter, r *http.Request
 
 	updater, ok := h.dns.(zoneCommentUpdater)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "InternalError", "UpdateHostedZoneComment is not supported by this backend")
+		writeErr(w, cerrors.New(cerrors.Internal, "UpdateHostedZoneComment is not supported by this backend"))
 		return
 	}
 
@@ -232,7 +232,7 @@ func (h *Handler) deleteHostedZone(w http.ResponseWriter, r *http.Request, id st
 	// apex SOA and NS ones, checking and deleting in one step.
 	if err := h.dns.DeleteZone(r.Context(), trimZonePrefix(id)); err != nil {
 		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusBadRequest, "HostedZoneNotEmpty", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "HostedZoneNotEmpty", cerrors.Message(err)))
 			return
 		}
 
@@ -278,7 +278,7 @@ func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Reques
 
 	batcher, ok := h.dns.(dnsdriver.RecordChangeBatcher)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "the DNS backend does not apply change batches")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "the DNS backend does not apply change batches"))
 		return
 	}
 
@@ -573,7 +573,7 @@ func recordConfig(zoneID string, rr *resourceRecordSetXML) dnsdriver.RecordConfi
 // returning false on a decode failure.
 func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := xml.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "invalid XML: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid XML: "+err.Error()))
 		return false
 	}
 

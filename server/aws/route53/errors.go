@@ -14,6 +14,12 @@ const (
 	codeInvalidChangeBatch = "InvalidChangeBatch"
 )
 
+// Reasons that answer InvalidInput with a status of their own.
+const (
+	reasonMethodNotAllowed   = "MethodNotAllowed"
+	reasonTaggingUnsupported = "TaggingUnsupported"
+)
+
 // errorTable holds the Route 53 error codes of the zone operations, where a
 // missing or duplicate resource is the hosted zone.
 // https://docs.aws.amazon.com/Route53/latest/APIReference/CommonErrors.html
@@ -26,7 +32,13 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Code: "LimitsExceeded"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Code: "ConcurrentModification"},
-	}})
+	}, Reasons: map[string]awsrestxml.Entry{
+		reasonMethodNotAllowed:   {Status: http.StatusMethodNotAllowed, Code: codeInvalidInput},
+		reasonTaggingUnsupported: {Status: http.StatusNotImplemented, Code: codeInvalidInput},
+	}}).With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
+		http.StatusBadRequest: {"HostedZoneNotEmpty", "InvalidDomainName", "LastVPCAssociation", "PublicZoneVPCAssociation"},
+		http.StatusNotFound:   {"VPCAssociationNotFound"},
+	})})
 }
 
 // changeErrorTable holds the codes of ChangeResourceRecordSets. The zone is
@@ -49,15 +61,11 @@ func healthCheckErrorTable() wire.Table[awsrestxml.Entry] {
 	}})
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	awsrestxml.WriteErrorResponse(w, xmlns, status, code, msg)
-}
-
 // writeTableErr writes err as errs answers it. InvalidChangeBatch has a document
 // of its own.
 func writeTableErr(w http.ResponseWriter, errs wire.Table[awsrestxml.Entry], err error) {
-	if errs.Resolve(err).Code == codeInvalidChangeBatch {
-		writeInvalidChangeBatch(w, cerrors.Message(err))
+	if e := errs.Resolve(err); e.Code == codeInvalidChangeBatch {
+		writeInvalidChangeBatch(w, e, cerrors.Message(err))
 		return
 	}
 
@@ -71,7 +79,7 @@ const invalidDomainNamePrefix = "InvalidDomainName: "
 // writeErr writes an error of a zone operation (Get/Delete/CreateHostedZone).
 func writeErr(w http.ResponseWriter, err error) {
 	if rest, ok := strings.CutPrefix(cerrors.Message(err), invalidDomainNamePrefix); ok && cerrors.IsInvalidArgument(err) {
-		writeError(w, http.StatusBadRequest, "InvalidDomainName", rest)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDomainName", rest))
 		return
 	}
 
@@ -86,10 +94,10 @@ func writeHealthCheckErr(w http.ResponseWriter, err error) {
 	writeTableErr(w, healthCheckErrorTable(), err)
 }
 
-// writeInvalidChangeBatch writes a 400 InvalidChangeBatch in the shape real
+// writeInvalidChangeBatch writes the InvalidChangeBatch answer e in the shape real
 // Route 53 uses, with the reason in Messages.
-func writeInvalidChangeBatch(w http.ResponseWriter, msg string) {
-	awsrestxml.WriteErrorBody(w, http.StatusBadRequest, codeInvalidChangeBatch, msg, invalidChangeBatchResponse{
+func writeInvalidChangeBatch(w http.ResponseWriter, e awsrestxml.Entry, msg string) {
+	awsrestxml.WriteErrorBody(w, e, msg, invalidChangeBatchResponse{
 		Xmlns:    xmlns,
 		Messages: []string{msg},
 	})

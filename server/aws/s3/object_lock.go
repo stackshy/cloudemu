@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -79,8 +80,8 @@ func (h *Handler) getRetention(w http.ResponseWriter, r *http.Request, bucket, k
 // without Object Lock: 404 for a GET, an empty 200 otherwise.
 func writeNoObjectLock(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		writeError(w, http.StatusNotFound, "NoSuchObjectLockConfiguration",
-			"The specified object does not have an ObjectLock configuration")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchObjectLockConfiguration",
+			"The specified object does not have an ObjectLock configuration"))
 		return
 	}
 
@@ -90,13 +91,13 @@ func writeNoObjectLock(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) putObjectRetention(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
 	var doc objectLockRetentionXML
 	if err := xml.Unmarshal(body, &doc); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "malformed Retention request")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "malformed Retention request"))
 		return
 	}
 
@@ -105,7 +106,7 @@ func (h *Handler) putObjectRetention(w http.ResponseWriter, r *http.Request, buc
 	if doc.RetainUntilDate != "" {
 		until, ok := parseRetainUntil(doc.RetainUntilDate)
 		if !ok {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "invalid RetainUntilDate")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid RetainUntilDate"))
 			return
 		}
 
@@ -131,8 +132,8 @@ func (h *Handler) getObjectRetention(w http.ResponseWriter, r *http.Request, buc
 	}
 
 	if ret.Mode == "" {
-		writeError(w, http.StatusNotFound, "NoSuchObjectLockConfiguration",
-			"The specified object does not have a Retention configuration")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchObjectLockConfiguration",
+			"The specified object does not have a Retention configuration"))
 		return
 	}
 
@@ -167,13 +168,13 @@ func (h *Handler) getLegalHold(w http.ResponseWriter, r *http.Request, bucket, k
 func (h *Handler) putObjectLegalHold(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
 	var doc objectLockLegalHoldXML
 	if err := xml.Unmarshal(body, &doc); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "malformed LegalHold request")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "malformed LegalHold request"))
 		return
 	}
 
@@ -224,8 +225,8 @@ func (h *Handler) parsePutObjectLock(w http.ResponseWriter, r *http.Request) (*d
 	}
 
 	if (mode == "") != (retainStr == "") {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"x-amz-object-lock-retain-until-date and x-amz-object-lock-mode must both be supplied")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
+			"x-amz-object-lock-retain-until-date and x-amz-object-lock-mode must both be supplied"))
 
 		return nil, false
 	}
@@ -235,7 +236,7 @@ func (h *Handler) parsePutObjectLock(w http.ResponseWriter, r *http.Request) (*d
 	if retainStr != "" {
 		until, ok := parseRetainUntil(retainStr)
 		if !ok {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "invalid x-amz-object-lock-retain-until-date")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid x-amz-object-lock-retain-until-date"))
 			return nil, false
 		}
 

@@ -63,6 +63,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -219,11 +220,11 @@ func (h *Handler) serveOAC(w http.ResponseWriter, r *http.Request, op opID, id s
 func writeUnknown(w http.ResponseWriter, a *opArgs) {
 	switch a.fail {
 	case failPath:
-		writeError(w, http.StatusNotFound, "NoSuchResource", "the specified resource does not exist")
+		writeErr(w, cerrors.New(cerrors.NotFound, "the specified resource does not exist"))
 	case failTagging:
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "unsupported tagging operation")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "unsupported tagging operation"))
 	case failMethod:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, codeMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -234,5 +235,5 @@ func (*Handler) IAMService() string { return serviceName }
 // WriteAccessDenied writes the 403 this service returns when IAM denies a
 // call, in its own XML error shape.
 func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 }

@@ -21,6 +21,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -150,7 +151,7 @@ func cloudwatchOp(r *http.Request) (op string, proto protocol, err error) {
 // serveCBOR handles a CloudWatch rpc-v2-cbor request.
 func (h *Handler) serveCBOR(w http.ResponseWriter, r *http.Request, op string) {
 	if op == "" {
-		writeCBORError(w, http.StatusBadRequest, "InvalidRequest", "missing operation in path")
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errInvalidRequest, "missing operation in path"))
 		return
 	}
 
@@ -158,7 +159,7 @@ func (h *Handler) serveCBOR(w http.ResponseWriter, r *http.Request, op string) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeCBORError(w, http.StatusBadRequest, "InvalidRequest", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errInvalidRequest, err.Error()))
 		return
 	}
 
@@ -231,8 +232,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, op string, bo
 	case opDeleteAnomalyDetector:
 		h.deleteAnomalyDetector(w, r, body)
 	default:
-		writeCBORError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 	}
 }
 
@@ -270,7 +270,7 @@ func writeCBORResponse(w http.ResponseWriter, payload any) {
 
 	body, err := smithyEncMode.Marshal(payload)
 	if err != nil {
-		writeCBORError(w, http.StatusInternalServerError, errInternal, err.Error())
+		writeDriverErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

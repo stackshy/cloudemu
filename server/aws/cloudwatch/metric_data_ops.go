@@ -16,6 +16,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -74,7 +75,7 @@ type getMetricDataOutput struct {
 func (h *Handler) getMetricData(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in getMetricDataInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -100,7 +101,7 @@ func (h *Handler) getMetricData(w http.ResponseWriter, r *http.Request, body []b
 func (h *Handler) describeAlarmsForMetric(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAlarmsForMetricInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -157,7 +158,7 @@ type describeAlarmHistoryOutput struct {
 func (h *Handler) describeAlarmHistory(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAlarmHistoryInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -302,13 +303,13 @@ type alarmNamesInput struct {
 func (h *Handler) setAlarmActionsEnabled(w http.ResponseWriter, r *http.Request, body []byte, enabled bool) {
 	var in alarmNamesInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
 	toggler, ok := h.monitoring.(alarmActionsToggler)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "alarm actions toggle not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return
 	}
 
@@ -341,7 +342,7 @@ type listTagsForResourceOutput struct {
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in tagResourceInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -356,7 +357,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, body []byt
 func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in untagResourceInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -371,7 +372,7 @@ func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, body []b
 func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in listTagsForResourceInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -388,7 +389,7 @@ func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, bo
 // writeTagRouteQueryErr.
 func writeTagRouteErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, errTaggingUnsupported) {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", err.Error())
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, err.Error()))
 		return
 	}
 

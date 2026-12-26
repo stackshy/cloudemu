@@ -19,6 +19,12 @@ type Entry struct {
 	Code   string
 }
 
+// Reasons returns the entries of the reasons that are error codes themselves,
+// listed by the status they answer with.
+func Reasons(codes map[int][]string) map[string]Entry {
+	return wire.Reasons(codes, func(status int, code string) Entry { return Entry{Status: status, Code: code} })
+}
+
 const codeNotImplemented = "NotImplemented"
 
 // commonErrors holds the answers both error shapes share.
@@ -86,48 +92,39 @@ type responseError struct {
 	Message string `xml:"Message"`
 }
 
-// WriteS3Error writes an S3 error.
-func WriteS3Error(w http.ResponseWriter, status int, code, message string) {
-	WriteErrorBody(w, status, code, message, s3Error{Code: code, Message: message})
-}
-
 // WriteS3CErr writes the answer errs holds for err as an S3 error.
 func WriteS3CErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteS3Error(w, e.Status, e.Code, cerrors.Message(err))
+	e, message := errs.Resolve(err), cerrors.Message(err)
+	WriteErrorBody(w, e, message, s3Error{Code: e.Code, Message: message})
 }
 
-// WriteErrorResponse writes an <ErrorResponse> in the service's XML namespace.
-// A 5xx is the service's fault, everything else the caller's.
-func WriteErrorResponse(w http.ResponseWriter, namespace string, status int, code, message string) {
+// WriteErrorResponseCErr writes the answer errs holds for err as an
+// <ErrorResponse> in the service's XML namespace. A 5xx is the service's fault,
+// everything else the caller's.
+func WriteErrorResponseCErr(w http.ResponseWriter, namespace string, errs wire.Table[Entry], err error) {
+	e, message := errs.Resolve(err), cerrors.Message(err)
+
 	fault := awsquery.FaultSender
-	if status >= http.StatusInternalServerError {
+	if e.Status >= http.StatusInternalServerError {
 		fault = awsquery.FaultReceiver
 	}
 
-	WriteErrorBody(w, status, code, message, errorResponse{
+	WriteErrorBody(w, e, message, errorResponse{
 		Namespace: namespace,
-		Error:     responseError{Type: fault, Code: code, Message: message},
+		Error:     responseError{Type: fault, Code: e.Code, Message: message},
 		RequestID: awsquery.RequestID,
 	})
 }
 
-// WriteErrorResponseCErr writes the answer errs holds for err as an
-// <ErrorResponse> in the service's XML namespace.
-func WriteErrorResponseCErr(w http.ResponseWriter, namespace string, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteErrorResponse(w, namespace, e.Status, e.Code, cerrors.Message(err))
-}
-
-// WriteErrorBody writes an error whose document has its own elements, such as
-// the storage class of an InvalidObjectState.
-func WriteErrorBody(w http.ResponseWriter, status int, code, message string, body any) {
-	wire.NoteError(w, code, message)
-	wire.WriteXML(w, status, body)
+// WriteErrorBody writes the answer e of an error whose document has its own
+// elements, such as the storage class of an InvalidObjectState.
+func WriteErrorBody(w http.ResponseWriter, e Entry, message string, body any) {
+	wire.NoteError(w, e.Code, message)
+	wire.WriteXML(w, e.Status, body)
 }
 
 // WriteNotImplemented answers a REST request that no handler claims.
 func WriteNotImplemented(w http.ResponseWriter, message string) {
-	WriteErrorBody(w, http.StatusNotImplemented, codeNotImplemented, message,
+	WriteErrorBody(w, Entry{Status: http.StatusNotImplemented, Code: codeNotImplemented}, message,
 		s3Error{Code: codeNotImplemented, Message: message, RequestID: awsquery.RequestID})
 }

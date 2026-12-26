@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // opID names the S3 operation a request runs. classify picks it from the
@@ -354,10 +356,10 @@ type opHandler func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArg
 //nolint:gochecknoglobals // static dispatch table
 var dispatchTable = map[opID]opHandler{
 	opNotAllowed: func(_ *Handler, w http.ResponseWriter, _ *http.Request, a *opArgs) {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", a.notAllowed)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", a.notAllowed))
 	},
 	opNotImplemented: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", msgNotImplemented)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, msgNotImplemented))
 	},
 	opListBuckets: func(h *Handler, w http.ResponseWriter, r *http.Request, _ *opArgs) { h.listBuckets(w, r) },
 
@@ -435,12 +437,12 @@ func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string,
 	return func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArgs) {
 		notifier, ok := h.bucket.(bucketNotifier)
 		if !ok {
-			writeError(w, http.StatusNotImplemented, "NotImplemented", "notifications not supported")
+			writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
 			return
 		}
 
 		if f == nil {
-			writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", msgNotAllowed)
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", msgNotAllowed))
 			return
 		}
 

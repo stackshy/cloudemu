@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -172,20 +173,20 @@ func (h *Handler) serveAccountOp(w http.ResponseWriter, r *http.Request, op opID
 func (h *Handler) writeUnknown(w http.ResponseWriter, a *opArgs) {
 	switch a.fail {
 	case failPath:
-		writeError(w, http.StatusNotFound, "NoSuchHostedZone", "unrecognized Route 53 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unrecognized Route 53 path"))
 	case failTags:
 		h.writeTagsFailure(w, a)
 	case failTagType:
-		writeError(w, http.StatusBadRequest, "InvalidInput",
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
 			"Value '"+a.tagType+"' at 'resourceType' failed to satisfy constraint: "+
-				"Member must satisfy enum value set: [healthcheck, hostedzone]")
+				"Member must satisfy enum value set: [healthcheck, hostedzone]"))
 	case failMethod:
 		writeMethodNotAllowed(w)
 	}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "InvalidInput", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonMethodNotAllowed, "method not allowed"))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
@@ -195,5 +196,5 @@ func (*Handler) IAMService() string { return serviceName }
 // WriteAccessDenied writes the 403 this service returns when IAM denies a
 // call, in its own XML error shape.
 func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 }

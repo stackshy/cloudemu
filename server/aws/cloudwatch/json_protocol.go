@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 const (
@@ -119,13 +121,13 @@ func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request, op string) {
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		jw.writeError(http.StatusBadRequest, errSerialization, errSerialization, err.Error())
+		writeDriverErr(jw, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
 	body, err := jsonToCBOR(raw)
 	if err != nil {
-		jw.writeError(http.StatusBadRequest, errSerialization, errSerialization, err.Error())
+		writeDriverErr(jw, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -133,7 +135,7 @@ func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request, op string) {
 }
 
 // jsonWriter is the http.ResponseWriter the per-op handlers get for a JSON
-// request. writeCBORResponse and writeCBORError hand their payload to it, so
+// request. writeCBORResponse and writeTableErr hand their payload to it, so
 // every op answers in JSON without a JSON twin of its handler. Every response
 // it sends carries the awsJson1_0 content type and nosniff, so a browser never
 // sniffs a reflected value in the body as HTML.
@@ -176,7 +178,7 @@ func (j *jsonWriter) WriteHeader(status int) {
 func (j *jsonWriter) writeResult(payload any) {
 	body, err := cborPayloadToJSON(payload)
 	if err != nil {
-		j.writeError(http.StatusInternalServerError, errInternal, errorShape(errInternal), err.Error())
+		writeDriverErr(j, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // xmlns is the CloudFront 2020-05-31 XML namespace stamped on response roots.
@@ -187,7 +189,7 @@ func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 // returning false on a decode failure.
 func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := xml.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "the XML you provided was not well-formed: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "the XML you provided was not well-formed: "+err.Error()))
 		return false
 	}
 

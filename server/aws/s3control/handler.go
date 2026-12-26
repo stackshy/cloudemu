@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
@@ -78,7 +79,7 @@ func (*Handler) IAMService() string { return serviceName }
 // WriteAccessDenied writes the 403 this service returns when IAM denies a
 // call, in its own XML error shape.
 func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 }
 
 // IAMChecks names the action and resource of a request. The S3 tagging
@@ -97,13 +98,13 @@ func (*Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check, 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op, ok := operation(r.Method)
 	if !ok {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "the specified method is not allowed against this resource")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", "the specified method is not allowed against this resource"))
 		return
 	}
 
 	bucket, ok := bucketName(resourceARN(r))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidRequest", "the resource ARN is not a supported S3 resource")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "the resource ARN is not a supported S3 resource"))
 		return
 	}
 
@@ -181,7 +182,7 @@ func (h *Handler) listTags(w http.ResponseWriter, r *http.Request, bucket string
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, bucket string) {
 	var body tagResourceRequest
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 

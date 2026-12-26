@@ -16,14 +16,13 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "NoSuchBucket"},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidRequest"},
 		cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: "InvalidBucketState"},
-	}})
+	}, Reasons: awsrestxml.Reasons(map[int][]string{
+		http.StatusBadRequest:       {"MalformedXML"},
+		http.StatusMethodNotAllowed: {"MethodNotAllowed"},
+	})})
 }
 
-// S3 Control errors carry no XML namespace.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	awsrestxml.WriteErrorResponse(w, "", status, code, msg)
-}
-
+// writeErr writes err without an XML namespace, as S3 Control does.
 func writeErr(w http.ResponseWriter, err error) {
 	awsrestxml.WriteErrorResponseCErr(w, "", errorTable(), err)
 }

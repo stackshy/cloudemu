@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -47,7 +48,7 @@ func isQueryRequest(r *http.Request) bool {
 //nolint:gocyclo,funlen // first-match dispatch over many CloudWatch query actions.
 func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action string, parseErr error) {
 	if parseErr != nil {
-		writeQueryError(w, http.StatusBadRequest, "MalformedQueryString", parseErr.Error())
+		writeQueryDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errMalformedQuery, parseErr.Error()))
 		return
 	}
 
@@ -113,7 +114,7 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action stri
 	case opDeleteAnomalyDetector:
 		h.queryDeleteAnomalyDetector(w, r)
 	default:
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "unsupported CloudWatch action: "+action)
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "unsupported CloudWatch action: "+action))
 	}
 }
 
@@ -477,7 +478,7 @@ func (h *Handler) queryDeleteAlarms(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(compositeAlarmStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "composite alarms not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "composite alarms not supported"))
 		return
 	}
 
@@ -509,7 +510,7 @@ func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request)
 func (h *Handler) querySetAlarmActionsEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
 	toggler, ok := h.monitoring.(alarmActionsToggler)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "alarm actions toggle not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return
 	}
 
@@ -833,7 +834,7 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 		// result structs carry their own <ActionResult> XMLName.
 		inner, err := xml.Marshal(result)
 		if err != nil {
-			writeQueryError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+			writeQueryDriverErr(w, cerrors.New(cerrors.Internal, err.Error()))
 			return
 		}
 

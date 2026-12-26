@@ -1,14 +1,13 @@
 package cloudwatch
 
 import (
-	"errors"
-	"net/http"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // Request error codes that CloudWatch returns with a 400.
 const (
+	errInvalidRequest        = "InvalidRequest"
+	errMalformedQuery        = "MalformedQueryString"
 	errInvalidNextToken      = "InvalidNextToken"
 	errInvalidParameterValue = "InvalidParameterValue"
 	errInvalidParameterCombo = "InvalidParameterCombination"
@@ -26,28 +25,14 @@ const errResourceNotFound = "ResourceNotFound"
 // errResourceNotFoundException is the 404 code of the anomaly detector ops.
 const errResourceNotFoundException = "ResourceNotFoundException"
 
-// wireError is a request error that carries a real CloudWatch error code and
-// HTTP status. Cores return it and both codecs write it as is.
-type wireError struct {
-	code   string
-	msg    string
-	status int
-	// shape overrides the model error shape the JSON and CBOR codecs send in
-	// __type when it differs from the one errorShape derives from code.
-	shape string
-}
-
-func (e *wireError) Error() string { return e.msg }
-
-// newWireError is a 400 with the given code.
+// newWireError is a request error CloudWatch answers with the given code and a
+// 400.
 func newWireError(code, msg string) error {
-	return &wireError{code: code, msg: msg, status: http.StatusBadRequest}
+	return cerrors.NewReason(cerrors.InvalidArgument, code, msg)
 }
 
 // newNotFoundError is a 404 with the given code.
-func newNotFoundError(code, msg string) error {
-	return &wireError{code: code, msg: msg, status: http.StatusNotFound}
-}
+func newNotFoundError(code, msg string) error { return cerrors.NewReason(cerrors.NotFound, code, msg) }
 
 // errDashboardNotFound is the model shape of a missing dashboard on
 // GetDashboard and DeleteDashboards. Its query code is ResourceNotFound.
@@ -60,15 +45,5 @@ func dashboardNotFound(err error) error {
 		return err
 	}
 
-	return &wireError{code: errResourceNotFound, shape: errDashboardNotFound, msg: cerrors.Message(err), status: http.StatusNotFound}
-}
-
-// asWireError reports whether err is a wireError.
-func asWireError(err error) (*wireError, bool) {
-	var we *wireError
-	if errors.As(err, &we) {
-		return we, true
-	}
-
-	return nil, false
+	return newNotFoundError(errDashboardNotFound, cerrors.Message(err))
 }

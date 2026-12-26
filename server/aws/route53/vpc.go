@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -43,7 +44,7 @@ func containsVPC(vpcs []dnsdriver.VPCAssociation, vpc dnsdriver.VPCAssociation) 
 func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Request, id string) {
 	assoc, ok := h.dns.(vpcAssociator)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "VPC association is not supported")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "VPC association is not supported"))
 		return
 	}
 
@@ -61,9 +62,9 @@ func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Requ
 	}
 
 	if !zone.Private {
-		writeError(w, http.StatusBadRequest, "PublicZoneVPCAssociation",
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "PublicZoneVPCAssociation",
 			"You're trying to associate a VPC with a public hosted zone. "+
-				"Amazon Route 53 doesn't support associating a VPC with a public hosted zone.")
+				"Amazon Route 53 doesn't support associating a VPC with a public hosted zone."))
 
 		return
 	}
@@ -88,7 +89,7 @@ func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Requ
 func (h *Handler) disassociateVPCFromHostedZone(w http.ResponseWriter, r *http.Request, id string) {
 	assoc, ok := h.dns.(vpcAssociator)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "VPC association is not supported")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "VPC association is not supported"))
 		return
 	}
 
@@ -108,17 +109,17 @@ func (h *Handler) disassociateVPCFromHostedZone(w http.ResponseWriter, r *http.R
 	vpc := dnsdriver.VPCAssociation{VPCID: req.VPC.VPCId, VPCRegion: req.VPC.VPCRegion}
 
 	if !containsVPC(zone.VPCs, vpc) {
-		writeError(w, http.StatusNotFound, "VPCAssociationNotFound",
-			"The specified VPC and hosted zone are not currently associated.")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "VPCAssociationNotFound",
+			"The specified VPC and hosted zone are not currently associated."))
 
 		return
 	}
 
 	if len(zone.VPCs) == 1 {
-		writeError(w, http.StatusBadRequest, "LastVPCAssociation",
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LastVPCAssociation",
 			"The VPC that you're trying to disassociate from the private hosted zone is the last VPC "+
 				"that is associated with the hosted zone. Amazon Route 53 doesn't support disassociating "+
-				"the last VPC from a hosted zone.")
+				"the last VPC from a hosted zone."))
 
 		return
 	}
@@ -142,7 +143,7 @@ func (h *Handler) listHostedZonesByVPC(w http.ResponseWriter, r *http.Request) {
 	vpcRegion := q.Get("vpcregion")
 
 	if vpcID == "" || vpcRegion == "" {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "vpcid and vpcregion are required")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "vpcid and vpcregion are required"))
 		return
 	}
 

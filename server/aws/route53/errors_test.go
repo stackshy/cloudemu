@@ -45,46 +45,46 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	pair("Handler.writeTagsFailure", func(w http.ResponseWriter, r *http.Request) { new(Handler).writeTagsFailure(w, new(opArgs)) })
 	pair("writeError 400 HostedZoneNotEmpty", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "HostedZoneNotEmpty", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "HostedZoneNotEmpty", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidDomainName", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidDomainName", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDomainName", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 LastVPCAssociation", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "LastVPCAssociation", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "LastVPCAssociation", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 PublicZoneVPCAssociation", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "PublicZoneVPCAssociation", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "PublicZoneVPCAssociation", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchHealthCheck", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchHealthCheck", servetest.ErrorGoldenMessage)
+		writeHealthCheckErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchHostedZone", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchHostedZone", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 VPCAssociationNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "VPCAssociationNotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "VPCAssociationNotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "InvalidInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 HostedZoneAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "HostedZoneAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "InvalidInput", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTaggingUnsupported, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 

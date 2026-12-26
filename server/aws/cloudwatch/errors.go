@@ -22,7 +22,21 @@ func errorTable() wire.Table[awscbor.Entry] {
 		cerrors.InvalidArgument:   {Status: http.StatusBadRequest, Type: errInvalidParameterValue},
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: errInternal},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: codeLimitExceeded},
+	}, Reasons: awscbor.Reasons(requestCodes())}).With(wire.Table[awscbor.Entry]{Reasons: map[string]awscbor.Entry{
+		errDashboardNotFound: {Status: http.StatusNotFound, Type: errDashboardNotFound},
 	}})
+}
+
+// requestCodes are the codes of the errors the handler finds itself, by status.
+// Every protocol answers them under the same name.
+func requestCodes() map[int][]string {
+	return map[int][]string{
+		http.StatusBadRequest: {
+			errInvalidFormat, errInvalidNextToken, errInvalidParameterCombo, errInvalidParameterInput, errInvalidParameterValue,
+			errInvalidRequest, errLimitExceeded, errMalformedQuery, errMissingParameter, errSerialization, errUnknownOperation, errValidation,
+		},
+		http.StatusNotFound: {errResourceNotFoundException},
+	}
 }
 
 // tagRouteErrorTable holds the codes of the metric stream and tag operations,
@@ -32,26 +46,6 @@ func tagRouteErrorTable() wire.Table[awscbor.Entry] {
 	return errorTable().With(wire.Table[awscbor.Entry]{Codes: map[cerrors.Code]awscbor.Entry{
 		cerrors.NotFound: {Status: http.StatusNotFound, Type: errResourceNotFoundException},
 	}})
-}
-
-// writeCBORError writes an rpc-v2-cbor error response, or the awsJson1_0
-// error when w is the writer of a JSON request. code is the query error code;
-// the model shape goes in __type.
-func writeCBORError(w http.ResponseWriter, status int, code, msg string) {
-	writeErrorShape(w, status, code, errorShape(code), msg)
-}
-
-// writeErrorShape writes an error with an explicit model shape. CloudWatch is
-// awsQueryCompatible: the SDK picks the typed error from the shape in __type
-// and takes ErrorCode() from the X-Amzn-Query-Error header.
-func writeErrorShape(w http.ResponseWriter, status int, code, shape, msg string) {
-	if jw, ok := w.(*jsonWriter); ok {
-		jw.writeError(status, code, shape, msg)
-		return
-	}
-
-	w.Header().Set(queryErrorHeader, queryErrorValue(code, status))
-	awscbor.WriteErrorFields(w, status, shape, msg, shapeMembers(shape, msg))
 }
 
 // shapeMembers returns the message member of the shapes the CloudWatch model
@@ -76,22 +70,25 @@ func writeMetricStreamDriverErr(w http.ResponseWriter, err error) {
 	writeTableErr(w, tagRouteErrorTable(), err)
 }
 
-// writeTableErr writes a wireError as it is and any other error as errs
-// answers it.
+// writeTableErr writes the answer errs holds for err as an rpc-v2-cbor error, or
+// as the awsJson1_0 error when w is the writer of a JSON request. CloudWatch is
+// awsQueryCompatible: the SDK picks the typed error from the model shape in
+// __type and takes ErrorCode() from the X-Amzn-Query-Error header.
 func writeTableErr(w http.ResponseWriter, errs wire.Table[awscbor.Entry], err error) {
-	if we, ok := asWireError(err); ok {
-		shape := we.shape
-		if shape == "" {
-			shape = errorShape(we.code)
-		}
+	e, msg := errs.Resolve(err), cerrors.Message(err)
+	code, shape := e.Type, errorShape(e.Type)
 
-		writeErrorShape(w, we.status, we.code, shape, we.msg)
+	if shape == errDashboardNotFound {
+		code = errResourceNotFound
+	}
 
+	if jw, ok := w.(*jsonWriter); ok {
+		jw.writeError(e.Status, code, shape, msg)
 		return
 	}
 
-	e := errs.Resolve(err)
-	writeCBORError(w, e.Status, e.Type, cerrors.Message(err))
+	w.Header().Set(queryErrorHeader, queryErrorValue(code, e.Status))
+	awscbor.WriteErrorFields(w, awscbor.Entry{Status: e.Status, Type: shape}, msg, shapeMembers(shape, msg))
 }
 
 // queryErrorTable holds the CloudWatch error codes of the query protocol.
@@ -100,6 +97,8 @@ func queryErrorTable() wire.Table[awsquery.Entry] {
 		cerrors.NotFound:        {Status: http.StatusNotFound, Code: errResourceNotFound},
 		cerrors.AlreadyExists:   {Status: http.StatusBadRequest, Code: codeResourceAlreadyExists},
 		cerrors.InvalidArgument: {Status: http.StatusBadRequest, Code: errInvalidParameterValue},
+	}, Reasons: awsquery.Reasons(requestCodes())}).With(wire.Table[awsquery.Entry]{Reasons: map[string]awsquery.Entry{
+		errDashboardNotFound: {Status: http.StatusNotFound, Code: errResourceNotFound},
 	}})
 }
 
@@ -111,38 +110,23 @@ func tagRouteQueryErrorTable() wire.Table[awsquery.Entry] {
 	}})
 }
 
-func writeQueryError(w http.ResponseWriter, status int, code, msg string) {
-	awsquery.WriteQueryError(w, queryNamespace, status, code, msg)
-}
-
 func writeQueryDriverErr(w http.ResponseWriter, err error) {
-	writeQueryTableErr(w, queryErrorTable(), err)
+	awsquery.WriteQueryCErr(w, queryNamespace, queryErrorTable(), err)
 }
 
 // writeMetricStreamQueryDriverErr is the query-protocol counterpart of
 // writeMetricStreamDriverErr.
 func writeMetricStreamQueryDriverErr(w http.ResponseWriter, err error) {
-	writeQueryTableErr(w, tagRouteQueryErrorTable(), err)
+	awsquery.WriteQueryCErr(w, queryNamespace, tagRouteQueryErrorTable(), err)
 }
 
 // writeTagRouteQueryErr is the query-protocol counterpart of writeTagRouteErr:
 // a tag call on a driver without tags is an InvalidAction.
 func writeTagRouteQueryErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, errTaggingUnsupported) {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", err.Error())
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, err.Error()))
 		return
 	}
 
 	writeMetricStreamQueryDriverErr(w, err)
-}
-
-// writeQueryTableErr writes a wireError as it is and any other error as errs
-// answers it.
-func writeQueryTableErr(w http.ResponseWriter, errs wire.Table[awsquery.Entry], err error) {
-	if we, ok := asWireError(err); ok {
-		writeQueryError(w, we.status, we.code, we.msg)
-		return
-	}
-
-	awsquery.WriteQueryCErr(w, queryNamespace, errs, err)
 }
