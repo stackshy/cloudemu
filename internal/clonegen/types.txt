@@ -217,6 +217,7 @@ github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*IAMPolicy
 github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*Policy
 github.com/stackshy/cloudemu/v2/services/cache/driver.ReplicationGroup
 github.com/stackshy/cloudemu/v2/services/certificatemanager/driver.Resource
+github.com/stackshy/cloudemu/v2/services/cloudbilling/driver.*Budget
 github.com/stackshy/cloudemu/v2/services/clouddeploy/driver.Resource
 github.com/stackshy/cloudemu/v2/services/cloudids/driver.Resource
 github.com/stackshy/cloudemu/v2/services/cloudrun/driver.*Execution

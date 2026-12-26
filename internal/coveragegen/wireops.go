@@ -147,12 +147,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"ListProjects", "MoveProject", "SearchProjects", "SetIamPolicy", "TestIamPermissions",
 		"UndeleteProject", "UpdateProject",
 	},
-	"gcp/cloudbilling": {
-		"CreateBillingAccount", "CreateBudget", "DeleteBudget", "GetBillingAccount",
-		"GetBudget", "GetProjectBillingInfo", "ListBillingAccounts", "ListBudgets",
-		"ListProjectBillingInfo", "ListServices", "ListSkus", "PatchBillingAccount",
-		"PatchBudget", "UpdateProjectBillingInfo",
-	},
 
 	// OCI: REST work-request envelope.
 	"oci/workrequest": {
