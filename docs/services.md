@@ -2598,7 +2598,7 @@ An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` 
 
 ### Data plane (`providers/kubernetes/`)
 
-Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`, served by `server/kubernetes`. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
+Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. The package is an engine without HTTP (`Do`, `Watch`, `Exec`, `Discovery`); `server/kubernetes` serves it. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
 
 **Real `kubectl` works end-to-end**, not just `client-go`: the server decodes the **protobuf** request bodies kubectl sends on writes (it accepts protobuf and replies JSON, which kubectl's `Accept` allows), and serves an **OpenAPI v3** discovery document (plus a protobuf **v2** for the legacy path) carrying every served GVK so `kubectl apply` validation passes. Verified against `kubectl` v1.36 across all three providers: `create/apply/scale/set image/patch/rollout/delete`, `get` with short names (`pvc`, `hpa`, `sts`, …), and cascade teardown.
 

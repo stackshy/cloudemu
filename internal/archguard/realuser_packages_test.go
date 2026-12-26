@@ -380,7 +380,7 @@ func start(t *testing.T) { servetest.Start(t, servetest.WithLeg(servetest.LegAWS
 
 func TestInTestJob(t *testing.T) { servetest.Start(t, servetest.InTestJob()) }
 `)
-	kube := write("providers/kubernetes/kubectl_extra_test.go", `//go:build kubectl
+	kube := write("server/kubernetes/kubectl_extra_test.go", `//go:build kubectl
 
 package kubernetes
 
@@ -390,7 +390,7 @@ func TestKubectlExtra(t *testing.T) { servetest.RequireTool(t, "kubectl") }
 
 func TestOtherCLI(t *testing.T) { servetest.RequireTool(t, "kubectl") }
 `)
-	otherTag := write("providers/kubernetes/othertag_test.go", `//go:build e2etool
+	otherTag := write("server/kubernetes/othertag_test.go", `//go:build e2etool
 
 package kubernetes
 
@@ -401,7 +401,7 @@ func TestKubectlOtherTag(t *testing.T) { servetest.RequireTool(t, "kubectl") }
 
 	var got []string
 
-	for _, d := range []string{"persist", "providers/kubernetes"} {
+	for _, d := range []string{"persist", "server/kubernetes"} {
 		var files []string
 		for _, f := range []string{persist, kube, otherTag} {
 			if filepath.Base(filepath.Dir(f)) == filepath.Base(d) {

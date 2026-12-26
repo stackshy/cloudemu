@@ -471,14 +471,14 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 }
 
 // checkKubectlStep wants real kubectl and oc, required (a missing one fails
-// the step), over the kubectl-tagged tests of providers/kubernetes, in the
+// the step), over the kubectl-tagged tests of server/kubernetes, in the
 // other leg only.
 func checkKubectlStep(st ciStep) []string {
 	tools := strings.Split(st.Env["CLOUDEMU_REQUIRE_TOOLS"], ",")
 
 	if strings.TrimSpace(st.If) != "matrix.leg == 'other'" || !strings.Contains(st.Run, "-tags kubectl") ||
-		!strings.Contains(st.Run, "./providers/kubernetes") || !slices.Contains(tools, "kubectl") || !slices.Contains(tools, "oc") {
-		return []string{fmt.Sprintf("kubectl step %q must run go test -tags kubectl ./providers/kubernetes in the other leg "+
+		!strings.Contains(st.Run, "./server/kubernetes") || !slices.Contains(tools, "kubectl") || !slices.Contains(tools, "oc") {
+		return []string{fmt.Sprintf("kubectl step %q must run go test -tags kubectl ./server/kubernetes in the other leg "+
 			"with CLOUDEMU_REQUIRE_TOOLS=kubectl,oc", st.Name)}
 	}
 

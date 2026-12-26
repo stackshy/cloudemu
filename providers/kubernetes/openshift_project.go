@@ -1,45 +1,42 @@
 package kubernetes
 
 import (
-	"io"
-	"net/http"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// projectRequestPath is the POST-only `oc new-project` verb. A ProjectRequest is
-// not a stored kind — posting one provisions a namespace and its paired Project.
-const projectRequestPath = "/apis/project.openshift.io/v1/projectrequests"
+// resourceProjectRequests is the create-only `oc new-project` verb. A
+// ProjectRequest is not a stored kind: posting one provisions a namespace and
+// its paired Project.
+const resourceProjectRequests = "projectrequests"
 
-// serveProjectRequestList answers GET on the projectrequests collection the way
-// a real cluster does — with a metav1.Status(Success), NOT a list. `oc
+// mayRequestProject answers GET on the projectrequests collection the way a
+// real cluster does, with a metav1.Status(Success), NOT a list. `oc
 // new-project` issues this GET as a "may I request projects?" pre-flight and
 // decodes the result client-side; its project.openshift.io/v1 scheme registers
 // Project/ProjectList/ProjectRequest but NOT ProjectRequestList, so returning a
 // list kind fails oc's decode and aborts the command. Status is universally
 // registered, so oc decodes it and (Success) proceeds to POST the request. On
 // this unauthenticated backend anyone may request a project.
-func serveProjectRequestList(w http.ResponseWriter) {
-	k8sstatus.WriteJSON(w, http.StatusOK, map[string]any{
+func mayRequestProject(*Request) (*Result, error) {
+	return &Result{Object: map[string]any{
 		"apiVersion": "v1",
 		"kind":       "Status",
 		"metadata":   map[string]any{},
 		"status":     "Success",
 		"message":    "You may request a new project.",
-	})
+	}}, nil
 }
 
-// serveProjectRequest implements `oc new-project`: it creates the backing
-// Namespace (the real tenancy boundary) and the paired Project object, then
-// returns the Project. On a real cluster the project controller creates the
-// Namespace from the request; the emulator does both inline so the new project
-// is immediately usable for `oc apply`.
-func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Request) {
-	var req struct {
+// requestProject implements `oc new-project`: it creates the backing Namespace
+// (the real tenancy boundary) and the paired Project object, then returns the
+// Project. On a real cluster the project controller creates the Namespace from
+// the request; the emulator does both inline so the new project is immediately
+// usable for `oc apply`.
+func (s *ClusterState) requestProject(req *Request) (*Result, error) {
+	var in struct {
 		Metadata struct {
 			Name string `json:"name"`
 		} `json:"metadata"`
@@ -47,24 +44,13 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 		Description string `json:"description"`
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		k8sstatus.WriteBadRequest(w, "k8s api: read body: "+err.Error())
-
-		return
+	if err := decodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
-	if err := decodeObject(body, &req); err != nil {
-		k8sstatus.WriteError(w, err)
-
-		return
-	}
-
-	name := req.Metadata.Name
+	name := in.Metadata.Name
 	if name == "" {
-		k8sstatus.WriteBadRequest(w, "openshift: projectrequest metadata.name is required")
-
-		return
+		return nil, badRequest("openshift: projectrequest metadata.name is required")
 	}
 
 	s.mu.Lock()
@@ -72,27 +58,23 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 
 	st := s.reg.getStore(apiGroupOSProject, "v1", "projects")
 	if st == nil {
-		k8sstatus.WriteNotFound(w, "openshift: project store unavailable")
-
-		return
+		return nil, notFound("openshift: project store unavailable")
 	}
 
 	if _, exists := st.items[objKey("", name)]; exists {
-		k8sstatus.WriteAlreadyExists(w, "openshift: project already exists: "+name)
-
-		return
+		return nil, alreadyExists("openshift: project already exists: " + name)
 	}
 
 	s.ensureNamespaceLocked(name)
 
-	proj := newProjectObject(name, req.DisplayName, req.Description)
+	proj := newProjectObject(name, in.DisplayName, in.Description)
 	proj.SetCreationTimestamp(s.now())
 	reconcileProject(s, proj)
 	s.stampRegistryRVLocked(proj)
 	st.items[objKey("", name)] = proj
 	st.watch.publish(EventAdded, "", *proj.DeepCopy())
 
-	k8sstatus.WriteJSON(w, http.StatusCreated, proj)
+	return &Result{Object: proj.DeepCopy(), Created: true}, nil
 }
 
 // ensureNamespaceLocked creates the namespace (and its default ServiceAccount)
