@@ -22,6 +22,7 @@ func (x *alarmData) Clone() *alarmData {
 		p1 := *c.EvaluationWindow
 		c.EvaluationWindow = &p1
 	}
+	c.Incidents = slices.Clone(c.Incidents)
 
 	return &c
 }
