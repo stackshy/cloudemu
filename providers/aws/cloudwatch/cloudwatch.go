@@ -248,8 +248,9 @@ func periodOrDefault(period int) int {
 func (m *Mock) MetricUnits(ctx context.Context, in *driver.GetMetricInput) []string {
 	units := []string{}
 	src := m.readSources(ctx, in.Namespace)
+	start := m.metrics.Align(in.Namespace, in.StartTime)
 
-	data := m.metricDatums(&src, in.Namespace, in.MetricName, in.Dimensions, "", m.metrics.Align(in.Namespace, in.StartTime), in.EndTime, in.Period)
+	data := m.metricDatums(&src, in.Namespace, in.MetricName, in.Dimensions, "", start, in.EndTime, in.Period)
 	for i := range data {
 		if u := alarmeval.EffectiveUnit(data[i].Unit); !slices.Contains(units, u) {
 			units = append(units, u)

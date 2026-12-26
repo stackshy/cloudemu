@@ -179,6 +179,7 @@ func snapshotMultiparts(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bo
 
 		if bodies.IncludeBodies {
 			ms.Parts = make(map[int]*snapshot.BodyRef, mp.parts.Len())
+
 			for key, data := range mp.parts.All() {
 				n, _ := strconv.Atoi(key) // partKey wrote it
 				ms.Parts[n] = bodies.Ref(memstore.NewBody(data))

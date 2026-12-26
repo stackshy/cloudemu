@@ -2,10 +2,11 @@ cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_no_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/azure_only,_with_its_certificate
 cmd/cloudemu:TestAdminEndpointOnEveryListener/kubernetes_only
 cmd/cloudemu:TestAdminEndpointOnEveryListener/oci_only
-cmd/cloudemu:TestCLI/CL4
+cmd/cloudemu:TestCLI/CL4/vnet-show-unavailable
 cmd/cloudemu:TestCLIAdminCommandsUnderEnforceAuth
 cmd/cloudemu:TestCLIRestart/CLP2
 cmd/cloudemu:TestCLIRestart/az-activity-log
+cmd/cloudemu:TestCLIRestart/az-kusto-cluster
 cmd/cloudemu:TestCLISnapshot/CL6-azure
 cmd/cloudemu:TestCLISnapshot/CL6-azure-all-interfaces
 cmd/cloudemu:TestCheckPortFree
@@ -43,7 +44,9 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/db-flag
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
+cmd/cloudemu:TestServeListing/azure/blob-marker
 cmd/cloudemu:TestServeLocks/azure/locks
+cmd/cloudemu:TestServeMetrics/serve/azure-metric-alert-fires
 cmd/cloudemu:TestServeNoEngineFlagsNotTriggered
 cmd/cloudemu:TestServePersistFlagDefaults
 cmd/cloudemu:TestServeRegistersEveryCommonFlag
@@ -51,6 +54,7 @@ cmd/cloudemu:TestServeRejectsUnexpectedArgument
 cmd/cloudemu:TestServeRouter/azure/router/blob-path-style
 cmd/cloudemu:TestServeRouter/azure/router/storage-namespace
 cmd/cloudemu:TestServeRouter/azure/router/unknown-provider
+cmd/cloudemu:TestServeScale/J04-blob
 cmd/cloudemu:TestServeScope/azure/scope/delete-removes-extensions
 cmd/cloudemu:TestServeScope/azure/scope/rg-move-with-extensions
 cmd/cloudemu:TestServeScope/azure/scope/subscription
@@ -69,6 +73,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/bastion/host
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/batch/account+pool
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/blob/container+blob
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/blob/default-cert
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/blob/staged-blocks
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/cache/redis+firewall-rule+patch-schedule
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/chaosstudio/experiment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/communication/service
@@ -104,6 +109,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/iam/role-definition
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/iothub/hub+consumer-group
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/keyvault/vault+secret
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/kusto/cluster+database
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/kusto/table
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/lb/load-balancer
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/loadtesting/load-test
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/logic/workflow
@@ -114,6 +120,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/mongocluster/cluster+fi
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/monitor/activity-log
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/monitor/diagnostic-setting
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/monitor/metric-alert+action-group+autoscale
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/monitor/metrics
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/monitor/notification-ids
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/mysqlflex/server+database+configuration
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/notificationhubs/namespace+hub+rule
@@ -133,6 +140,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/webpubsub/service
@@ -150,6 +158,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/bastion/host
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/batch/account+pool
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/blob/container+blob
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/blob/default-cert
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/blob/staged-blocks
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/cache/redis+firewall-rule+patch-schedule
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/chaosstudio/experiment
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/communication/service
@@ -185,6 +194,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/iam/role-definition
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/iothub/hub+consumer-group
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/keyvault/vault+secret
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/kusto/cluster+database
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/kusto/table
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/lb/load-balancer
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/loadtesting/load-test
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/logic/workflow
@@ -195,6 +205,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/mongocluster/cluster+firewall-r
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/monitor/activity-log
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/monitor/diagnostic-setting
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/monitor/metric-alert+action-group+autoscale
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/monitor/metrics
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/monitor/notification-ids
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/mysqlflex/server+database+configuration
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/notificationhubs/namespace+hub+rule
@@ -214,6 +225,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/webpubsub/service
@@ -231,6 +243,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/bastion/host
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/batch/account+pool
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/blob/container+blob
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/blob/default-cert
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/blob/staged-blocks
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/cache/redis+firewall-rule+patch-schedule
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/chaosstudio/experiment
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/communication/service
@@ -266,6 +279,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/iam/role-defini
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/iothub/hub+consumer-group
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/keyvault/vault+secret
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/kusto/cluster+database
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/kusto/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/lb/load-balancer
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/loadtesting/load-test
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/logic/workflow
@@ -276,6 +290,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/mongocluster/cl
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/monitor/activity-log
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/monitor/diagnostic-setting
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/monitor/metric-alert+action-group+autoscale
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/monitor/metrics
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/monitor/notification-ids
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/mysqlflex/server+database+configuration
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/notificationhubs/namespace+hub+rule
@@ -295,6 +310,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/webpubsub/service
@@ -312,6 +328,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/bastion/host
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/batch/account+pool
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/blob/container+blob
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/blob/default-cert
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/blob/staged-blocks
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/cache/redis+firewall-rule+patch-schedule
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/chaosstudio/experiment
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/communication/service
@@ -347,6 +364,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/iam/role-definition
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/iothub/hub+consumer-group
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/keyvault/vault+secret
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/kusto/cluster+database
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/kusto/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/lb/load-balancer
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/loadtesting/load-test
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/logic/workflow
@@ -357,6 +375,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/mongocluster/cluster+firewal
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/monitor/activity-log
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/monitor/diagnostic-setting
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/monitor/metric-alert+action-group+autoscale
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/monitor/metrics
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/monitor/notification-ids
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/mysqlflex/server+database+configuration
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/notificationhubs/namespace+hub+rule
@@ -376,6 +395,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/webpubsub/service
@@ -393,6 +413,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/bastion/host
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/batch/account+pool
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/blob/container+blob
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/blob/default-cert
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/blob/staged-blocks
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/cache/redis+firewall-rule+patch-schedule
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/chaosstudio/experiment
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/communication/service
@@ -428,6 +449,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/iam/role-definition
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/iothub/hub+consumer-group
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/keyvault/vault+secret
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/kusto/cluster+database
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/kusto/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/lb/load-balancer
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/loadtesting/load-test
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/logic/workflow
@@ -438,6 +460,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/mongocluster/cluster+firewall-
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/monitor/activity-log
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/monitor/diagnostic-setting
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/monitor/metric-alert+action-group+autoscale
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/monitor/metrics
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/monitor/notification-ids
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/mysqlflex/server+database+configuration
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/notificationhubs/namespace+hub+rule
@@ -457,6 +480,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/vnet/network+subnet
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/webpubsub/service
@@ -464,7 +488,12 @@ cmd/cloudemu:TestServeWireErrors/azure/error/arm-conflict
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/blob-not-found
 cmd/cloudemu:TestServeWireErrors/azure/error/cosmos-not-found
+cmd/cloudemu:TestServeWireErrors/azure/error/injected-unavailable
 cmd/cloudemu:TestServeWireErrors/azure/error/keyvault-secret-not-found
+cmd/cloudemu:TestServeWireErrors/x16/azure-arm/reached
+cmd/cloudemu:TestServeWireErrors/x16/azure-arm/shape
+cmd/cloudemu:TestServeWireErrors/x17/azure-arm/reached
+cmd/cloudemu:TestServeWireErrors/x17/azure-arm/shape
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSplitHomeFlag
@@ -482,6 +511,13 @@ internal/servetest:TestAzureCLIProxyConcurrent
 internal/servetest:TestAzureTLSWithHarnessCA/default-cert
 internal/servetest:TestAzureTLSWithHarnessCA/harness-cert
 internal/servetest:TestCheckErrorsGoldenRoundTrip
+internal/servetest:TestCheckRoutesNeedAuth/open
+internal/servetest:TestCheckRoutesNeedAuth/open_but_missing
+internal/servetest:TestCheckRoutesNeedAuth/placeholder_signature_open
+internal/servetest:TestCheckRoutesNeedAuth/public
+internal/servetest:TestCheckRoutesNeedAuth/refused
+internal/servetest:TestCheckRoutesNeedAuth/stale_public
+internal/servetest:TestCheckRoutesNeedAuth/unsigned_open
 internal/servetest:TestCheckRoutingCoverage
 internal/servetest:TestCheckRoutingGoldenReports/changed_winner
 internal/servetest:TestCheckRoutingGoldenReports/pinned_row_under_update
