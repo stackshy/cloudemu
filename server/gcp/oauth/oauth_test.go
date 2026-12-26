@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 )
@@ -85,12 +88,12 @@ func (f *fakeDir) lookup(_ context.Context, email, kid string) ([]*rsa.PublicKey
 }
 
 type fixture struct {
-	dir   *fakeDir
-	key   *rsa.PrivateKey
-	clock *config.FakeClock
-	store *oauth.Store
-	auth  *oauth.Authenticator
-	srv   http.Handler
+	dir    *fakeDir
+	key    *rsa.PrivateKey
+	clock  *config.FakeClock
+	tokens *oauthprov.Mock
+	auth   *oauth.Authenticator
+	srv    http.Handler
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -103,12 +106,12 @@ func newFixture(t *testing.T) *fixture {
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	dir := &fakeDir{keys: map[string]*rsa.PublicKey{"kid1": &key.PublicKey}, keyOff: map[string]bool{}}
-	store := oauth.NewStore(clock)
+	tokens := oauthprov.New(config.NewOptions(config.WithClock(clock)))
 
 	return &fixture{
-		dir: dir, key: key, clock: clock, store: store,
-		auth: oauth.NewAuthenticator(store, dir, "admintok", clock),
-		srv:  oauth.NewHandler(store, dir, clock),
+		dir: dir, key: key, clock: clock, tokens: tokens,
+		auth: oauth.NewAuthenticator(tokens, dir, "admintok", clock),
+		srv:  oauth.NewHandler(tokens, dir, clock),
 	}
 }
 
@@ -206,7 +209,7 @@ func TestTokenEndpointIssuesWorkingToken(t *testing.T) {
 func TestTokenEndpointRefusesKeyDroppedDuringExchange(t *testing.T) {
 	f := newFixture(t)
 
-	kept, _, err := f.store.Issue("other@proj.iam.gserviceaccount.com", time.Hour)
+	kept, err := f.tokens.IssueAccessToken(context.Background(), "other@proj.iam.gserviceaccount.com", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +218,7 @@ func TestTokenEndpointRefusesKeyDroppedDuringExchange(t *testing.T) {
 		f.dir.mu.Lock()
 		delete(f.dir.keys, "kid1")
 		f.dir.mu.Unlock()
-		f.store.Revoke(saEmail)
+		f.tokens.RevokeAccountTokens(context.Background(), saEmail)
 	}
 
 	rec := f.exchange(f.sign("kid1", f.claims(nil)))
@@ -223,8 +226,12 @@ func TestTokenEndpointRefusesKeyDroppedDuringExchange(t *testing.T) {
 		t.Fatalf("exchange with a dropped key = %d %s, want 400 invalid_grant", rec.Code, code)
 	}
 
-	if _, ok := f.store.Lookup(kept); !ok || f.store.Len() != 1 {
-		t.Fatalf("store holds %d tokens (other account's kept: %v), want only the other account's", f.store.Len(), ok)
+	if _, err := f.tokens.AccessToken(context.Background(), kept.Token); err != nil {
+		t.Fatalf("the other account's token: %v", err)
+	}
+
+	if n := heldTokens(t, f.tokens); n != 1 {
+		t.Fatalf("%d tokens are held, want only the other account's", n)
 	}
 }
 
@@ -318,7 +325,7 @@ func TestTokenEndpointRequestShape(t *testing.T) {
 
 func TestTokenEndpointMatchesOnlyPostToTokenPaths(t *testing.T) {
 	f := newFixture(t)
-	h := oauth.NewHandler(f.store, f.dir, f.clock)
+	h := oauth.NewHandler(f.tokens, f.dir, f.clock)
 
 	for _, tc := range []struct {
 		method, path string
@@ -350,7 +357,7 @@ func TestAuthenticateAdminAndGarbage(t *testing.T) {
 		}
 	}
 
-	noAdmin := oauth.NewAuthenticator(f.store, f.dir, "", f.clock)
+	noAdmin := oauth.NewAuthenticator(f.tokens, f.dir, "", f.clock)
 	if _, ok := noAdmin.Authenticate(context.Background(), ""); ok {
 		t.Fatal("empty token authenticated against empty admin token")
 	}
@@ -441,84 +448,22 @@ func TestJWTClaimNamesAreCaseSensitive(t *testing.T) {
 	}
 }
 
-func TestStoreExpiryAndBound(t *testing.T) {
-	clock := config.NewFakeClock(time.Unix(1_700_000_000, 0))
-	s := oauth.NewStore(clock)
+// heldTokens counts the tokens in the snapshot of m.
+func heldTokens(t *testing.T, m *oauthprov.Mock) int {
+	t.Helper()
 
-	tok, _, err := s.Issue("a@b.c", time.Minute)
+	var state struct {
+		Tokens map[string]json.RawMessage `json:"tokens"`
+	}
+
+	seg, err := snapshottest.Take(t.Context(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if email, ok := s.Lookup(tok); !ok || email != "a@b.c" {
-		t.Fatalf("lookup: %q %v", email, ok)
+	if err := json.Unmarshal(seg.State, &state); err != nil {
+		t.Fatal(err)
 	}
 
-	clock.Advance(2 * time.Minute)
-
-	if _, ok := s.Lookup(tok); ok {
-		t.Fatal("expired token found")
-	}
-
-	if s.Len() != 0 {
-		t.Fatalf("expired token not pruned: %d", s.Len())
-	}
-
-	for i := 0; i < 10050; i++ {
-		if _, _, err := s.Issue("a@b.c", time.Hour); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if s.Len() > 10000 {
-		t.Fatalf("store grew past its bound: %d", s.Len())
-	}
-}
-
-func TestStoreRevokeDropsOnlyThatAccount(t *testing.T) {
-	s := oauth.NewStore(nil)
-	a1, _, _ := s.Issue("a@x", time.Hour)
-	a2, _, _ := s.Issue("a@x", time.Hour)
-	b, _, _ := s.Issue("b@x", time.Hour)
-
-	s.Revoke("a@x")
-
-	for _, tok := range []string{a1, a2} {
-		if _, ok := s.Lookup(tok); ok {
-			t.Error("revoked token still valid")
-		}
-	}
-
-	if email, ok := s.Lookup(b); !ok || email != "b@x" {
-		t.Errorf("other account's token = %q %v", email, ok)
-	}
-}
-
-func TestStoreConcurrent(t *testing.T) {
-	clock := config.NewFakeClock(time.Unix(1_700_000_000, 0))
-	s := oauth.NewStore(clock)
-
-	var wg sync.WaitGroup
-
-	for g := 0; g < 8; g++ {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
-			for i := 0; i < 200; i++ {
-				tok, _, err := s.Issue("a@b.c", time.Duration(i%5+1)*time.Second)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-
-				s.Lookup(tok)
-				s.Lookup("ya29.c.nope")
-				clock.Advance(100 * time.Millisecond)
-			}
-		}()
-	}
-
-	wg.Wait()
+	return len(state.Tokens)
 }

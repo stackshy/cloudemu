@@ -55,9 +55,6 @@ server/gcp/firestore/admin_types.go:patchDBRecord	debt	G1	WS2-47
 server/gcp/firestore/admin_types.go:versionRetention	debt	G1	WS2-47
 server/gcp/firestore/handler.go:New	debt	G1	WS2-63
 server/gcp/memorystore/handler.go:New	debt	G1	WS2-07
-server/gcp/oauth/authenticator.go:NewAuthenticator	debt	G1	WS2-40
-server/gcp/oauth/handler.go:NewHandler	debt	G1	WS2-40
-server/gcp/oauth/store.go:NewStore	debt	G1	WS2-40
 server/gcp/servicenetworking/handler.go:Handler.writeDoneOperation	debt	G1	WS2-26
 server/wire/gcprest/gcprest.go:NewDoneOperation	debt	G1	WS2-12	2
 server/wire/gcprest/gcprest.go:newOpName	debt	G1	WS2-12	2

@@ -7,7 +7,7 @@ import "github.com/stackshy/cloudemu/v2/server"
 //
 //nolint:gocritic // Drivers is all interface fields, passed by value like New's.
 func Handlers(d Drivers) []server.Handler {
-	hs, _, _ := handlers(d)
+	hs, _ := handlers(d)
 
 	return hs
 }
