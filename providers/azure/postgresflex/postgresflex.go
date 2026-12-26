@@ -485,8 +485,8 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGro
 	return errors.Join(errs...)
 }
 
-// deleteInstanceScoped checks the scope, tears the real database down without
-// holding mu, then removes the server. The engine key keeps a create, a
+// deleteInstanceScoped checks the scope, removes the server, then tears the
+// real database down without holding mu. The engine key keeps a create, a
 // password change or another delete of the same server out meanwhile. A zero filter
 // matches any scope (see scope.Scope.Matches), so DeleteInstance's unscoped
 // callers are unaffected.
@@ -499,17 +499,14 @@ func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope
 		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
-	// Tear down the real database backing the server, if any.
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	m.instances.Delete(id)
 	m.instSettle.Clear(id)
 	m.deleteChildren(id)
+	m.mu.Unlock()
+
+	// Tear down the real database backing the server, if any.
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
 }
