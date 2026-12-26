@@ -24,7 +24,7 @@ func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	cloudP := cloudemu.NewGCP(config.WithInterceptors(engine))
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations}))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()

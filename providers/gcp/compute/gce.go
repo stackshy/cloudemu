@@ -325,7 +325,9 @@ func toInstance(d *instanceData) driver.Instance {
 	return out
 }
 
+//
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
+//cloudemu:operation compute
 func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
 	if count <= 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "count must be greater than 0")
@@ -505,14 +507,20 @@ func isIdempotent(state string, idempotentStates []string) bool {
 	return false
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) StartInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &startTransition)
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &stopTransition)
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &rebootTransition)
 }
@@ -520,6 +528,8 @@ func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error 
 // SuspendInstancesGCP suspends RUNNING instances (RUNNING -> SUSPENDING ->
 // SUSPENDED). Any other state is a FailedPrecondition. GCP-specific; reached via
 // a type assertion from the GCE handler.
+//
+//cloudemu:operation compute
 func (m *Mock) SuspendInstancesGCP(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &suspendTransition)
 }
@@ -527,6 +537,8 @@ func (m *Mock) SuspendInstancesGCP(ctx context.Context, instanceIDs []string) er
 // ResumeInstancesGCP resumes SUSPENDED instances back to RUNNING. Any other
 // state is a FailedPrecondition. GCP-specific; reached via a type assertion
 // from the GCE handler.
+//
+//cloudemu:operation compute
 func (m *Mock) ResumeInstancesGCP(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &resumeTransition)
 }
@@ -534,7 +546,9 @@ func (m *Mock) ResumeInstancesGCP(ctx context.Context, instanceIDs []string) err
 // SetDiskAutoDeleteGCP flips the autoDelete flag of the disk attached to
 // instanceID, which instances.delete then honors. GCP-specific; reached via a
 // type assertion from the GCE handler.
-func (m *Mock) SetDiskAutoDeleteGCP(volumeID, instanceID string, autoDelete bool) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetDiskAutoDeleteGCP(_ context.Context, volumeID, instanceID string, autoDelete bool) error {
 	var opErr error
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
@@ -555,6 +569,8 @@ func (m *Mock) SetDiskAutoDeleteGCP(volumeID, instanceID string, autoDelete bool
 	return opErr
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	if err := m.transitionInstances(ctx, instanceIDs, &terminateTransition); err != nil {
 		return err
@@ -623,6 +639,8 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 // RemoveInstance hard-deletes an instance, mirroring GCP's instances.delete
 // (which removes the resource, unlike EC2 terminate which leaves a TERMINATED
 // tombstone). GCP-specific; reached via a type assertion from the GCE handler.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveInstance(ctx context.Context, instanceID string) error {
 	if !m.instances.Has(instanceID) {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
@@ -693,7 +711,9 @@ func (m *Mock) settleInstanceDisks(instanceID string) {
 // The read-modify-write runs inside memstore.Store.Update (write-locked) and is
 // copy-on-write, so a concurrent DescribeInstances (which ranges the tag map)
 // never races with an in-place mutation.
-func (m *Mock) MutateInstanceGCP(instanceID string, set map[string]string, remove []string, machineType string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) MutateInstanceGCP(_ context.Context, instanceID string, set map[string]string, remove []string, machineType string) error {
 	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
 		inst.Tags = mergeTags(inst.Tags, set, remove)
 
@@ -788,6 +808,8 @@ func containsValue(values []string, target string) bool {
 // ModifyInstance modifies attributes of a stopped instance. The edit goes to
 // a clone under the store lock, so a concurrent describe or snapshot never
 // sees the label map change under it.
+//
+//cloudemu:operation compute
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		inst := *p
@@ -826,7 +848,9 @@ func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
 	return nil
 }
 
+//
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
+//cloudemu:operation compute
 func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
 	project := m.project(ctx)
 	id := fmt.Sprintf("projects/%s/zones/%s/disks/disk-%d",
@@ -856,6 +880,8 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 	return &result, nil
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteVolume(_ context.Context, id string) error {
 	vol, ok := m.volumes.Get(id)
 	if !ok {
@@ -878,7 +904,9 @@ func (m *Mock) DescribeVolumes(ctx context.Context, ids []string) ([]driver.Volu
 // ResizeVolumeGCP grows the disk to sizeGb (a no-op when already that large).
 // GCP forbids shrinking, so the wire handler rejects smaller sizes before this
 // is reached. GCP-specific; reached via a type assertion from the GCE handler.
-func (m *Mock) ResizeVolumeGCP(volumeID string, sizeGb int) error {
+//
+//cloudemu:operation compute
+func (m *Mock) ResizeVolumeGCP(_ context.Context, volumeID string, sizeGb int) error {
 	if !m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
 		clone := *old
 		if sizeGb > clone.Size {
@@ -893,8 +921,10 @@ func (m *Mock) ResizeVolumeGCP(volumeID string, sizeGb int) error {
 	return nil
 }
 
-func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device string) error {
-	return m.AttachDiskGCP(instanceID, volumeID, device, false)
+//
+//cloudemu:operation compute
+func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device string) error {
+	return m.AttachDiskGCP(ctx, instanceID, volumeID, device, false)
 }
 
 // AttachDiskGCP attaches an existing disk to an instance, flipping the driver
@@ -905,7 +935,9 @@ func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device stri
 // never diverge. GCP-specific; reached via a type assertion from the GCE handler.
 // The read-modify-write runs inside memstore.Store.Update (write-locked) and is
 // copy-on-write, so a concurrent DescribeVolumes never races the mutation.
-func (m *Mock) AttachDiskGCP(instanceID, volumeID, device string, autoDelete bool) error {
+//
+//cloudemu:operation compute
+func (m *Mock) AttachDiskGCP(_ context.Context, instanceID, volumeID, device string, autoDelete bool) error {
 	var opErr error
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
@@ -936,6 +968,8 @@ func (m *Mock) AttachDiskGCP(instanceID, volumeID, device string, autoDelete boo
 
 // DetachVolume detaches a persistent disk. instanceID/device are accepted for
 // driver-interface parity with AWS; GCP detaches by disk id alone.
+//
+//cloudemu:operation compute
 func (m *Mock) DetachVolume(_ context.Context, volumeID, _, _ string) error {
 	var opErr error
 
@@ -960,6 +994,8 @@ func (m *Mock) DetachVolume(_ context.Context, volumeID, _, _ string) error {
 	return opErr
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*driver.SnapshotInfo, error) {
 	vol, ok := m.volumes.Get(cfg.VolumeID)
 	if !ok {
@@ -982,6 +1018,8 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*
 	return &result, nil
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
@@ -998,21 +1036,27 @@ func (m *Mock) DescribeSnapshots(ctx context.Context, ids []string) ([]driver.Sn
 // remove keys deleted on the disk's tag map (internal cloudemu tags are left
 // untouched; the wire layer only passes user labels). GCP-specific; reached via
 // a type assertion from the GCE wire handler for disks.setLabels.
-func (m *Mock) SetVolumeLabelsGCP(volumeID string, set map[string]string, remove []string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetVolumeLabelsGCP(_ context.Context, volumeID string, set map[string]string, remove []string) error {
 	return setStoreLabels(m.volumes, volumeID, func(v *driver.VolumeInfo) *map[string]string { return &v.Tags },
 		set, remove, "disk")
 }
 
 // SetImageLabelsGCP replaces an image's user labels. GCP-specific; reached via a
 // type assertion from the GCE wire handler for images.setLabels.
-func (m *Mock) SetImageLabelsGCP(imageID string, set map[string]string, remove []string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetImageLabelsGCP(_ context.Context, imageID string, set map[string]string, remove []string) error {
 	return setStoreLabels(m.images, imageID, func(v *driver.ImageInfo) *map[string]string { return &v.Tags },
 		set, remove, "image")
 }
 
 // SetSnapshotLabelsGCP replaces a snapshot's user labels. GCP-specific; reached
 // via a type assertion from the GCE wire handler for snapshots.setLabels.
-func (m *Mock) SetSnapshotLabelsGCP(snapshotID string, set map[string]string, remove []string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetSnapshotLabelsGCP(_ context.Context, snapshotID string, set map[string]string, remove []string) error {
 	return setStoreLabels(m.snapshots, snapshotID, func(v *driver.SnapshotInfo) *map[string]string { return &v.Tags },
 		set, remove, "snapshot")
 }
@@ -1074,7 +1118,9 @@ func mergeTags(src, set map[string]string, remove []string) map[string]string {
 	return out
 }
 
+//
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
+//cloudemu:operation compute
 func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
 	// GCP images are created from a disk, snapshot, or import, not from a
 	// source instance. An empty InstanceID is one of those source-based paths,
@@ -1101,6 +1147,8 @@ func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver
 	return &result, nil
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) DeregisterImage(_ context.Context, id string) error {
 	if !m.images.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "image %q not found", id)

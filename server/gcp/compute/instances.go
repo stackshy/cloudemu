@@ -88,10 +88,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	op := h.ops.RecordDoneTarget(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", req.Name, numericID(instances[0].ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // prepareInsert runs every check of an insert body before anything is created,
@@ -149,7 +146,7 @@ func (h *Handler) prepareInsert(
 // instances.insert boot/data disks and instances.attachDisk, so the disk store
 // and the instance's disks[] view stay consistent.
 type instanceDiskAttacher interface {
-	AttachDiskGCP(instanceID, volumeID, device string, autoDelete bool) error
+	AttachDiskGCP(ctx context.Context, instanceID, volumeID, device string, autoDelete bool) error
 }
 
 // driverVolumeInUse is the driver VolumeInfo.State value for an attached disk.
@@ -215,7 +212,7 @@ func (h *Handler) materializeInsertDisks(
 		}
 	}
 
-	return mutator.MutateInstanceGCP(instanceID, map[string]string{keyDisks: encodeJSON(req.Disks)}, nil, "")
+	return mutator.MutateInstanceGCP(ctx, instanceID, map[string]string{keyDisks: encodeJSON(req.Disks)}, nil, "")
 }
 
 // resolveAndAttachDisk materializes/looks-up the Disk resource backing a single
@@ -239,7 +236,7 @@ func (h *Handler) resolveAndAttachDisk(
 		return err
 	}
 
-	if err := attacher.AttachDiskGCP(instanceID, volID, d.DeviceName, d.AutoDelete); err != nil {
+	if err := attacher.AttachDiskGCP(ctx, instanceID, volID, d.DeviceName, d.AutoDelete); err != nil {
 		return err
 	}
 
@@ -464,35 +461,35 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	h.dropPolicy(r.Context(), rp)
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // startInstance handles POST .../instances/{name}/start.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) startInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.action(w, r, rp, "start", h.compute.StartInstances)
+	h.action(w, r, rp, h.compute.StartInstances)
 }
 
 // stopInstance handles POST .../instances/{name}/stop.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) stopInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.action(w, r, rp, "stop", h.compute.StopInstances)
+	h.action(w, r, rp, h.compute.StopInstances)
 }
 
 // resetInstance handles POST .../instances/{name}/reset.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) resetInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.action(w, r, rp, "reset", h.compute.RebootInstances)
+	h.action(w, r, rp, h.compute.RebootInstances)
 }
 
 // action is the shared body for start/stop/reset.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) action(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, opType string,
+	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 	op func(ctx context.Context, ids []string) error,
 ) {
 	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
@@ -506,7 +503,7 @@ func (h *Handler) action(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // getSerialPortOutput handles GET .../instances/{name}/serialPort.
@@ -553,7 +550,7 @@ type instanceRemover interface {
 // requires a stopped instance). set entries are merged into the tag map,
 // remove keys are deleted, and machineType is set when non-empty.
 type instanceMutator interface {
-	MutateInstanceGCP(instanceID string, set map[string]string, remove []string, machineType string) error
+	MutateInstanceGCP(ctx context.Context, instanceID string, set map[string]string, remove []string, machineType string) error
 }
 
 // startupScript extracts the GCE boot script from instance metadata.

@@ -61,11 +61,6 @@ const reasonResourceInUse = "resourceInUseByAnotherResource"
 // Handler serves the GCP load-balancing REST surface.
 type Handler struct {
 	lb lbdriver.LoadBalancer
-	// ops records the compute#operation names this handler mints so the compute
-	// handler's shared /operations route (which serves LB operation polls)
-	// resolves a real operation and 404s a bogus one. Nil in a package-level
-	// server (every operation poll answered DONE, legacy behavior).
-	ops *gcprest.OperationRegistry
 	// buckets, when set, lets backendBuckets reject a bucketName that names no
 	// existing Cloud Storage bucket.
 	buckets BucketLister
@@ -81,11 +76,6 @@ type Handler struct {
 func New(lb lbdriver.LoadBalancer) *Handler {
 	return &Handler{lb: lb}
 }
-
-// SetOperationRegistry wires the shared compute-operation registry so the
-// operations this handler mints are resolvable (and unknown names 404) through
-// the compute handler's /operations poll route.
-func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
 
 // Matches returns true for the load-balancing resource types: backendServices,
 // backendBuckets (Cloud CDN),
@@ -124,6 +114,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
+	r = gcprest.WithComputeChange(r, &rp)
 
 	if rp.Scope == gcprest.ScopeAggregated {
 		h.serveAggregated(w, r, rp)
