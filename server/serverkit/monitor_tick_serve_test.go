@@ -36,7 +36,9 @@ type tickServe struct {
 func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServe {
 	t.Helper()
 
-	clock := config.NewFakeClock(time.Now())
+	// Late in a minute, so the datum of putFutureDatum falls into the next one:
+	// Azure Monitor stores data by the minute.
+	clock := config.NewFakeClock(time.Now().Truncate(time.Minute).Add(45 * time.Second))
 
 	app := newTestApp(t, Config{
 		Providers:    []string{provider},
