@@ -70,6 +70,7 @@ flowchart LR
 - A poll reads the record and renders it with the same codec. The shared GCP poller (`server/gcp/lro`) maps the record's `Service` to that service's `gcprest.ResultRenderer`.
 
 GCP has the registry today, and Cloud Run, Cloud Functions, Service Networking and Cloud Asset write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
+GCP has the registry today, and Cloud Run, Cloud Functions, Cloud SQL and Resource Manager write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
 
 ## Real data-plane engines
 

@@ -20,7 +20,8 @@ func newSDKClient(t *testing.T) (*sqladmin.Service, string) {
 
 	cloud := cloudemu.NewGCP()
 	srv := gcpserver.New(gcpserver.Drivers{
-		CloudSQL: cloud.CloudSQL,
+		CloudSQL:   cloud.CloudSQL,
+		Operations: cloud.Operations,
 	})
 
 	ts := httptest.NewServer(srv)

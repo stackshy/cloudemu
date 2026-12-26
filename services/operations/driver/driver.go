@@ -149,3 +149,11 @@ type Recorder interface {
 	// InvalidArgument error.
 	Record(s Start) (Operation, error)
 }
+
+// Store is both sides of the registry. A provider whose driver calls return
+// their operation takes one: it records the operation itself and answers the
+// driver's GetOperation from the same records.
+type Store interface {
+	Recorder
+	Operations
+}
