@@ -48,18 +48,13 @@ func storedLogConfig(tags map[string]string) *subnetLogConfig {
 	return &c
 }
 
-// checkFlowLogs validates the enableFlowLogs and logConfig fields of an insert
-// or patch, merged over the settings in tags, and keeps the result in
-// req.flowLogs for the tag builders. purpose is the subnetwork's purpose.
-func checkFlowLogs(w http.ResponseWriter, req *subnetworkRequest, tags map[string]string, purpose string) bool {
-	if req.EnableFlowLogs == nil && len(req.LogConfig) == 0 {
-		return true
-	}
-
-	var sent, merged subnetLogConfig
-
-	if stored := storedLogConfig(tags); stored != nil && string(req.LogConfig) != "null" {
-		merged = *stored
+// mergeLogConfig returns the flow log settings in tags with the enableFlowLogs
+// and logConfig fields of req merged over them, as a JSON merge patch: an omitted
+// field stays and a null one is unset.
+func mergeLogConfig(req *subnetworkRequest, tags map[string]string) (*subnetLogConfig, error) {
+	merged := storedLogConfig(tags)
+	if merged == nil || string(req.LogConfig) == jsonNull {
+		merged = &subnetLogConfig{}
 	}
 
 	// enableFlowLogs is the older name of logConfig.enable, which wins when a
@@ -69,25 +64,38 @@ func checkFlowLogs(w http.ResponseWriter, req *subnetworkRequest, tags map[strin
 	}
 
 	if len(req.LogConfig) > 0 {
-		if err := json.Unmarshal(req.LogConfig, &sent); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
-			return false
+		if err := json.Unmarshal(req.LogConfig, merged); err != nil {
+			return nil, err
 		}
-
-		// Decoding over the current settings is a JSON merge patch: an omitted
-		// field stays and a null one is unset. It cannot fail after the decode
-		// of the same bytes above.
-		_ = json.Unmarshal(req.LogConfig, &merged)
 	}
 
 	merged.setDefaults()
 
-	if !checkLogConfig(w, &merged, sent.MetadataFields, purpose) {
+	return merged, nil
+}
+
+// checkFlowLogs validates the flow log fields of an insert or patch, merged over
+// the settings in tags, and keeps the result in req.flowLogs for the tag
+// builders. purpose is the subnetwork's purpose.
+func checkFlowLogs(w http.ResponseWriter, req *subnetworkRequest, tags map[string]string, purpose string) bool {
+	if req.EnableFlowLogs == nil && len(req.LogConfig) == 0 {
+		return true
+	}
+
+	merged, err := mergeLogConfig(req, tags)
+	if err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 		return false
 	}
 
-	if derefStr(merged.Metadata) != flowLogMetadataCustom {
+	// A list kept from an earlier request is dropped, not rejected, when metadata
+	// moves away from CUSTOM_METADATA.
+	if derefStr(merged.Metadata) != flowLogMetadataCustom && !sendsMetadataFields(req.LogConfig) {
 		merged.MetadataFields = nil
+	}
+
+	if !checkLogConfig(w, merged, purpose) {
+		return false
 	}
 
 	if b, err := json.Marshal(merged); err == nil && string(b) != "{}" {
@@ -95,6 +103,13 @@ func checkFlowLogs(w http.ResponseWriter, req *subnetworkRequest, tags map[strin
 	}
 
 	return true
+}
+
+// sendsMetadataFields reports whether a logConfig body itself has metadataFields.
+func sendsMetadataFields(raw json.RawMessage) bool {
+	var sent subnetLogConfig
+
+	return json.Unmarshal(raw, &sent) == nil && len(sent.MetadataFields) > 0
 }
 
 // setDefaults fills in the settings the API documents a default for. They apply
@@ -120,10 +135,8 @@ func (c *subnetLogConfig) setDefaults() {
 	}
 }
 
-// checkLogConfig validates merged flow log settings. sentFields is the
-// metadataFields list of the request itself: one kept from an earlier request is
-// dropped, not rejected, when metadata moves away from CUSTOM_METADATA.
-func checkLogConfig(w http.ResponseWriter, c *subnetLogConfig, sentFields []string, purpose string) bool {
+// checkLogConfig validates merged flow log settings.
+func checkLogConfig(w http.ResponseWriter, c *subnetLogConfig, purpose string) bool {
 	const field = "resource.logConfig."
 
 	if c.Enable != nil && *c.Enable && purpose == purposeRegionalManagedProxy {
@@ -147,12 +160,12 @@ func checkLogConfig(w http.ResponseWriter, c *subnetLogConfig, sentFields []stri
 		return false
 	}
 
-	return checkLogMetadata(w, field, derefStr(c.Metadata), sentFields)
+	return checkLogMetadata(w, field, derefStr(c.Metadata), c.MetadataFields)
 }
 
 // checkLogMetadata validates the metadata setting, and that metadataFields comes
 // only with CUSTOM_METADATA.
-func checkLogMetadata(w http.ResponseWriter, field, metadata string, sentFields []string) bool {
+func checkLogMetadata(w http.ResponseWriter, field, metadata string, metadataFields []string) bool {
 	switch metadata {
 	case "", flowLogMetadataExclude, flowLogMetadataInclude, flowLogMetadataCustom:
 	default:
@@ -162,8 +175,8 @@ func checkLogMetadata(w http.ResponseWriter, field, metadata string, sentFields 
 		return false
 	}
 
-	if len(sentFields) > 0 && metadata != flowLogMetadataCustom {
-		writeInvalidField(w, field+"metadataFields", strings.Join(sentFields, ","),
+	if len(metadataFields) > 0 && metadata != flowLogMetadataCustom {
+		writeInvalidField(w, field+"metadataFields", strings.Join(metadataFields, ","),
 			"Can only be specified when metadata is CUSTOM_METADATA.")
 
 		return false

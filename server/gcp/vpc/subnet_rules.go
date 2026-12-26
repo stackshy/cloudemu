@@ -79,8 +79,8 @@ func subnetRole(tags map[string]string) string {
 }
 
 // checkSubnetBody validates the fields of a subnetwork insert that do not
-// depend on other resources: range syntax, purpose, stack type,
-// role and flow log settings.
+// depend on other resources: range syntax, purpose, stack type, role
+// and flow log settings.
 func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 	if req.IPCIDRRange != "" {
 		n, ok := parseCIDR(req.IPCIDRRange)

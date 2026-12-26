@@ -4,6 +4,9 @@ import "encoding/json"
 
 // GCP Compute Engine networking REST shapes.
 
+// jsonNull is the raw form of a field that a body sets to null.
+const jsonNull = "null"
+
 // networkRoutingConfig is GCP's routingConfig block; only routingMode
 // (REGIONAL|GLOBAL) is modeled.
 type networkRoutingConfig struct {
@@ -206,7 +209,7 @@ func (f *firewallRequest) UnmarshalJSON(b []byte) error {
 	f.nulls = map[string]bool{}
 
 	for name, raw := range fields {
-		if string(raw) == "null" {
+		if string(raw) == jsonNull {
 			f.nulls[name] = true
 		}
 	}

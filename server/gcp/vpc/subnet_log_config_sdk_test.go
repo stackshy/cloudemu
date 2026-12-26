@@ -94,6 +94,11 @@ func TestSDKSubnetFlowLogs(t *testing.T) {
 
 	want.Enable = ptrBool(true)
 	check("enable with enableFlowLogs", true, want)
+
+	patch(&computepb.Subnetwork{LogConfig: &computepb.SubnetworkLogConfig{Metadata: ptrStr("INCLUDE_ALL_METADATA")}})
+
+	want.Metadata, want.MetadataFields = ptrStr("INCLUDE_ALL_METADATA"), nil
+	check("leave CUSTOM_METADATA", true, want)
 }
 
 // TestSubnetFlowLogDefaults (GCP-104): the settings the API documents a default

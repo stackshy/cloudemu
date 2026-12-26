@@ -854,9 +854,10 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 }
 
 // patchSubnetwork applies merge-patch semantics to the mutable subnetwork
-// fields (privateIpGoogleAccess, secondaryIpRanges, logConfig, description). GCP guards
-// the patch with the resource fingerprint: a caller echoes the fingerprint it
-// read, and a stale one (the subnet changed underneath it) is rejected 412.
+// fields (privateIpGoogleAccess, secondaryIpRanges, logConfig, description).
+// GCP guards the patch with the resource fingerprint: a caller echoes the
+// fingerprint it read, and a stale one (the subnet changed underneath it) is
+// rejected 412.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -898,7 +899,8 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 
 // checkSubnetPatch validates a subnetwork patch against the live resource: the
 // fingerprint must be current (412 otherwise), the purpose and stack type known,
-// the role valid for the purpose, the flow log settings valid, and any new secondary ranges free of overlap.
+// the role valid for the purpose, the flow log settings valid, and any new
+// secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
 	if req.Fingerprint == "" {
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
