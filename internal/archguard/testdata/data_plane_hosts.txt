@@ -15,7 +15,6 @@ server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTT
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.claims	debt	A5	WS2-28f
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	A5	WS2-28f
 server/azure/eventhub/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
-server/azure/keyvault/handler.go:vaultScope	debt	A5	WS2-28b
 server/azure/keyvault/types.go:vaultBaseURL	allow	-	writes the host into a URL of the response
 server/azure/kusto/dataplane_mgmt.go:DataPlaneHandler.serveMgmt	debt	A5	WS2-29
 server/azure/kusto/dataplane_query.go:DataPlaneHandler.serveQuery	debt	A5	WS2-29

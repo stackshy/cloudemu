@@ -68,28 +68,16 @@ func NewKeys(s secretsdriver.Secrets) *KeysHandler {
 	return &KeysHandler{kv: kv}
 }
 
-// claims accepts /keys and /deletedkeys data-plane requests. Disjoint from ARM
-// (/subscriptions/…) and from the secrets surface (/secrets, /deletedsecrets).
-func (*KeysHandler) claims(r *http.Request) bool {
-	_, p, ok := vaultScope(r)
-	if !ok {
-		return false
-	}
-
-	return p == keysPrefix || strings.HasPrefix(p, keysPrefix+"/") ||
-		p == deletedKeysPrefix || strings.HasPrefix(p, deletedKeysPrefix+"/")
-}
-
 // Routes declares the key collections on a vault host and, on the bare host, under
 // the vault name.
-func (h *KeysHandler) Routes() []server.Route {
-	return vaultRoutes(h.claims, keysPrefix, deletedKeysPrefix)
+func (*KeysHandler) Routes() []server.Route {
+	return vaultRoutes(keysPrefix, deletedKeysPrefix)
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then
 // routes on the vault-stripped path and method.
 func (h *KeysHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	_, kvPath, _ := vaultScope(r)
+	_, kvPath := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault keys backend unavailable", dataPlaneRoutes{
 		softDeleted:   softDeletedFunc(h.kv),

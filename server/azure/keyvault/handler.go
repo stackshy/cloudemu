@@ -29,10 +29,12 @@ package keyvault
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -60,33 +62,22 @@ func New(s secretsdriver.Secrets) *Handler {
 	return &Handler{kv: kv}
 }
 
-// claims accepts /secrets and /deletedsecrets data-plane requests. Disjoint
-// from ARM (/subscriptions/…) and the Databricks secrets API (/api/{ver}/…).
-func (*Handler) claims(r *http.Request) bool {
-	_, p, ok := vaultScope(r)
-	if !ok {
-		return false
-	}
-
-	return p == pathPrefix || strings.HasPrefix(p, pathPrefix+"/") ||
-		p == deletedPrefix || strings.HasPrefix(p, deletedPrefix+"/")
-}
-
 // Routes declares the secret collections on a vault host and, on the bare host, under
 // the vault name.
-func (h *Handler) Routes() []server.Route {
-	return vaultRoutes(h.claims, pathPrefix, deletedPrefix)
+func (*Handler) Routes() []server.Route {
+	return vaultRoutes(pathPrefix, deletedPrefix)
 }
 
-// vaultRoutes declares the data-plane collections under prefixes, narrowed by
-// owns.
-func vaultRoutes(owns func(*http.Request) bool, prefixes ...string) []server.Route {
+// vaultRoutes declares the data-plane collections under prefixes.
+func vaultRoutes(prefixes ...string) []server.Route {
 	routes := make([]server.Route, 0, 2*len(prefixes)) //nolint:mnd // a host route and a path route per prefix
 
 	for _, p := range prefixes {
 		routes = append(routes,
-			server.Route{Service: vaultProviderName, Match: server.Match{Hosts: vaultHosts(), Template: p + "/**"}, Owns: owns},
-			server.Route{Service: vaultProviderName, Match: server.Match{Template: "/{vault}" + p + "/**"}, Owns: owns},
+			server.Route{Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault,
+				Match: server.Match{Hosts: vaultHosts(), Template: p + "/**"}},
+			server.Route{Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault,
+				Match: server.Match{Template: "/{vault}" + p + "/**"}, Owns: ownsVaultPath},
 		)
 	}
 
@@ -106,7 +97,7 @@ func vaultHosts() []string {
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then
 // routes on the vault-stripped path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	_, kvPath, _ := vaultScope(r)
+	_, kvPath := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault secrets backend unavailable", dataPlaneRoutes{
 		deletedPrefix: deletedPrefix,
@@ -268,9 +259,12 @@ var vaultSuffixes = []string{
 	".managedhsm.usgovcloudapi.net",
 }
 
+// HostSuffixes returns the DNS suffixes of the vault endpoints in every cloud,
+// each with its leading dot.
+func HostSuffixes() []string { return slices.Clone(vaultSuffixes) }
+
 // kvDataPlaneKeywords are the leading path segments of the Key Vault data-plane
-// surface. A request is a Key Vault data-plane request only when its
-// vault-stripped path begins with one of these.
+// surface.
 //
 //nolint:gochecknoglobals // read-only lookup set, not mutable state
 var kvDataPlaneKeywords = map[string]bool{
@@ -279,51 +273,29 @@ var kvDataPlaneKeywords = map[string]bool{
 	"certificates": true, "deletedcertificates": true,
 }
 
-// vaultScope resolves the vault that scopes isolation for r and the Key Vault
-// data-plane path with any vault-selecting prefix stripped, reporting whether r
-// is a Key Vault data-plane request at all. Two addressing forms are supported:
-//
-//   - Vault host: r.Host carries a {vault}.vault.azure.net (or Managed HSM / Gov
-//     / China) suffix: the real-cloud form. The vault is the host's leading
-//     label and the path is unchanged. On this form Key Vault always wins, so it
-//     never shadows a blob container of the same name.
-//   - Bare host (a local `serve` on localhost:PORT): the vault is the leading
-//     path segment, i.e. /{vault}/secrets/…, so multiple vaults isolate. A bare
-//     /secrets (no vault segment) is NOT a Key Vault request and falls through to
-//     blob storage, which is what lets a blob container literally named
-//     "secrets"/"keys"/"certificates" be created.
-func vaultScope(r *http.Request) (vault, kvPath string, ok bool) {
-	path := r.URL.Path
-
-	host, _, _ := strings.Cut(r.Host, ":")
-	for _, suffix := range vaultSuffixes {
-		if i := strings.Index(host, suffix); i > 0 {
-			if !kvDataPlaneKeywords[firstSegment(path)] {
-				return "", "", false
-			}
-
-			return host[:i], path, true
-		}
+// vaultScope returns the vault r addresses and the data-plane path without it.
+// A {vault}.vault.azure.net host names the vault and leaves the path whole. On
+// a bare host, such as localhost:4568, the vault is the first path segment:
+// /{vault}/secrets/….
+func vaultScope(r *http.Request) (vault, kvPath string) {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		return req.DataPlane.Key, r.URL.Path
 	}
 
-	// A storage account host is never a Key Vault request, so a blob, file or
-	// queue path such as /data/keys/app.pem stays with the storage handlers.
-	if azurearm.IsStorageHost(host) {
-		return "", "", false
-	}
+	vault, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 
-	// Bare host: /{vault}/{keyword}/…: the vault is the leading segment. A bare
-	// /{keyword} (no vault) or a reserved leading segment is not a KV request.
-	seg, rest, hasRest := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	if !hasRest || seg == "" || seg == "subscriptions" || kvDataPlaneKeywords[seg] {
-		return "", "", false
-	}
+	return vault, "/" + rest
+}
 
-	if !kvDataPlaneKeywords[firstSegment("/"+rest)] {
-		return "", "", false
-	}
+// ownsVaultPath reports whether r is a /{vault}/{collection} request on a host
+// that names no service. A bare /{collection} is not one: it is how a blob
+// container called "secrets", "keys" or "certificates" is addressed. On the
+// host of another service, such as {account}.blob.core.windows.net, a path like
+// /data/keys/app.pem belongs to that service.
+func ownsVaultPath(r *http.Request) bool {
+	seg := firstSegment(r.URL.Path)
 
-	return seg, "/" + rest, true
+	return seg != "" && seg != "subscriptions" && !kvDataPlaneKeywords[seg] && !azurearm.IsServiceHost(r.Host)
 }
 
 // firstSegment returns the first '/'-separated segment of path.
@@ -335,16 +307,11 @@ func firstSegment(path string) string {
 
 // vaultFromRequest returns the vault name that scopes secret/key/certificate
 // isolation for r, so a secret created in one vault is never visible through
-// another. It delegates to vaultScope; operation handlers call it only after
-// The route has confirmed the request is a Key Vault data-plane request, so the
-// scope always resolves. The "default" fallback is unreachable in that path and
-// kept only as a defensive value.
+// another.
 func vaultFromRequest(r *http.Request) string {
-	if v, _, ok := vaultScope(r); ok {
-		return v
-	}
+	vault, _ := vaultScope(r)
 
-	return "default"
+	return vault
 }
 
 // bearerChallenge answers an unauthenticated request with the Key Vault bearer

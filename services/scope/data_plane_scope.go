@@ -9,6 +9,7 @@ import (
 // The kinds routes declare.
 const (
 	DataPlaneDatabricks = "databricks"
+	DataPlaneKeyVault   = "keyvault"
 	DataPlaneKusto      = "kusto"
 	DataPlaneStorage    = "storage"
 )
@@ -20,11 +21,14 @@ type DataPlaneKind struct {
 	Service string
 	// HostSuffix holds the DNS suffixes of the service's endpoints.
 	HostSuffix []string
+	// KeepCase hands Parse the host as the client wrote it, for a provider that
+	// looks its parents up by the exact name they were created with.
+	KeepCase bool
 	// Header is the request header that names the parent when the host does
 	// not. Empty for a service without one.
 	Header string
-	// Parse returns the key of the parent. host is lower case, without a port,
-	// and empty unless it ends in one of HostSuffix. It reads no state, so a
+	// Parse returns the key of the parent. host is lower case unless
+	// KeepCase is set, without a port, and empty unless it ends in one of HostSuffix. It reads no state, so a
 	// key may name a parent that does not exist.
 	Parse func(host, header string) (key string, ok bool)
 }
@@ -53,17 +57,20 @@ func (k *DataPlaneKind) Parent(host, header string) DataPlaneParent {
 	return DataPlaneParent{Service: k.Service, Key: key}
 }
 
-// serviceHost returns host in lower case and without its port, or "" when it is
-// not an endpoint of the service.
+// serviceHost returns host without its port, in lower case unless KeepCase is
+// set, or "" when it is not an endpoint of the service.
 func (k *DataPlaneKind) serviceHost(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 
-	host = strings.ToLower(host)
+	lower := strings.ToLower(host)
+	if !k.KeepCase {
+		host = lower
+	}
 
 	for _, suffix := range k.HostSuffix {
-		if len(host) > len(suffix) && strings.HasSuffix(host, suffix) {
+		if len(lower) > len(suffix) && strings.HasSuffix(lower, suffix) {
 			return host
 		}
 	}

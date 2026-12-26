@@ -51,6 +51,13 @@ func TestDataPlaneKindParent(t *testing.T) {
 	}
 }
 
+func TestDataPlaneKindKeepCase(t *testing.T) {
+	k := fakeKind()
+	k.KeepCase = true
+
+	assert.Equal(t, DataPlaneParent{Service: "fake", Key: "One"}, k.Parent("One.Fake.NET:4568", ""))
+}
+
 func TestWithDataPlaneKeepsTheRequest(t *testing.T) {
 	parent := DataPlaneParent{Service: "fake", Key: "one", ID: "id-1"}
 	ctx := WithDataPlane(WithSubscription(context.Background(), "sub-1"), parent)

@@ -63,30 +63,16 @@ func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 	return &CertsHandler{kv: kv, cfg: cfg}
 }
 
-// claims accepts /certificates and /deletedcertificates data-plane requests.
-// This is the routing fix: without it these paths fall through to the
-// permissive storage fallbacks. Disjoint from ARM (/subscriptions/…) and from
-// the secrets (/secrets) and keys (/keys) surfaces.
-func (*CertsHandler) claims(r *http.Request) bool {
-	_, p, ok := vaultScope(r)
-	if !ok {
-		return false
-	}
-
-	return p == certsPrefix || strings.HasPrefix(p, certsPrefix+"/") ||
-		p == deletedCertsPrefix || strings.HasPrefix(p, deletedCertsPrefix+"/")
-}
-
 // Routes declares the certificate collections on a vault host and, on the bare host, under
 // the vault name.
-func (h *CertsHandler) Routes() []server.Route {
-	return vaultRoutes(h.claims, certsPrefix, deletedCertsPrefix)
+func (*CertsHandler) Routes() []server.Route {
+	return vaultRoutes(certsPrefix, deletedCertsPrefix)
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then
 // routes on the vault-stripped path and method.
 func (h *CertsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	_, kvPath, _ := vaultScope(r)
+	_, kvPath := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault certificates backend unavailable", dataPlaneRoutes{
 		softDeleted:   softDeletedFunc(h.kv),

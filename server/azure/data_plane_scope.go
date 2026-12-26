@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -29,6 +30,7 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 			Service: scope.DataPlaneDatabricks, HostSuffix: []string{databricksHostSuffix}, Header: databricksHeader,
 			Parse: databricksWorkspace,
 		},
+		{Service: scope.DataPlaneKeyVault, HostSuffix: keyvaultsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
 		{Service: scope.DataPlaneKusto, HostSuffix: []string{kustoHostSuffix}, Parse: kustoCluster},
 		{Service: scope.DataPlaneStorage, HostSuffix: azurearm.StorageHostSuffixes(), Parse: storageAccount},
 	} {
@@ -54,6 +56,14 @@ func kustoCluster(host, _ string) (string, bool) {
 	name := strings.TrimPrefix(strings.TrimSuffix(host, kustoHostSuffix), kustoIngestPrefix)
 
 	return name, name != "" && !strings.HasPrefix(name, ".")
+}
+
+// hostLabel returns the first label of the host, where most services put the
+// name of the resource: {vault}.vault.azure.net.
+func hostLabel(host, _ string) (string, bool) {
+	name, _, _ := strings.Cut(host, ".")
+
+	return name, name != ""
 }
 
 func storageAccount(host, _ string) (string, bool) {
