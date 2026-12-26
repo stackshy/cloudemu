@@ -315,7 +315,7 @@ func TestSDKPubSubListPageSize(t *testing.T) {
 		t.Fatalf("topic snapshots page 2 = %+v, %v; want the last name", page, err)
 	}
 
-	// An empty page is [], never null.
+	// An empty list is left out of the response.
 	mustTopic(t, svc, "projects/bare/topics/none")
 
 	for _, list := range []string{
@@ -323,8 +323,8 @@ func TestSDKPubSubListPageSize(t *testing.T) {
 		"bare/topics/none/subscriptions", "bare/topics/none/snapshots",
 	} {
 		body := readBody(t, doRequest(t, ts, http.MethodGet, "/v1/projects/"+list, ""))
-		if !strings.Contains(body, ":[]") {
-			t.Errorf("empty %s = %s, want an empty array", list, body)
+		if strings.TrimSpace(body) != "{}" {
+			t.Errorf("empty %s = %s, want {}", list, body)
 		}
 	}
 }

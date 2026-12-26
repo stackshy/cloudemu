@@ -54,7 +54,7 @@ type schema struct {
 }
 
 type listSchemasResponse struct {
-	Schemas       []schema `json:"schemas"`
+	Schemas       []schema `json:"schemas,omitempty"`
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 

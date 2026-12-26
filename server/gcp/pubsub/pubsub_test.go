@@ -204,8 +204,8 @@ func TestPullEmpty(t *testing.T) {
 	}
 
 	body := readBody(t, resp)
-	if strings.Contains(body, `"ackId"`) {
-		t.Fatalf("expected no messages, got %s", body)
+	if strings.TrimSpace(body) != "{}" {
+		t.Fatalf("empty pull = %s, want {}", body)
 	}
 }
 

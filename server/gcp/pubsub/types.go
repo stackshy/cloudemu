@@ -68,26 +68,28 @@ type deadLetterPolicyJSON struct {
 	MaxDeliveryAttempts int    `json:"maxDeliveryAttempts"`
 }
 
+// listTopicsResponse is topics.list. Like the items of every list, topics is
+// omitted when empty, as in the proto3 JSON mapping.
 type listTopicsResponse struct {
-	Topics        []topic `json:"topics"`
+	Topics        []topic `json:"topics,omitempty"`
 	NextPageToken string  `json:"nextPageToken,omitempty"`
 }
 
 type listSubscriptionsResponse struct {
-	Subscriptions []subscription `json:"subscriptions"`
+	Subscriptions []subscription `json:"subscriptions,omitempty"`
 	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
 // listTopicSubscriptionsResponse is topics.subscriptions.list: a list of
 // subscription resource names (strings), not full Subscription objects.
 type listTopicSubscriptionsResponse struct {
-	Subscriptions []string `json:"subscriptions"`
+	Subscriptions []string `json:"subscriptions,omitempty"`
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
 // listTopicSnapshotsResponse is topics.snapshots.list: snapshot resource names.
 type listTopicSnapshotsResponse struct {
-	Snapshots     []string `json:"snapshots"`
+	Snapshots     []string `json:"snapshots,omitempty"`
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
@@ -115,7 +117,7 @@ type pullRequest struct {
 }
 
 type pullResponse struct {
-	ReceivedMessages []receivedMessage `json:"receivedMessages"`
+	ReceivedMessages []receivedMessage `json:"receivedMessages,omitempty"`
 }
 
 type receivedMessage struct {
@@ -168,7 +170,7 @@ type updateSnapshotRequest struct {
 }
 
 type listSnapshotsResponse struct {
-	Snapshots     []snapshot `json:"snapshots"`
+	Snapshots     []snapshot `json:"snapshots,omitempty"`
 	NextPageToken string     `json:"nextPageToken,omitempty"`
 }
 

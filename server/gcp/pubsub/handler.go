@@ -630,10 +630,6 @@ func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page pagi
 		return page, false
 	}
 
-	if page.Items == nil {
-		page.Items = []T{}
-	}
-
 	return page, true
 }
 
