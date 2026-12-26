@@ -2,6 +2,7 @@ package cloudwatch
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,8 +39,12 @@ func newScaleMock(tb testing.TB) (*Mock, *config.FakeClock) {
 		}
 	}
 
-	if err := m.PutMetricData(context.Background(), data); err != nil {
-		tb.Fatal(err)
+	const maxEntries = 1_000 // of one PutMetricData call
+
+	for call := range slices.Chunk(data, maxEntries) {
+		if err := m.PutMetricData(context.Background(), call); err != nil {
+			tb.Fatal(err)
+		}
 	}
 
 	fc.Advance(twoWeeksOfMinutes * time.Minute)
