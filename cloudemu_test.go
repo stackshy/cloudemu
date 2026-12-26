@@ -25,6 +25,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -9663,6 +9664,31 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
 			want: `"name":"projects/p/locations/l/instances/nfs"`,
+		},
+		{
+			name: "oci-vcn",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewOCI()
+
+				vcn, err := p.VCN.CreateVPC(t.Context(), netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := p.VCN.AddVCNCIDR(t.Context(), vcn.ID, "10.1.0.0/16"); err != nil {
+					t.Fatal(err)
+				}
+
+				ops, err := p.Operations.ListOperations(t.Context(), config.DefaultTenancyOCID, opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return ociserver.New(ociserver.DriversFrom(p)), "/20160918/workRequests/" + ops[0].Name
+			},
+			want: `"operationType":"ADD_VCN_CIDR","status":"SUCCEEDED"`,
 		},
 		{
 			name: "servicenetworking",

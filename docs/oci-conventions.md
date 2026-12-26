@@ -5,7 +5,7 @@ one PR to `development`. Read this before writing a service; it exists so
 seventeen independently-built services come out looking like one codebase.
 
 The foundation this builds on (`config` identity, `internal/idgen` OCIDs,
-`scope.Compartment`, `server/wire/ocirest`, `server/oci/workrequest`, the
+`scope.Compartment`, `server/wire/ocirest`, `internal/ociwork`, the
 `Provider` and `Drivers` bundles) is already on `development`. Do not modify it
 without saying so in your PR, because every other service depends on it.
 
@@ -114,7 +114,7 @@ Use `server/wire/ocirest` for everything that touches the response:
 | `DecodeJSON(w, r, &v)` | Request bodies. Returns false once it has written the 400 |
 | `RequireCompartmentID(w, r)` | The required list parameter |
 | `Limit(r)` / `Page(r)` / `SetNextPage(w, tok)` | Pagination. `Limit` caps at `MaxLimit` |
-| `SetWorkRequestID(w, id)` | Async mutations |
+| `AcceptWorkRequest(w, r)` | Async mutations |
 
 The write helpers take the `*http.Request` so they can echo the caller's
 `opc-request-id`, which SDKs and logs correlate on, and mint one only when the
@@ -139,15 +139,26 @@ does this for AlloyDB and GKE.
 ## Work requests
 
 Mutations that are asynchronous in real OCI return `202` with an
-`opc-work-request-id` header. Record one and stamp it:
+`opc-work-request-id` header. Mark the provider method and describe its work
+request; the interceptor chain records it once the call succeeds:
 
 ```go
-id := d.WorkRequests.Accept("CREATE_INSTANCE", compartmentID, workrequest.Resource{
-    EntityType: "instance",
-    ActionType: workrequest.ActionCreated,
-    Identifier: inst.ID,
-})
-ocirest.SetWorkRequestID(w, id)
+// CreateVolume creates a block volume.
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+
+func (m *Mock) createVolumeOperation(_ context.Context, _ driver.VolumeConfig, out *driver.VolumeInfo) (opdriver.Start, bool) {
+    return ociwork.Request(m.opts, "compute", m.Scope(out.ID).Compartment, "CREATE_VOLUME",
+        opdriver.Resource{Type: "volume", ID: out.ID, Action: ociwork.Created}), true
+}
+```
+
+Run `go generate ./...` after adding a marker. The handler only stamps the
+header:
+
+```go
+ocirest.AcceptWorkRequest(w, r)
 ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 ```
 

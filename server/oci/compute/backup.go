@@ -5,9 +5,9 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // backupOps serves /volumeBackups and /bootVolumeBackups, which are the same
@@ -48,9 +48,7 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, boot bool
 		return
 	}
 
-	compartmentID := h.compartmentOf(volumeID)
-	h.place(info.ID, compartmentID)
-	h.accept(w, "CREATE_VOLUME_BACKUP", compartmentID, "volumebackup", workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toBackupResponse(info))
 }
 
@@ -114,14 +112,14 @@ func (h *Handler) updateBackup(w http.ResponseWriter, r *http.Request, id string
 }
 
 func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.compute.DeleteSnapshot(r.Context(), id); err != nil {
+	if err := h.compute.DeleteSnapshot(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_VOLUME_BACKUP", compartmentID, "volumebackup", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 

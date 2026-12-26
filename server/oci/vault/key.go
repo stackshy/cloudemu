@@ -6,29 +6,7 @@ import (
 	"strings"
 
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-)
-
-// Work request operations the key mutations record.
-const (
-	opCreateKey            = "CREATE_KEY"
-	opEnableKey            = "ENABLE_KEY"
-	opDisableKey           = "DISABLE_KEY"
-	opUpdateKey            = "UPDATE_KEY"
-	opScheduleKeyDeletion  = "SCHEDULE_KEY_DELETION"
-	opCancelKeyDeletion    = "CANCEL_KEY_DELETION"
-	opChangeKeyCompartment = "CHANGE_KEY_COMPARTMENT"
-	opCreateKeyVersion     = "CREATE_KEY_VERSION"
-
-	opScheduleKeyVersionDeletion = "SCHEDULE_KEY_VERSION_DELETION"
-	opCancelKeyVersionDeletion   = "CANCEL_KEY_VERSION_DELETION"
-)
-
-// Resource kinds a key work request names.
-const (
-	entityKey        = "key"
-	entityKeyVersion = "keyversion"
 )
 
 // serveKeys routes the key collection and its key versions.
@@ -103,17 +81,17 @@ func (h *Handler) keyAction(w http.ResponseWriter, r *http.Request, id, action s
 
 	switch action {
 	case actionEnable:
-		info, err := h.extras.EnableKey(id, ifMatch(r))
-		h.writeKey(w, r, info, err, opEnableKey, workrequest.ActionUpdated)
+		info, err := h.extras.EnableKey(r.Context(), id, ifMatch(r))
+		h.writeKey(w, r, info, err)
 	case actionDisable:
-		info, err := h.extras.DisableKey(id, ifMatch(r))
-		h.writeKey(w, r, info, err, opDisableKey, workrequest.ActionUpdated)
+		info, err := h.extras.DisableKey(r.Context(), id, ifMatch(r))
+		h.writeKey(w, r, info, err)
 	case actionScheduleDeletion:
 		h.scheduleKeyDeletion(w, r, id)
 	case actionCancelDeletion:
 		h.cancelKeyDeletion(w, r, id)
 	case actionChangeCompartment:
-		h.changeCompartment(w, r, id, opChangeKeyCompartment, entityKey, h.extras.ChangeKeyCompartment)
+		h.changeCompartment(w, r, id, h.extras.ChangeKeyCompartment)
 	default:
 		unknownAction(w, r, action)
 	}
@@ -144,7 +122,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateKey(&vaultprovider.KeySpec{
+	info, err := h.extras.CreateKey(r.Context(), &vaultprovider.KeySpec{
 		CompartmentID:  req.CompartmentID,
 		VaultID:        h.keyVaultID(r),
 		DisplayName:    deref(req.DisplayName),
@@ -153,7 +131,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		FreeformTags:   req.FreeformTags,
 	})
 
-	h.writeKey(w, r, info, err, opCreateKey, workrequest.ActionCreated)
+	h.writeKey(w, r, info, err)
 }
 
 // validKeyRequest refuses the key inputs CloudEmu does not model.
@@ -208,13 +186,13 @@ func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	info, err := h.extras.UpdateKey(id, vaultprovider.Update{
+	info, err := h.extras.UpdateKey(r.Context(), id, vaultprovider.Update{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
 		IfMatch:      ifMatch(r),
 	})
 
-	h.writeKey(w, r, info, err, opUpdateKey, workrequest.ActionUpdated)
+	h.writeKey(w, r, info, err)
 }
 
 func (h *Handler) scheduleKeyDeletion(w http.ResponseWriter, r *http.Request, id string) {
@@ -223,28 +201,28 @@ func (h *Handler) scheduleKeyDeletion(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	info, err := h.extras.ScheduleKeyDeletion(id, at, ifMatch(r))
+	info, err := h.extras.ScheduleKeyDeletion(r.Context(), id, at, ifMatch(r))
 
-	h.writeKey(w, r, info, err, opScheduleKeyDeletion, workrequest.ActionUpdated)
+	h.writeKey(w, r, info, err)
 }
 
 func (h *Handler) cancelKeyDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelKeyDeletion(id, ifMatch(r))
+	info, err := h.extras.CancelKeyDeletion(r.Context(), id, ifMatch(r))
 
-	h.writeKey(w, r, info, err, opCancelKeyDeletion, workrequest.ActionUpdated)
+	h.writeKey(w, r, info, err)
 }
 
 // writeKey records the work request for a key mutation and writes the key it
 // produced.
 func (h *Handler) writeKey(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyInfo, err error, operation, actionType string,
+	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyInfo, err error,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, operation, info.CompartmentID, entityKey, actionType, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyResponse(info))
 }
@@ -252,9 +230,9 @@ func (h *Handler) writeKey(
 // createKeyVersion rotates a key. OCI has no separate rotate operation: a new
 // key version becomes the key's current one.
 func (h *Handler) createKeyVersion(w http.ResponseWriter, r *http.Request, keyID string) {
-	info, err := h.extras.CreateKeyVersion(keyID)
+	info, err := h.extras.CreateKeyVersion(r.Context(), keyID)
 
-	h.writeKeyVersion(w, r, info, err, opCreateKeyVersion, workrequest.ActionCreated)
+	h.writeKeyVersion(w, r, info, err)
 }
 
 // keyVersionAction serves the scheduled deletion of a single key version.
@@ -271,11 +249,11 @@ func (h *Handler) keyVersionAction(w http.ResponseWriter, r *http.Request, keyID
 			return
 		}
 
-		info, err := h.extras.ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch(r))
-		h.writeKeyVersion(w, r, info, err, opScheduleKeyVersionDeletion, workrequest.ActionUpdated)
+		info, err := h.extras.ScheduleKeyVersionDeletion(r.Context(), keyID, versionID, at, ifMatch(r))
+		h.writeKeyVersion(w, r, info, err)
 	case actionCancelDeletion:
-		info, err := h.extras.CancelKeyVersionDeletion(keyID, versionID, ifMatch(r))
-		h.writeKeyVersion(w, r, info, err, opCancelKeyVersionDeletion, workrequest.ActionUpdated)
+		info, err := h.extras.CancelKeyVersionDeletion(r.Context(), keyID, versionID, ifMatch(r))
+		h.writeKeyVersion(w, r, info, err)
 	default:
 		unknownAction(w, r, action)
 	}
@@ -285,14 +263,13 @@ func (h *Handler) keyVersionAction(w http.ResponseWriter, r *http.Request, keyID
 // writes the version it produced.
 func (h *Handler) writeKeyVersion(
 	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyVersionInfo, err error,
-	operation, actionType string,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, operation, info.CompartmentID, entityKeyVersion, actionType, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyVersionResponse(info))
 }

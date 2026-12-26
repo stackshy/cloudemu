@@ -243,7 +243,7 @@ func TestStaleIfMatchIsRefused(t *testing.T) {
 	topicID := newTopic(t, m, "alpha", compartment)
 	sub := newPendingSubscription(t, m, topicID)
 
-	err := m.DeleteTopicIfMatch(ctx, topicID, "etag-stale")
+	err := errOf(m.DeleteTopicIfMatch(ctx, topicID, "etag-stale"))
 	require.ErrorIs(t, err, notifications.ErrNoEtagMatch)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
@@ -262,5 +262,8 @@ func TestStaleIfMatchIsRefused(t *testing.T) {
 
 	details, ok := m.TopicDetails(topicID)
 	require.True(t, ok)
-	require.NoError(t, m.DeleteTopicIfMatch(ctx, topicID, details.Etag))
+	require.NoError(t, errOf(m.DeleteTopicIfMatch(ctx, topicID, details.Etag)))
 }
+
+// errOf keeps the error of a call whose value a test does not read.
+func errOf[T any](_ T, err error) error { return err }

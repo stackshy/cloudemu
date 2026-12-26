@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -86,9 +87,23 @@ func (a *API) AddVCNCIDR(ctx context.Context, vcnID string, cidr string) error {
 		return a.Mock.AddVCNCIDR(ctx, vcnID, cidr)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddVCNCIDR", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddVCNCIDR", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"vcnID": vcnID, "cidr": cidr} },
-		func(ctx context.Context) error { return a.Mock.AddVCNCIDR(ctx, vcnID, cidr) })
+		func(ctx context.Context) error { return a.Mock.AddVCNCIDR(ctx, vcnID, cidr) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.addVCNCIDROperation(ctx, vcnID, cidr) })
+}
+
+func (a *API) AddVCNCIDRs(ctx context.Context, vcnID string, cidrs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AddVCNCIDRs(ctx, vcnID, cidrs)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddVCNCIDRs", CanFail: true},
+		func() map[string]any { return map[string]any{"vcnID": vcnID, "cidrs": cidrs} },
+		func(ctx context.Context) error { return a.Mock.AddVCNCIDRs(ctx, vcnID, cidrs) })
 }
 
 func (a *API) AllocateAddress(ctx context.Context, cfg driver.ElasticIPConfig) (*driver.ElasticIP, error) {
@@ -143,6 +158,22 @@ func (a *API) AttachInternetGateway(ctx context.Context, igwID string, vpcID str
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AttachInternetGateway", CanFail: true},
 		func() map[string]any { return map[string]any{"igwID": igwID, "vpcID": vpcID} },
 		func(ctx context.Context) error { return a.Mock.AttachInternetGateway(ctx, igwID, vpcID) })
+}
+
+func (a *API) ChangeCompartment(ctx context.Context, id string, compartmentID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ChangeCompartment(ctx, id, compartmentID)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ChangeCompartment", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"id": id, "compartmentID": compartmentID} },
+		func(ctx context.Context) error { return a.Mock.ChangeCompartment(ctx, id, compartmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.changeCompartmentOperation(ctx, id, compartmentID)
+		})
 }
 
 func (a *API) ConnectLocalPeeringGateways(ctx context.Context, id string, peerID string) error {
@@ -988,9 +1019,12 @@ func (a *API) RemoveVCNCIDR(ctx context.Context, vcnID string, cidr string) erro
 		return a.Mock.RemoveVCNCIDR(ctx, vcnID, cidr)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveVCNCIDR", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveVCNCIDR", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"vcnID": vcnID, "cidr": cidr} },
-		func(ctx context.Context) error { return a.Mock.RemoveVCNCIDR(ctx, vcnID, cidr) })
+		func(ctx context.Context) error { return a.Mock.RemoveVCNCIDR(ctx, vcnID, cidr) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.removeVCNCIDROperation(ctx, vcnID, cidr)
+		})
 }
 
 func (a *API) RemoveVPCTags(ctx context.Context, id string, keys []string) error {
