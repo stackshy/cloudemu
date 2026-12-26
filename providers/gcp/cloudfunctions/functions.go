@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -63,8 +64,11 @@ type funcData struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
 type Mock struct {
-	*Documents
 	funcs      *memstore.Store[funcData]
+	gen1       *memstore.Store[driver.Gen1Metadata] // by full resource name, like gen2
+	gen2       *memstore.Store[driver.Gen2Function]
+	deploys    idempotency.Keys // short names of the 2nd gen functions being deployed
+	run        RunServices      // optional: Cloud Run, where 2nd gen functions run
 	layers     *memstore.Store[*layerData]
 	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
 	opts       *config.Options
@@ -119,12 +123,13 @@ func metricUnit(name string) string {
 // New creates a new Cloud Functions mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		Documents: NewDocuments(),
-		funcs:     memstore.New[funcData](),
-		layers:    memstore.New[*layerData](),
-		mappings:  memstore.New[*driver.EventSourceMappingInfo](),
-		opts:      opts,
-		handlers:  make(map[string]driver.HandlerFunc),
+		funcs:    memstore.New[funcData](),
+		gen1:     memstore.New[driver.Gen1Metadata](),
+		gen2:     memstore.New[driver.Gen2Function](),
+		layers:   memstore.New[*layerData](),
+		mappings: memstore.New[*driver.EventSourceMappingInfo](),
+		opts:     opts,
+		handlers: make(map[string]driver.HandlerFunc),
 	}
 }
 

@@ -1,18 +1,11 @@
 package cloudfunctions
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
-	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -23,9 +16,7 @@ import (
 // the modern default (functions/apiv2, terraform google_cloudfunctions2_function)
 // and is an entirely different resource from v1: the code and its build are
 // described by buildConfig, the deployed Cloud Run service by serviceConfig, and
-// event-driven functions by eventTrigger. CloudEmu does not build or run gen2
-// code, so it round-trips the request and synthesizes the output-only fields real
-// GCP fills in (state ACTIVE, environment GEN_2, serviceConfig.uri, build, etc.).
+// event-driven functions by eventTrigger.
 type gen2Function struct {
 	Name          string             `json:"name,omitempty"`
 	Environment   string             `json:"environment,omitempty"`
@@ -39,10 +30,6 @@ type gen2Function struct {
 	ServiceConfig *gen2ServiceConfig `json:"serviceConfig,omitempty"`
 	EventTrigger  *gen2EventTrigger  `json:"eventTrigger,omitempty"`
 	KMSKeyName    string             `json:"kmsKeyName,omitempty"`
-
-	// revisionSeq tracks the deployed-revision generation so a patch cuts a fresh
-	// serviceConfig.revision, matching a real gen2 redeploy. Not serialized.
-	revisionSeq int `json:"-"`
 }
 
 type gen2BuildConfig struct {
@@ -111,13 +98,15 @@ type gen2SecretEnv struct {
 
 // gen2SecretVolume is one serviceConfig.secretVolumes entry.
 type gen2SecretVolume struct {
-	MountPath string `json:"mountPath,omitempty"`
-	ProjectID string `json:"projectId,omitempty"`
-	Secret    string `json:"secret,omitempty"`
-	Versions  []struct {
-		Version string `json:"version,omitempty"`
-		Path    string `json:"path,omitempty"`
-	} `json:"versions,omitempty"`
+	MountPath string              `json:"mountPath,omitempty"`
+	ProjectID string              `json:"projectId,omitempty"`
+	Secret    string              `json:"secret,omitempty"`
+	Versions  []gen2SecretVersion `json:"versions,omitempty"`
+}
+
+type gen2SecretVersion struct {
+	Version string `json:"version,omitempty"`
+	Path    string `json:"path,omitempty"`
 }
 
 type gen2EventTrigger struct {
@@ -274,7 +263,7 @@ func (h *Handler) serveV2Action(w http.ResponseWriter, r *http.Request, p v2Path
 func (h *Handler) serveV2Resource(w http.ResponseWriter, r *http.Request, p v2Path) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getV2(w, p)
+		h.getV2(w, r, p)
 	case http.MethodPatch:
 		h.patchV2(w, r, p)
 	case http.MethodDelete:
@@ -312,73 +301,50 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	}
 
 	p.name = name
-	key := p.fullName()
 
-	if err := validateGen2(&body); err != nil {
-		writeErr(w, err)
-		return
-	}
+	fn, err := h.gcp.CreateGen2Function(r.Context(), p.fullName(), body.driver())
+	h.writeV2Deploy(w, r, fn, err)
+}
 
-	fn := body
-	fn.revisionSeq = 1
-	computeGen2Outputs(&fn, p, true)
-
-	// Register the gen2 function in the shared serverless driver so :call and
-	// event delivery resolve it like gen1. The driver is the authority on name
-	// uniqueness across gen1 AND gen2, so a duplicate create is rejected here
-	// before anything lands in the gen2 map.
-	if err := h.registerGen2Driver(r.Context(), name, &fn); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.deployRunService(r.Context(), p, &fn); err != nil {
-		_ = h.fn.DeleteFunction(r.Context(), name)
-
-		writeDeployErr(w, err)
-
-		return
-	}
-
-	h.mu.Lock()
-	if h.loadGen2(key) != nil {
-		h.mu.Unlock()
-		// The driver guards uniqueness, so this is unreachable in practice; roll
-		// back the driver registration to keep the two stores consistent.
-		_ = h.fn.DeleteFunction(r.Context(), name)
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "function "+name+" already exists")
-
-		return
-	}
-
-	err := h.saveGen2(r.Context(), key, &fn, verbCreate)
-	resp := h.loadGen2(key)
-	h.mu.Unlock()
-
+// writeV2Deploy answers a finished gen2 create or patch.
+func (h *Handler) writeV2Deploy(w http.ResponseWriter, r *http.Request, fn *sdrv.Gen2Function, err error) {
 	if err != nil {
-		_ = h.deleteRunService(r.Context(), p)
-		_ = h.fn.DeleteFunction(r.Context(), name)
-
-		writeErr(w, err)
-
+		writeDeployErr(w, err)
 		return
 	}
 
-	response, err := gcprest.TypedAny(resp, gen2FunctionTypeURL)
+	response, err := gcprest.TypedAny(gen2FunctionOf(fn), gen2FunctionTypeURL)
 	writeOp(w, r, response, err)
 }
 
-func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
-	h.mu.RLock()
-	fn := h.loadGen2(p.fullName())
-	h.mu.RUnlock()
-
-	if fn == nil {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+// writeDeployErr reports a failed deploy. A precondition failure, such as a
+// concurrent change to the Cloud Run service, is a 400 like in other Google
+// APIs.
+func writeDeployErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
 		return
 	}
 
-	writeJSON(w, http.StatusOK, fn)
+	writeErr(w, err)
+}
+
+func (h *Handler) getV2(w http.ResponseWriter, r *http.Request, p v2Path) {
+	if fn := h.findV2(w, r, p); fn != nil {
+		writeJSON(w, http.StatusOK, gen2FunctionOf(fn))
+	}
+}
+
+// findV2 returns the gen2 function p names. It writes the error response and
+// returns nil when there is none.
+func (h *Handler) findV2(w http.ResponseWriter, r *http.Request, p v2Path) *sdrv.Gen2Function {
+	fn, err := h.gcp.GetGen2Function(r.Context(), p.fullName())
+	if err != nil {
+		writeErr(w, err)
+		return nil
+	}
+
+	return fn
 }
 
 func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
@@ -387,20 +353,19 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.mu.RLock()
+	all, err := h.gcp.ListGen2Functions(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	var fns []gen2Function
 
-	for _, name := range h.gen2Names() {
-		if fn := h.loadGen2(name); fn != nil && inListScope(name, p) {
+	for i := range all {
+		if fn := gen2FunctionOf(&all[i]); inListScope(fn.Name, p) && filter.Match(*fn) {
 			fns = append(fns, *fn)
 		}
 	}
-	h.mu.RUnlock()
-
-	fns = slices.DeleteFunc(fns, func(fn gen2Function) bool { return !filter.Match(fn) })
-
-	sort.Slice(fns, func(i, j int) bool { return fns[i].Name < fns[j].Name })
 
 	page, next := paginate(len(fns), r.URL.Query())
 
@@ -424,107 +389,23 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	updated, err := h.redeployGen2(r.Context(), p, &body, parseUpdateMask(r.URL.Query()))
-	if err != nil {
-		writeDeployErr(w, err)
-		return
-	}
-
-	response, err := gcprest.TypedAny(updated, gen2FunctionTypeURL)
-	writeOp(w, r, response, err)
-}
-
-// redeployGen2 merges a patch onto a copy of the function and stores it as the
-// last step, once the rules, Cloud Run and the driver accept it. The lock keeps
-// a delete from running in between.
-func (h *Handler) redeployGen2(
-	ctx context.Context, p v2Path, body *gen2Function, mask updateMask,
-) (*gen2Function, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	key := p.fullName()
-
-	fn := h.loadGen2(key)
-	if fn == nil {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
-	}
-
-	fn.revisionSeq++
-
-	mergeGen2(fn, body, mask)
-
-	if err := validateGen2(fn); err != nil {
-		return nil, err
-	}
-
-	computeGen2Outputs(fn, p, false)
-
-	if err := h.deployRunService(ctx, p, fn); err != nil {
-		return nil, err
-	}
-
-	// Keep the driver-backed function in sync so a later :call / event delivery
-	// runs the patched runtime, env and (if the patch carried new source) code.
-	if err := h.syncGen2Driver(ctx, p.name, fn); err != nil {
-		return nil, err
-	}
-
-	if err := h.saveGen2(ctx, key, fn, verbUpdate); err != nil {
-		return nil, err
-	}
-
-	return fn, nil
-}
-
-// validateGen2 applies the v2 deploy rules to a function.
-func validateGen2(fn *gen2Function) error {
-	var runtime string
-	if fn.BuildConfig != nil {
-		runtime = fn.BuildConfig.Runtime
-	}
-
-	if err := cfprov.ValidateRuntime("function.build_config.runtime", runtime); err != nil {
-		return err
-	}
-
-	if fn.EventTrigger != nil {
-		return cfprov.ValidateGen2EventTrigger(fn.EventTrigger.EventType)
-	}
-
-	return nil
+	fn, err := h.gcp.UpdateGen2Function(r.Context(), p.fullName(), body.driver(), parseUpdateMask(r.URL.Query()))
+	h.writeV2Deploy(w, r, fn, err)
 }
 
 func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	key := p.fullName()
 
-	h.mu.Lock()
-
-	defer h.mu.Unlock()
-
-	fn := h.loadGen2(key)
-	if fn == nil {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
-		return
-	}
-
-	if err := h.deleteRunService(r.Context(), p); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	// Drop the driver-backed function too so the invoke path no longer resolves
-	// it. Best-effort: a missing driver entry is not an error.
-	_ = h.fn.DeleteFunction(r.Context(), p.name)
-
-	gcpiam.DeletePolicies(r.Context(), h.iam, key)
-
-	err := h.docs.DeleteFunctionDocument(r.Context(), sdrv.FunctionDocumentDelete{
-		Generation: sdrv.FunctionGen2, Name: key, Stages: deployStages(fn),
-	})
+	fn, err := h.gcp.DeleteGen2Function(r.Context(), key)
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	gcpiam.DeletePolicies(r.Context(), h.iam, key)
+
+	if fn.ServiceConfig != nil && fn.ServiceConfig.Service != "" {
+		gcpiam.DeletePolicies(r.Context(), h.iam, fn.ServiceConfig.Service)
 	}
 
 	writeOp(w, r, opmeta.Empty(), nil)
@@ -544,7 +425,7 @@ func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p 
 	writeJSON(w, http.StatusOK, gen2UploadURLResponse{
 		UploadURL: uploadURL,
 		StorageSource: &gen2StorageSource{
-			Bucket: gen2UploadBucketPrefix + p.project,
+			Bucket: sdrv.Gen2UploadBucketPrefix + p.project,
 			Object: token + ".zip",
 		},
 	})
@@ -561,12 +442,7 @@ func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	h.mu.RLock()
-	ok := h.loadGen2(p.fullName()) != nil
-	h.mu.RUnlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if h.findV2(w, r, p) == nil {
 		return
 	}
 
@@ -576,273 +452,138 @@ func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, gen2DownloadURLResponse{DownloadURL: downloadURL})
 }
 
-// mergeGen2 applies a patch body onto the stored function under the update mask.
-// A partial buildConfig/serviceConfig patch merges sub-fields rather than
-// replacing the whole object, so a mask that touches one sub-field (or omits a
-// mask entirely) never wipes the runtime, entryPoint or scaling the client left
-// unset.
-func mergeGen2(dst, src *gen2Function, mask updateMask) {
-	applyMaskedStr(mask, "description", &dst.Description, src.Description)
+// driver translates a create or patch body. Output-only fields a client sends
+// back are dropped.
+func (fn *gen2Function) driver() sdrv.Gen2Function {
+	out := sdrv.Gen2Function{Description: fn.Description, KMSKeyName: fn.KMSKeyName, Labels: fn.Labels}
 
-	if mask.covers("labels") && (mask.explicit() || src.Labels != nil) {
-		dst.Labels = src.Labels
-	}
-
-	if src.BuildConfig != nil {
-		mergeBuildConfig(dst, src.BuildConfig, mask)
-	}
-
-	if src.ServiceConfig != nil {
-		mergeServiceConfig(dst, src.ServiceConfig, mask)
-	}
-
-	if src.EventTrigger != nil && mask.covers("eventTrigger") {
-		trigger := ""
-		if dst.EventTrigger != nil {
-			trigger = dst.EventTrigger.Trigger
+	if bc := fn.BuildConfig; bc != nil {
+		out.BuildConfig = &sdrv.Gen2BuildConfig{
+			Runtime: bc.Runtime, EntryPoint: bc.EntryPoint, DockerRegistry: bc.DockerRegistry,
+			DockerRepository: bc.DockerRepository, EnvironmentVariables: bc.EnvironmentVariables,
+			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool,
 		}
 
-		dst.EventTrigger = src.EventTrigger
-		dst.EventTrigger.Trigger = trigger
-	}
-}
-
-// mergeBuildConfig merges the patch buildConfig sub-fields under the mask. The
-// build id is output-only (computeGen2Outputs recuts it) and is not merged here.
-func mergeBuildConfig(dst *gen2Function, bc *gen2BuildConfig, mask updateMask) {
-	if dst.BuildConfig == nil {
-		dst.BuildConfig = &gen2BuildConfig{}
-	}
-
-	d := dst.BuildConfig
-	applyMaskedStr(mask, "buildConfig.runtime", &d.Runtime, bc.Runtime)
-	applyMaskedStr(mask, "buildConfig.entryPoint", &d.EntryPoint, bc.EntryPoint)
-	applyMaskedStr(mask, "buildConfig.dockerRegistry", &d.DockerRegistry, bc.DockerRegistry)
-	applyMaskedStr(mask, "buildConfig.dockerRepository", &d.DockerRepository, bc.DockerRepository)
-	applyMaskedStr(mask, "buildConfig.serviceAccount", &d.ServiceAccount, bc.ServiceAccount)
-	applyMaskedStr(mask, "buildConfig.workerPool", &d.WorkerPool, bc.WorkerPool)
-
-	if mask.covers("buildConfig.environmentVariables") && (mask.explicit() || bc.EnvironmentVariables != nil) {
-		d.EnvironmentVariables = bc.EnvironmentVariables
-	}
-
-	if mask.covers("buildConfig.source") && bc.Source != nil {
-		d.Source = bc.Source
-	}
-}
-
-func mergeServiceConfig(dst *gen2Function, sc *gen2ServiceConfig, mask updateMask) {
-	if dst.ServiceConfig == nil {
-		dst.ServiceConfig = &gen2ServiceConfig{}
-	}
-
-	d := dst.ServiceConfig
-	resetDefaultCPU(d, sc, mask)
-	mergeConnections(d, sc, mask)
-	applyMaskedStr(mask, "serviceConfig.serviceAccountEmail", &d.ServiceAccountEmail, sc.ServiceAccountEmail)
-	applyMaskedStr(mask, "serviceConfig.availableMemory", &d.AvailableMemory, sc.AvailableMemory)
-	applyMaskedStr(mask, "serviceConfig.availableCpu", &d.AvailableCPU, sc.AvailableCPU)
-	applyMaskedInt(mask, "serviceConfig.timeoutSeconds", &d.TimeoutSeconds, sc.TimeoutSeconds)
-	applyMaskedStr(mask, "serviceConfig.ingressSettings", &d.IngressSettings, sc.IngressSettings)
-	applyMaskedInt(mask, "serviceConfig.maxInstanceCount", &d.MaxInstanceCount, sc.MaxInstanceCount)
-	applyMaskedInt(mask, "serviceConfig.minInstanceCount", &d.MinInstanceCount, sc.MinInstanceCount)
-	applyMaskedInt(mask, "serviceConfig.maxInstanceRequestConcurrency",
-		&d.MaxInstanceRequestConcurrency, sc.MaxInstanceRequestConcurrency)
-
-	if mask.covers("serviceConfig.environmentVariables") && (mask.explicit() || sc.EnvironmentVariables != nil) {
-		d.EnvironmentVariables = sc.EnvironmentVariables
-	}
-}
-
-// resetDefaultCPU drops a CPU that was derived from the old memory size when a
-// patch changes memory and says nothing about CPU, so it is derived again.
-func resetDefaultCPU(dst, src *gen2ServiceConfig, mask updateMask) {
-	if src.AvailableMemory == "" || src.AvailableCPU != "" || !mask.covers("serviceConfig.availableMemory") {
-		return
-	}
-
-	if dst.AvailableCPU == defaultCPUFor(dst.AvailableMemory) {
-		dst.AvailableCPU = ""
-	}
-}
-
-// defaultCPUFor is the CPU a function gets for its memory size when none is
-// set, following the memory and CPU tiers Cloud Functions publishes.
-func defaultCPUFor(memory string) string {
-	size, ok := memoryBytes(memory)
-	if !ok {
-		return gen2DefaultCPU
-	}
-
-	for _, tier := range []struct {
-		upTo float64
-		cpu  string
-	}{
-		{150 * mebibyte, "0.083"},
-		{300 * mebibyte, gen2DefaultCPU},
-		{600 * mebibyte, "0.333"},
-		{1100 * mebibyte, "0.583"},
-		{2200 * mebibyte, "1"},
-		{8800 * mebibyte, "2"},
-		{17600 * mebibyte, "4"},
-	} {
-		if size <= tier.upTo {
-			return tier.cpu
+		if bc.Source != nil {
+			out.BuildConfig.Source = &sdrv.Gen2Source{StorageSource: (*sdrv.Gen2StorageSource)(bc.Source.StorageSource)}
 		}
 	}
 
-	return "8"
+	out.ServiceConfig = fn.ServiceConfig.driver()
+
+	if et := fn.EventTrigger; et != nil {
+		out.EventTrigger = &sdrv.Gen2EventTrigger{
+			Trigger: et.Trigger, TriggerRegion: et.TriggerRegion, EventType: et.EventType,
+			EventFilters: convertAll(et.EventFilters, func(f gen2EventFilter) sdrv.Gen2EventFilter { return sdrv.Gen2EventFilter(f) }),
+			PubsubTopic:  et.PubsubTopic, ServiceAccountEmail: et.ServiceAccountEmail, RetryPolicy: et.RetryPolicy,
+		}
+	}
+
+	return out
 }
 
-// memoryBytes parses a Kubernetes memory quantity such as 256M or 1Gi.
-func memoryBytes(v string) (float64, bool) {
-	cut := strings.IndexFunc(v, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
-	if cut < 0 {
-		cut = len(v)
+func (sc *gen2ServiceConfig) driver() *sdrv.Gen2ServiceConfig {
+	if sc == nil {
+		return nil
 	}
 
-	units := map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "Ki": 1 << 10, "Mi": mebibyte, "Gi": 1 << 30}
-	unit, known := units[v[cut:]]
-	n, err := strconv.ParseFloat(v[:cut], 64)
-
-	return n * unit, known && err == nil
-}
-
-// mergeConnections merges the serviceConfig connector and secret fields.
-func mergeConnections(dst, src *gen2ServiceConfig, mask updateMask) {
-	applyMaskedStr(mask, "serviceConfig.vpcConnector", &dst.VPCConnector, src.VPCConnector)
-	applyMaskedStr(mask, "serviceConfig.vpcConnectorEgressSettings",
-		&dst.VPCConnectorEgressSettings, src.VPCConnectorEgressSettings)
-
-	if mask.covers("serviceConfig.secretEnvironmentVariables") && (mask.explicit() || src.SecretEnvironmentVariables != nil) {
-		dst.SecretEnvironmentVariables = src.SecretEnvironmentVariables
-	}
-
-	if mask.covers("serviceConfig.secretVolumes") && (mask.explicit() || src.SecretVolumes != nil) {
-		dst.SecretVolumes = src.SecretVolumes
-	}
-}
-
-// computeGen2Outputs fills the output-only fields real gen2 GCP reconciles a
-// function to: identity, ACTIVE state, the Cloud Run-backed serviceConfig (uri,
-// service, revision) and buildConfig.build, plus the defaults for unset config.
-func computeGen2Outputs(fn *gen2Function, p v2Path, create bool) {
-	now := time.Now().UTC().Format(time.RFC3339)
-
-	fn.Name = p.fullName()
-	fn.Environment = "GEN_2"
-	fn.State = "ACTIVE"
-	fn.UpdateTime = now
-
-	if create {
-		fn.CreateTime = now
-	}
-
-	if fn.BuildConfig == nil {
-		fn.BuildConfig = &gen2BuildConfig{}
-	}
-
-	if fn.BuildConfig.DockerRegistry == "" {
-		fn.BuildConfig.DockerRegistry = defaultDockerRegistry
-	}
-
-	fn.BuildConfig.Build = "projects/" + p.project + "/locations/" + p.location + "/builds/" + randomToken()
-
-	if fn.ServiceConfig == nil {
-		fn.ServiceConfig = &gen2ServiceConfig{}
-	}
-
-	applyServiceConfigDefaults(fn.ServiceConfig, p)
-
-	completeEventTrigger(fn, p)
-
-	// The uri is minted once. With Cloud Run wired the service supplies these.
-	sc := fn.ServiceConfig
-	sc.Service = "projects/" + p.project + "/locations/" + p.location + "/services/" + runServiceID(p.name)
-	sc.Revision = runServiceID(p.name) + "-" + revisionSuffix(fn.revisionSeq)
-
-	if sc.URI == "" || create {
-		sc.URI = gen2URI(p)
-	}
-
-	fn.URL = sc.URI
-}
-
-// completeEventTrigger fills the fields Eventarc reports back on a trigger.
-func completeEventTrigger(fn *gen2Function, p v2Path) {
-	et := fn.EventTrigger
-	if et == nil {
-		return
-	}
-
-	if et.TriggerRegion == "" {
-		et.TriggerRegion = p.location
-	}
-
-	if et.ServiceAccountEmail == "" {
-		et.ServiceAccountEmail = gen2ServiceAccount(p.project)
-	}
-
-	if et.Trigger == "" {
-		et.Trigger = "projects/" + p.project + "/locations/" + et.TriggerRegion + "/triggers/" +
-			runServiceID(p.name) + "-" + randomToken()[:triggerSuffixLen]
+	return &sdrv.Gen2ServiceConfig{
+		ServiceAccountEmail:           sc.ServiceAccountEmail,
+		AvailableMemory:               sc.AvailableMemory,
+		AvailableCPU:                  sc.AvailableCPU,
+		TimeoutSeconds:                sc.TimeoutSeconds,
+		IngressSettings:               sc.IngressSettings,
+		EnvironmentVariables:          sc.EnvironmentVariables,
+		MaxInstanceCount:              sc.MaxInstanceCount,
+		MinInstanceCount:              sc.MinInstanceCount,
+		MaxInstanceRequestConcurrency: sc.MaxInstanceRequestConcurrency,
+		AllTrafficOnLatestRevision:    sc.AllTrafficOnLatestRevision,
+		SecretEnvironmentVariables: convertAll(sc.SecretEnvironmentVariables,
+			func(e gen2SecretEnv) sdrv.Gen2SecretEnv { return sdrv.Gen2SecretEnv(e) }),
+		SecretVolumes: convertAll(sc.SecretVolumes, func(v gen2SecretVolume) sdrv.Gen2SecretVolume {
+			return sdrv.Gen2SecretVolume{
+				MountPath: v.MountPath, ProjectID: v.ProjectID, Secret: v.Secret,
+				Versions: convertAll(v.Versions, func(f gen2SecretVersion) sdrv.Gen2SecretVersion { return sdrv.Gen2SecretVersion(f) }),
+			}
+		}),
+		VPCConnector:               sc.VPCConnector,
+		VPCConnectorEgressSettings: sc.VPCConnectorEgressSettings,
 	}
 }
 
-func applyServiceConfigDefaults(sc *gen2ServiceConfig, p v2Path) {
-	if sc.ServiceAccountEmail == "" {
-		sc.ServiceAccountEmail = gen2ServiceAccount(p.project)
+// gen2FunctionOf renders the v2 resource of a function.
+func gen2FunctionOf(fn *sdrv.Gen2Function) *gen2Function {
+	out := &gen2Function{
+		Name: fn.Name, Environment: fn.Environment, Description: fn.Description, State: fn.State, URL: fn.URL,
+		UpdateTime: fn.UpdateTime.UTC().Format(time.RFC3339), CreateTime: fn.CreateTime.UTC().Format(time.RFC3339),
+		Labels: fn.Labels, KMSKeyName: fn.KMSKeyName, ServiceConfig: gen2ServiceConfigOf(fn.ServiceConfig),
 	}
 
-	if sc.AvailableMemory == "" {
-		sc.AvailableMemory = gen2DefaultMemory
+	if bc := fn.BuildConfig; bc != nil {
+		out.BuildConfig = &gen2BuildConfig{
+			Build: bc.Build, Runtime: bc.Runtime, EntryPoint: bc.EntryPoint, DockerRegistry: bc.DockerRegistry,
+			DockerRepository: bc.DockerRepository, EnvironmentVariables: bc.EnvironmentVariables,
+			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool,
+		}
+
+		if bc.Source != nil {
+			out.BuildConfig.Source = &gen2Source{StorageSource: (*gen2StorageSource)(bc.Source.StorageSource)}
+		}
 	}
 
-	if sc.AvailableCPU == "" {
-		sc.AvailableCPU = defaultCPUFor(sc.AvailableMemory)
+	if et := fn.EventTrigger; et != nil {
+		out.EventTrigger = &gen2EventTrigger{
+			Trigger: et.Trigger, TriggerRegion: et.TriggerRegion, EventType: et.EventType,
+			EventFilters: convertAll(et.EventFilters, func(f sdrv.Gen2EventFilter) gen2EventFilter { return gen2EventFilter(f) }),
+			PubsubTopic:  et.PubsubTopic, ServiceAccountEmail: et.ServiceAccountEmail, RetryPolicy: et.RetryPolicy,
+		}
 	}
 
-	if sc.TimeoutSeconds == 0 {
-		sc.TimeoutSeconds = gen2DefaultTimeout
+	return out
+}
+
+func gen2ServiceConfigOf(sc *sdrv.Gen2ServiceConfig) *gen2ServiceConfig {
+	if sc == nil {
+		return nil
 	}
 
-	if sc.IngressSettings == "" {
-		sc.IngressSettings = defaultIngress
-	}
-
-	if sc.MaxInstanceRequestConcurrency == 0 {
-		sc.MaxInstanceRequestConcurrency = gen2DefaultConcurrency
-	}
-
-	// Real gen2 defaults allTrafficOnLatestRevision to true, so an unset (nil)
-	// value reconciles to true. An explicit client value (true or false) is
-	// preserved: false is legitimate (GCF then honors the underlying Cloud Run
-	// service's existing traffic split), and clobbering it to true would
-	// reintroduce perpetual terraform drift for that config.
-	if sc.AllTrafficOnLatestRevision == nil {
-		sc.AllTrafficOnLatestRevision = boolPtr(true)
+	return &gen2ServiceConfig{
+		Service:                       sc.Service,
+		URI:                           sc.URI,
+		ServiceAccountEmail:           sc.ServiceAccountEmail,
+		AvailableMemory:               sc.AvailableMemory,
+		AvailableCPU:                  sc.AvailableCPU,
+		TimeoutSeconds:                sc.TimeoutSeconds,
+		IngressSettings:               sc.IngressSettings,
+		EnvironmentVariables:          sc.EnvironmentVariables,
+		Revision:                      sc.Revision,
+		MaxInstanceCount:              sc.MaxInstanceCount,
+		MinInstanceCount:              sc.MinInstanceCount,
+		MaxInstanceRequestConcurrency: sc.MaxInstanceRequestConcurrency,
+		AllTrafficOnLatestRevision:    sc.AllTrafficOnLatestRevision,
+		SecretEnvironmentVariables: convertAll(sc.SecretEnvironmentVariables,
+			func(e sdrv.Gen2SecretEnv) gen2SecretEnv { return gen2SecretEnv(e) }),
+		SecretVolumes: convertAll(sc.SecretVolumes, func(v sdrv.Gen2SecretVolume) gen2SecretVolume {
+			return gen2SecretVolume{
+				MountPath: v.MountPath, ProjectID: v.ProjectID, Secret: v.Secret,
+				Versions: convertAll(v.Versions, func(f sdrv.Gen2SecretVersion) gen2SecretVersion { return gen2SecretVersion(f) }),
+			}
+		}),
+		VPCConnector:               sc.VPCConnector,
+		VPCConnectorEgressSettings: sc.VPCConnectorEgressSettings,
 	}
 }
 
-func gen2URI(p v2Path) string {
-	return "https://" + p.name + "-" + randomToken() + "." + p.location + ".run.app"
-}
-
-func revisionSuffix(seq int) string {
-	return "000" + strconv.Itoa(seq) + "-" + randomToken()[:3]
-}
-
-// boolPtr returns a pointer to b, for setting *bool fields to an explicit value.
-func boolPtr(b bool) *bool {
-	return &b
-}
-
-// randomToken returns a short random hex string for synthesized ids.
-func randomToken() string {
-	b := make([]byte, buildIDBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "0"
+// convertAll converts every element of in. An unset list stays unset.
+func convertAll[A, B any](in []A, convert func(A) B) []B {
+	if in == nil {
+		return nil
 	}
 
-	return hex.EncodeToString(b)
+	out := make([]B, len(in))
+	for i := range in {
+		out[i] = convert(in[i])
+	}
+
+	return out
 }
