@@ -45,16 +45,19 @@ func writeErrorBody(w http.ResponseWriter, status int, errType string, body erro
 }
 
 // errorTable holds the EFS errors of a file system, the resource most calls name.
+// A limit is a 403, as a denied call is.
 // https://docs.aws.amazon.com/efs/latest/ug/API_CreateFileSystem.html
 func errorTable() wire.Table[awsjson.Entry] {
-	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+	shared := awsjson.RESTErrors()
+
+	return shared.With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Type: "FileSystemNotFound"},
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "FileSystemAlreadyExists"},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "BadRequest"},
 		cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: "FileSystemInUse"},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequests"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerError"},
-		cerrors.ResourceExhausted:  {Status: http.StatusForbidden, Type: "FileSystemLimitExceeded"},
+		cerrors.ResourceExhausted:  shared.Codes[cerrors.PermissionDenied].Named("FileSystemLimitExceeded"),
 	}})
 }
 
@@ -69,7 +72,7 @@ func kindErrors(kind string) wire.Table[awsjson.Entry] {
 	case driver.KindAccessPoint:
 		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 			cerrors.NotFound:          {Status: http.StatusNotFound, Type: "AccessPointNotFound"},
-			cerrors.ResourceExhausted: {Status: http.StatusForbidden, Type: "AccessPointLimitExceeded"},
+			cerrors.ResourceExhausted: awsjson.RESTErrors().Codes[cerrors.PermissionDenied].Named("AccessPointLimitExceeded"),
 		}}
 	case driver.KindPolicy:
 		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{

@@ -18,7 +18,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequestsException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ApiGatewayException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: "LimitExceededException"},
-		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Type: "UnauthorizedException"},
+		cerrors.Unauthenticated:    awsjson.Unauthorized(),
 	}})
 }
 

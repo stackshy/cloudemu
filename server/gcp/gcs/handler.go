@@ -35,6 +35,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -1866,7 +1867,7 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(rest, "/", pathBucketAndKey)
 
 	if len(parts) != pathBucketAndKey {
-		writeXMLError(w, http.StatusNotFound, storagedriver.GCSReasonNoSuchBucket, "malformed media path")
+		gcsxml.WriteError(w, http.StatusNotFound, gcsxml.CodeNoSuchBucket, "malformed media path")
 		return
 	}
 
@@ -1894,7 +1895,7 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 		setObjectHeaders(w, info)
 		w.WriteHeader(http.StatusOK)
 	default:
-		writeXMLError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		gcsxml.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 

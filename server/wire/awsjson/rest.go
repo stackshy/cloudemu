@@ -20,6 +20,20 @@ func ByType(errs wire.Table[Entry]) wire.Table[Entry] {
 	return wire.Table[Entry]{Reasons: reasons}.With(errs)
 }
 
+// Named returns e with the exception name errType, for a service that names the
+// exception of a shared status itself.
+func (e Entry) Named(errType string) Entry {
+	e.Type = errType
+
+	return e
+}
+
+// Unauthorized is the entry of the services that answer missing credentials with
+// their own 401 exception.
+func Unauthorized() Entry {
+	return Entry{Status: http.StatusUnauthorized, Type: "UnauthorizedException"}
+}
+
 // WriteRESTError writes a restJson1 error response: the exception name goes in
 // the X-Amzn-Errortype header, where the SDKs look first. body holds the
 // members the service documents; nil sends the message alone.

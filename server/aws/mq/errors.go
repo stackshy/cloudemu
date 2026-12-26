@@ -25,14 +25,16 @@ func writeError(w http.ResponseWriter, status int, errType, msg string) {
 // errorTable holds the Amazon MQ exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/amazon-mq/latest/api-reference/brokers.html
 func errorTable() wire.Table[awsjson.Entry] {
-	return awsjson.ByType(awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+	shared := awsjson.RESTErrors()
+
+	return awsjson.ByType(shared.With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Type: driver.ExNotFound},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
-		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Type: "ForbiddenException"},
+		cerrors.PermissionDenied:   shared.Codes[cerrors.PermissionDenied].Named("ForbiddenException"),
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExInternal},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
-		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Type: "UnauthorizedException"},
+		cerrors.Unauthenticated:    awsjson.Unauthorized(),
 	}}))
 }
 

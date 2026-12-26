@@ -1202,6 +1202,16 @@ func armListVNets(ctx context.Context, inst *servetest.Instance, c *capture) (fu
 	}, err
 }
 
+func gcpListInstances(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", c.client(), "")...)
+
+	return func() error {
+		_, err := svc.Instances.List(defaultProject, "us-central1-a").Context(ctx).Do()
+
+		return err
+	}, err
+}
+
 func gcpListSecrets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
 	svc, err := secretmanager.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP], c.client(), "")...)
 

@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/server/wire/grpcstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
@@ -46,6 +47,7 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 		}},
 		{"gcprest", func(w http.ResponseWriter, _ *http.Request, err error) { gcprest.WriteCErr(w, err) }},
 		{"gcprest-legacy", func(w http.ResponseWriter, _ *http.Request, err error) { gcprest.WriteCErr(gcprest.Legacy(w), err) }},
+		{"gcsxml", func(w http.ResponseWriter, _ *http.Request, err error) { gcsxml.WriteCErr(w, err) }},
 		{"grpcstatus", writeGRPCStatus},
 		{"ocirest", ocirest.WriteDriverError},
 	}

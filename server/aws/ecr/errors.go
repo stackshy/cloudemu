@@ -86,7 +86,7 @@ type s3Entry struct {
 func presignedErrors() wire.Table[s3Entry] {
 	return wire.Table[s3Entry]{Codes: map[cerrors.Code]s3Entry{
 		cerrors.NotFound:         {http.StatusNotFound, "NoSuchKey"},
-		cerrors.PermissionDenied: {http.StatusForbidden, "AccessDenied"},
+		cerrors.PermissionDenied: {distribution.Errors().Codes[cerrors.PermissionDenied].Status, "AccessDenied"},
 		cerrors.Throttled:        {http.StatusServiceUnavailable, "SlowDown"},
 		cerrors.Internal:         {http.StatusInternalServerError, "InternalError"},
 		cerrors.Unavailable:      {http.StatusServiceUnavailable, "ServiceUnavailable"},

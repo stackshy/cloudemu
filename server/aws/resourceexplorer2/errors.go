@@ -12,7 +12,7 @@ import (
 // https://docs.aws.amazon.com/resource-explorer/latest/apireference/CommonErrors.html
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.Unauthenticated: {Status: http.StatusUnauthorized, Type: "UnauthorizedException"},
+		cerrors.Unauthenticated: awsjson.Unauthorized(),
 	}})
 }
 
