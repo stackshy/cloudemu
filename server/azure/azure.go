@@ -695,28 +695,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	if d.Network != nil {
 		vnetHandler = vnet.New(d.Network)
-
-		if vmHandler != nil {
-			vnetHandler.SetVMPowerResolver(vmHandler.PowerState)
-		}
 	}
 
 	if d.LB != nil {
 		lbHandler = lbsrv.New(d.LB)
-
-		if vnetHandler != nil {
-			if az, ok := d.LB.(lbdriver.AzureLoadBalancers); ok {
-				vnetHandler.SetLBResolver(az)
-			}
-		}
-
-		// Project a backend address pool's read-only backendIPConfigurations from
-		// the NIC side of the association, so NIC↔LB pool membership reflects on
-		// both sides. Only wired when the networking driver exposes NICs.
-		if nics, ok := d.Network.(netdriver.AzureNetworkInterfaces); ok {
-			lbHandler.SetNICResolver(nics)
-		}
-
 	}
 
 	// Application Gateway is a resource-group-scoped Microsoft.Network resource,
@@ -750,10 +732,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// cascade. Registered further below.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
-
-		if vnetHandler != nil {
-			vnetHandler.SetPrivateDNS(d.PrivateDNS)
-		}
 
 		if vnetHandler != nil {
 			privateDNS.SetVNetResolver(vnetHandler.VNetExists)

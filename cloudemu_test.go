@@ -9635,7 +9635,7 @@ func TestAzurePrivateEndpointWritesDNSFromLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "no A record for the endpoint"}, "zone group record", func() error {
+	servetest.Expect(t, nil, "zone group record", func() error {
 		rs, rerr := p.PrivateDNS.GetRecordSet(ctx, azureLinkRG, zone, "A", "stlib")
 		if rerr != nil {
 			return fmt.Errorf("no A record for the endpoint: %w", rerr)
@@ -9671,7 +9671,7 @@ func TestAzureLoadBalancerListsNICMembersFromLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "pool members = \\[\\]"}, "pool members", func() error {
+	servetest.Expect(t, nil, "pool members", func() error {
 		lb, err := p.LB.GetAzureLoadBalancer(ctx, azureLinkRG, "lb")
 		if err != nil {
 			return err
@@ -9692,7 +9692,7 @@ func TestAzureNICRejectsMissingPoolFromLibrary(t *testing.T) {
 	ctx := context.Background()
 	p := NewAzure()
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"G1"}, Symptom: "accepted a missing pool"}, "missing pool", func() error {
+	servetest.Expect(t, nil, "missing pool", func() error {
 		_, err := p.VNet.CreateOrUpdateNetworkInterface(ctx, azureLinkRG, "nic",
 			azureNICInPool(azureNetworkID("loadBalancers/ghost/backendAddressPools/pool")))
 		if err == nil {

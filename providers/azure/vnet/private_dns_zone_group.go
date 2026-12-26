@@ -15,44 +15,36 @@ var _ driver.AzurePrivateDNSZoneGroups = (*Mock)(nil)
 const maxDNSZoneConfigs = 5
 
 // PutAzurePrivateDNSZoneGroup creates or replaces a DNS zone group on a
-// private endpoint. Each config needs a privateDnsZoneId, config names are
-// unique in the group, and a group holds at most five configs.
+// private endpoint and writes the endpoint's A record into its zones. Each
+// config names an existing private DNS zone, config names are unique in the
+// group, and a group holds at most five configs.
 func (m *Mock) PutAzurePrivateDNSZoneGroup(
-	_ context.Context, resourceGroup, endpoint string, group driver.AzurePrivateDNSZoneGroup,
+	ctx context.Context, resourceGroup, endpoint string, group driver.AzurePrivateDNSZoneGroup,
 ) (driver.AzurePrivateDNSZoneGroup, bool, error) {
 	if err := validateDNSZoneGroup(&group); err != nil {
 		return driver.AzurePrivateDNSZoneGroup{}, false, err
 	}
 
-	m.peMu.Lock()
-	defer m.peMu.Unlock()
-
-	key := privateLinkKey(resourceGroup, endpoint)
-
-	pe, ok := m.azurePrivateEndpoints.Get(key)
+	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(resourceGroup, endpoint))
 	if !ok {
 		return driver.AzurePrivateDNSZoneGroup{}, false, privateEndpointNotFound(endpoint)
 	}
 
-	groups := cloneDNSZoneGroups(pe.DNSZoneGroups)
-	stored := cloneDNSZoneGroups([]driver.AzurePrivateDNSZoneGroup{group})[0]
-	created := true
-
-	for i := range groups {
-		if strings.EqualFold(groups[i].Name, group.Name) {
-			groups[i] = stored
-			created = false
-		}
+	if err := m.checkDNSZones(ctx, &pe, &group); err != nil {
+		return driver.AzurePrivateDNSZoneGroup{}, false, err
 	}
 
-	if created {
-		groups = append(groups, stored)
+	stored := cloneDNSZoneGroups([]driver.AzurePrivateDNSZoneGroup{group})
+	for i := range stored[0].Configs {
+		stored[0].Configs[i].RecordSets = nil
 	}
 
-	pe.DNSZoneGroups = groups
-	m.azurePrivateEndpoints.Set(key, pe)
+	prev, err := m.changeZoneGroup(ctx, resourceGroup, endpoint, group.Name, &stored[0])
+	if err != nil {
+		return driver.AzurePrivateDNSZoneGroup{}, false, err
+	}
 
-	return stored, created, nil
+	return m.withRecordSets(&pe, stored)[0], prev == nil, nil
 }
 
 func validateDNSZoneGroup(group *driver.AzurePrivateDNSZoneGroup) error {
@@ -92,7 +84,7 @@ func (m *Mock) GetAzurePrivateDNSZoneGroup(
 
 	for i := range pe.DNSZoneGroups {
 		if strings.EqualFold(pe.DNSZoneGroups[i].Name, name) {
-			return cloneDNSZoneGroups(pe.DNSZoneGroups[i : i+1])[0], nil
+			return m.withRecordSets(&pe, pe.DNSZoneGroups[i:i+1])[0], nil
 		}
 	}
 
@@ -100,32 +92,17 @@ func (m *Mock) GetAzurePrivateDNSZoneGroup(
 		"private DNS zone group %s not found on private endpoint %s", name, endpoint)
 }
 
-// DeleteAzurePrivateDNSZoneGroup removes one DNS zone group of an endpoint.
-func (m *Mock) DeleteAzurePrivateDNSZoneGroup(_ context.Context, resourceGroup, endpoint, name string) error {
-	m.peMu.Lock()
-	defer m.peMu.Unlock()
-
-	key := privateLinkKey(resourceGroup, endpoint)
-
-	pe, ok := m.azurePrivateEndpoints.Get(key)
-	if !ok {
-		return privateEndpointNotFound(endpoint)
+// DeleteAzurePrivateDNSZoneGroup removes one DNS zone group of an endpoint and
+// the records it wrote.
+func (m *Mock) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) error {
+	prev, err := m.changeZoneGroup(ctx, resourceGroup, endpoint, name, nil)
+	if err != nil {
+		return err
 	}
 
-	kept := make([]driver.AzurePrivateDNSZoneGroup, 0, len(pe.DNSZoneGroups))
-
-	for i := range pe.DNSZoneGroups {
-		if !strings.EqualFold(pe.DNSZoneGroups[i].Name, name) {
-			kept = append(kept, pe.DNSZoneGroups[i])
-		}
-	}
-
-	if len(kept) == len(pe.DNSZoneGroups) {
+	if prev == nil {
 		return cerrors.Newf(cerrors.NotFound, "private DNS zone group %s not found on private endpoint %s", name, endpoint)
 	}
-
-	pe.DNSZoneGroups = cloneDNSZoneGroups(kept)
-	m.azurePrivateEndpoints.Set(key, pe)
 
 	return nil
 }
@@ -139,7 +116,7 @@ func (m *Mock) ListAzurePrivateDNSZoneGroups(
 		return nil, privateEndpointNotFound(endpoint)
 	}
 
-	out := cloneDNSZoneGroups(pe.DNSZoneGroups)
+	out := m.withRecordSets(&pe, pe.DNSZoneGroups)
 	if out == nil {
 		out = []driver.AzurePrivateDNSZoneGroup{}
 	}

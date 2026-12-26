@@ -121,6 +121,11 @@ type Mock struct {
 	// nextPrefixBlock is the monotonic /24 block index the CIDR allocator hands out.
 	nextPrefixBlock uint32
 	opts            *config.Options
+	// The services the network rules in links.go read and write; nil until the
+	// provider factory wires them. No lock is held while calling them.
+	loadBalancers LoadBalancers
+	privateDNS    PrivateDNS
+	vmPower       VMPower
 }
 
 // New creates a new Azure Virtual Network mock.

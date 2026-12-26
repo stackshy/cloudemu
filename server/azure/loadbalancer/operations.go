@@ -65,7 +65,7 @@ func (h *Handler) createOrUpdateLoadBalancer(w http.ResponseWriter, r *http.Requ
 	// load balancer; its rich shape lives in the native store.
 	h.syncGenericLB(r.Context(), rp.ResourceName, &body)
 
-	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, stored, h.poolMembers(r.Context(), rp.Subscription)))
+	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, stored))
 }
 
 func (h *Handler) getLoadBalancer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -81,7 +81,7 @@ func (h *Handler) getLoadBalancer(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, stored, h.poolMembers(r.Context(), rp.Subscription)))
+	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, stored))
 }
 
 // updateLoadBalancerTags handles PATCH .../loadBalancers/{name}:
@@ -122,7 +122,7 @@ func (h *Handler) updateLoadBalancerTags(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, updated, h.poolMembers(r.Context(), rp.Subscription)))
+	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, updated))
 }
 
 // deleteLoadBalancer removes the load balancer from both the native store and
@@ -135,15 +135,12 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	if nic := h.nicUsingLB(r.Context(), rp); nic != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseLoadBalancerCannotBeDeleted",
-			"Load balancer "+rp.ResourceName+" is in use by network interface "+nic+
-				" through a backend address pool. Remove the association before deleting the load balancer.")
-
-		return
-	}
-
 	if derr := az.DeleteAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
+		if cerrors.ReasonOf(derr) == lbdriver.AzureCodeLoadBalancerInUse {
+			azurearm.WriteError(w, http.StatusBadRequest, lbdriver.AzureCodeLoadBalancerInUse, cerrors.Message(derr))
+			return
+		}
+
 		azurearm.WriteCErr(w, derr)
 		return
 	}
@@ -153,35 +150,6 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	w.WriteHeader(http.StatusOK)
-}
-
-// nicUsingLB returns the name of a network interface whose ipConfiguration
-// still references a backend address pool of the load balancer, or "" when none
-// does (or no NIC resolver is wired).
-func (h *Handler) nicUsingLB(ctx context.Context, rp *azurearm.ResourcePath) string {
-	if h.nics == nil {
-		return ""
-	}
-
-	nics, err := h.nics.ListNetworkInterfaces(ctx, "")
-	if err != nil {
-		return ""
-	}
-
-	prefix := strings.ToLower(azurearm.BuildResourceID(
-		rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)) + "/"
-
-	for i := range nics {
-		for j := range nics[i].IPConfigs {
-			for _, poolID := range nics[i].IPConfigs[j].LBBackendPoolIDs {
-				if strings.HasPrefix(strings.ToLower(poolID), prefix) {
-					return nics[i].Name
-				}
-			}
-		}
-	}
-
-	return ""
 }
 
 // PurgePhase orders this purger in the resource-group cascade: load balancers
@@ -212,7 +180,7 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup strin
 	var firstErr error
 
 	for i := range lbs {
-		if derr := az.DeleteAzureLoadBalancer(ctx, lbs[i].ResourceGroup, lbs[i].Name); derr != nil && firstErr == nil {
+		if derr := az.PurgeAzureLoadBalancer(ctx, lbs[i].ResourceGroup, lbs[i].Name); derr != nil && firstErr == nil {
 			firstErr = derr
 		}
 
@@ -237,15 +205,13 @@ func (h *Handler) listLoadBalancers(w http.ResponseWriter, r *http.Request, rp *
 		return
 	}
 
-	members := h.poolMembers(r.Context(), rp.Subscription)
-
 	out := lbListResult{Value: make([]loadBalancerJSON, 0, len(stored))}
 
 	for i := range stored {
 		scope := *rp
 		scope.ResourceGroup = stored[i].ResourceGroup
 		scope.ResourceName = stored[i].Name
-		out.Value = append(out.Value, toLBJSON(&scope, &stored[i], members))
+		out.Value = append(out.Value, toLBJSON(&scope, &stored[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
@@ -480,16 +446,14 @@ func buildOutboundRules(in []outboundRuleJSON) []lbdriver.AzureLBOutboundRule {
 // --- native model → response ---
 
 // toLBJSON reconstructs the nested ARM load balancer body from the stored
-// native model, stamping ids, etags and terminal provisioning states. members
-// maps a backend pool's ARM id to the ipConfigurations that joined it (nil when
-// membership projection is unavailable).
-func toLBJSON(rp *azurearm.ResourcePath, lb *lbdriver.AzureLoadBalancer, members map[string][]string) loadBalancerJSON {
+// native model, stamping ids, etags and terminal provisioning states.
+func toLBJSON(rp *azurearm.ResourcePath, lb *lbdriver.AzureLoadBalancer) loadBalancerJSON {
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
 	props := &loadBalancerProps{
 		ProvisioningState:        provisioningStateSucceeded,
 		FrontendIPConfigurations: frontendsJSON(lbID, lb.Frontends),
-		BackendAddressPools:      poolsJSON(lbID, lb.BackendPools, members),
+		BackendAddressPools:      poolsJSON(lbID, lb.BackendPools, poolMembers(rp.Subscription, lb)),
 		Probes:                   probesJSON(lbID, lb.Probes),
 		LoadBalancingRules:       rulesJSON(lbID, lb.Rules),
 		InboundNatRules:          natRulesJSON(lbID, lb.NatRules),
@@ -544,7 +508,7 @@ func poolsJSON(lbID string, names []string, members map[string][]string) []backe
 		id := lbID + "/backendAddressPools/" + name
 		props := &backendPoolProps{ProvisioningState: provisioningStateSucceeded}
 
-		for _, ipCfgID := range members[strings.ToLower(id)] {
+		for _, ipCfgID := range members[strings.ToLower(name)] {
 			props.BackendIPConfigurations = append(props.BackendIPConfigurations, subResource{ID: ipCfgID})
 		}
 
