@@ -331,6 +331,48 @@ func TestCustomRoleAlphaOmitsStage(t *testing.T) {
 	}
 }
 
+// TestProjectRoleRejectsOrgOnlyPermissions pins GCP-054: project-level custom
+// roles reject organization- and folder-level Resource Manager permissions on
+// create and patch, while organization-level roles and project permissions
+// stay accepted.
+func TestProjectRoleRejectsOrgOnlyPermissions(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+
+	for _, perm := range []string{
+		"resourcemanager.organizations.get",
+		"resourcemanager.organizations.setIamPolicy",
+		"resourcemanager.folders.get",
+	} {
+		code, out := call(h, http.MethodPost, "/v1/projects/demo/roles",
+			`{"roleId":"BadProjRole","role":{"title":"r","includedPermissions":["`+perm+`"],"stage":"GA"}}`)
+		if code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") ||
+			!strings.Contains(out, "Permission "+perm+" is not valid.") {
+			t.Errorf("create project role with %s = %d %s, want 400 INVALID_ARGUMENT", perm, code, out)
+		}
+
+		if code, out := call(h, http.MethodPost, "/v1/organizations/1234/roles",
+			`{"roleId":"OrgOk_`+strings.ReplaceAll(perm, ".", "_")+`","role":{"title":"r","includedPermissions":["`+perm+`"],"stage":"GA"}}`); code != http.StatusOK {
+			t.Errorf("create org role with %s = %d %s, want 200", perm, code, out)
+		}
+	}
+
+	if code, out := call(h, http.MethodPost, "/v1/projects/demo/roles",
+		`{"roleId":"ValidProjRole","role":{"title":"r","includedPermissions":["resourcemanager.projects.get"],"stage":"GA"}}`); code != http.StatusOK {
+		t.Fatalf("create project role with resourcemanager.projects.get = %d %s, want 200", code, out)
+	}
+
+	code, out := call(h, http.MethodPatch, "/v1/projects/demo/roles/ValidProjRole?updateMask=includedPermissions",
+		`{"includedPermissions":["resourcemanager.organizations.get"]}`)
+	if code != http.StatusBadRequest || !strings.Contains(out, "Permission resourcemanager.organizations.get is not valid.") {
+		t.Fatalf("patch project role with org perm = %d %s, want 400 INVALID_ARGUMENT", code, out)
+	}
+
+	code, got := call(h, http.MethodGet, "/v1/projects/demo/roles/ValidProjRole", "")
+	if code != http.StatusOK || !strings.Contains(got, "resourcemanager.projects.get") {
+		t.Fatalf("rejected patch changed role: %d %s", code, got)
+	}
+}
+
 // call sends one request to h and returns the status and body.
 func call(h http.Handler, method, path, body string) (code int, out string) {
 	rec := httptest.NewRecorder()

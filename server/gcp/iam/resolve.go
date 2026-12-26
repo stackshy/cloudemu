@@ -2,19 +2,34 @@ package iam
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
-const wildcardProject = "-"
+const (
+	wildcardProject = "-"
 
-// invalidPermission returns the first permission no custom role may include,
-// or "" when all are valid.
-func invalidPermission(perms []string) string {
+	// orgOnlyResMgrPrefix and folderResMgrPrefix are Resource Manager
+	// permissions that cannot be included in project-level custom roles.
+	orgOnlyResMgrPrefix = "resourcemanager.organizations."
+	folderResMgrPrefix  = "resourcemanager.folders."
+)
+
+// invalidPermission returns the first permission no custom role in scope may
+// include, or "" when all are valid. Project-level custom roles cannot include
+// organization- or folder-level Resource Manager permissions.
+func invalidPermission(scope string, perms []string) string {
+	projectScope := !strings.HasPrefix(scope, orgScopePrefix)
+
 	for _, p := range perms {
 		if !rolecatalog.Valid(p) {
+			return p
+		}
+
+		if projectScope && (strings.HasPrefix(p, orgOnlyResMgrPrefix) || strings.HasPrefix(p, folderResMgrPrefix)) {
 			return p
 		}
 	}
