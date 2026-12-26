@@ -134,8 +134,6 @@ server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
 server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
 server/azure/resourcegroups.Handler.ops	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.opsMu	debt	C1	WS2-15
-server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
-server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/firestore.Handler.commitMu	lock	G1	WS2-63

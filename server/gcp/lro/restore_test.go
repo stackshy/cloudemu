@@ -118,9 +118,8 @@ func checkMessages(t *testing.T, op *redis.Operation, metadataType string, want 
 	}
 }
 
-// restoredOperations is the operations client of a server whose provider got
-// only the operation records of src.
-func restoredOperations(t *testing.T, src *gcp.Provider) *redis.ProjectsLocationsOperationsService {
+// restoredProvider is a provider that got only the operation records of src.
+func restoredProvider(t *testing.T, src *gcp.Provider) *gcp.Provider {
 	t.Helper()
 
 	seg, err := snapshottest.Take(t.Context(), src.Operations, snapshot.Options{})
@@ -133,7 +132,15 @@ func restoredOperations(t *testing.T, src *gcp.Provider) *redis.ProjectsLocation
 		t.Fatal(err)
 	}
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(dst))
+	return dst
+}
+
+// restoredOperations is the operations client of a server whose provider got
+// only the operation records of src.
+func restoredOperations(t *testing.T, src *gcp.Provider) *redis.ProjectsLocationsOperationsService {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.NewFromProvider(restoredProvider(t, src)))
 	t.Cleanup(ts.Close)
 
 	svc, err := redis.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
