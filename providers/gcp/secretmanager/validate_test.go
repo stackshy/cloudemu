@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -227,5 +228,20 @@ func TestIAMPolicyValidation(t *testing.T) {
 
 	for _, role := range []string{"projects/p/roles/custom", "organizations/123/roles/custom"} {
 		assert.NoError(t, set(1, role), role)
+	}
+}
+
+// TestNotFoundNamesTheResource proves the error carries the resource name of
+// the request, not the store scope (GCP-224).
+func TestNotFoundNamesTheResource(t *testing.T) {
+	m, _ := newClockMock()
+
+	for scope, want := range map[string]string{
+		"p":             "Secret [projects/p/secrets/x] not found.",
+		"p@us-central1": "Secret [projects/p/locations/us-central1/secrets/x] not found.",
+	} {
+		_, err := m.GetSecret(projectctx.WithProject(context.Background(), scope), "x")
+		assert.True(t, cerrors.IsNotFound(err), "%v", err)
+		assert.Equal(t, want, cerrors.Message(err))
 	}
 }

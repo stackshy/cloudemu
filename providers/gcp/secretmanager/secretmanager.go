@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -115,6 +116,25 @@ func (m *Mock) project(ctx context.Context) string {
 	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
 }
 
+// splitScope splits a store scope into its project and, for the regional
+// secrets kept under "{project}@{location}", its location. A project id never
+// contains "@".
+func splitScope(scope string) (project, location string) {
+	project, location, _ = strings.Cut(scope, "@")
+
+	return project, location
+}
+
+// scopeName is the resource name of the parent that a store scope stands for.
+func scopeName(scope string) string {
+	project, location := splitScope(scope)
+	if location == "" {
+		return "projects/" + project
+	}
+
+	return "projects/" + project + "/locations/" + location
+}
+
 // key is the store key of secret name in the request project.
 func (m *Mock) key(ctx context.Context, name string) string {
 	return projectctx.Key(m.project(ctx), name)
@@ -155,8 +175,8 @@ func (m *Mock) purge(key string) (live *secretData, ok bool) {
 func (m *Mock) find(ctx context.Context, name string) (*secretData, error) {
 	sd, ok := m.lookup(ctx, name)
 	if !ok {
-		return nil, errors.Newf(errors.NotFound, "Secret [projects/%s/secrets/%s] not found.",
-			m.project(ctx), name)
+		return nil, errors.Newf(errors.NotFound, "Secret [%s/secrets/%s] not found.",
+			scopeName(m.project(ctx)), name)
 	}
 
 	return sd, nil
