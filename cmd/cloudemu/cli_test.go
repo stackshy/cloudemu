@@ -32,6 +32,8 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
 		{Name: "CL1/ec2-missing-vpc", Leg: servetest.LegAWS, Run: cliAWSError("InvalidVpcID.NotFound", "ec2", "describe-vpcs", "--vpc-ids", "vpc-nope")},
 		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
+		{Name: "CL1/lambda-missing-function", Leg: servetest.LegAWS,
+			Run: cliAWSError("ResourceNotFoundException", "lambda", "get-function", "--function-name", "nope")},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
