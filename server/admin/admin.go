@@ -18,6 +18,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -26,6 +27,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	"github.com/stackshy/cloudemu/v2/features/inject"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 // Prefix is the reserved path space for the control plane. No emulated cloud
@@ -83,10 +86,10 @@ func (b *Backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // disables the seed endpoint (501).
 type Control struct {
 	backend  *Backend
-	reset    func() error
+	reset    func() (warnings []string, err error)
 	seed     func(ctx context.Context, fixture []byte) (int, error)
 	snapshot func() ([]byte, error)
-	restore  func(snapshot []byte) error
+	restore  func(snapshot []byte) (warnings []string, err error)
 	extra    http.Handler
 
 	// healthCheck says why serve is unhealthy; nil (or a nil result) means
@@ -106,15 +109,17 @@ type Control struct {
 // NewControl wraps backend with the control plane. reset must rebuild every
 // backend (including this one) to a clean state. seed, snapshot, and restore
 // may each be nil, which disables the corresponding endpoint. snapshot returns
-// the whole-emulator state as JSON; restore replaces it from that JSON. extra,
+// the whole-emulator state as JSON; restore replaces it from that JSON, all of
+// it or nothing. The warnings of reset and restore are what went wrong with the
+// replaced state after the new one was in place. extra,
 // if non-nil, handles any /_cloudemu/* path the built-in endpoints don't (e.g.
 // the network-topology endpoints); a nil extra leaves those paths a 404.
 func NewControl(
 	backend *Backend,
-	reset func() error,
+	reset func() (warnings []string, err error),
 	seed func(ctx context.Context, fixture []byte) (int, error),
 	snapshot func() ([]byte, error),
-	restore func(snapshot []byte) error,
+	restore func(snapshot []byte) (warnings []string, err error),
 	extra http.Handler,
 ) *Control {
 	return &Control{backend: backend, reset: reset, seed: seed, snapshot: snapshot, restore: restore, extra: extra}
@@ -194,12 +199,13 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if err := c.reset(); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{errorKey: err.Error()})
+		warnings, err := c.reset()
+		if err != nil {
+			WriteInstallError(w, http.StatusInternalServerError, err)
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
+		WriteInstalled(w, "reset", warnings)
 	case healthEndpoint:
 		c.serveHealth(w)
 	case "seed":
@@ -310,15 +316,55 @@ func (c *Control) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if err := c.restore(body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{errorKey: err.Error()})
+		warnings, err := c.restore(body)
+		if err != nil {
+			WriteInstallError(w, http.StatusBadRequest, err)
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]string{"status": "restored"})
+		WriteInstalled(w, "restored", warnings)
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{errorKey: "snapshot requires GET or POST"})
 	}
+}
+
+// WriteInstalled answers a reset, restore or rewind that replaced the state,
+// with its warnings if it has any.
+func WriteInstalled(w http.ResponseWriter, status string, warnings []string) {
+	body := map[string]any{"status": status}
+	if len(warnings) > 0 {
+		body["warnings"] = warnings
+	}
+
+	writeJSON(w, http.StatusOK, body)
+}
+
+// WriteInstallError answers a reset, restore or rewind that changed nothing:
+// 503 with Retry-After when writers were busy, 400 with every failure of a
+// snapshot that does not load, and otherwise status.
+func WriteInstallError(w http.ResponseWriter, status int, err error) {
+	var (
+		busy   *snapshot.BusyError
+		failed *persist.RestoreError
+		body   = map[string]any{errorKey: err.Error()}
+	)
+
+	switch {
+	case errors.As(err, &busy):
+		w.Header().Set("Retry-After", "1")
+
+		status = http.StatusServiceUnavailable
+	case errors.As(err, &failed):
+		failures := make([]string, len(failed.Failures))
+		for i, f := range failed.Failures {
+			failures[i] = f.Error()
+		}
+
+		body["failures"] = failures
+		status = http.StatusBadRequest
+	}
+
+	writeJSON(w, status, body)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

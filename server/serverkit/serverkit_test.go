@@ -48,7 +48,7 @@ func TestEnginesKeptOnResetAndRestore(t *testing.T) {
 		t.Fatalf("after New: engine calls %v, want none", calls)
 	}
 
-	if err := app.Rebuild(); err != nil {
+	if _, err := app.Rebuild(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -56,13 +56,13 @@ func TestEnginesKeptOnResetAndRestore(t *testing.T) {
 		t.Fatalf("after reset: engine calls %v, want [cache.ResetEngine]", got)
 	}
 
-	// A snapshot restore also rebuilds to empty, so it resets too.
+	// A snapshot restore replaces the state too, so it resets too.
 	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
 	body, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.restore(body); err != nil {
+	if _, err := app.restore(body); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 	if n, closed := rec.Count("cache.ResetEngine"), rec.Count("cache.Close"); n != 2 || closed != 0 {
@@ -121,10 +121,10 @@ func TestResetClearsFaults(t *testing.T) {
 	}
 }
 
-// TestRestoreIsDestructive locks the documented semantic: restore wipes to empty
-// before loading (no staging swap), so state present before the restore and
-// absent from the posted snapshot is gone afterwards.
-func TestRestoreIsDestructive(t *testing.T) {
+// TestRestoreReplacesState locks the documented semantic: a restore replaces the
+// whole state, so state present before the restore and absent from the posted
+// snapshot is gone afterwards.
+func TestRestoreReplacesState(t *testing.T) {
 	ctx := context.Background()
 	app := newTestApp(t, Config{
 		Providers: []string{"aws"},
@@ -142,22 +142,22 @@ func TestRestoreIsDestructive(t *testing.T) {
 		t.Fatalf("precondition: want 1 bucket, got %d", len(b))
 	}
 
-	// Restore an empty (but schema-valid) snapshot: the wipe must remove the
-	// pre-existing bucket.
+	// Restore an empty (but schema-valid) snapshot: the pre-existing bucket must
+	// be gone.
 	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
 	body, _ := json.Marshal(snap)
-	if err := app.restore(body); err != nil {
+	if _, err := app.restore(body); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
-	// After the destructive restore the store is empty, and targets point at the
+	// After the restore the store is empty, and targets point at the
 	// freshly-rebuilt provider.
 	buckets, err := app.targets["aws"].Storage.ListBuckets(ctx)
 	if err != nil {
 		t.Fatalf("list after restore: %v", err)
 	}
 	if len(buckets) != 0 {
-		t.Fatalf("after destructive restore: %d buckets, want 0 (wiped)", len(buckets))
+		t.Fatalf("after the restore: %d buckets, want 0", len(buckets))
 	}
 }
 

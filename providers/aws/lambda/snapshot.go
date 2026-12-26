@@ -277,10 +277,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	m.mu.Lock()
-	// In-flight engine calls belong to the replaced state: their finalize sees
-	// its reservation gone and does not write over a restored entry.
-	clear(m.engineOps)
-
 	for name := range funcs {
 		m.funcs.Set(name, funcs[name])
 		// Settle windows are not persisted: a restored function reports its

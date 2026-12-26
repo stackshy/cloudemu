@@ -63,21 +63,6 @@ func nonNil(engines ...any) []any {
 	return out
 }
 
-// resetEngines calls ResetEngine on every engine a reset empties.
-func (e *Engines) resetEngines(ctx context.Context) error {
-	var errs []error
-
-	for _, raw := range e.resettable() {
-		if r, ok := raw.(config.EngineResetter); ok {
-			if err := r.ResetEngine(ctx); err != nil {
-				errs = append(errs, fmt.Errorf("reset %T: %w", raw, err))
-			}
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
 // closeEngines closes every engine that implements io.Closer.
 func (e *Engines) closeEngines() error {
 	var errs []error
@@ -156,8 +141,10 @@ func (s *engineSet) enter(ctx context.Context) (func(), error) {
 	resume := snapshot.Park(ctx)
 
 	return func() {
-		resume()
+		// The call leaves first: resume waits while an install holds the
+		// writers, and that install waits for the calls of the set.
 		s.leave()
+		resume()
 	}, nil
 }
 

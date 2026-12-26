@@ -197,9 +197,55 @@ to a teammate and `snapshot load` gives them the same state. Names match
 `--admin` plane (on by default). Any provider will do: they use the AWS, GCP or
 OCI listener, or with only Azure running its HTTPS listener, trusting the
 certificate `cloudemu start` has serve write to `~/.cloudemu/azure-cert.pem`. `list`
-and `delete` are file operations and work without a server. `load` is
-destructive: it wipes the running state (like reset) and repopulates it from the
-snapshot, so anything created since the snapshot is lost.
+and `delete` are file operations and work without a server. `load`
+replaces the whole state, so anything created since the snapshot is gone. A
+snapshot that does not load prints every part that failed and changes nothing
+(see [Restore policy](#restore-policy)).
+
+## Restore policy
+
+Every restore follows one rule: it applies completely or not at all. The start
+with `--persist`, `POST /_cloudemu/snapshot`, `cloudemu snapshot load` and a time
+travel `rewind` load the snapshot into fresh providers next to the running ones,
+and swap them in only when all of it loaded.
+
+These things make a restore fail, and the error lists each of them:
+
+- a service that cannot read its part, for example because an object body is missing
+  or damaged;
+- a service key this build does not know;
+- resources of a provider that is not running. Azure and GCP resources do not load
+  into `--providers aws`, and clusters do not load into a server without the
+  Kubernetes data plane. A section with no resources in it is fine. Only the start
+  from a state file skips the sections of providers that are not running.
+
+`POST /_cloudemu/snapshot` and `rewind` then answer 400 and the running state is
+what it was:
+
+```json
+{"error": "aws@us-east-1/sqs: ...", "failures": ["aws@us-east-1/sqs: ..."]}
+```
+
+At the start, serve exits non-zero and leaves the state file as it is.
+
+A running provider without a section in the snapshot, and a service without a key
+in it, start empty.
+
+A section counts as empty when it has as many elements as a freshly started
+provider. A changed value in a resource every account starts with, such as a renamed
+tag value of the default VPC, does not add an element. It is not noticed, and it is
+lost when the provider is not running.
+
+During the swap, requests wait. A restore, a rewind and a reset first wait up to
+5 seconds for running requests to end. If one is still busy after that, they answer 503
+with `Retry-After: 1`, name it, and change nothing. After the swap they stop the
+background work of the old state and empty the real engines, for at most
+`--shutdown-timeout`. What takes longer is logged and listed under `warnings` in the
+answer:
+
+```json
+{"status": "restored", "warnings": ["the engines were not emptied: ..."]}
+```
 
 ## Admin endpoint (`/_cloudemu/snapshot`)
 
@@ -230,13 +276,13 @@ client can use it, not only the `cloudemu snapshot` CLI:
 
 ```sh
 curl -X POST   http://127.0.0.1:4566/_cloudemu/snapshot/baseline           # save current state as "baseline"
-curl -X POST   http://127.0.0.1:4566/_cloudemu/snapshot/baseline/rewind    # restore it (destructive)
+curl -X POST   http://127.0.0.1:4566/_cloudemu/snapshot/baseline/rewind    # restore it
 curl -X POST   http://127.0.0.1:4566/_cloudemu/snapshot/baseline/fork/exp  # branch it to a new name
 curl -X DELETE http://127.0.0.1:4566/_cloudemu/snapshot/exp                # drop a saved state
 ```
 
-`rewind` wipes the running state and repopulates it from the named checkpoint
-(the same as `snapshot load`). `fork` copies a checkpoint to a new name, so you can
+`rewind` replaces the running state with the named checkpoint (the same as
+`snapshot load`). `fork` copies a checkpoint to a new name, so you can
 start several experiments from one baseline. Like the endpoints above, these need
 the `--admin` plane.
 
@@ -285,7 +331,9 @@ saves those once under `aws` and every region's other services under
 `persist.Options{IncludeAssets: false}` (the default) gives a metadata-only
 snapshot. `ReadFile` reads only format 6. Any other file fails with an error that
 names it, and the file is not changed. Restore into freshly built (empty)
-providers.
+providers. `RestoreAll`, `Apply` and `Restore` return a `*persist.RestoreError` with
+every service that failed, an unknown service key or a provider without a target
+included; throw the providers away then, because they hold a part of the snapshot.
 
 ## Notes
 
