@@ -93,6 +93,10 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
+		{Label: "injected-s3-unavailable", Name: "aws/error/s3-unavailable", Code: "ServiceUnavailable",
+			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalError"`), Call: s3InjectedUnavailable},
+		{Label: "injected-cloudwatch-throttled", Name: "aws/error/cloudwatch-throttled", Code: "ThrottlingException",
+			Status: http.StatusBadRequest, Gap: f1Gap(`SDK code "InternalServiceError"`), Call: cloudWatchInjectedThrottled},
 		{Label: "x09a", Name: "azure/error/arm-not-found", Code: "ResourceNotFound", Status: http.StatusNotFound, Call: armNotFound},
 		// Real ARM answers StorageAccountInAnotherResourceGroup when the name
 		// is taken in the same subscription (StorageAccountAlreadyTaken when
@@ -131,6 +135,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not answer as documented yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -598,6 +607,18 @@ func s3NoSuchKey(ctx context.Context, inst *servetest.Instance, c *capture) erro
 	return err
 }
 
+func s3InjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	s3c := s3.NewFromConfig(awsCaptured(inst, awsRegion, c), func(o *s3.Options) { o.UsePathStyle = true })
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "s3", Code: "Unavailable", Message: "injected outage"}); err != nil {
+		return err
+	}
+
+	_, err := s3c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("fault-bucket"), Key: aws.String("k")})
+
+	return err
+}
+
 // s3BucketAlreadyOwned creates a bucket twice outside us-east-1, where S3
 // answers 409 (us-east-1 answers 200 for legacy compatibility).
 func s3BucketAlreadyOwned(ctx context.Context, inst *servetest.Instance, c *capture) error {
@@ -984,6 +1005,19 @@ func cloudWatchPutMetricData(ctx context.Context, inst *servetest.Instance, c *c
 
 		return err
 	}, nil
+}
+
+func cloudWatchInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	call, err := cloudWatchPutMetricData(ctx, inst, c)
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "cloudwatch", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	return call()
 }
 
 func armListVNets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {

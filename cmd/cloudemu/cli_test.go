@@ -32,6 +32,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
 		{Name: "CL1/ec2-missing-vpc", Leg: servetest.LegAWS, Run: cliAWSError("InvalidVpcID.NotFound", "ec2", "describe-vpcs", "--vpc-ids", "vpc-nope")},
 		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
+		{Name: "CL1/s3-head-missing", Leg: servetest.LegAWS, Run: cliS3HeadMissing},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
@@ -410,6 +411,25 @@ func cliAWS(t *testing.T, inst *servetest.Instance) error {
 	// aws CLI v2 exits 254 when the service answered with an error.
 	if r.code != 254 || !strings.Contains(r.errOut, "NoSuchBucket") {
 		return fmt.Errorf("%w: s3 ls of a missing bucket exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
+}
+
+// cliS3HeadMissing: a HEAD answer has no body, so the aws CLI prints the status
+// and its reason instead of an error code.
+func cliS3HeadMissing(t *testing.T, inst *servetest.Instance) error {
+	if _, err := awsCLI(t, inst).ok(t.Context(), "s3api", "create-bucket", "--bucket", "head-missing"); err != nil {
+		return err
+	}
+
+	r, err := awsCLI(t, inst).fails(t.Context(), "s3api", "head-object", "--bucket", "head-missing", "--key", "nope")
+	if err != nil {
+		return err
+	}
+
+	if r.code != 254 || !strings.Contains(r.errOut, "(404)") || !strings.Contains(r.errOut, "Not Found") {
+		return fmt.Errorf("%w: head-object of a missing key exited %d: %s", errUnexpected, r.code, r.errOut)
 	}
 
 	return nil
