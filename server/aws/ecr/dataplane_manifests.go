@@ -315,7 +315,7 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 	}
 
 	if len(missing) > 0 {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestBlobUnknown,
+		distribution.WriteErrorDetail(w, http.StatusBadRequest, distribution.CodeManifestBlobUnknown,
 			"blob "+missing[0]+" is not in the repository", digestDetail{Digest: missing[0]})
 
 		return false
@@ -328,7 +328,7 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 // repository is reported as such.
 func refuseReference(w http.ResponseWriter, err error, digest string) bool {
 	if isException(err, excImageNotFound) {
-		writeOCIError(w, http.StatusBadRequest, distribution.CodeManifestBlobUnknown,
+		distribution.WriteErrorDetail(w, http.StatusBadRequest, distribution.CodeManifestBlobUnknown,
 			"manifest "+digest+" is not in the repository", digestDetail{Digest: digest})
 
 		return false
@@ -388,7 +388,7 @@ func (d *DataPlane) deleteManifest(w http.ResponseWriter, r *http.Request, rt ro
 	// manifest disappearing under a concurrent delete.
 	if err := d.reg.DeleteImage(r.Context(), rt.name, rt.ref); err != nil {
 		if cerrors.IsNotFound(err) {
-			writeOCIError(w, http.StatusNotFound, distribution.CodeManifestUnknown, cerrors.Message(err))
+			distribution.WriteError(w, http.StatusNotFound, distribution.CodeManifestUnknown, cerrors.Message(err))
 			return
 		}
 

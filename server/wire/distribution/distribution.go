@@ -66,17 +66,24 @@ func Errors() wire.Table[Entry] {
 type errorEntry struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Detail  any    `json:"detail,omitempty"`
 }
 
 // WriteError writes the {"errors":[...]} envelope of a registry error.
 func WriteError(w http.ResponseWriter, status int, code, msg string) {
+	WriteErrorDetail(w, status, code, msg, nil)
+}
+
+// WriteErrorDetail is WriteError with the detail some codes carry, such as the
+// digest of a missing blob.
+func WriteErrorDetail(w http.ResponseWriter, status int, code, msg string, detail any) {
 	wire.NoteError(w, code, msg)
 
 	w.Header().Set(headerAPIVersion, apiVersion)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
-	_ = json.NewEncoder(w).Encode(map[string][]errorEntry{"errors": {{Code: code, Message: msg}}})
+	_ = json.NewEncoder(w).Encode(map[string][]errorEntry{"errors": {{Code: code, Message: msg, Detail: detail}}})
 }
 
 // WriteCErr writes the answer errs holds for err.

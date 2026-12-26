@@ -91,10 +91,12 @@ func kindErrors(kind string) wire.Table[awsjson.Entry] {
 	case driver.KindValidation:
 		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 			cerrors.InvalidArgument: {Status: http.StatusBadRequest, Type: "ValidationException"},
+			cerrors.AlreadyExists:   {Status: http.StatusBadRequest, Type: "ValidationException"},
 		}}
 	case driver.KindConflict:
 		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-			cerrors.AlreadyExists: {Status: http.StatusConflict, Type: "ConflictException"},
+			cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "ConflictException"},
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: "ConflictException"},
 		}}
 	default:
 		return wire.Table[awsjson.Entry]{}
