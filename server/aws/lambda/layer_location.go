@@ -2,7 +2,6 @@ package lambda
 
 import (
 	"bytes"
-	"encoding/xml"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -97,51 +95,22 @@ func parseLayerLocation(r *http.Request, parts []string) sdrv.LayerLocation {
 func (h *Handler) serveLayerLocation(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
 	locations, ok := h.fn.(sdrv.LayerLocations)
 	if !ok {
-		writeS3Error(w, http.StatusNotImplemented, "NotImplemented", "layer downloads not supported")
+		sigv4.WritePresignErr(w, cerrors.New(cerrors.Unimplemented, "layer downloads not supported"))
 		return
 	}
 
 	// The method is part of what S3 signs.
 	if op == opUnknown {
-		writeS3Error(w, http.StatusForbidden, "SignatureDoesNotMatch", "The link is signed for GET.")
+		sigv4.WritePresignErr(w, cerrors.NewReason(cerrors.PermissionDenied, sdrv.ReasonLocationSignature, "The link is signed for GET."))
 		return
 	}
 
 	content, err := locations.OpenLayerLocation(r.Context(), parseLayerLocation(r, a.parts))
 	if err != nil {
-		writeLayerLocationErr(w, err)
+		sigv4.WritePresignErr(w, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/zip")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(content))
-}
-
-func writeLayerLocationErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch cerrors.ReasonOf(err) {
-	case sdrv.ReasonLocationExpired:
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", msg)
-	case sdrv.ReasonLocationSignature:
-		writeS3Error(w, http.StatusForbidden, "SignatureDoesNotMatch", msg)
-	default:
-		if cerrors.IsNotFound(err) {
-			writeS3Error(w, http.StatusNotFound, "NoSuchKey", msg)
-			return
-		}
-
-		writeS3Error(w, http.StatusInternalServerError, "InternalError", msg)
-	}
-}
-
-// s3Error is S3's error document. A layer link is an S3 URL to its caller.
-type s3Error struct {
-	XMLName xml.Name `xml:"Error"`
-	Code    string   `xml:"Code"`
-	Message string   `xml:"Message"`
-}
-
-func writeS3Error(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, s3Error{Code: code, Message: msg})
 }

@@ -9,9 +9,9 @@ import (
 const (
 	// ReasonLocationSignature: the link was altered, or this provider did not
 	// sign it.
-	ReasonLocationSignature = "LayerLocationSignature"
+	ReasonLocationSignature = "SignatureDoesNotMatch"
 	// ReasonLocationExpired: the link is older than its Expires.
-	ReasonLocationExpired = "LayerLocationExpired"
+	ReasonLocationExpired = "AccessDenied"
 )
 
 // LayerLocation is a signed link to the zip of one layer version. The provider
