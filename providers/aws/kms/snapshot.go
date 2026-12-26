@@ -2,6 +2,7 @@ package kms
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
@@ -17,10 +18,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // hold unexported value types (with unexported fields, and, for a key, an
 // asymmetric private key), so both are promoted to exported snapshot forms keyed
 // by their id; grants holds a fully-exported *driver.Grant and round-trips
-// through the generic memstore helper. The per-key mutex, and the in-flight
-// import-session state (importWrappingKey/importToken, minted by
-// GetParametersForImport and consumed by the immediately-following
-// ImportKeyMaterial), are intentionally not serialized.
+// through the generic memstore helper.
 type kmsSnapshot struct {
 	Keys    map[string]*keySnapshot   `json:"keys,omitempty"`
 	Aliases map[string]*aliasSnapshot `json:"aliases,omitempty"`
@@ -43,6 +41,12 @@ type keySnapshot struct {
 	RotationPeriodDays int32                  `json:"rotationPeriodDays,omitempty"`
 	Rotations          []driver.RotationEvent `json:"rotations,omitempty"`
 	OnDemandCount      int                    `json:"onDemandCount,omitempty"`
+
+	// The parameters of GetParametersForImport, until ImportKeyMaterial uses
+	// them or they expire.
+	ImportToken            []byte    `json:"importToken,omitempty"`
+	ImportWrappingKeyPKCS8 []byte    `json:"importWrappingKeyPkcs8,omitempty"`
+	ImportExpiresAt        time.Time `json:"importExpiresAt,omitzero"`
 }
 
 // aliasSnapshot mirrors aliasData (all fields unexported).
@@ -93,6 +97,7 @@ func (m *Mock) snapshotKeys() (map[string]*keySnapshot, error) {
 			Meta: kd.meta, Tags: kd.tags, Materials: kd.materials, Policies: kd.policies,
 			RotationEnabled: kd.rotationEnabled, RotationPeriodDays: kd.rotationPeriodDays,
 			Rotations: kd.rotations, OnDemandCount: kd.onDemandCount,
+			ImportToken: kd.importToken, ImportExpiresAt: kd.importExpiresAt,
 		}
 
 		if kd.privKey != nil {
@@ -102,6 +107,15 @@ func (m *Mock) snapshotKeys() (map[string]*keySnapshot, error) {
 			}
 
 			ks.PrivKeyPKCS8 = der
+		}
+
+		if kd.importWrappingKey != nil {
+			der, err := x509.MarshalPKCS8PrivateKey(kd.importWrappingKey)
+			if err != nil {
+				return nil, fmt.Errorf("kms: marshal import wrapping key %q: %w", id, err)
+			}
+
+			ks.ImportWrappingKeyPKCS8 = der
 		}
 
 		out[id] = ks
@@ -163,6 +177,7 @@ func (m *Mock) restoreKeys(keys map[string]*keySnapshot) error {
 			meta: ks.Meta, tags: ks.Tags, materials: ks.Materials, policies: ks.Policies,
 			rotationEnabled: ks.RotationEnabled, rotationPeriodDays: ks.RotationPeriodDays,
 			rotations: ks.Rotations, onDemandCount: ks.OnDemandCount,
+			importToken: ks.ImportToken, importExpiresAt: ks.ImportExpiresAt,
 		}
 
 		if len(ks.PrivKeyPKCS8) > 0 {
@@ -172,6 +187,15 @@ func (m *Mock) restoreKeys(keys map[string]*keySnapshot) error {
 			}
 
 			kd.privKey = pk
+		}
+
+		if len(ks.ImportWrappingKeyPKCS8) > 0 {
+			pk, err := x509.ParsePKCS8PrivateKey(ks.ImportWrappingKeyPKCS8)
+			if err != nil {
+				return fmt.Errorf("kms: parse import wrapping key %q: %w", id, err)
+			}
+
+			kd.importWrappingKey, _ = pk.(*rsa.PrivateKey)
 		}
 
 		m.keys.Set(id, kd)

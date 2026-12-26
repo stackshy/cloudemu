@@ -172,7 +172,16 @@ type containerMeta struct {
 // Put Block List commits them.
 type blockStaging struct {
 	blocks *memstore.Store[[]byte] //clonegen:share
+	// stagedAt is the time of the last Put Block.
+	stagedAt time.Time
 }
+
+// stagedBlockTTL is how long Azure keeps uncommitted blocks after the last
+// Put Block on the blob. See
+// https://learn.microsoft.com/en-us/rest/api/storageservices/put-block.
+const stagedBlockTTL = 7 * 24 * time.Hour
+
+func (s *blockStaging) expired(now time.Time) bool { return now.Sub(s.stagedAt) >= stagedBlockTTL }
 
 // Mock is an in-memory mock implementation of Azure Blob Storage.
 type Mock struct {
