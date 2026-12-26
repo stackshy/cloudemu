@@ -1,0 +1,107 @@
+{
+ "name": "Lane check",
+ "on": {
+  "push": {
+   "branches": [
+    "lane/**"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read",
+  "actions": "read"
+ },
+ "jobs": {
+  "regen": {
+   "name": "regen",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 84b28bf51b1647f7d26b8c775f94f7b6afc82914\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/regen.sh\""
+    }
+   ]
+  },
+  "unit": {
+   "name": "unit",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 84b28bf51b1647f7d26b8c775f94f7b6afc82914\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/unit.sh\""
+    }
+   ]
+  },
+  "static": {
+   "name": "static",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 84b28bf51b1647f7d26b8c775f94f7b6afc82914\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "golangci-lint v2.16.0",
+     "run": "set -o pipefail\nfor i in 1 2 3; do curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b \"$(go env GOPATH)/bin\" v2.16.0 && exit 0; sleep 10; done; exit 1"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/static.sh\""
+    }
+   ]
+  }
+ }
+}
