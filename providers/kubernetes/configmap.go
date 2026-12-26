@@ -103,7 +103,7 @@ func (s *ClusterState) collectConfigMapsLocked(namespace string) []corev1.Config
 	return items
 }
 
-func (s *ClusterState) getConfigMap(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getConfigMap(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

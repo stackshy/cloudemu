@@ -74,7 +74,7 @@ func (s *ClusterState) createPDB(req *Request, namespace string) (*Result, error
 	return &Result{Object: in.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) getPDB(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getPDB(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
