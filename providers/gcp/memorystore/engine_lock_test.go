@@ -53,9 +53,7 @@ func TestDeleteDespiteEngineFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "the delete failed with its engine"}
-
-	servetest.Expect(t, gap, "delete despite an engine failure", func() error {
+	servetest.Expect(t, nil, "delete despite an engine failure", func() error {
 		return rec.DeleteDespiteFailure(t, func() error { return m.DeleteCache(ctx, "c1") }, func() bool {
 			_, err := m.GetCache(ctx, "c1")
 

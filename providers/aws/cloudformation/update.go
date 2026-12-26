@@ -93,7 +93,7 @@ func (m *Mock) UpdateStack(ctx context.Context, in *cfn.UpdateStackInput) (*cfn.
 
 	// Held for the whole apply, so a delete, a snapshot or a settling phase
 	// of the stack never runs in the middle of it.
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	if uerr := checkUpdatable(sd.read()); uerr != nil {
@@ -603,7 +603,7 @@ func (m *Mock) ContinueUpdateRollback(ctx context.Context, in *cfn.ContinueUpdat
 		return terr
 	}
 
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	if _, err = sd.read().skipSet(in.ResourcesToSkip); err != nil {

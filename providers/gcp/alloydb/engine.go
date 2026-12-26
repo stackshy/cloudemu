@@ -46,14 +46,10 @@ func (m *Mock) provisionInstanceEngine(ctx context.Context, clusterID, instanceI
 // deprovisionInstanceEngine tears down the real database backing an AlloyDB
 // instance, if any. It mirrors provisionInstanceEngine's Postgres-family and
 // key choices: engineKey is the "{cluster}/{instance}" store key and
-// engineVersion is the cluster's databaseVersion. The caller holds the cluster's
-// engine key and not m.mu.
-func (m *Mock) deprovisionInstanceEngine(ctx context.Context, engineKey, engineVersion string) error {
-	if m.opts.DatabaseEngine == nil {
-		return nil
-	}
-
+// engineVersion is the cluster's databaseVersion. The instance's record is
+// already gone. The caller holds the cluster's engine key and not m.mu.
+func (m *Mock) deprovisionInstanceEngine(ctx context.Context, engineKey, engineVersion string) {
 	inst := rdsdriver.Instance{ID: engineKey, Engine: engineVersion}
 
-	return dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst)
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 }

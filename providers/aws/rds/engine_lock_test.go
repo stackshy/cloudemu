@@ -134,7 +134,6 @@ func TestRestoreProvisionFailureStoresNothing(t *testing.T) {
 // gone, so an engine that cannot stop it fails no delete.
 func TestDeleteDespiteEngineFailure(t *testing.T) {
 	ctx := context.Background()
-	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "the delete failed with its engine"}
 
 	for _, tc := range []struct {
 		name   string
@@ -156,7 +155,7 @@ func TestDeleteDespiteEngineFailure(t *testing.T) {
 		m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
 		seedEngineInstances(t, m)
 
-		servetest.Expect(t, gap, tc.name, func() error {
+		servetest.Expect(t, nil, tc.name, func() error {
 			return rec.DeleteDespiteFailure(t, func() error { return tc.del(m) }, func() bool { return tc.exists(m) })
 		})
 	}
@@ -184,9 +183,7 @@ func TestCreateRollsBackOnCommitFailure(t *testing.T) {
 		return nil
 	})
 
-	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "the create succeeded without a record"}
-
-	servetest.Expect(t, gap, "create without a record to commit", func() error {
+	servetest.Expect(t, nil, "create without a record to commit", func() error {
 		if createErr == nil {
 			return errors.New("the create succeeded without a record")
 		}

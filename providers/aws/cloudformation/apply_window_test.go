@@ -58,11 +58,12 @@ func waitBlocked(done <-chan struct{}) bool {
 	}
 }
 
-// A DeleteStack or Snapshot that arrives while an update is still applying
-// waits for it, in both modes. Synchronously the delete then runs on the
+// A DeleteStack that arrives while an update is still applying waits for it,
+// in both modes. A Snapshot does not wait and has the stack as it was before
+// the update. Synchronously the delete then runs on the
 // finished update. Under AsyncSettle the update is then pending, and the
 // delete is refused instead of being lost.
-func TestDeleteAndSnapshotWaitForAnApplyingUpdate(t *testing.T) {
+func TestDeleteAndSnapshotDuringAnApplyingUpdate(t *testing.T) {
 	for _, async := range []bool{false, true} {
 		p := newBlockProv()
 		m, fc := newBlockMock(p, async)
@@ -86,19 +87,27 @@ func TestDeleteAndSnapshotWaitForAnApplyingUpdate(t *testing.T) {
 
 		var derr error
 
-		deleted, snapped := make(chan struct{}), make(chan struct{})
+		deleted := make(chan struct{})
 
 		go func() { defer close(deleted); derr = m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}) }()
-		go func() { defer close(snapped); _, _ = snapshottest.Take(ctx, m, snapshot.Options{}) }()
 
-		if !waitBlocked(deleted) || !waitBlocked(snapped) {
-			t.Fatalf("async=%v: delete or snapshot ran inside the update", async)
+		saved, err := snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
+
+		restored, _ := newBlockMock(p, async)
+		requireNoError(t, restored.Restore(ctx, saved))
+
+		before := stackStatus(t, restored, "s")
+		assertEqual(t, before.Status, cfn.StatusCreateComplete, "status in the snapshot")
+		assertEqual(t, before.TemplateBody, slowTemplate("a"), "template in the snapshot")
+
+		if !waitBlocked(deleted) {
+			t.Fatalf("async=%v: the delete ran inside the update", async)
 		}
 
 		close(p.release)
 		<-updated
 		<-deleted
-		<-snapped
 
 		if async {
 			if derr == nil || !strings.Contains(derr.Error(), cfn.StatusUpdateInProgress) {
