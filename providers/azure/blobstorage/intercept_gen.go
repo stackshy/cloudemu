@@ -1221,6 +1221,16 @@ func (a *API) StageBlock(ctx context.Context, container string, blob string, blo
 		func(ctx context.Context) error { return a.Mock.StageBlock(ctx, container, blob, blockID, data) })
 }
 
+func (a *API) StoredBytes(ctx context.Context, bucket string) (map[string]int64, error) {
+	if a.chain == nil {
+		return a.Mock.StoredBytes(ctx, bucket)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "StoredBytes", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket} },
+		func(ctx context.Context) (map[string]int64, error) { return a.Mock.StoredBytes(ctx, bucket) })
+}
+
 func (a *API) UndeleteBlob(ctx context.Context, container string, blob string) error {
 	if a.chain == nil {
 		return a.Mock.UndeleteBlob(ctx, container, blob)

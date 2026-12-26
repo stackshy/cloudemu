@@ -695,6 +695,16 @@ func (a *API) SetVersioningStatus(ctx context.Context, bucket string, status str
 		func(ctx context.Context) error { return a.Mock.SetVersioningStatus(ctx, bucket, status) })
 }
 
+func (a *API) StoredBytes(ctx context.Context, bucket string) (map[string]int64, error) {
+	if a.chain == nil {
+		return a.Mock.StoredBytes(ctx, bucket)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "StoredBytes", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket} },
+		func(ctx context.Context) (map[string]int64, error) { return a.Mock.StoredBytes(ctx, bucket) })
+}
+
 func (a *API) UploadPart(ctx context.Context, bucket string, key string, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
 	if a.chain == nil {
 		return a.Mock.UploadPart(ctx, bucket, key, uploadID, partNumber, data)

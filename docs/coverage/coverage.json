@@ -22372,6 +22372,16 @@
         ]
       },
       {
+        "name": "BucketUsage",
+        "doc": "BucketUsage is an optional capability: how many bytes a bucket stores, for",
+        "operations": [
+          {
+            "name": "StoredBytes",
+            "doc": "StoredBytes returns the bytes the cloud bills for storage in bucket, per"
+          }
+        ]
+      },
+      {
         "name": "ConditionalBucket",
         "doc": "ConditionalBucket is an OPTIONAL capability (discovered by type assertion like",
         "operations": [
