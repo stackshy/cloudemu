@@ -171,9 +171,11 @@ func clouddeployCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 
 	loc := svc.Projects.Locations
 
-	return servetest.Ref{
+	ref := servetest.Ref{
 		"target": gcpLocation + "/targets/rt-prod", "pipeline": gcpLocation + "/deliveryPipelines/rt-pipeline",
-	}, errors.Join(
+	}
+
+	return ref, errors.Join(
 		gcpDo(loc.Targets.Create(gcpLocation, &clouddeploy.Target{
 			Description: "production", RequireApproval: true, Labels: map[string]string{"env": "prod"},
 			Gke: &clouddeploy.GkeCluster{Cluster: gcpLocation + "/clusters/rt-gke", InternalIp: true},
@@ -291,10 +293,12 @@ func eventarcCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	loc := svc.Projects.Locations
 	channel := gcpLocation + "/channels/rt-channel"
 
-	return servetest.Ref{
+	ref := servetest.Ref{
 		"trigger": gcpLocation + "/triggers/rt-trigger", "channel": channel,
 		"pipeline": gcpLocation + "/pipelines/rt-events",
-	}, errors.Join(
+	}
+
+	return ref, errors.Join(
 		gcpDo(loc.Triggers.Create(gcpLocation, &eventarc.Trigger{
 			Labels: map[string]string{"env": "prod"}, ServiceAccount: "events@" + gcpProject + ".iam.gserviceaccount.com",
 			EventFilters: []*eventarc.EventFilter{
@@ -477,10 +481,12 @@ func gkehubCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 
 	loc, membership := svc.Projects.Locations, gcpGlobalLocation+"/memberships/rt-member"
 
-	return servetest.Ref{
+	ref := servetest.Ref{
 		"membership": membership, "feature": gcpGlobalLocation + "/features/multiclusteringress",
 		"fleet": gcpGlobalLocation + "/fleets/default",
-	}, errors.Join(
+	}
+
+	return ref, errors.Join(
 		gcpDo(loc.Fleets.Create(gcpGlobalLocation, &gkehub.Fleet{DisplayName: "rt fleet"}).Context(ctx).Do),
 		gcpDo(loc.Memberships.Create(gcpGlobalLocation, &gkehub.Membership{
 			Description: "kept", ExternalId: "rt-external", Labels: map[string]string{"env": "prod"},
