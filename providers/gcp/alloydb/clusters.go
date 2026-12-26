@@ -164,9 +164,7 @@ func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) 
 			"cluster %q contains instances; delete them first or set force=true to delete them with the cluster", id)
 	}
 
-	if err := m.deleteClusterInstances(ctx, id); err != nil {
-		return err
-	}
+	m.deleteClusterInstances(ctx, id)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -212,27 +210,24 @@ func (m *Mock) detachSecondaries(primaryID string) {
 }
 
 // deleteClusterInstances removes the instances under a cluster, tearing down
-// each one's real database first. The caller holds the cluster's engine key and
+// each one's real database. The caller holds the cluster's engine key and
 // not mu: the engine can take seconds. The trailing '/' prefix guard prevents
 // "foo" from sweeping "foo2/…".
-func (m *Mock) deleteClusterInstances(ctx context.Context, cluster string) error {
+func (m *Mock) deleteClusterInstances(ctx context.Context, cluster string) {
 	prefix := cluster + "/"
 
 	for _, key := range m.instances.Keys() {
 		if hasPrefix(key, prefix) {
 			inst, _ := m.instances.Get(key)
-			if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
-				return err
-			}
 
 			m.mu.Lock()
 			m.instances.Delete(key)
 			delete(m.instanceExtra, key)
 			m.mu.Unlock()
+
+			m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion)
 		}
 	}
-
-	return nil
 }
 
 // deleteClusterChildren removes the users and databases under a cluster. The

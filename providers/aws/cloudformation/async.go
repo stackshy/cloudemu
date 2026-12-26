@@ -34,6 +34,7 @@ const (
 	msgCancelBadStatus      = "CancelUpdateStack cannot be called from current stack status"
 	msgDeleteInProgress     = "Stack [%s] cannot be deleted while in status %s"
 	reasonInternalFailure   = "Internal Failure"
+	reasonInterrupted       = "The state was saved while the stack was created"
 )
 
 // pendingOp is the last phase of a stack operation. Without AsyncSettle it
@@ -198,9 +199,13 @@ func (m *Mock) settleAt(ctx context.Context, now time.Time) bool {
 // settleStack runs the stack's pending phase once it is due. It holds the
 // operation lock until the phase has returned, so an operation that starts
 // meanwhile, such as a DeleteStack, waits for it instead of interleaving
-// with it.
+// with it. While another operation or phase runs there is nothing to settle,
+// and a read shows the stack in progress.
 func (m *Mock) settleStack(ctx context.Context, sd *stackRef, now time.Time) bool {
-	unlock := sd.lockOp()
+	unlock, ok := sd.tryLockOp()
+	if !ok {
+		return false
+	}
 	defer unlock()
 
 	op := sd.takeDue(now)
@@ -356,7 +361,7 @@ func (m *Mock) CancelUpdateStack(ctx context.Context, in *cfn.CancelUpdateStackI
 		return err
 	}
 
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	op := m.takeCancellable(sd, in.ClientRequestToken)

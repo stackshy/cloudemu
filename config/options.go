@@ -1,6 +1,7 @@
 package config
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -93,6 +94,9 @@ type Options struct {
 	// Interceptors wrap every driver call (see WithInterceptors). Nil runs
 	// each call straight on the provider.
 	Interceptors []Interceptor
+
+	// teardownFailures counts the calls of EngineTeardownFailed.
+	teardownFailures atomic.Int64
 }
 
 // SettleDuration returns d when asynchronous state settling is enabled and 0

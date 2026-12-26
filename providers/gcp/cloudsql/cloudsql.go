@@ -619,15 +619,9 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 		return err
 	}
 
-	// Tear down the real database backing the instance, if any.
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, inst); err != nil {
-		return err
-	}
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
-	// The instance may have been changed during the teardown.
+	// The instance may have been changed since the check.
 	if cur, ok := m.instances.Get(id); ok {
 		inst = &cur
 	}
@@ -637,6 +631,10 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	m.instSettle.Clear(id)
 	m.unlinkReplicas(inst)
 	m.deleteChildren(id)
+	m.mu.Unlock()
+
+	// Tear down the real database backing the instance, if any.
+	dbengine.Release(ctx, m.opts.DatabaseEngine, inst, m.opts.EngineTeardownFailed)
 
 	return nil
 }

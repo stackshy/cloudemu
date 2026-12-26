@@ -67,7 +67,7 @@ func (m *Mock) DeleteStack(ctx context.Context, in *cfn.DeleteStackInput) error 
 	// The start of a delete and the last phase of an asynchronous operation
 	// run one at a time, so a delete never lands inside a phase that is
 	// still finishing.
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	if noop, gerr := deleteGate(sd.read()); noop || gerr != nil {
