@@ -59,6 +59,7 @@ func TestAzureFunctionsE2E(t *testing.T) {
 	cloud := cloudemu.NewAzure(config.WithFunctionEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
+	dtest.CreateResourceGroup(t, ts, "00000000-0000-0000-0000-000000000000", "rg-e2e")
 
 	// The zipdeploy PUT blocks until the engine has pulled the image, started the
 	// host, and the app is READY; a cold image pull can take minutes.

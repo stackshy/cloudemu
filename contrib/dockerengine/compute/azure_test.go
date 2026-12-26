@@ -43,6 +43,7 @@ func TestComputeAzureVMBootDiagnosticsE2E(t *testing.T) {
 	cloud := cloudemu.NewAzure(config.WithComputeEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloud.VirtualMachines}))
 	t.Cleanup(ts.Close)
+	dtest.CreateResourceGroup(t, ts, "sub-1", "rg-1")
 
 	client, err := armcompute.NewVirtualMachinesClient("sub-1", dtest.FakeCred{}, dtest.ARMOptions(ts))
 	if err != nil {
@@ -68,6 +69,18 @@ func TestComputeAzureVMBootDiagnosticsE2E(t *testing.T) {
 		Properties: &armcompute.VirtualMachineProperties{
 			HardwareProfile: &armcompute.HardwareProfile{
 				VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
+			},
+			StorageProfile: &armcompute.StorageProfile{
+				ImageReference: &armcompute.ImageReference{
+					Publisher: to.Ptr("Canonical"), Offer: to.Ptr("0001-com-ubuntu-server-jammy"),
+					SKU: to.Ptr("22_04-lts-gen2"), Version: to.Ptr("latest"),
+				},
+				OSDisk: &armcompute.OSDisk{CreateOption: to.Ptr(armcompute.DiskCreateOptionTypesFromImage)},
+			},
+			NetworkProfile: &armcompute.NetworkProfile{
+				NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{
+					ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/az-vm-nic"),
+				}},
 			},
 			OSProfile: &armcompute.OSProfile{
 				ComputerName:  to.Ptr(vmName),

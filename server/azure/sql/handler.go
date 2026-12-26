@@ -10,6 +10,7 @@
 //	GET    .../providers/Microsoft.Sql/servers/{s}                      : Get server
 //	DELETE .../providers/Microsoft.Sql/servers/{s}                      : Delete server (cascade-deletes databases)
 //	GET    .../providers/Microsoft.Sql/servers                          : List servers in RG
+//	POST   /subscriptions/{sub}/providers/Microsoft.Sql/checkNameAvailability : Check a server name
 //	PUT    .../providers/Microsoft.Sql/servers/{s}/databases/{d}        : Create or update database
 //	PATCH  .../providers/Microsoft.Sql/servers/{s}/databases/{d}        : Update database
 //	GET    .../providers/Microsoft.Sql/servers/{s}/databases/{d}        : Get database
@@ -24,6 +25,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -80,7 +82,12 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return azurearm.PurgeVia(ctx, h.db, subscription, resourceGroup)
 }
 
-// Matches returns true for ARM Microsoft.Sql server and managed-instance paths.
+func isNameCheck(rp *azurearm.ResourcePath) bool {
+	return rp.ResourceType == resourceCheckName && rp.ResourceGroup == "" && rp.ResourceName == ""
+}
+
+// Matches returns true for ARM Microsoft.Sql server and managed-instance paths
+// and the server name check.
 func (*Handler) Matches(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
@@ -91,7 +98,7 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	return rp.ResourceType == resourceServers || rp.ResourceType == resourceManagedInstances
+	return rp.ResourceType == resourceServers || rp.ResourceType == resourceManagedInstances || isNameCheck(&rp)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -99,6 +106,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		return
+	}
+
+	if isNameCheck(&rp) {
+		h.serveCheckName(w, r)
 		return
 	}
 
@@ -131,6 +143,18 @@ func (h *Handler) serveServerChild(w http.ResponseWriter, r *http.Request, rp *a
 	}
 
 	if rp.SubResource != subResourceDatabases && azurearm.TooDeep(w, r, rp, maxDepth) {
+		return
+	}
+
+	// A child is reachable only through its server's own resource group.
+	if _, err := h.findServer(r, rp); err != nil {
+		if cerrors.IsNotFound(err) {
+			azurearm.WriteParentNotFound(w, err)
+			return
+		}
+
+		writeErr(w, err)
+
 		return
 	}
 

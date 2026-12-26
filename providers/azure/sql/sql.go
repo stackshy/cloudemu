@@ -34,6 +34,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -514,8 +515,17 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.clusters.Get(cfg.ID); ok {
+	if existing, ok := m.clusters.Get(cfg.ID); ok {
+		if !existing.Scope.VisibleIn(cfg.Scope) {
+			return nil, nameTaken(cfg.ID + serverDomain)
+		}
+
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Azure SQL server %q already exists", cfg.ID)
+	}
+
+	// Checked for new servers only: an older snapshot can hold other names.
+	if !validServerName(cfg.ID) {
+		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidServerName, invalidNameMessage)
 	}
 
 	cluster := rdsdriver.Cluster{
@@ -524,7 +534,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		Engine:                        "SQLServer",
 		EngineVersion:                 cfg.EngineVersion,
 		MasterUsername:                cfg.MasterUsername,
-		Endpoint:                      cfg.ID + ".database.windows.net",
+		Endpoint:                      cfg.ID + serverDomain,
 		Port:                          defaultPort,
 		State:                         rdsdriver.StateAvailable,
 		Location:                      orDefault(cfg.Location, m.opts.Region),
@@ -578,13 +588,23 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyCluster(
-	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
+) (*rdsdriver.Cluster, error) {
+	return m.ModifyClusterInScope(ctx, id, scope.Scope{}, input)
+}
+
+// ModifyClusterInScope is ModifyCluster for a server that must belong to
+// filter; a server of another resource group is reported as NotFound.
+//
+//nolint:gocritic // input matches the driver interface signature.
+func (m *Mock) ModifyClusterInScope(
+	_ context.Context, id string, filter scope.Scope, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	cluster, ok := m.clusters.Get(id)
-	if !ok {
+	if !ok || !cluster.Scope.VisibleIn(filter) {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 
@@ -617,12 +637,18 @@ func (m *Mock) ModifyCluster(
 
 // DeleteCluster removes a server. Real Azure cascade-deletes child databases;
 // the mock matches that behavior so tests don't have to manually clean up.
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
+	return m.DeleteClusterInScope(ctx, id, scope.Scope{})
+}
+
+// DeleteClusterInScope is DeleteCluster for a server that must belong to
+// filter; a server of another resource group is reported as NotFound.
+func (m *Mock) DeleteClusterInScope(_ context.Context, id string, filter scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	cluster, ok := m.clusters.Get(id)
-	if !ok {
+	if !ok || !cluster.Scope.VisibleIn(filter) {
 		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 

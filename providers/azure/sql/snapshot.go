@@ -79,7 +79,9 @@ func (m *Mock) snapshotStores(snap *sqlSnapshot) error {
 }
 
 // Restore rebuilds every store under its original keys, so a restored database's
-// "server/name" identity and its server cross-reference still resolve.
+// "server/name" identity and its server cross-reference still resolve. A managed
+// instance from a snapshot that predates its scope keeps an empty one: the only
+// id it carries is its subnet, and the network may live in another group.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap sqlSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -116,8 +118,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			return fmt.Errorf("sql: restore store: %w", err)
 		}
 	}
-
-	m.migrateManagedInstanceScopes()
 
 	return nil
 }

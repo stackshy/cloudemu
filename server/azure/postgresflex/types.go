@@ -1,6 +1,8 @@
 package postgresflex
 
 import (
+	"cmp"
+
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -44,8 +46,14 @@ type armServerProps struct {
 	Backup                     *armBackup           `json:"backup,omitempty"`
 	AvailabilityZone           string               `json:"availabilityZone,omitempty"`
 	HighAvailability           *armHighAvailability `json:"highAvailability,omitempty"`
-	CreateMode                 string               `json:"createMode,omitempty"`
-	SourceServerResourceID     string               `json:"sourceServerResourceId,omitempty"`
+	// CreateMode is only read from requests: Azure returns it as null. The null
+	// also keeps the property overlay from returning the requested value.
+	CreateMode             *string     `json:"createMode"`
+	SourceServerResourceID *string     `json:"sourceServerResourceId"`
+	Network                *armNetwork `json:"network,omitempty"`
+	ReplicationRole        string      `json:"replicationRole,omitempty"`
+	ReplicaCapacity        *int        `json:"replicaCapacity,omitempty"`
+	Replica                *armReplica `json:"replica,omitempty"`
 }
 
 // armHighAvailability mirrors properties.highAvailability on a PostgreSQL
@@ -85,7 +93,10 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 		FullyQualifiedDomainName: inst.Endpoint,
 		AvailabilityZone:         inst.AvailabilityZone,
 		HighAvailability:         highAvailability(inst),
+		Network:                  &armNetwork{PublicNetworkAccess: cmp.Or(inst.PublicNetworkAccess, publicNetworkEnabled)},
 	}
+
+	addReplication(props, inst)
 
 	if inst.AllocatedStorage > 0 {
 		props.Storage = &armStorage{StorageSizeGB: inst.AllocatedStorage}

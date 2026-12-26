@@ -16,6 +16,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/azure/postgresflex"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -58,11 +60,16 @@ const subID = "sub-1"
 // newClientOpts wires an in-memory Postgres Flex server and returns SDK client
 // options pointed at it. Postgres Flex has no ClientFactory in this SDK version,
 // so each test constructs the specific client it needs from these options.
-func newClientOpts(t *testing.T) *arm.ClientOptions {
+func newClientOpts(t *testing.T, opts ...config.Option) *arm.ClientOptions {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{PostgresFlex: cloudP.PostgresFlex})
+	return clientOptsFor(t, cloudemu.NewAzure(opts...).PostgresFlex)
+}
+
+func clientOptsFor(t *testing.T, provider *postgresflex.Mock) *arm.ClientOptions {
+	t.Helper()
+
+	srv := azureserver.New(azureserver.Drivers{PostgresFlex: provider})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)

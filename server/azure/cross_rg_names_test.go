@@ -54,6 +54,18 @@ func TestGlobalNameInAnotherGroupIsRejected(t *testing.T) {
 			body2:    `{"location":"japaneast","kind":"app","properties":{}}`,
 			wantCode: http.StatusConflict, wantErr: "Conflict", field: "location", want: "westus",
 		},
+		{
+			name: "sql server", typ: "Microsoft.Sql/servers", res: "sqldup",
+			body1:    `{"location":"westus","properties":{"administratorLogin":"sa1"}}`,
+			body2:    `{"location":"japaneast","properties":{"administratorLogin":"sa2"}}`,
+			wantCode: http.StatusBadRequest, wantErr: "NameAlreadyExists", field: "location", want: "westus",
+		},
+		{
+			name: "sql managed instance", typ: "Microsoft.Sql/managedInstances", res: "midup",
+			body1:    `{"location":"westus","properties":{"subnetId":"/subscriptions/s/resourceGroups/net/subnets/mi"}}`,
+			body2:    `{"location":"japaneast","properties":{"subnetId":"/subscriptions/s/resourceGroups/net/subnets/mi"}}`,
+			wantCode: http.StatusBadRequest, wantErr: "NameAlreadyExists", field: "location", want: "westus",
+		},
 	}
 
 	for _, tc := range tests {

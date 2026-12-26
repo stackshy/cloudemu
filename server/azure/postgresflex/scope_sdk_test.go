@@ -97,8 +97,8 @@ func TestSDKPostgresFlexScopedDeleteNotFound(t *testing.T) {
 		_, err = poller.PollUntilDone(ctx, nil)
 	}
 
-	if err == nil {
-		t.Fatal("Delete from a different resource group: expected an error, got nil")
+	if err != nil {
+		t.Fatalf("Delete from a different resource group: %v, want 204", err)
 	}
 
 	// The server must still exist, untouched, under its real resource group.

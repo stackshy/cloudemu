@@ -23,6 +23,7 @@ package postgresflex
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -39,6 +40,10 @@ const (
 	subDatabases      = "databases"
 	subFirewallRules  = "firewallRules"
 	subConfigurations = "configurations"
+	subAdministrators = "administrators"
+	// The path segment ignores case: the REST reference spells it
+	// virtualendpoints, resource ids virtualEndpoints.
+	subVirtualEndpoints = "virtualEndpoints"
 
 	// childMaxDepth is the deepest child route: flexibleServers/{s}/{child}/{name}.
 	childMaxDepth = 3
@@ -69,7 +74,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return rp.Provider == providerName &&
-		(rp.ResourceType == resourceFlexibleServers || isAsyncStatusPath(&rp))
+		(rp.ResourceType == resourceFlexibleServers || isAsyncStatusPath(&rp) || isNameCheck(&rp))
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -85,25 +90,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isNameCheck(&rp) {
+		h.serveCheckName(w, r)
+		return
+	}
+
 	// Child resources and lifecycle actions live under a server name.
 	if rp.SubResource != "" {
-		if azurearm.TooDeep(w, r, &rp, childMaxDepth) {
-			return
-		}
-
-		switch rp.SubResource {
-		case subDatabases:
-			h.serveDatabase(w, r, &rp)
-		case subFirewallRules:
-			h.serveFirewallRule(w, r, &rp)
-		case subConfigurations:
-			h.serveConfiguration(w, r, &rp)
-		case subResourceStart, subResourceStop, subResourceRestart:
-			h.serveLifecycleAction(w, r, &rp)
-		default:
-			azurearm.WriteUnknownType(w, r, &rp)
-		}
-
+		h.serveChild(w, r, &rp)
 		return
 	}
 
@@ -114,6 +108,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveServer(w, r, &rp)
+}
+
+// serveChild dispatches .../flexibleServers/{s}/{type}[/{name}].
+func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, childMaxDepth) {
+		return
+	}
+
+	switch rp.SubResource {
+	case subDatabases:
+		h.serveDatabase(w, r, rp)
+	case subFirewallRules:
+		h.serveFirewallRule(w, r, rp)
+	case subConfigurations:
+		h.serveConfiguration(w, r, rp)
+	case subAdministrators:
+		h.serveAdministrator(w, r, rp)
+	case subResourceStart, subResourceStop, subResourceRestart:
+		h.serveLifecycleAction(w, r, rp)
+	default:
+		if strings.EqualFold(rp.SubResource, subVirtualEndpoints) {
+			h.serveVirtualEndpoint(w, r, rp)
+			return
+		}
+
+		azurearm.WriteUnknownType(w, r, rp)
+	}
 }
 
 func (h *Handler) serveServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

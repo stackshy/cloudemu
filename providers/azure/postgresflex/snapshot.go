@@ -21,6 +21,9 @@ type pgFlexSnapshot struct {
 	Databases      json.RawMessage `json:"databases,omitempty"`
 	FirewallRules  json.RawMessage `json:"firewallRules,omitempty"`
 	Configurations json.RawMessage `json:"configurations,omitempty"`
+
+	Administrators   json.RawMessage `json:"administrators,omitempty"`
+	VirtualEndpoints json.RawMessage `json:"virtualEndpoints,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -44,6 +47,8 @@ func (m *Mock) snapshotStores(snap *pgFlexSnapshot) error {
 		{&snap.Databases, m.databases.Snapshot},
 		{&snap.FirewallRules, m.firewallRules.Snapshot},
 		{&snap.Configurations, m.configurations.Snapshot},
+		{&snap.Administrators, m.administrators.Snapshot},
+		{&snap.VirtualEndpoints, m.virtualEndpoints.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -75,6 +80,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Databases, m.databases.LoadSnapshot},
 		{snap.FirewallRules, m.firewallRules.LoadSnapshot},
 		{snap.Configurations, m.configurations.LoadSnapshot},
+		{snap.Administrators, m.administrators.LoadSnapshot},
+		{snap.VirtualEndpoints, m.virtualEndpoints.LoadSnapshot},
 	}
 
 	for _, l := range loads {

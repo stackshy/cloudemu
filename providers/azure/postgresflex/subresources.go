@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
-	"sort"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -36,55 +36,6 @@ const (
 	defaultCharset   = "UTF8"
 	defaultCollation = "en_US.utf8"
 )
-
-// knownServerParameters is a representative subset of the PostgreSQL Flexible
-// Server parameter catalog mapped to its server default. Azure rejects
-// SetConfiguration for a name outside the catalog with 404 (so the mock
-// validates against this set rather than accept-and-echo any name), and returns
-// the default via Get/List for a known-but-unset parameter rather than 404.
-//
-//nolint:gochecknoglobals // immutable parameter-name lookup table.
-var knownServerParameters = map[string]string{
-	"max_connections":                     "100",
-	"shared_buffers":                      "32768",
-	"work_mem":                            "4096",
-	"maintenance_work_mem":                "65536",
-	"effective_cache_size":                "524288",
-	"effective_io_concurrency":            "1",
-	"random_page_cost":                    "4",
-	"log_statement":                       "none",
-	"log_min_duration_statement":          "-1",
-	"log_connections":                     "off",
-	"log_disconnections":                  "off",
-	"log_duration":                        "off",
-	"log_lock_waits":                      "off",
-	"log_checkpoints":                     "on",
-	"autovacuum":                          "on",
-	"autovacuum_max_workers":              "3",
-	"autovacuum_naptime":                  "60",
-	"autovacuum_vacuum_scale_factor":      "0.2",
-	"autovacuum_analyze_scale_factor":     "0.1",
-	"statement_timeout":                   "0",
-	"lock_timeout":                        "0",
-	"idle_in_transaction_session_timeout": "0",
-	"timezone":                            "UTC",
-	"datestyle":                           "ISO, MDY",
-	"max_wal_size":                        "1024",
-	"min_wal_size":                        "80",
-	"wal_level":                           "replica",
-	"wal_buffers":                         "-1",
-	"checkpoint_timeout":                  "300",
-	"checkpoint_completion_target":        "0.9",
-	"max_prepared_transactions":           "0",
-	"max_worker_processes":                "8",
-	"max_parallel_workers":                "8",
-	"max_parallel_workers_per_gather":     "2",
-	"default_transaction_isolation":       "read committed",
-	"deadlock_timeout":                    "1000",
-	"temp_buffers":                        "8192",
-	"max_locks_per_transaction":           "64",
-	"ssl":                                 "on",
-}
 
 func childKey(server, name string) string { return server + "/" + name }
 
@@ -286,8 +237,8 @@ func (m *Mock) DeleteFirewallRule(_ context.Context, server, name string) error 
 
 // ---- Configurations (server parameters) ----
 
-// SetConfiguration sets a server parameter value, recording it as a user
-// override.
+// SetConfiguration sets a server parameter. A static parameter whose value
+// changes is pending until the server restarts.
 func (m *Mock) SetConfiguration(
 	_ context.Context, cfg rdsdriver.ConfigurationConfig,
 ) (*rdsdriver.Configuration, error) {
@@ -295,115 +246,109 @@ func (m *Mock) SetConfiguration(
 		return nil, cerrors.New(cerrors.InvalidArgument, "configuration name is required")
 	}
 
-	if _, known := knownServerParameters[cfg.Name]; !known {
-		return nil, cerrors.Newf(cerrors.NotFound, "unknown server parameter %q", cfg.Name)
-	}
-
-	if cfg.Value == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "configuration value is required")
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireServer(cfg.Server); err != nil {
+	inst, major, param, err := m.parameterLocked(cfg.Server, cfg.Name)
+	if err != nil {
 		return nil, err
 	}
 
-	key := childKey(cfg.Server, cfg.Name)
-
-	conf, ok := m.configurations.Get(key)
-	if !ok {
-		conf = rdsdriver.Configuration{
-			Server:       cfg.Server,
-			Name:         cfg.Name,
-			DataType:     "String",
-			DefaultValue: knownServerParameters[cfg.Name],
-			ARN:          m.childARN(cfg.Server, "configurations", cfg.Name),
-		}
+	if err := param.check(cfg.Value); err != nil {
+		return nil, err
 	}
 
-	conf.Value = cfg.Value
-	conf.Source = "user-override"
+	cur := m.currentLocked(inst, major, param)
 
-	m.configurations.Set(key, conf)
+	next := rdsdriver.Configuration{
+		Server: cfg.Server, Name: param.Name, Value: cfg.Value,
+		IsConfigPendingRestart: cur.IsConfigPendingRestart || (!cur.IsDynamicConfig && cfg.Value != cur.Value),
+	}
 
-	out := conf
+	out := m.configuration(inst, major, param, &next)
+	m.configurations.Set(parameterKey(cfg.Server, cfg.Name), out)
 
 	return &out, nil
 }
 
-// GetConfiguration returns a server parameter, the user override if one was
-// set, otherwise the catalog default for a known parameter (real Azure returns
-// the system default for an unset-but-valid parameter). Unknown parameters 404.
+// parameterKey ignores case, as parameter names do.
+func parameterKey(server, name string) string { return childKey(server, strings.ToLower(name)) }
+
+// parameterLocked finds a parameter in the catalog of the server's version. The
+// caller holds the lock.
+func (m *Mock) parameterLocked(server, name string) (
+	inst *rdsdriver.Instance, major int, param *serverParameter, err error,
+) {
+	found, ok := m.instances.Get(server)
+	if !ok {
+		return nil, 0, nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", server)
+	}
+
+	major, params := parametersFor(&found)
+
+	param, ok = params[strings.ToLower(name)]
+	if !ok {
+		return nil, 0, nil, cerrors.Newf(cerrors.NotFound, "configuration %q not found", name)
+	}
+
+	return &found, major, param, nil
+}
+
+// currentLocked returns the parameter with the stored user value, if any. The
+// caller holds the lock.
+func (m *Mock) currentLocked(inst *rdsdriver.Instance, major int, param *serverParameter) rdsdriver.Configuration {
+	if stored, ok := m.configurations.Get(parameterKey(inst.ID, param.Name)); ok {
+		return m.configuration(inst, major, param, &stored)
+	}
+
+	return m.configuration(inst, major, param, nil)
+}
+
+// GetConfiguration returns a server parameter: the user value if one was set,
+// otherwise the default. A name outside the catalog is NotFound.
 func (m *Mock) GetConfiguration(_ context.Context, server, name string) (*rdsdriver.Configuration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if conf, ok := m.configurations.Get(childKey(server, name)); ok {
-		out := conf
-
-		return &out, nil
+	inst, major, param, err := m.parameterLocked(server, name)
+	if err != nil {
+		return nil, err
 	}
 
-	def, known := knownServerParameters[name]
-	if !known {
-		return nil, cerrors.Newf(cerrors.NotFound, "configuration %q not found", name)
-	}
+	out := m.currentLocked(inst, major, param)
 
-	return m.defaultConfiguration(server, name, def), nil
+	return &out, nil
 }
 
-// defaultConfiguration builds the system-default view of a known parameter.
-func (m *Mock) defaultConfiguration(server, name, value string) *rdsdriver.Configuration {
-	return &rdsdriver.Configuration{
-		Server:       server,
-		Name:         name,
-		Value:        value,
-		Source:       "system-default",
-		DataType:     "String",
-		DefaultValue: value,
-		ARN:          m.childARN(server, "configurations", name),
-	}
-}
-
-// ListConfigurations returns the full parameter catalog, with user overrides
-// applied where present (real Azure lists the catalog with defaults, not just
-// the parameters that have been written).
+// ListConfigurations returns the whole parameter catalog of the server's
+// version, with user values applied.
 func (m *Mock) ListConfigurations(_ context.Context, server string) ([]rdsdriver.Configuration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireServer(server); err != nil {
-		return nil, err
+	inst, ok := m.instances.Get(server)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", server)
 	}
 
-	overrides := make(map[string]rdsdriver.Configuration)
+	major, params := parametersFor(&inst)
+	out := make([]rdsdriver.Configuration, 0, len(params))
 
-	confs := m.configurations.SortedValues()
-	for i := range confs {
-		if confs[i].Server == server {
-			overrides[confs[i].Name] = confs[i]
-		}
-	}
-
-	names := make([]string, 0, len(knownServerParameters))
-	for name := range knownServerParameters {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	out := make([]rdsdriver.Configuration, 0, len(names))
-
-	for _, name := range names {
-		if conf, ok := overrides[name]; ok {
-			out = append(out, conf)
-			continue
-		}
-
-		out = append(out, *m.defaultConfiguration(server, name, knownServerParameters[name]))
+	for _, name := range sortedNames(params) {
+		out = append(out, m.currentLocked(&inst, major, params[name]))
 	}
 
 	return out, nil
+}
+
+// applyPendingLocked marks every pending parameter as active: the server
+// restarted. The caller holds the write lock.
+func (m *Mock) applyPendingLocked(server string) {
+	for _, key := range m.configurations.Keys() {
+		conf, ok := m.configurations.Get(key)
+		if ok && conf.Server == server && conf.IsConfigPendingRestart {
+			conf.IsConfigPendingRestart = false
+			m.configurations.Set(key, conf)
+		}
+	}
 }

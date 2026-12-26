@@ -32,7 +32,7 @@ func (h *Handler) lookupInScope(
 		return nil, false
 	}
 
-	if len(insts) == 0 || !insts[0].Scope.Matches(requestScope(rp)) {
+	if len(insts) == 0 || !insts[0].Scope.VisibleIn(requestScope(rp)) {
 		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "server "+rp.ResourceName+" not found")
 		return nil, false
 	}
@@ -92,6 +92,10 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 			cfg.HighAvailabilityMode = ha.Mode
 			cfg.StandbyAvailabilityZone = ha.StandbyAvailabilityZone
 		}
+
+		if body.Properties.Network != nil {
+			cfg.PublicNetworkAccess = body.Properties.Network.publicAccess()
+		}
 	}
 
 	return cfg
@@ -108,7 +112,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	}
 
 	// Restore path: createMode=PointInTimeRestore + sourceServerResourceId.
-	if body.Properties != nil && body.Properties.CreateMode == "PointInTimeRestore" {
+	if body.Properties != nil && text(body.Properties.CreateMode) == "PointInTimeRestore" {
 		h.restoreServer(w, r, rp, &body)
 		return
 	}
@@ -116,10 +120,14 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	cfg := instanceFromBody(&body, rp)
 	cfg.ID = rp.ResourceName
 
+	if !readReplicaSource(w, &body, &cfg) {
+		return
+	}
+
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {
 		if !cerrors.IsAlreadyExists(err) {
-			azurearm.WriteCErr(w, err)
+			writeErr(w, err)
 			return
 		}
 
@@ -129,7 +137,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		}
 	}
 
-	writeAccepted(w, r, rp, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, rp, h.render(r, inst, rp.Subscription, rp.ResourceGroup))
 }
 
 // upsertOnNameCollision resolves a PUT whose server name is already taken.
@@ -148,15 +156,16 @@ func (h *Handler) upsertOnNameCollision(
 		return nil, false
 	}
 
-	if len(existing) == 0 || !existing[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"server name "+rp.ResourceName+" is already in use")
+	if len(existing) == 0 || !existing[0].Scope.VisibleIn(requestScope(rp)) {
+		azurearm.WriteError(w, http.StatusConflict, rdsdriver.AzureCodeServerNameAlreadyExists,
+			"Specified server name is already used.")
+
 		return nil, false
 	}
 
 	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(body))
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return nil, false
 	}
 
@@ -175,6 +184,7 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 
 	if body.Properties != nil {
 		input.EngineVersion = body.Properties.Version
+		input.MasterUserPassword = body.Properties.AdministratorLoginPassword
 
 		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
 			input.AllocatedStorage = body.Properties.Storage.StorageSizeGB
@@ -188,6 +198,10 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 			input.HighAvailabilityMode = ha.Mode
 			input.StandbyAvailabilityZone = ha.StandbyAvailabilityZone
 		}
+
+		if body.Properties.Network != nil {
+			input.PublicNetworkAccess = body.Properties.Network.PublicNetworkAccess
+		}
 	}
 
 	return input
@@ -196,7 +210,7 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 func (h *Handler) restoreServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, body *armServer) {
 	input := rdsdriver.RestoreInstanceInput{
 		NewInstanceID: rp.ResourceName,
-		SnapshotID:    body.Properties.SourceServerResourceID,
+		SnapshotID:    text(body.Properties.SourceServerResourceID),
 		Tags:          body.Tags,
 	}
 
@@ -211,7 +225,7 @@ func (h *Handler) restoreServer(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, rp, h.render(r, inst, rp.Subscription, rp.ResourceGroup))
 }
 
 func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -228,13 +242,16 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(&body))
+	input := modifyInputFromBody(&body)
+	input.PromoteReplica = promotes(&body)
+
+	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, input)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, rp, h.render(r, inst, rp.Subscription, rp.ResourceGroup))
 }
 
 // getServer handles GET on a single server (Servers.Get). The driver keys
@@ -248,7 +265,7 @@ func (h *Handler) getServer(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	azurearm.WriteJSON(w, http.StatusOK, h.render(r, inst, rp.Subscription, rp.ResourceGroup))
 }
 
 // deleteServer handles DELETE (Servers.Delete). When the backend implements
@@ -264,12 +281,7 @@ func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azure
 		err = h.db.DeleteInstance(r.Context(), rp.ResourceName)
 	}
 
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, rp, nil)
+	writeDeleted(w, r, rp, err)
 }
 
 // listServers handles GET on the collection (Servers.ListByResourceGroup /
@@ -288,7 +300,7 @@ func (h *Handler) listServers(w http.ResponseWriter, r *http.Request, rp *azurea
 	out := make([]armServer, 0, len(insts))
 
 	for i := range insts {
-		if !insts[i].Scope.Matches(filter) {
+		if !insts[i].Scope.VisibleIn(filter) {
 			continue
 		}
 
@@ -300,7 +312,7 @@ func (h *Handler) listServers(w http.ResponseWriter, r *http.Request, rp *azurea
 			rg = rp.ResourceGroup
 		}
 
-		out = append(out, toARMServer(&insts[i], rp.Subscription, rg))
+		out = append(out, h.render(r, &insts[i], rp.Subscription, rg))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armServer]{Value: out})
