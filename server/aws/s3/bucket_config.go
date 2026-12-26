@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -140,7 +141,7 @@ func (h *Handler) putBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
@@ -240,7 +241,7 @@ func (h *Handler) requireBucket(w http.ResponseWriter, r *http.Request, bucket s
 		return true
 	}
 
-	writeError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist")
+	writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchBucket", "The specified bucket does not exist"))
 
 	return false
 }
@@ -300,7 +301,7 @@ func writeConfigDefault(w http.ResponseWriter, sub string) {
 	}
 
 	if code, ok := notConfiguredErr[sub]; ok {
-		writeError(w, http.StatusNotFound, code, "The "+sub+" configuration does not exist")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, code, "The "+sub+" configuration does not exist"))
 		return
 	}
 

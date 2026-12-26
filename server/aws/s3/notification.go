@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	s3provider "github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
@@ -70,7 +71,7 @@ type notificationConfigurationXML struct {
 func (*Handler) putBucketNotification(w http.ResponseWriter, r *http.Request, bucket string, notifier bucketNotifier) {
 	var body notificationConfigurationXML
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 

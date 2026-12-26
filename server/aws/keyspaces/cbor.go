@@ -15,6 +15,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
@@ -34,8 +35,6 @@ const (
 	cborPathPrefix   = "/service/KeyspacesService/operation/"
 	jsonContentType  = "application/x-amz-json-1.0"
 	maxCBORBodyBytes = 1 << 20
-
-	codeInternalServer = "InternalServerException"
 )
 
 var errNotCBORMap = errors.New("request body must be a CBOR map")
@@ -124,19 +123,19 @@ func cborOperation(r *http.Request) string {
 func (h *CBORHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op := cborOperation(r)
 	if op == "" {
-		awscbor.WriteError(w, http.StatusBadRequest, "ValidationException", "missing operation in path")
+		writeCBORErr(w, cerrors.New(cerrors.InvalidArgument, "missing operation in path"))
 		return
 	}
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCBORBodyBytes))
 	if err != nil {
-		awscbor.WriteError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
+		writeCBORErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeSerialization, "cannot read body: "+err.Error()))
 		return
 	}
 
 	body, err := cborToJSON(raw)
 	if err != nil {
-		awscbor.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid CBOR: "+err.Error())
+		writeCBORErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeSerialization, "invalid CBOR: "+err.Error()))
 		return
 	}
 
@@ -170,7 +169,7 @@ func (h *CBORHandler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.C
 
 // WriteAccessDenied writes the authorization 403 as an rpc-v2-cbor error.
 func (*CBORHandler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	awscbor.WriteError(w, http.StatusForbidden, "AccessDeniedException", msg)
+	writeCBORErr(w, cerrors.New(cerrors.PermissionDenied, msg))
 }
 
 // bufferedResponse captures the JSON handler's response for re-encoding.
@@ -193,7 +192,7 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 
 	var decoded any
 	if err := dec.Decode(&decoded); err != nil {
-		awscbor.WriteError(w, http.StatusInternalServerError, codeInternalServer, "cannot re-encode response: "+err.Error())
+		writeCBORErr(w, cerrors.New(cerrors.Internal, "cannot re-encode response: "+err.Error()))
 		return
 	}
 
@@ -201,14 +200,14 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 		obj, _ := decoded.(map[string]any)
 		errType, _ := obj["__type"].(string)
 		msg, _ := obj["Message"].(string)
-		awscbor.WriteError(w, rec.status, errType, msg)
+		awscbor.WriteErrorFields(w, awscbor.Entry{Status: rec.status, Type: errType}, msg, nil)
 
 		return
 	}
 
 	payload, err := jsonValueToCBOR("", decoded)
 	if err != nil {
-		awscbor.WriteError(w, http.StatusInternalServerError, codeInternalServer, err.Error())
+		writeCBORErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -219,7 +218,7 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 func writeCBOR(w http.ResponseWriter, payload any) {
 	body, err := cborEncMode.Marshal(payload)
 	if err != nil {
-		awscbor.WriteError(w, http.StatusInternalServerError, codeInternalServer, err.Error())
+		writeCBORErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

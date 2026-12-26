@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -332,7 +333,7 @@ func (*Handler) listPolicies(w http.ResponseWriter, r *http.Request, s *policySp
 	if v := q.Get("MaxItems"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "MaxItems must be an integer")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "MaxItems must be an integer"))
 			return
 		}
 
@@ -356,7 +357,7 @@ func (*Handler) listPolicies(w http.ResponseWriter, r *http.Request, s *policySp
 	if len(items) > 0 {
 		inner, mErr := marshalSummaries(s, items)
 		if mErr != nil {
-			writeError(w, http.StatusInternalServerError, "InternalFailure", mErr.Error())
+			writeErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 

@@ -168,9 +168,10 @@ func periodInt(p float64) int {
 }
 
 // invalidParameterError maps a driver InvalidArgument error to the
-// InvalidParameterValue wire error and passes any other error through.
+// InvalidParameterValue wire error and passes any other error through, also one
+// that names its own code.
 func invalidParameterError(err error) error {
-	if cerrors.IsInvalidArgument(err) {
+	if cerrors.IsInvalidArgument(err) && cerrors.ReasonOf(err) == "" {
 		return newWireError(errInvalidParameterValue, cerrors.Message(err))
 	}
 
