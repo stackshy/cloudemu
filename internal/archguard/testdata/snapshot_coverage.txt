@@ -172,6 +172,7 @@ providers/gcp/cloudlogging.Mock.filters	transient	-	compiled filter cache
 providers/gcp/cloudsql.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/compute.Mock.sm	derived	-	restoreInstances sets each state
 providers/gcp/eventarc.Mock.deliveries	transient	-	deliveries in flight in this process
+providers/gcp/firestore.Mock.transactions	transient	-	open transactions; a restart ends them like expired ones
 providers/gcp/gcs.bucketMeta.softExpiry	derived	-	restoreBucket re-adds each soft-deleted generation
 providers/gcp/gke.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/gke.Mock.nodePoolSettle	transient	-	settle window; a restored resource reports its settled state

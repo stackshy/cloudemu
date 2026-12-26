@@ -10230,6 +10230,7 @@ formatVersion: 6
 /providers/gcp/services/firestore/collections/*/ttlConfig/Enabled bool
 /providers/gcp/services/firestore/databases array
 /providers/gcp/services/firestore/databases/[] string
+/providers/gcp/services/firestore/lastCommit string
 /providers/gcp/services/firestore/version number
 /providers/gcp/services/gce object
 /providers/gcp/services/gce/counters object
