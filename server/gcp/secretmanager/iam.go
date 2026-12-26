@@ -3,7 +3,6 @@ package secretmanager
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -39,7 +38,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt *route
 
 	pol, err := h.gcp.SetSecretIAMPolicy(r.Context(), rt.secret, fromPolicyJSON(req.Policy))
 	if err != nil {
-		gcpiam.WriteErr(w, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

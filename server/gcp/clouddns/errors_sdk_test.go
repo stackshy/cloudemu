@@ -16,7 +16,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -26,8 +25,6 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the HTTP status and google.rpc status name of
 // https://cloud.google.com/apis/design/errors.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 INTERNAL`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
@@ -41,9 +38,9 @@ func TestErrorsInjected(t *testing.T) {
 		{cerrors.Aborted, http.StatusConflict, "ABORTED"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, gap, tt.code.String(), func() error {
-				return injectedZonesList(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedZonesList(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

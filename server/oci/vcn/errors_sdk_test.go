@@ -15,7 +15,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 )
 
@@ -25,25 +24,22 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalServerError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", nil},
-		{cerrors.Throttled, http.StatusTooManyRequests, "TooManyRequests", nil},
-		{cerrors.PermissionDenied, http.StatusNotFound, "NotAuthorizedOrNotFound", nil},
-		{cerrors.Unauthenticated, http.StatusUnauthorized, "NotAuthenticated", gap},
-		{cerrors.Unimplemented, http.StatusNotImplemented, "NotImplemented", nil},
-		{cerrors.Aborted, http.StatusPreconditionFailed, "NoEtagMatch", gap},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Throttled, http.StatusTooManyRequests, "TooManyRequests"},
+		{cerrors.PermissionDenied, http.StatusNotFound, "NotAuthorizedOrNotFound"},
+		{cerrors.Unauthenticated, http.StatusUnauthorized, "NotAuthenticated"},
+		{cerrors.Unimplemented, http.StatusNotImplemented, "NotImplemented"},
+		{cerrors.Aborted, http.StatusPreconditionFailed, "NoEtagMatch"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedVcnGet(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedVcnGet(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
