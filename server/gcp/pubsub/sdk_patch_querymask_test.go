@@ -207,6 +207,11 @@ func TestPubSubPatchUnknownMaskPath(t *testing.T) {
 	mustTopic(t, svc, retTopic)
 	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic, AckDeadlineSeconds: 20})
 
+	const snap = "projects/demo/snapshots/masked"
+	if _, err := svc.Projects.Snapshots.Create(snap, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do(); err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
 	patchTopic := func(mask string) error {
 		_, err := svc.Projects.Topics.Patch(retTopic,
 			&pubsubv1.UpdateTopicRequest{Topic: &pubsubv1.Topic{}, UpdateMask: mask}).Do()
@@ -221,7 +226,16 @@ func TestPubSubPatchUnknownMaskPath(t *testing.T) {
 		return err
 	}
 
-	for name, patch := range map[string]func(string) error{"topic": patchTopic, "subscription": patchSub} {
+	patchSnap := func(mask string) error {
+		_, err := svc.Projects.Snapshots.Patch(snap,
+			&pubsubv1.UpdateSnapshotRequest{Snapshot: &pubsubv1.Snapshot{}, UpdateMask: mask}).Do()
+
+		return err
+	}
+
+	for name, patch := range map[string]func(string) error{
+		"topic": patchTopic, "subscription": patchSub, "snapshot": patchSnap,
+	} {
 		for _, path := range []string{"no_such_field", "noSuchField.child", "*"} {
 			err := patch("labels," + path)
 			requireStatus(t, err, http.StatusBadRequest, name+" mask "+path)
@@ -234,6 +248,7 @@ func TestPubSubPatchUnknownMaskPath(t *testing.T) {
 
 	assertKnownFields(t, reflect.TypeOf(pubsubv1.Topic{}), patchTopic)
 	assertKnownFields(t, reflect.TypeOf(pubsubv1.Subscription{}), patchSub)
+	assertKnownFields(t, reflect.TypeOf(pubsubv1.Snapshot{}), patchSnap)
 }
 
 // assertKnownFields patches every field of an SDK resource type and fails when

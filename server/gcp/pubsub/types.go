@@ -161,6 +161,12 @@ type createSnapshotRequest struct {
 	Labels       map[string]string `json:"labels,omitempty"`
 }
 
+// updateSnapshotRequest is PATCH snapshots/{name} (snapshots.patch).
+type updateSnapshotRequest struct {
+	Snapshot   snapshot `json:"snapshot"`
+	UpdateMask string   `json:"updateMask"`
+}
+
 type listSnapshotsResponse struct {
 	Snapshots     []snapshot `json:"snapshots"`
 	NextPageToken string     `json:"nextPageToken,omitempty"`

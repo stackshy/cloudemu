@@ -6,10 +6,12 @@ import (
 	"strconv"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
-const snapshotTTL = 7 * 24 * time.Hour
+// snapshotTTL is the longest a snapshot can live after its creation.
+const snapshotTTL = 7 * day
 
 // ---------- Snapshots ----------
 
@@ -24,6 +26,8 @@ func (h *Handler) serveSnapshot(w http.ResponseWriter, r *http.Request, project,
 		h.createSnapshot(w, r, project, name)
 	case http.MethodGet:
 		h.getSnapshot(w, project, name)
+	case http.MethodPatch:
+		h.patchSnapshot(w, r, project, name)
 	case http.MethodDelete:
 		h.deleteSnapshot(w, project, name)
 	default:
@@ -95,15 +99,21 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 		expireTime: now.Add(lifetime),
 	}
 	h.snapshots[key] = snap
+	out := snapshotJSON(project, name, snap)
 	h.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, snapshotJSON(project, name, snap))
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) getSnapshot(w http.ResponseWriter, project, name string) {
 	h.mu.Lock()
 	h.sweepSnapshotsLocked(h.now())
 	snap, ok := h.snapshots[h.keyFor(project, name)]
+
+	var out snapshot
+	if ok {
+		out = snapshotJSON(project, name, snap)
+	}
 	h.mu.Unlock()
 
 	if !ok {
@@ -111,7 +121,92 @@ func (h *Handler) getSnapshot(w http.ResponseWriter, project, name string) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, snapshotJSON(project, name, snap))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) patchSnapshot(w http.ResponseWriter, r *http.Request, project, name string) {
+	var req updateSnapshotRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	masks, err := maskFromRequest(r, req.UpdateMask, "Snapshot", isSnapshotField)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out, err := h.updateSnapshot(project, name, &req.Snapshot, masks)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+// updateSnapshot applies the masked fields to a copy and stores it only when
+// every one of them is valid.
+func (h *Handler) updateSnapshot(project, name string, src *snapshot, masks []string) (snapshot, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.sweepSnapshotsLocked(h.now())
+
+	snap, ok := h.snapshots[h.keyFor(project, name)]
+	if !ok {
+		return snapshot{}, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
+	}
+
+	next := *snap
+	if err := applySnapshotMask(&next, src, masks); err != nil {
+		return snapshot{}, err
+	}
+
+	*snap = next
+
+	return snapshotJSON(project, name, snap), nil
+}
+
+// applySnapshotMask validates the masked fields of src and merges them into dst.
+// Only labels and expireTime can be updated.
+func applySnapshotMask(dst *snapState, src *snapshot, masks []string) error {
+	for _, m := range masks {
+		switch m {
+		case maskLabels:
+			if err := checkLabels(src.Labels); err != nil {
+				return err
+			}
+
+			dst.labels = copyLabels(src.Labels)
+		case maskExpireTime:
+			t, err := time.Parse(time.RFC3339Nano, src.ExpireTime)
+			if err != nil {
+				return invalidArg("invalid snapshot.expireTime %q: it must be an RFC 3339 timestamp", src.ExpireTime)
+			}
+
+			if latest := dst.createTime.Add(snapshotTTL); t.After(latest) {
+				return invalidArg("invalid snapshot.expireTime %q: a snapshot lives at most 7 days, until %s",
+					src.ExpireTime, latest.UTC().Format(time.RFC3339Nano))
+			}
+
+			dst.expireTime = t.UTC()
+		default:
+			return invalidArg("field %q of a snapshot cannot be updated: only labels and expireTime can", m)
+		}
+	}
+
+	return nil
+}
+
+// isSnapshotField reports whether name is a field of the Snapshot resource.
+func isSnapshotField(name string) bool {
+	switch name {
+	case maskName, maskTopic, maskLabels, maskExpireTime:
+		return true
+	}
+
+	return false
 }
 
 func (h *Handler) deleteSnapshot(w http.ResponseWriter, project, name string) {

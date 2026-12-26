@@ -9,7 +9,7 @@
 //	             topics.subscriptions.list, topics.snapshots.list
 //	subscriptions create/get/list/delete, pull/acknowledge/modifyAckDeadline/
 //	             modifyPushConfig/seek, getIamPolicy/setIamPolicy/testIamPermissions
-//	snapshots    create/get/list/delete, getIamPolicy/setIamPolicy/testIamPermissions
+//	snapshots    create/get/list/patch/delete, getIamPolicy/setIamPolicy/testIamPermissions
 //	schemas      create/get/list/delete, validate/validateMessage, commit/rollback/
 //	             listRevisions/deleteRevision, getIamPolicy/setIamPolicy/testIamPermissions
 //

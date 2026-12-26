@@ -39,6 +39,7 @@ const (
 	maskState             = "state"
 	maskTags              = "tags"
 	maskLabels            = "labels"
+	maskExpireTime        = "expireTime"
 	maskMessageTransforms = "messageTransforms"
 	maskMessageRetention  = "messageRetentionDuration"
 	maskSchemaSettings    = "schemaSettings"

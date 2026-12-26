@@ -267,3 +267,63 @@ func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
 
 	wantData(t, svc, oldSub, "old")
 }
+
+// snapshots.patch changes only the masked fields, keeps the snapshot within its
+// 7 day maximum lifetime, and an updated expireTime takes effect.
+// https://cloud.google.com/pubsub/docs/replay-overview
+func TestSDKPubSubPatchSnapshot(t *testing.T) {
+	svc, clock := newClockedService(t)
+	snapshots := svc.Projects.Snapshots
+
+	const name = "projects/demo/snapshots/patched"
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
+
+	created, err := snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do()
+	if err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
+	patch := func(mask string, snap *pubsubv1.Snapshot) (*pubsubv1.Snapshot, error) {
+		return snapshots.Patch(name, &pubsubv1.UpdateSnapshotRequest{Snapshot: snap, UpdateMask: mask}).Do()
+	}
+	at := func(d time.Duration) string { return clock.Now().Add(d).Format(time.RFC3339Nano) }
+
+	got, err := patch("labels", &pubsubv1.Snapshot{Labels: map[string]string{"a": "b"}, ExpireTime: at(time.Hour)})
+	if err != nil || got.Labels["a"] != "b" || got.ExpireTime != created.ExpireTime || got.Topic != retTopic || got.Name != name {
+		t.Fatalf("patch labels = %+v, %v; want only the labels changed", got, err)
+	}
+
+	for what, tc := range map[string]struct {
+		mask string
+		snap pubsubv1.Snapshot
+	}{
+		"no mask":               {"", pubsubv1.Snapshot{Labels: map[string]string{"a": "c"}}},
+		"unknown field":         {"noSuchField", pubsubv1.Snapshot{}},
+		"topic":                 {"labels,topic", pubsubv1.Snapshot{Topic: retTopic}},
+		"name":                  {"labels,name", pubsubv1.Snapshot{Name: name}},
+		"bad label":             {"labels", pubsubv1.Snapshot{Labels: map[string]string{"Bad": "x"}}},
+		"bad expireTime":        {"expireTime", pubsubv1.Snapshot{ExpireTime: "tomorrow"}},
+		"missing expireTime":    {"labels,expireTime", pubsubv1.Snapshot{}},
+		"expireTime over 7 day": {"expireTime", pubsubv1.Snapshot{ExpireTime: at(7*24*time.Hour + time.Second)}},
+	} {
+		_, err := patch(tc.mask, &tc.snap)
+		requireStatus(t, err, http.StatusBadRequest, what)
+	}
+
+	want := at(2 * time.Hour)
+
+	got, err = patch("expire_time", &pubsubv1.Snapshot{ExpireTime: want})
+	if err != nil || got.ExpireTime != want || got.Labels["a"] != "b" {
+		t.Fatalf("patch expire_time = %+v, %v; want expireTime %s and the labels kept", got, err, want)
+	}
+
+	clock.Advance(2*time.Hour + time.Second)
+
+	_, err = snapshots.Get(name).Do()
+	requireStatus(t, err, http.StatusNotFound, "get after the updated expireTime")
+
+	_, err = patch("labels", &pubsubv1.Snapshot{})
+	requireStatus(t, err, http.StatusNotFound, "patch an expired snapshot")
+}
