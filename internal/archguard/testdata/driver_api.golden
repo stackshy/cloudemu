@@ -3641,6 +3641,9 @@ services/securesourcemanager/driver.SecureSourceManager.ListRepositories(context
 services/securesourcemanager/driver.SecureSourceManager.PatchBranchRule(context.Context, *Config, []string, bool) (*Resource, *Operation, error)
 services/securesourcemanager/driver.SecureSourceManager.PatchRepository(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/serverless/driver.CloudFunctionRules.ApplyGen1Defaults(string, string, *Gen1Settings)
+services/serverless/driver.CloudFunctionRules.CheckFunctionExists(string, bool) error
+services/serverless/driver.CloudFunctionRules.CheckFunctionRevision(string, string, string, string) error
+services/serverless/driver.CloudFunctionRules.CheckRunServiceName(string, bool) error
 services/serverless/driver.CloudFunctionRules.FunctionOrderDescending(string, string, bool) (bool, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)
 services/serverless/driver.Serverless.CreateEventSourceMapping(context.Context, EventSourceMappingConfig) (*EventSourceMappingInfo, error)

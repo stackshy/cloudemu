@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
@@ -452,11 +451,10 @@ func (h *Handler) getV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	// revision is only valid for a 1st gen function. Only its current version is
-	// kept.
-	rev := r.URL.Query().Get("revision")
-	if rev != "" && fn.Environment == environmentGen1 && rev != fn.ServiceConfig.Revision {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "revision "+rev+" of function "+p.name+" not found")
+	err = h.functionRules().CheckFunctionRevision(
+		p.name, fn.Environment, r.URL.Query().Get("revision"), orEmpty(fn.ServiceConfig).Revision)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -548,8 +546,8 @@ func (h *Handler) redeployGen2(
 	key := p.fullName()
 
 	cur := h.loadGen2(key)
-	if cur == nil {
-		return nil, sourcePatch{}, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
+	if err := h.functionRules().CheckFunctionExists(p.name, cur != nil); err != nil {
+		return nil, sourcePatch{}, err
 	}
 
 	fn, err := mergeGen2(cur, body, mask)

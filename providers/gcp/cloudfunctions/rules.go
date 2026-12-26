@@ -263,6 +263,38 @@ func (Rules) FunctionOrderDescending(field, direction string, scalar bool) (bool
 	return direction == descending, nil
 }
 
+// CheckFunctionExists rejects a request for a function that does not exist.
+func (Rules) CheckFunctionExists(functionID string, exists bool) error {
+	if !exists {
+		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionID)
+	}
+
+	return nil
+}
+
+// CheckFunctionRevision rejects a v2 get of a version a 1st gen function does
+// not have. Only the current version is kept. The revision is only valid for a
+// 1st gen function, so it does not affect a 2nd gen one.
+func (Rules) CheckFunctionRevision(functionID, environment, requested, current string) error {
+	if requested == "" || environment != EnvironmentGen1 || requested == current {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "revision %s of function %s not found", requested, functionID)
+}
+
+// CheckRunServiceName rejects a 2nd gen deploy whose Cloud Run service name
+// belongs to a service the function does not own.
+func (Rules) CheckRunServiceName(service string, taken bool) error {
+	if taken {
+		return cerrors.Newf(cerrors.AlreadyExists,
+			"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
+				"Please redeploy the function with a different name.", service)
+	}
+
+	return nil
+}
+
 // ApplyGen1Defaults fills unset deployment settings. A patch that clears the
 // entry point uses the function ID. A create passes an empty ID so a source
 // deployment still requires an explicit entry point.

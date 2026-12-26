@@ -146,12 +146,11 @@ func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Functi
 		cfg := runServiceConfig(p, fn, found.id)
 		cfg.Etag = found.svc.Etag
 		svc, err = h.run.UpdateService(ctx, cfg)
-	default:
-		return runNameTaken(found.id)
 	}
 
-	if cerrors.IsAlreadyExists(err) {
-		return runNameTaken(found.id)
+	taken := (found.svc != nil && !found.owned) || cerrors.IsAlreadyExists(err)
+	if nameErr := h.functionRules().CheckRunServiceName(found.id, taken); nameErr != nil {
+		return nameErr
 	}
 
 	if err != nil {
@@ -183,12 +182,6 @@ func (h *Handler) createRunService(ctx context.Context, p v2Path, fn *gen2Functi
 	found.id = scopedRunServiceID(p)
 
 	return h.run.CreateService(ctx, runServiceConfig(p, fn, found.id))
-}
-
-func runNameTaken(id string) error {
-	return cerrors.Newf(cerrors.AlreadyExists,
-		"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
-			"Please redeploy the function with a different name.", id)
 }
 
 // deleteRunService removes the service of a deleted function and its IAM

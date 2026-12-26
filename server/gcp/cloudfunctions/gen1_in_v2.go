@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -43,8 +42,8 @@ func (h *Handler) functionForV2(ctx context.Context, p v2Path) (*gen2Function, e
 	}
 
 	found := h.gen1Functions(functionPath{project: p.project, location: p.location}, []sdrv.FunctionInfo{*info})
-	if len(found) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
+	if err := h.functionRules().CheckFunctionExists(p.name, len(found) > 0); err != nil {
+		return nil, err
 	}
 
 	out := gen1InV2(&found[0])

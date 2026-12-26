@@ -161,6 +161,36 @@ func TestFunctionOrderDirection(t *testing.T) {
 	}
 }
 
+func TestCheckFunctionExists(t *testing.T) {
+	m := New(config.NewOptions())
+	require.NoError(t, m.CheckFunctionExists("fn", true))
+
+	err := m.CheckFunctionExists("fn", false)
+	require.True(t, cerrors.IsNotFound(err))
+	assert.Equal(t, "function fn not found", cerrors.Message(err))
+}
+
+func TestCheckFunctionRevision(t *testing.T) {
+	m := New(config.NewOptions())
+	require.NoError(t, m.CheckFunctionRevision("fn", EnvironmentGen1, "", "2"))
+	require.NoError(t, m.CheckFunctionRevision("fn", EnvironmentGen1, "2", "2"))
+	require.NoError(t, m.CheckFunctionRevision("fn", EnvironmentGen2, "9", "fn-0001-abc"))
+
+	err := m.CheckFunctionRevision("fn", EnvironmentGen1, "9", "2")
+	require.True(t, cerrors.IsNotFound(err))
+	assert.Equal(t, "revision 9 of function fn not found", cerrors.Message(err))
+}
+
+func TestCheckRunServiceName(t *testing.T) {
+	m := New(config.NewOptions())
+	require.NoError(t, m.CheckRunServiceName("fn", false))
+
+	err := m.CheckRunServiceName("fn", true)
+	require.True(t, cerrors.IsAlreadyExists(err))
+	assert.Equal(t, "Could not create Cloud Run service fn. A Cloud Run service with this name already exists. "+
+		"Please redeploy the function with a different name.", cerrors.Message(err))
+}
+
 func TestApplyGen1Defaults(t *testing.T) {
 	m := New(config.NewOptions())
 	var settings driver.Gen1Settings
