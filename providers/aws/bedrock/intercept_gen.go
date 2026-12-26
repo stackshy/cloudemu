@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ApplyGuardrail(ctx context.Context, in driver.ApplyGuardrailInput) (*driver.ApplyGuardrailOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ApplyGuardrail(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) ApplyGuardrail(ctx context.Context, in driver.ApplyGuardrailInput)
 }
 
 func (a *API) Converse(ctx context.Context, in driver.ConverseInput) (*driver.ConverseOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Converse(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) Converse(ctx context.Context, in driver.ConverseInput) (*driver.Co
 }
 
 func (a *API) CountTokens(ctx context.Context, in driver.CountTokensInput) (int, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CountTokens(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CountTokens(ctx context.Context, in driver.CountTokensInput) (int,
 }
 
 func (a *API) CreateAutomatedReasoningPolicy(ctx context.Context, cfg driver.AutomatedReasoningPolicyConfig) (*driver.AutomatedReasoningPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAutomatedReasoningPolicy(ctx, cfg)
 	}
@@ -68,6 +81,9 @@ func (a *API) CreateAutomatedReasoningPolicy(ctx context.Context, cfg driver.Aut
 }
 
 func (a *API) CreateEvaluationJob(ctx context.Context, cfg driver.EvaluationJobConfig) (*driver.EvaluationJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEvaluationJob(ctx, cfg)
 	}
@@ -78,6 +94,9 @@ func (a *API) CreateEvaluationJob(ctx context.Context, cfg driver.EvaluationJobC
 }
 
 func (a *API) CreateFoundationModelAgreement(ctx context.Context, modelID string, offerToken string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFoundationModelAgreement(ctx, modelID, offerToken)
 	}
@@ -90,6 +109,9 @@ func (a *API) CreateFoundationModelAgreement(ctx context.Context, modelID string
 }
 
 func (a *API) CreateGuardrail(ctx context.Context, cfg driver.GuardrailConfig) (*driver.Guardrail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGuardrail(ctx, cfg)
 	}
@@ -100,6 +122,9 @@ func (a *API) CreateGuardrail(ctx context.Context, cfg driver.GuardrailConfig) (
 }
 
 func (a *API) CreateGuardrailVersion(ctx context.Context, identifier string, description string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGuardrailVersion(ctx, identifier, description)
 	}
@@ -112,6 +137,9 @@ func (a *API) CreateGuardrailVersion(ctx context.Context, identifier string, des
 }
 
 func (a *API) CreateInferenceProfile(ctx context.Context, cfg driver.InferenceProfileConfig) (*driver.InferenceProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInferenceProfile(ctx, cfg)
 	}
@@ -124,6 +152,9 @@ func (a *API) CreateInferenceProfile(ctx context.Context, cfg driver.InferencePr
 }
 
 func (a *API) CreateMarketplaceModelEndpoint(ctx context.Context, cfg driver.MarketplaceEndpointConfig) (*driver.MarketplaceEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMarketplaceModelEndpoint(ctx, cfg)
 	}
@@ -136,6 +167,9 @@ func (a *API) CreateMarketplaceModelEndpoint(ctx context.Context, cfg driver.Mar
 }
 
 func (a *API) CreateModelCopyJob(ctx context.Context, cfg driver.ModelCopyJobConfig) (*driver.ModelCopyJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateModelCopyJob(ctx, cfg)
 	}
@@ -146,6 +180,9 @@ func (a *API) CreateModelCopyJob(ctx context.Context, cfg driver.ModelCopyJobCon
 }
 
 func (a *API) CreateModelCustomizationJob(ctx context.Context, cfg driver.CustomizationJobConfig) (*driver.CustomizationJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateModelCustomizationJob(ctx, cfg)
 	}
@@ -158,6 +195,9 @@ func (a *API) CreateModelCustomizationJob(ctx context.Context, cfg driver.Custom
 }
 
 func (a *API) CreateModelImportJob(ctx context.Context, cfg driver.ModelImportJobConfig) (*driver.ModelImportJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateModelImportJob(ctx, cfg)
 	}
@@ -170,6 +210,9 @@ func (a *API) CreateModelImportJob(ctx context.Context, cfg driver.ModelImportJo
 }
 
 func (a *API) CreatePromptRouter(ctx context.Context, cfg driver.PromptRouterConfig) (*driver.PromptRouter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePromptRouter(ctx, cfg)
 	}
@@ -180,6 +223,9 @@ func (a *API) CreatePromptRouter(ctx context.Context, cfg driver.PromptRouterCon
 }
 
 func (a *API) CreateProvisionedModelThroughput(ctx context.Context, cfg driver.ProvisionedThroughputConfig) (*driver.ProvisionedThroughput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateProvisionedModelThroughput(ctx, cfg)
 	}
@@ -192,6 +238,9 @@ func (a *API) CreateProvisionedModelThroughput(ctx context.Context, cfg driver.P
 }
 
 func (a *API) DeleteAutomatedReasoningPolicy(ctx context.Context, policyARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAutomatedReasoningPolicy(ctx, policyARN)
 	}
@@ -202,6 +251,9 @@ func (a *API) DeleteAutomatedReasoningPolicy(ctx context.Context, policyARN stri
 }
 
 func (a *API) DeleteCustomModel(ctx context.Context, modelIdentifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCustomModel(ctx, modelIdentifier)
 	}
@@ -212,6 +264,9 @@ func (a *API) DeleteCustomModel(ctx context.Context, modelIdentifier string) err
 }
 
 func (a *API) DeleteFoundationModelAgreement(ctx context.Context, modelID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFoundationModelAgreement(ctx, modelID)
 	}
@@ -222,6 +277,9 @@ func (a *API) DeleteFoundationModelAgreement(ctx context.Context, modelID string
 }
 
 func (a *API) DeleteGuardrail(ctx context.Context, identifier string, version string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGuardrail(ctx, identifier, version)
 	}
@@ -232,6 +290,9 @@ func (a *API) DeleteGuardrail(ctx context.Context, identifier string, version st
 }
 
 func (a *API) DeleteInferenceProfile(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInferenceProfile(ctx, identifier)
 	}
@@ -242,6 +303,9 @@ func (a *API) DeleteInferenceProfile(ctx context.Context, identifier string) err
 }
 
 func (a *API) DeleteMarketplaceModelEndpoint(ctx context.Context, endpointARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMarketplaceModelEndpoint(ctx, endpointARN)
 	}
@@ -252,6 +316,9 @@ func (a *API) DeleteMarketplaceModelEndpoint(ctx context.Context, endpointARN st
 }
 
 func (a *API) DeleteModelInvocationLoggingConfiguration(ctx context.Context) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteModelInvocationLoggingConfiguration(ctx)
 	}
@@ -262,6 +329,9 @@ func (a *API) DeleteModelInvocationLoggingConfiguration(ctx context.Context) err
 }
 
 func (a *API) DeletePromptRouter(ctx context.Context, promptRouterARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePromptRouter(ctx, promptRouterARN)
 	}
@@ -272,6 +342,9 @@ func (a *API) DeletePromptRouter(ctx context.Context, promptRouterARN string) er
 }
 
 func (a *API) DeleteProvisionedModelThroughput(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteProvisionedModelThroughput(ctx, identifier)
 	}
@@ -282,6 +355,9 @@ func (a *API) DeleteProvisionedModelThroughput(ctx context.Context, identifier s
 }
 
 func (a *API) DeregisterMarketplaceModelEndpoint(ctx context.Context, endpointARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterMarketplaceModelEndpoint(ctx, endpointARN)
 	}
@@ -292,6 +368,9 @@ func (a *API) DeregisterMarketplaceModelEndpoint(ctx context.Context, endpointAR
 }
 
 func (a *API) GetAsyncInvoke(ctx context.Context, invocationARN string) (*driver.AsyncInvoke, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAsyncInvoke(ctx, invocationARN)
 	}
@@ -304,6 +383,9 @@ func (a *API) GetAsyncInvoke(ctx context.Context, invocationARN string) (*driver
 }
 
 func (a *API) GetAutomatedReasoningPolicy(ctx context.Context, policyARN string) (*driver.AutomatedReasoningPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAutomatedReasoningPolicy(ctx, policyARN)
 	}
@@ -316,6 +398,9 @@ func (a *API) GetAutomatedReasoningPolicy(ctx context.Context, policyARN string)
 }
 
 func (a *API) GetCustomModel(ctx context.Context, modelIdentifier string) (*driver.CustomModel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCustomModel(ctx, modelIdentifier)
 	}
@@ -328,6 +413,9 @@ func (a *API) GetCustomModel(ctx context.Context, modelIdentifier string) (*driv
 }
 
 func (a *API) GetEvaluationJob(ctx context.Context, jobIdentifier string) (*driver.EvaluationJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEvaluationJob(ctx, jobIdentifier)
 	}
@@ -340,6 +428,9 @@ func (a *API) GetEvaluationJob(ctx context.Context, jobIdentifier string) (*driv
 }
 
 func (a *API) GetFoundationModel(ctx context.Context, modelID string) (*driver.FoundationModel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFoundationModel(ctx, modelID)
 	}
@@ -352,6 +443,9 @@ func (a *API) GetFoundationModel(ctx context.Context, modelID string) (*driver.F
 }
 
 func (a *API) GetFoundationModelAvailability(ctx context.Context, modelID string) (*driver.FoundationModelAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFoundationModelAvailability(ctx, modelID)
 	}
@@ -364,6 +458,9 @@ func (a *API) GetFoundationModelAvailability(ctx context.Context, modelID string
 }
 
 func (a *API) GetGuardrail(ctx context.Context, identifier string, version string) (*driver.Guardrail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGuardrail(ctx, identifier, version)
 	}
@@ -376,6 +473,9 @@ func (a *API) GetGuardrail(ctx context.Context, identifier string, version strin
 }
 
 func (a *API) GetInferenceProfile(ctx context.Context, identifier string) (*driver.InferenceProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInferenceProfile(ctx, identifier)
 	}
@@ -388,6 +488,9 @@ func (a *API) GetInferenceProfile(ctx context.Context, identifier string) (*driv
 }
 
 func (a *API) GetMarketplaceModelEndpoint(ctx context.Context, endpointARN string) (*driver.MarketplaceEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMarketplaceModelEndpoint(ctx, endpointARN)
 	}
@@ -400,6 +503,9 @@ func (a *API) GetMarketplaceModelEndpoint(ctx context.Context, endpointARN strin
 }
 
 func (a *API) GetModelCopyJob(ctx context.Context, jobARN string) (*driver.ModelCopyJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModelCopyJob(ctx, jobARN)
 	}
@@ -410,6 +516,9 @@ func (a *API) GetModelCopyJob(ctx context.Context, jobARN string) (*driver.Model
 }
 
 func (a *API) GetModelCustomizationJob(ctx context.Context, jobIdentifier string) (*driver.CustomizationJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModelCustomizationJob(ctx, jobIdentifier)
 	}
@@ -422,6 +531,9 @@ func (a *API) GetModelCustomizationJob(ctx context.Context, jobIdentifier string
 }
 
 func (a *API) GetModelImportJob(ctx context.Context, jobIdentifier string) (*driver.ModelImportJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModelImportJob(ctx, jobIdentifier)
 	}
@@ -434,6 +546,9 @@ func (a *API) GetModelImportJob(ctx context.Context, jobIdentifier string) (*dri
 }
 
 func (a *API) GetModelInvocationLoggingConfiguration(ctx context.Context) (*driver.LoggingConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModelInvocationLoggingConfiguration(ctx)
 	}
@@ -446,6 +561,9 @@ func (a *API) GetModelInvocationLoggingConfiguration(ctx context.Context) (*driv
 }
 
 func (a *API) GetPromptRouter(ctx context.Context, promptRouterARN string) (*driver.PromptRouter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPromptRouter(ctx, promptRouterARN)
 	}
@@ -458,6 +576,9 @@ func (a *API) GetPromptRouter(ctx context.Context, promptRouterARN string) (*dri
 }
 
 func (a *API) GetProvisionedModelThroughput(ctx context.Context, identifier string) (*driver.ProvisionedThroughput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetProvisionedModelThroughput(ctx, identifier)
 	}
@@ -470,6 +591,9 @@ func (a *API) GetProvisionedModelThroughput(ctx context.Context, identifier stri
 }
 
 func (a *API) InvokeModel(ctx context.Context, in driver.InvokeModelInput) (*driver.InvokeModelResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeModel(ctx, in)
 	}
@@ -480,6 +604,9 @@ func (a *API) InvokeModel(ctx context.Context, in driver.InvokeModelInput) (*dri
 }
 
 func (a *API) ListAsyncInvokes(ctx context.Context) ([]driver.AsyncInvoke, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAsyncInvokes(ctx)
 	}
@@ -490,6 +617,9 @@ func (a *API) ListAsyncInvokes(ctx context.Context) ([]driver.AsyncInvoke, error
 }
 
 func (a *API) ListAutomatedReasoningPolicies(ctx context.Context) ([]driver.AutomatedReasoningPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAutomatedReasoningPolicies(ctx)
 	}
@@ -502,6 +632,9 @@ func (a *API) ListAutomatedReasoningPolicies(ctx context.Context) ([]driver.Auto
 }
 
 func (a *API) ListCustomModels(ctx context.Context) ([]driver.CustomModel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCustomModels(ctx)
 	}
@@ -512,6 +645,9 @@ func (a *API) ListCustomModels(ctx context.Context) ([]driver.CustomModel, error
 }
 
 func (a *API) ListEvaluationJobs(ctx context.Context) ([]driver.EvaluationJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEvaluationJobs(ctx)
 	}
@@ -522,6 +658,9 @@ func (a *API) ListEvaluationJobs(ctx context.Context) ([]driver.EvaluationJob, e
 }
 
 func (a *API) ListFoundationModelAgreementOffers(ctx context.Context, modelID string, arg2 string) ([]driver.FoundationModelOffer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFoundationModelAgreementOffers(ctx, modelID, arg2)
 	}
@@ -534,6 +673,9 @@ func (a *API) ListFoundationModelAgreementOffers(ctx context.Context, modelID st
 }
 
 func (a *API) ListFoundationModels(ctx context.Context, filter driver.FoundationModelFilter) ([]driver.FoundationModel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFoundationModels(ctx, filter)
 	}
@@ -546,6 +688,9 @@ func (a *API) ListFoundationModels(ctx context.Context, filter driver.Foundation
 }
 
 func (a *API) ListGuardrails(ctx context.Context, identifier string) ([]driver.Guardrail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGuardrails(ctx, identifier)
 	}
@@ -556,6 +701,9 @@ func (a *API) ListGuardrails(ctx context.Context, identifier string) ([]driver.G
 }
 
 func (a *API) ListInferenceProfiles(ctx context.Context, typeEquals string) ([]driver.InferenceProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInferenceProfiles(ctx, typeEquals)
 	}
@@ -568,6 +716,9 @@ func (a *API) ListInferenceProfiles(ctx context.Context, typeEquals string) ([]d
 }
 
 func (a *API) ListMarketplaceModelEndpoints(ctx context.Context) ([]driver.MarketplaceEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMarketplaceModelEndpoints(ctx)
 	}
@@ -580,6 +731,9 @@ func (a *API) ListMarketplaceModelEndpoints(ctx context.Context) ([]driver.Marke
 }
 
 func (a *API) ListModelCopyJobs(ctx context.Context) ([]driver.ModelCopyJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListModelCopyJobs(ctx)
 	}
@@ -590,6 +744,9 @@ func (a *API) ListModelCopyJobs(ctx context.Context) ([]driver.ModelCopyJob, err
 }
 
 func (a *API) ListModelCustomizationJobs(ctx context.Context) ([]driver.CustomizationJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListModelCustomizationJobs(ctx)
 	}
@@ -602,6 +759,9 @@ func (a *API) ListModelCustomizationJobs(ctx context.Context) ([]driver.Customiz
 }
 
 func (a *API) ListModelImportJobs(ctx context.Context) ([]driver.ModelImportJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListModelImportJobs(ctx)
 	}
@@ -612,6 +772,9 @@ func (a *API) ListModelImportJobs(ctx context.Context) ([]driver.ModelImportJob,
 }
 
 func (a *API) ListPromptRouters(ctx context.Context) ([]driver.PromptRouter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPromptRouters(ctx)
 	}
@@ -622,6 +785,9 @@ func (a *API) ListPromptRouters(ctx context.Context) ([]driver.PromptRouter, err
 }
 
 func (a *API) ListProvisionedModelThroughputs(ctx context.Context) ([]driver.ProvisionedThroughput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListProvisionedModelThroughputs(ctx)
 	}
@@ -634,6 +800,9 @@ func (a *API) ListProvisionedModelThroughputs(ctx context.Context) ([]driver.Pro
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -644,6 +813,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]dr
 }
 
 func (a *API) PutModelInvocationLoggingConfiguration(ctx context.Context, cfg driver.LoggingConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutModelInvocationLoggingConfiguration(ctx, cfg)
 	}
@@ -654,6 +826,9 @@ func (a *API) PutModelInvocationLoggingConfiguration(ctx context.Context, cfg dr
 }
 
 func (a *API) RegisterMarketplaceModelEndpoint(ctx context.Context, endpointIdentifier string, modelSourceIdentifier string) (*driver.MarketplaceEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterMarketplaceModelEndpoint(ctx, endpointIdentifier, modelSourceIdentifier)
 	}
@@ -668,6 +843,9 @@ func (a *API) RegisterMarketplaceModelEndpoint(ctx context.Context, endpointIden
 }
 
 func (a *API) StartAsyncInvoke(ctx context.Context, cfg driver.StartAsyncInvokeConfig) (*driver.AsyncInvoke, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartAsyncInvoke(ctx, cfg)
 	}
@@ -678,6 +856,9 @@ func (a *API) StartAsyncInvoke(ctx context.Context, cfg driver.StartAsyncInvokeC
 }
 
 func (a *API) StopEvaluationJob(ctx context.Context, jobIdentifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopEvaluationJob(ctx, jobIdentifier)
 	}
@@ -688,6 +869,9 @@ func (a *API) StopEvaluationJob(ctx context.Context, jobIdentifier string) error
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -698,6 +882,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -708,6 +895,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateAutomatedReasoningPolicy(ctx context.Context, policyARN string, upd driver.AutomatedReasoningPolicyUpdate) (*driver.AutomatedReasoningPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAutomatedReasoningPolicy(ctx, policyARN, upd)
 	}
@@ -720,6 +910,9 @@ func (a *API) UpdateAutomatedReasoningPolicy(ctx context.Context, policyARN stri
 }
 
 func (a *API) UpdateGuardrail(ctx context.Context, identifier string, cfg driver.GuardrailConfig) (*driver.Guardrail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGuardrail(ctx, identifier, cfg)
 	}
@@ -732,6 +925,9 @@ func (a *API) UpdateGuardrail(ctx context.Context, identifier string, cfg driver
 }
 
 func (a *API) UpdateMarketplaceModelEndpoint(ctx context.Context, endpointARN string, endpointConfig []byte) (*driver.MarketplaceEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMarketplaceModelEndpoint(ctx, endpointARN, endpointConfig)
 	}

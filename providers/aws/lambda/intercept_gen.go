@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddLayerVersionPermission(ctx context.Context, name string, version int, stmt driver.LayerPermissionStatement, ifMatchRevisionID string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddLayerVersionPermission(ctx, name, version, stmt, ifMatchRevisionID)
 	}
@@ -40,6 +44,9 @@ func (a *API) AddLayerVersionPermission(ctx context.Context, name string, versio
 }
 
 func (a *API) AddPermission(ctx context.Context, functionName string, qualifier string, stmt driver.PermissionStatement) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddPermission(ctx, functionName, qualifier, stmt)
 	}
@@ -52,6 +59,9 @@ func (a *API) AddPermission(ctx context.Context, functionName string, qualifier 
 }
 
 func (a *API) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlias(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.
 }
 
 func (a *API) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigningConfig) (*driver.CodeSigningConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCodeSigningConfig(ctx, cfg)
 	}
@@ -74,6 +87,9 @@ func (a *API) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSignin
 }
 
 func (a *API) CreateEventSourceMapping(ctx context.Context, cfg driver.EventSourceMappingConfig) (*driver.EventSourceMappingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEventSourceMapping(ctx, cfg)
 	}
@@ -86,6 +102,9 @@ func (a *API) CreateEventSourceMapping(ctx context.Context, cfg driver.EventSour
 }
 
 func (a *API) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFunction(ctx, cfg)
 	}
@@ -96,6 +115,9 @@ func (a *API) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*d
 }
 
 func (a *API) CreateFunctionURLConfig(ctx context.Context, cfg driver.FunctionURLConfig) (*driver.FunctionURLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFunctionURLConfig(ctx, cfg)
 	}
@@ -108,6 +130,9 @@ func (a *API) CreateFunctionURLConfig(ctx context.Context, cfg driver.FunctionUR
 }
 
 func (a *API) DeleteAlias(ctx context.Context, functionName string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAlias(ctx, functionName, arg2)
 	}
@@ -118,6 +143,9 @@ func (a *API) DeleteAlias(ctx context.Context, functionName string, arg2 string)
 }
 
 func (a *API) DeleteCodeSigningConfig(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCodeSigningConfig(ctx, arn)
 	}
@@ -128,6 +156,9 @@ func (a *API) DeleteCodeSigningConfig(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteEventSourceMapping(ctx context.Context, uuid string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEventSourceMapping(ctx, uuid)
 	}
@@ -138,6 +169,9 @@ func (a *API) DeleteEventSourceMapping(ctx context.Context, uuid string) error {
 }
 
 func (a *API) DeleteFunction(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunction(ctx, name)
 	}
@@ -148,6 +182,9 @@ func (a *API) DeleteFunction(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteFunctionCodeSigningConfig(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunctionCodeSigningConfig(ctx, name)
 	}
@@ -158,6 +195,9 @@ func (a *API) DeleteFunctionCodeSigningConfig(ctx context.Context, name string) 
 }
 
 func (a *API) DeleteFunctionConcurrency(ctx context.Context, functionName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunctionConcurrency(ctx, functionName)
 	}
@@ -168,6 +208,9 @@ func (a *API) DeleteFunctionConcurrency(ctx context.Context, functionName string
 }
 
 func (a *API) DeleteFunctionEventInvokeConfig(ctx context.Context, functionName string, qualifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunctionEventInvokeConfig(ctx, functionName, qualifier)
 	}
@@ -180,6 +223,9 @@ func (a *API) DeleteFunctionEventInvokeConfig(ctx context.Context, functionName 
 }
 
 func (a *API) DeleteFunctionProvisionedConcurrencyConfig(ctx context.Context, functionName string, qualifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunctionProvisionedConcurrencyConfig(ctx, functionName, qualifier)
 	}
@@ -192,6 +238,9 @@ func (a *API) DeleteFunctionProvisionedConcurrencyConfig(ctx context.Context, fu
 }
 
 func (a *API) DeleteFunctionURLConfig(ctx context.Context, functionName string, qualifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunctionURLConfig(ctx, functionName, qualifier)
 	}
@@ -202,6 +251,9 @@ func (a *API) DeleteFunctionURLConfig(ctx context.Context, functionName string, 
 }
 
 func (a *API) DeleteLayerVersion(ctx context.Context, name string, version int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLayerVersion(ctx, name, version)
 	}
@@ -212,6 +264,9 @@ func (a *API) DeleteLayerVersion(ctx context.Context, name string, version int) 
 }
 
 func (a *API) DeleteVersion(ctx context.Context, name string, qualifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVersion(ctx, name, qualifier)
 	}
@@ -222,6 +277,9 @@ func (a *API) DeleteVersion(ctx context.Context, name string, qualifier string) 
 }
 
 func (a *API) DeliverEventSourceBatch(ctx context.Context, eventSourceARN string, payload []byte) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeliverEventSourceBatch(ctx, eventSourceARN, payload)
 	}
@@ -234,6 +292,9 @@ func (a *API) DeliverEventSourceBatch(ctx context.Context, eventSourceARN string
 }
 
 func (a *API) FunctionExists(ctx context.Context, functionARN string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FunctionExists(ctx, functionARN)
 	}
@@ -244,6 +305,9 @@ func (a *API) FunctionExists(ctx context.Context, functionARN string) bool {
 }
 
 func (a *API) GetAccountSettings(ctx context.Context) (*driver.AccountSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccountSettings(ctx)
 	}
@@ -254,6 +318,9 @@ func (a *API) GetAccountSettings(ctx context.Context) (*driver.AccountSettings, 
 }
 
 func (a *API) GetAlias(ctx context.Context, functionName string, arg2 string) (*driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAlias(ctx, functionName, arg2)
 	}
@@ -264,6 +331,9 @@ func (a *API) GetAlias(ctx context.Context, functionName string, arg2 string) (*
 }
 
 func (a *API) GetCodeSigningConfig(ctx context.Context, arn string) (*driver.CodeSigningConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCodeSigningConfig(ctx, arn)
 	}
@@ -276,6 +346,9 @@ func (a *API) GetCodeSigningConfig(ctx context.Context, arn string) (*driver.Cod
 }
 
 func (a *API) GetEventSourceMapping(ctx context.Context, uuid string) (*driver.EventSourceMappingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventSourceMapping(ctx, uuid)
 	}
@@ -288,6 +361,9 @@ func (a *API) GetEventSourceMapping(ctx context.Context, uuid string) (*driver.E
 }
 
 func (a *API) GetFunction(ctx context.Context, name string) (*driver.FunctionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunction(ctx, name)
 	}
@@ -298,6 +374,9 @@ func (a *API) GetFunction(ctx context.Context, name string) (*driver.FunctionInf
 }
 
 func (a *API) GetFunctionAWSConfig(ctx context.Context, name string) (driver.AWSFunctionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunctionAWSConfig(ctx, name)
 	}
@@ -310,6 +389,9 @@ func (a *API) GetFunctionAWSConfig(ctx context.Context, name string) (driver.AWS
 }
 
 func (a *API) GetFunctionCodeSigningConfig(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunctionCodeSigningConfig(ctx, name)
 	}
@@ -320,6 +402,9 @@ func (a *API) GetFunctionCodeSigningConfig(ctx context.Context, name string) (st
 }
 
 func (a *API) GetFunctionConcurrency(ctx context.Context, functionName string) (*driver.ConcurrencyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunctionConcurrency(ctx, functionName)
 	}
@@ -332,6 +417,9 @@ func (a *API) GetFunctionConcurrency(ctx context.Context, functionName string) (
 }
 
 func (a *API) GetFunctionEventInvokeConfig(ctx context.Context, functionName string, qualifier string) (*driver.EventInvokeConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunctionEventInvokeConfig(ctx, functionName, qualifier)
 	}
@@ -344,6 +432,9 @@ func (a *API) GetFunctionEventInvokeConfig(ctx context.Context, functionName str
 }
 
 func (a *API) GetFunctionProvisionedConcurrencyConfig(ctx context.Context, functionName string, qualifier string) (*driver.ProvisionedConcurrencyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunctionProvisionedConcurrencyConfig(ctx, functionName, qualifier)
 	}
@@ -356,6 +447,9 @@ func (a *API) GetFunctionProvisionedConcurrencyConfig(ctx context.Context, funct
 }
 
 func (a *API) GetFunctionURLConfig(ctx context.Context, functionName string, qualifier string) (*driver.FunctionURLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunctionURLConfig(ctx, functionName, qualifier)
 	}
@@ -368,6 +462,9 @@ func (a *API) GetFunctionURLConfig(ctx context.Context, functionName string, qua
 }
 
 func (a *API) GetLayerVersion(ctx context.Context, name string, version int) (*driver.LayerVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLayerVersion(ctx, name, version)
 	}
@@ -380,6 +477,9 @@ func (a *API) GetLayerVersion(ctx context.Context, name string, version int) (*d
 }
 
 func (a *API) GetLayerVersionContent(ctx context.Context, name string, version int) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLayerVersionContent(ctx, name, version)
 	}
@@ -390,6 +490,9 @@ func (a *API) GetLayerVersionContent(ctx context.Context, name string, version i
 }
 
 func (a *API) GetLayerVersionPolicy(ctx context.Context, name string, version int) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLayerVersionPolicy(ctx, name, version)
 	}
@@ -402,6 +505,9 @@ func (a *API) GetLayerVersionPolicy(ctx context.Context, name string, version in
 }
 
 func (a *API) GetPolicy(ctx context.Context, functionName string, qualifier string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, functionName, qualifier)
 	}
@@ -412,6 +518,9 @@ func (a *API) GetPolicy(ctx context.Context, functionName string, qualifier stri
 }
 
 func (a *API) GetVersionAWSConfig(ctx context.Context, name string, version string) (driver.AWSFunctionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVersionAWSConfig(ctx, name, version)
 	}
@@ -424,6 +533,9 @@ func (a *API) GetVersionAWSConfig(ctx context.Context, name string, version stri
 }
 
 func (a *API) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Invoke(ctx, input)
 	}
@@ -434,6 +546,9 @@ func (a *API) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.Inv
 }
 
 func (a *API) InvokeExternal(ctx context.Context, functionARN string, payload []byte) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeExternal(ctx, functionARN, payload)
 	}
@@ -444,6 +559,9 @@ func (a *API) InvokeExternal(ctx context.Context, functionARN string, payload []
 }
 
 func (a *API) InvokeSync(ctx context.Context, functionARN string, payload []byte) ([]byte, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeSync(ctx, functionARN, payload)
 	}
@@ -454,6 +572,9 @@ func (a *API) InvokeSync(ctx context.Context, functionARN string, payload []byte
 }
 
 func (a *API) ListAliases(ctx context.Context, functionName string) ([]driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAliases(ctx, functionName)
 	}
@@ -464,6 +585,9 @@ func (a *API) ListAliases(ctx context.Context, functionName string) ([]driver.Al
 }
 
 func (a *API) ListCodeSigningConfigTags(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCodeSigningConfigTags(ctx, arn)
 	}
@@ -476,6 +600,9 @@ func (a *API) ListCodeSigningConfigTags(ctx context.Context, arn string) (map[st
 }
 
 func (a *API) ListCodeSigningConfigs(ctx context.Context) ([]driver.CodeSigningConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCodeSigningConfigs(ctx)
 	}
@@ -488,6 +615,9 @@ func (a *API) ListCodeSigningConfigs(ctx context.Context) ([]driver.CodeSigningC
 }
 
 func (a *API) ListEventSourceMappings(ctx context.Context, functionName string) ([]driver.EventSourceMappingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEventSourceMappings(ctx, functionName)
 	}
@@ -500,6 +630,9 @@ func (a *API) ListEventSourceMappings(ctx context.Context, functionName string) 
 }
 
 func (a *API) ListFunctionEventInvokeConfigs(ctx context.Context, functionName string) ([]driver.EventInvokeConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctionEventInvokeConfigs(ctx, functionName)
 	}
@@ -512,6 +645,9 @@ func (a *API) ListFunctionEventInvokeConfigs(ctx context.Context, functionName s
 }
 
 func (a *API) ListFunctionProvisionedConcurrencyConfigs(ctx context.Context, functionName string) ([]driver.ProvisionedConcurrencyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctionProvisionedConcurrencyConfigs(ctx, functionName)
 	}
@@ -524,6 +660,9 @@ func (a *API) ListFunctionProvisionedConcurrencyConfigs(ctx context.Context, fun
 }
 
 func (a *API) ListFunctionTags(ctx context.Context, name string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctionTags(ctx, name)
 	}
@@ -534,6 +673,9 @@ func (a *API) ListFunctionTags(ctx context.Context, name string) (map[string]str
 }
 
 func (a *API) ListFunctionURLConfigs(ctx context.Context, functionName string) ([]driver.FunctionURLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctionURLConfigs(ctx, functionName)
 	}
@@ -546,6 +688,9 @@ func (a *API) ListFunctionURLConfigs(ctx context.Context, functionName string) (
 }
 
 func (a *API) ListFunctions(ctx context.Context) ([]driver.FunctionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctions(ctx)
 	}
@@ -556,6 +701,9 @@ func (a *API) ListFunctions(ctx context.Context) ([]driver.FunctionInfo, error) 
 }
 
 func (a *API) ListFunctionsByCodeSigningConfig(ctx context.Context, arn string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctionsByCodeSigningConfig(ctx, arn)
 	}
@@ -566,6 +714,9 @@ func (a *API) ListFunctionsByCodeSigningConfig(ctx context.Context, arn string) 
 }
 
 func (a *API) ListLayerVersions(ctx context.Context, name string) ([]driver.LayerVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLayerVersions(ctx, name)
 	}
@@ -576,6 +727,9 @@ func (a *API) ListLayerVersions(ctx context.Context, name string) ([]driver.Laye
 }
 
 func (a *API) ListLayers(ctx context.Context) ([]driver.LayerVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLayers(ctx)
 	}
@@ -586,6 +740,9 @@ func (a *API) ListLayers(ctx context.Context) ([]driver.LayerVersion, error) {
 }
 
 func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.FunctionVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVersions(ctx, functionName)
 	}
@@ -598,6 +755,9 @@ func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.F
 }
 
 func (a *API) PolicyStatements(ctx context.Context, functionName string, qualifier string) (string, []driver.PermissionStatement, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PolicyStatements(ctx, functionName, qualifier)
 	}
@@ -610,6 +770,9 @@ func (a *API) PolicyStatements(ctx context.Context, functionName string, qualifi
 }
 
 func (a *API) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) (*driver.LayerVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishLayerVersion(ctx, cfg)
 	}
@@ -620,6 +783,9 @@ func (a *API) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) (
 }
 
 func (a *API) PublishVersion(ctx context.Context, functionName string, description string) (*driver.FunctionVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishVersion(ctx, functionName, description)
 	}
@@ -632,6 +798,9 @@ func (a *API) PublishVersion(ctx context.Context, functionName string, descripti
 }
 
 func (a *API) PublishVersionOnWrite(ctx context.Context, functionName string, description string) (*driver.FunctionVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishVersionOnWrite(ctx, functionName, description)
 	}
@@ -644,6 +813,9 @@ func (a *API) PublishVersionOnWrite(ctx context.Context, functionName string, de
 }
 
 func (a *API) PutFunctionCodeSigningConfig(ctx context.Context, name string, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFunctionCodeSigningConfig(ctx, name, arn)
 	}
@@ -654,6 +826,9 @@ func (a *API) PutFunctionCodeSigningConfig(ctx context.Context, name string, arn
 }
 
 func (a *API) PutFunctionConcurrency(ctx context.Context, cfg driver.ConcurrencyConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFunctionConcurrency(ctx, cfg)
 	}
@@ -664,6 +839,9 @@ func (a *API) PutFunctionConcurrency(ctx context.Context, cfg driver.Concurrency
 }
 
 func (a *API) PutFunctionEventInvokeConfig(ctx context.Context, cfg driver.EventInvokeConfig) (*driver.EventInvokeConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFunctionEventInvokeConfig(ctx, cfg)
 	}
@@ -676,6 +854,9 @@ func (a *API) PutFunctionEventInvokeConfig(ctx context.Context, cfg driver.Event
 }
 
 func (a *API) PutFunctionProvisionedConcurrencyConfig(ctx context.Context, cfg driver.ProvisionedConcurrencyConfig) (*driver.ProvisionedConcurrencyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFunctionProvisionedConcurrencyConfig(ctx, cfg)
 	}
@@ -688,6 +869,9 @@ func (a *API) PutFunctionProvisionedConcurrencyConfig(ctx context.Context, cfg d
 }
 
 func (a *API) RemoveLayerVersionPermission(ctx context.Context, name string, version int, statementID string, ifMatchRevisionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveLayerVersionPermission(ctx, name, version, statementID, ifMatchRevisionID)
 	}
@@ -702,6 +886,9 @@ func (a *API) RemoveLayerVersionPermission(ctx context.Context, name string, ver
 }
 
 func (a *API) RemovePermission(ctx context.Context, functionName string, qualifier string, statementID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemovePermission(ctx, functionName, qualifier, statementID)
 	}
@@ -716,6 +903,9 @@ func (a *API) RemovePermission(ctx context.Context, functionName string, qualifi
 }
 
 func (a *API) ResolveFunctionURL(ctx context.Context, host string) (*driver.FunctionURLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResolveFunctionURL(ctx, host)
 	}
@@ -728,6 +918,9 @@ func (a *API) ResolveFunctionURL(ctx context.Context, host string) (*driver.Func
 }
 
 func (a *API) ResolveFunctionURLRequest(ctx context.Context, host string) (*driver.FunctionURLRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResolveFunctionURLRequest(ctx, host)
 	}
@@ -740,6 +933,9 @@ func (a *API) ResolveFunctionURLRequest(ctx context.Context, host string) (*driv
 }
 
 func (a *API) SetFunctionAWSConfig(ctx context.Context, name string, cfg driver.AWSFunctionConfig, create bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetFunctionAWSConfig(ctx, name, cfg, create)
 	}
@@ -750,6 +946,9 @@ func (a *API) SetFunctionAWSConfig(ctx context.Context, name string, cfg driver.
 }
 
 func (a *API) TagCodeSigningConfig(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagCodeSigningConfig(ctx, arn, tags)
 	}
@@ -760,6 +959,9 @@ func (a *API) TagCodeSigningConfig(ctx context.Context, arn string, tags map[str
 }
 
 func (a *API) TagFunction(ctx context.Context, name string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagFunction(ctx, name, tags)
 	}
@@ -770,6 +972,9 @@ func (a *API) TagFunction(ctx context.Context, name string, tags map[string]stri
 }
 
 func (a *API) UntagCodeSigningConfig(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagCodeSigningConfig(ctx, arn, keys)
 	}
@@ -780,6 +985,9 @@ func (a *API) UntagCodeSigningConfig(ctx context.Context, arn string, keys []str
 }
 
 func (a *API) UntagFunction(ctx context.Context, name string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagFunction(ctx, name, keys)
 	}
@@ -790,6 +998,9 @@ func (a *API) UntagFunction(ctx context.Context, name string, keys []string) err
 }
 
 func (a *API) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAlias(ctx, cfg)
 	}
@@ -800,6 +1011,9 @@ func (a *API) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.
 }
 
 func (a *API) UpdateCodeSigningConfig(ctx context.Context, arn string, upd driver.CodeSigningConfigUpdate) (*driver.CodeSigningConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCodeSigningConfig(ctx, arn, upd)
 	}
@@ -812,6 +1026,9 @@ func (a *API) UpdateCodeSigningConfig(ctx context.Context, arn string, upd drive
 }
 
 func (a *API) UpdateEventSourceMapping(ctx context.Context, uuid string, cfg driver.EventSourceMappingConfig) (*driver.EventSourceMappingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEventSourceMapping(ctx, uuid, cfg)
 	}
@@ -824,6 +1041,9 @@ func (a *API) UpdateEventSourceMapping(ctx context.Context, uuid string, cfg dri
 }
 
 func (a *API) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFunction(ctx, name, cfg)
 	}
@@ -834,6 +1054,9 @@ func (a *API) UpdateFunction(ctx context.Context, name string, cfg driver.Functi
 }
 
 func (a *API) UpdateFunctionEventInvokeConfig(ctx context.Context, cfg driver.EventInvokeConfig) (*driver.EventInvokeConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFunctionEventInvokeConfig(ctx, cfg)
 	}
@@ -846,6 +1069,9 @@ func (a *API) UpdateFunctionEventInvokeConfig(ctx context.Context, cfg driver.Ev
 }
 
 func (a *API) UpdateFunctionURLConfig(ctx context.Context, cfg driver.FunctionURLConfig) (*driver.FunctionURLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFunctionURLConfig(ctx, cfg)
 	}

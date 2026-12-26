@@ -27,6 +27,9 @@ internal/lifecycle.Group.cur	building-block	-	lifecycle building block; the prov
 internal/lifecycle.Group.mu	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/lifecycle.Pool.queue	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/lifecycle.Pool.running	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.effects.closed	building-block	-	lifecycle building block; the effect list of one call, gone when the call returns
+internal/lifecycle.effects.list	building-block	-	lifecycle building block; the effect list of one call, gone when the call returns
+internal/lifecycle.effects.mu	building-block	-	lifecycle building block; the effect list of one call, gone when the call returns
 internal/lifecycle.generation.wg	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/memstore.Cell.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Cell.v	building-block	-	storage building block; the provider that holds it saves it

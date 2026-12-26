@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateFirewallRuleGroup(ctx context.Context, in *driver.AssociateFirewallRuleGroupInput) (*driver.FirewallRuleGroupAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateFirewallRuleGroup(ctx, in)
 	}
@@ -38,6 +42,9 @@ func (a *API) AssociateFirewallRuleGroup(ctx context.Context, in *driver.Associa
 }
 
 func (a *API) AssociateResolverEndpointIPAddress(ctx context.Context, id string, ip *driver.IPAddress) (*driver.ResolverEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateResolverEndpointIPAddress(ctx, id, ip)
 	}
@@ -50,6 +57,9 @@ func (a *API) AssociateResolverEndpointIPAddress(ctx context.Context, id string,
 }
 
 func (a *API) AssociateResolverQueryLogConfig(ctx context.Context, configID string, resourceID string) (*driver.QueryLogConfigAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateResolverQueryLogConfig(ctx, configID, resourceID)
 	}
@@ -62,6 +72,9 @@ func (a *API) AssociateResolverQueryLogConfig(ctx context.Context, configID stri
 }
 
 func (a *API) AssociateResolverRule(ctx context.Context, ruleID string, vpcID string, name string) (*driver.ResolverRuleAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateResolverRule(ctx, ruleID, vpcID, name)
 	}
@@ -74,6 +87,9 @@ func (a *API) AssociateResolverRule(ctx context.Context, ruleID string, vpcID st
 }
 
 func (a *API) BatchCreateFirewallRules(ctx context.Context, in []driver.FirewallRuleInput) ([]driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchCreateFirewallRules(ctx, in)
 	}
@@ -86,6 +102,9 @@ func (a *API) BatchCreateFirewallRules(ctx context.Context, in []driver.Firewall
 }
 
 func (a *API) BatchDeleteFirewallRules(ctx context.Context, groupID string, keys []driver.FirewallRuleKey) ([]driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeleteFirewallRules(ctx, groupID, keys)
 	}
@@ -98,6 +117,9 @@ func (a *API) BatchDeleteFirewallRules(ctx context.Context, groupID string, keys
 }
 
 func (a *API) BatchUpdateFirewallRules(ctx context.Context, in []driver.FirewallRuleInput) ([]driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchUpdateFirewallRules(ctx, in)
 	}
@@ -110,6 +132,9 @@ func (a *API) BatchUpdateFirewallRules(ctx context.Context, in []driver.Firewall
 }
 
 func (a *API) CreateFirewallDomainList(ctx context.Context, creatorRequestID string, name string, tags []driver.Tag) (*driver.FirewallDomainList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirewallDomainList(ctx, creatorRequestID, name, tags)
 	}
@@ -124,6 +149,9 @@ func (a *API) CreateFirewallDomainList(ctx context.Context, creatorRequestID str
 }
 
 func (a *API) CreateFirewallRule(ctx context.Context, in *driver.FirewallRuleInput) (*driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirewallRule(ctx, in)
 	}
@@ -134,6 +162,9 @@ func (a *API) CreateFirewallRule(ctx context.Context, in *driver.FirewallRuleInp
 }
 
 func (a *API) CreateFirewallRuleGroup(ctx context.Context, creatorRequestID string, name string, tags []driver.Tag) (*driver.FirewallRuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirewallRuleGroup(ctx, creatorRequestID, name, tags)
 	}
@@ -148,6 +179,9 @@ func (a *API) CreateFirewallRuleGroup(ctx context.Context, creatorRequestID stri
 }
 
 func (a *API) CreateOutpostResolver(ctx context.Context, in *driver.CreateOutpostResolverInput) (*driver.OutpostResolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOutpostResolver(ctx, in)
 	}
@@ -160,6 +194,9 @@ func (a *API) CreateOutpostResolver(ctx context.Context, in *driver.CreateOutpos
 }
 
 func (a *API) CreateResolverEndpoint(ctx context.Context, in *driver.CreateResolverEndpointInput) (*driver.ResolverEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResolverEndpoint(ctx, in)
 	}
@@ -172,6 +209,9 @@ func (a *API) CreateResolverEndpoint(ctx context.Context, in *driver.CreateResol
 }
 
 func (a *API) CreateResolverQueryLogConfig(ctx context.Context, in *driver.CreateQueryLogConfigInput) (*driver.QueryLogConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResolverQueryLogConfig(ctx, in)
 	}
@@ -184,6 +224,9 @@ func (a *API) CreateResolverQueryLogConfig(ctx context.Context, in *driver.Creat
 }
 
 func (a *API) CreateResolverRule(ctx context.Context, in *driver.CreateResolverRuleInput) (*driver.ResolverRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResolverRule(ctx, in)
 	}
@@ -194,6 +237,9 @@ func (a *API) CreateResolverRule(ctx context.Context, in *driver.CreateResolverR
 }
 
 func (a *API) DeleteFirewallDomainList(ctx context.Context, id string) (*driver.FirewallDomainList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallDomainList(ctx, id)
 	}
@@ -206,6 +252,9 @@ func (a *API) DeleteFirewallDomainList(ctx context.Context, id string) (*driver.
 }
 
 func (a *API) DeleteFirewallRule(ctx context.Context, groupID string, domainListID string, qtype string) (*driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallRule(ctx, groupID, domainListID, qtype)
 	}
@@ -220,6 +269,9 @@ func (a *API) DeleteFirewallRule(ctx context.Context, groupID string, domainList
 }
 
 func (a *API) DeleteFirewallRuleGroup(ctx context.Context, id string) (*driver.FirewallRuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallRuleGroup(ctx, id)
 	}
@@ -232,6 +284,9 @@ func (a *API) DeleteFirewallRuleGroup(ctx context.Context, id string) (*driver.F
 }
 
 func (a *API) DeleteOutpostResolver(ctx context.Context, id string) (*driver.OutpostResolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOutpostResolver(ctx, id)
 	}
@@ -244,6 +299,9 @@ func (a *API) DeleteOutpostResolver(ctx context.Context, id string) (*driver.Out
 }
 
 func (a *API) DeleteResolverEndpoint(ctx context.Context, id string) (*driver.ResolverEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResolverEndpoint(ctx, id)
 	}
@@ -256,6 +314,9 @@ func (a *API) DeleteResolverEndpoint(ctx context.Context, id string) (*driver.Re
 }
 
 func (a *API) DeleteResolverQueryLogConfig(ctx context.Context, id string) (*driver.QueryLogConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResolverQueryLogConfig(ctx, id)
 	}
@@ -268,6 +329,9 @@ func (a *API) DeleteResolverQueryLogConfig(ctx context.Context, id string) (*dri
 }
 
 func (a *API) DeleteResolverRule(ctx context.Context, id string) (*driver.ResolverRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResolverRule(ctx, id)
 	}
@@ -278,6 +342,9 @@ func (a *API) DeleteResolverRule(ctx context.Context, id string) (*driver.Resolv
 }
 
 func (a *API) DisassociateFirewallRuleGroup(ctx context.Context, assocID string) (*driver.FirewallRuleGroupAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateFirewallRuleGroup(ctx, assocID)
 	}
@@ -290,6 +357,9 @@ func (a *API) DisassociateFirewallRuleGroup(ctx context.Context, assocID string)
 }
 
 func (a *API) DisassociateResolverEndpointIPAddress(ctx context.Context, id string, ip *driver.IPAddress) (*driver.ResolverEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateResolverEndpointIPAddress(ctx, id, ip)
 	}
@@ -302,6 +372,9 @@ func (a *API) DisassociateResolverEndpointIPAddress(ctx context.Context, id stri
 }
 
 func (a *API) DisassociateResolverQueryLogConfig(ctx context.Context, configID string, resourceID string) (*driver.QueryLogConfigAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateResolverQueryLogConfig(ctx, configID, resourceID)
 	}
@@ -314,6 +387,9 @@ func (a *API) DisassociateResolverQueryLogConfig(ctx context.Context, configID s
 }
 
 func (a *API) DisassociateResolverRule(ctx context.Context, ruleID string, vpcID string) (*driver.ResolverRuleAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateResolverRule(ctx, ruleID, vpcID)
 	}
@@ -326,6 +402,9 @@ func (a *API) DisassociateResolverRule(ctx context.Context, ruleID string, vpcID
 }
 
 func (a *API) GetFirewallConfig(ctx context.Context, resourceID string) (*driver.FirewallConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallConfig(ctx, resourceID)
 	}
@@ -338,6 +417,9 @@ func (a *API) GetFirewallConfig(ctx context.Context, resourceID string) (*driver
 }
 
 func (a *API) GetFirewallDomainList(ctx context.Context, id string) (*driver.FirewallDomainList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallDomainList(ctx, id)
 	}
@@ -350,6 +432,9 @@ func (a *API) GetFirewallDomainList(ctx context.Context, id string) (*driver.Fir
 }
 
 func (a *API) GetFirewallRuleGroup(ctx context.Context, id string) (*driver.FirewallRuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallRuleGroup(ctx, id)
 	}
@@ -362,6 +447,9 @@ func (a *API) GetFirewallRuleGroup(ctx context.Context, id string) (*driver.Fire
 }
 
 func (a *API) GetFirewallRuleGroupAssociation(ctx context.Context, assocID string) (*driver.FirewallRuleGroupAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallRuleGroupAssociation(ctx, assocID)
 	}
@@ -374,6 +462,9 @@ func (a *API) GetFirewallRuleGroupAssociation(ctx context.Context, assocID strin
 }
 
 func (a *API) GetFirewallRuleGroupPolicy(ctx context.Context, arn string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallRuleGroupPolicy(ctx, arn)
 	}
@@ -384,6 +475,9 @@ func (a *API) GetFirewallRuleGroupPolicy(ctx context.Context, arn string) (strin
 }
 
 func (a *API) GetOutpostResolver(ctx context.Context, id string) (*driver.OutpostResolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOutpostResolver(ctx, id)
 	}
@@ -394,6 +488,9 @@ func (a *API) GetOutpostResolver(ctx context.Context, id string) (*driver.Outpos
 }
 
 func (a *API) GetResolverConfig(ctx context.Context, resourceID string) (*driver.ResolverConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverConfig(ctx, resourceID)
 	}
@@ -406,6 +503,9 @@ func (a *API) GetResolverConfig(ctx context.Context, resourceID string) (*driver
 }
 
 func (a *API) GetResolverDnssecConfig(ctx context.Context, resourceID string) (*driver.ResolverDnssecConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverDnssecConfig(ctx, resourceID)
 	}
@@ -418,6 +518,9 @@ func (a *API) GetResolverDnssecConfig(ctx context.Context, resourceID string) (*
 }
 
 func (a *API) GetResolverEndpoint(ctx context.Context, id string) (*driver.ResolverEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverEndpoint(ctx, id)
 	}
@@ -430,6 +533,9 @@ func (a *API) GetResolverEndpoint(ctx context.Context, id string) (*driver.Resol
 }
 
 func (a *API) GetResolverQueryLogConfig(ctx context.Context, id string) (*driver.QueryLogConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverQueryLogConfig(ctx, id)
 	}
@@ -442,6 +548,9 @@ func (a *API) GetResolverQueryLogConfig(ctx context.Context, id string) (*driver
 }
 
 func (a *API) GetResolverQueryLogConfigAssociation(ctx context.Context, assocID string) (*driver.QueryLogConfigAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverQueryLogConfigAssociation(ctx, assocID)
 	}
@@ -454,6 +563,9 @@ func (a *API) GetResolverQueryLogConfigAssociation(ctx context.Context, assocID 
 }
 
 func (a *API) GetResolverQueryLogConfigPolicy(ctx context.Context, arn string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverQueryLogConfigPolicy(ctx, arn)
 	}
@@ -464,6 +576,9 @@ func (a *API) GetResolverQueryLogConfigPolicy(ctx context.Context, arn string) (
 }
 
 func (a *API) GetResolverRule(ctx context.Context, id string) (*driver.ResolverRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverRule(ctx, id)
 	}
@@ -474,6 +589,9 @@ func (a *API) GetResolverRule(ctx context.Context, id string) (*driver.ResolverR
 }
 
 func (a *API) GetResolverRuleAssociation(ctx context.Context, assocID string) (*driver.ResolverRuleAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverRuleAssociation(ctx, assocID)
 	}
@@ -486,6 +604,9 @@ func (a *API) GetResolverRuleAssociation(ctx context.Context, assocID string) (*
 }
 
 func (a *API) GetResolverRulePolicy(ctx context.Context, arn string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolverRulePolicy(ctx, arn)
 	}
@@ -496,6 +617,9 @@ func (a *API) GetResolverRulePolicy(ctx context.Context, arn string) (string, er
 }
 
 func (a *API) ImportFirewallDomains(ctx context.Context, id string, operation string, domainFileURL string) (*driver.FirewallDomainList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportFirewallDomains(ctx, id, operation, domainFileURL)
 	}
@@ -510,6 +634,9 @@ func (a *API) ImportFirewallDomains(ctx context.Context, id string, operation st
 }
 
 func (a *API) ListFirewallConfigs(ctx context.Context, o driver.ListOptions) ([]driver.FirewallConfig, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallConfigs(ctx, o)
 	}
@@ -522,6 +649,9 @@ func (a *API) ListFirewallConfigs(ctx context.Context, o driver.ListOptions) ([]
 }
 
 func (a *API) ListFirewallDomainLists(ctx context.Context, o driver.ListOptions) ([]driver.FirewallDomainList, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallDomainLists(ctx, o)
 	}
@@ -534,6 +664,9 @@ func (a *API) ListFirewallDomainLists(ctx context.Context, o driver.ListOptions)
 }
 
 func (a *API) ListFirewallDomains(ctx context.Context, id string, o driver.ListOptions) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallDomains(ctx, id, o)
 	}
@@ -544,6 +677,9 @@ func (a *API) ListFirewallDomains(ctx context.Context, id string, o driver.ListO
 }
 
 func (a *API) ListFirewallRuleGroupAssociations(ctx context.Context, o driver.ListOptions) ([]driver.FirewallRuleGroupAssociation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallRuleGroupAssociations(ctx, o)
 	}
@@ -556,6 +692,9 @@ func (a *API) ListFirewallRuleGroupAssociations(ctx context.Context, o driver.Li
 }
 
 func (a *API) ListFirewallRuleGroups(ctx context.Context, o driver.ListOptions) ([]driver.FirewallRuleGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallRuleGroups(ctx, o)
 	}
@@ -568,6 +707,9 @@ func (a *API) ListFirewallRuleGroups(ctx context.Context, o driver.ListOptions) 
 }
 
 func (a *API) ListFirewallRuleTypes(ctx context.Context, o driver.ListOptions) ([]driver.FirewallRuleType, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallRuleTypes(ctx, o)
 	}
@@ -580,6 +722,9 @@ func (a *API) ListFirewallRuleTypes(ctx context.Context, o driver.ListOptions) (
 }
 
 func (a *API) ListFirewallRules(ctx context.Context, groupID string, o driver.ListOptions) ([]driver.FirewallRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallRules(ctx, groupID, o)
 	}
@@ -592,6 +737,9 @@ func (a *API) ListFirewallRules(ctx context.Context, groupID string, o driver.Li
 }
 
 func (a *API) ListOutpostResolvers(ctx context.Context, o driver.ListOptions) ([]driver.OutpostResolver, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOutpostResolvers(ctx, o)
 	}
@@ -604,6 +752,9 @@ func (a *API) ListOutpostResolvers(ctx context.Context, o driver.ListOptions) ([
 }
 
 func (a *API) ListResolverConfigs(ctx context.Context, o driver.ListOptions) ([]driver.ResolverConfig, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverConfigs(ctx, o)
 	}
@@ -616,6 +767,9 @@ func (a *API) ListResolverConfigs(ctx context.Context, o driver.ListOptions) ([]
 }
 
 func (a *API) ListResolverDnssecConfigs(ctx context.Context, o driver.ListOptions) ([]driver.ResolverDnssecConfig, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverDnssecConfigs(ctx, o)
 	}
@@ -628,6 +782,9 @@ func (a *API) ListResolverDnssecConfigs(ctx context.Context, o driver.ListOption
 }
 
 func (a *API) ListResolverEndpointIPAddresses(ctx context.Context, id string, o driver.ListOptions) ([]driver.IPAddress, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverEndpointIPAddresses(ctx, id, o)
 	}
@@ -640,6 +797,9 @@ func (a *API) ListResolverEndpointIPAddresses(ctx context.Context, id string, o 
 }
 
 func (a *API) ListResolverEndpoints(ctx context.Context, o driver.ListOptions) ([]driver.ResolverEndpoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverEndpoints(ctx, o)
 	}
@@ -652,6 +812,9 @@ func (a *API) ListResolverEndpoints(ctx context.Context, o driver.ListOptions) (
 }
 
 func (a *API) ListResolverQueryLogConfigAssociations(ctx context.Context, o driver.ListOptions) ([]driver.QueryLogConfigAssociation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverQueryLogConfigAssociations(ctx, o)
 	}
@@ -664,6 +827,9 @@ func (a *API) ListResolverQueryLogConfigAssociations(ctx context.Context, o driv
 }
 
 func (a *API) ListResolverQueryLogConfigs(ctx context.Context, o driver.ListOptions) ([]driver.QueryLogConfig, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverQueryLogConfigs(ctx, o)
 	}
@@ -676,6 +842,9 @@ func (a *API) ListResolverQueryLogConfigs(ctx context.Context, o driver.ListOpti
 }
 
 func (a *API) ListResolverRuleAssociations(ctx context.Context, o driver.ListOptions) ([]driver.ResolverRuleAssociation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverRuleAssociations(ctx, o)
 	}
@@ -688,6 +857,9 @@ func (a *API) ListResolverRuleAssociations(ctx context.Context, o driver.ListOpt
 }
 
 func (a *API) ListResolverRules(ctx context.Context, o driver.ListOptions) ([]driver.ResolverRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolverRules(ctx, o)
 	}
@@ -700,6 +872,9 @@ func (a *API) ListResolverRules(ctx context.Context, o driver.ListOptions) ([]dr
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string, o driver.ListOptions) ([]driver.Tag, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn, o)
 	}
@@ -712,6 +887,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string, o driver.List
 }
 
 func (a *API) PutFirewallRuleGroupPolicy(ctx context.Context, arn string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFirewallRuleGroupPolicy(ctx, arn, policy)
 	}
@@ -722,6 +900,9 @@ func (a *API) PutFirewallRuleGroupPolicy(ctx context.Context, arn string, policy
 }
 
 func (a *API) PutResolverQueryLogConfigPolicy(ctx context.Context, arn string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResolverQueryLogConfigPolicy(ctx, arn, policy)
 	}
@@ -732,6 +913,9 @@ func (a *API) PutResolverQueryLogConfigPolicy(ctx context.Context, arn string, p
 }
 
 func (a *API) PutResolverRulePolicy(ctx context.Context, arn string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResolverRulePolicy(ctx, arn, policy)
 	}
@@ -742,6 +926,9 @@ func (a *API) PutResolverRulePolicy(ctx context.Context, arn string, policy stri
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -752,6 +939,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags []driver.Tag) er
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -762,6 +952,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateFirewallConfig(ctx context.Context, resourceID string, failOpen string) (*driver.FirewallConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallConfig(ctx, resourceID, failOpen)
 	}
@@ -774,6 +967,9 @@ func (a *API) UpdateFirewallConfig(ctx context.Context, resourceID string, failO
 }
 
 func (a *API) UpdateFirewallDomains(ctx context.Context, id string, operation string, domains []string) (*driver.FirewallDomainList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallDomains(ctx, id, operation, domains)
 	}
@@ -786,6 +982,9 @@ func (a *API) UpdateFirewallDomains(ctx context.Context, id string, operation st
 }
 
 func (a *API) UpdateFirewallRule(ctx context.Context, in *driver.FirewallRuleInput) (*driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallRule(ctx, in)
 	}
@@ -796,6 +995,9 @@ func (a *API) UpdateFirewallRule(ctx context.Context, in *driver.FirewallRuleInp
 }
 
 func (a *API) UpdateFirewallRuleGroupAssociation(ctx context.Context, in *driver.UpdateFirewallRuleGroupAssociationInput) (*driver.FirewallRuleGroupAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallRuleGroupAssociation(ctx, in)
 	}
@@ -808,6 +1010,9 @@ func (a *API) UpdateFirewallRuleGroupAssociation(ctx context.Context, in *driver
 }
 
 func (a *API) UpdateOutpostResolver(ctx context.Context, in *driver.UpdateOutpostResolverInput) (*driver.OutpostResolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOutpostResolver(ctx, in)
 	}
@@ -820,6 +1025,9 @@ func (a *API) UpdateOutpostResolver(ctx context.Context, in *driver.UpdateOutpos
 }
 
 func (a *API) UpdateResolverConfig(ctx context.Context, resourceID string, autodefinedReverseFlag string) (*driver.ResolverConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResolverConfig(ctx, resourceID, autodefinedReverseFlag)
 	}
@@ -834,6 +1042,9 @@ func (a *API) UpdateResolverConfig(ctx context.Context, resourceID string, autod
 }
 
 func (a *API) UpdateResolverDnssecConfig(ctx context.Context, resourceID string, validation string) (*driver.ResolverDnssecConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResolverDnssecConfig(ctx, resourceID, validation)
 	}
@@ -846,6 +1057,9 @@ func (a *API) UpdateResolverDnssecConfig(ctx context.Context, resourceID string,
 }
 
 func (a *API) UpdateResolverEndpoint(ctx context.Context, id string, in driver.UpdateResolverEndpointInput) (*driver.ResolverEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResolverEndpoint(ctx, id, in)
 	}
@@ -858,6 +1072,9 @@ func (a *API) UpdateResolverEndpoint(ctx context.Context, id string, in driver.U
 }
 
 func (a *API) UpdateResolverRule(ctx context.Context, id string, in driver.UpdateResolverRuleInput) (*driver.ResolverRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResolverRule(ctx, id, in)
 	}

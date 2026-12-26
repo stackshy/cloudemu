@@ -8,13 +8,14 @@ import (
 
 	config2 "github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	driver2 "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) Blank(ctx context.Context, arg1 string, arg2 string, arg3 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Blank(ctx, arg1, arg2, arg3)
 	}
@@ -38,6 +42,9 @@ func (a *API) Blank(ctx context.Context, arg1 string, arg2 string, arg3 string) 
 }
 
 func (a *API) Bucket(ctx context.Context, name string) (*driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Bucket(ctx, name)
 	}
@@ -48,6 +55,9 @@ func (a *API) Bucket(ctx context.Context, name string) (*driver.BucketInfo, erro
 }
 
 func (a *API) Buckets(ctx context.Context) ([]driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Buckets(ctx)
 	}
@@ -58,6 +68,9 @@ func (a *API) Buckets(ctx context.Context) ([]driver.BucketInfo, error) {
 }
 
 func (a *API) ByValue(ctx context.Context) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ByValue(ctx)
 	}
@@ -68,6 +81,9 @@ func (a *API) ByValue(ctx context.Context) error {
 }
 
 func (a *API) Err(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Err(ctx, id)
 	}
@@ -77,7 +93,23 @@ func (a *API) Err(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.Err(ctx, id) })
 }
 
+func (a *API) Finish(ctx context.Context, arg1 bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Finish(ctx, arg1)
+	}
+
+	return intercept.CallE(ctx, a.chain, config2.Op{Service: "arity", Native: a.native, Operation: "Finish", CanFail: true},
+		func() map[string]any { return map[string]any{"done": arg1} },
+		func(ctx context.Context) error { return a.Mock.Finish(ctx, arg1) })
+}
+
 func (a *API) Get(ctx context.Context, id string) (*Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, id)
 	}
@@ -88,6 +120,9 @@ func (a *API) Get(ctx context.Context, id string) (*Item, error) {
 }
 
 func (a *API) Lookup(ctx context.Context, id string) (*Item, bool) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Lookup(ctx, id)
 	}
@@ -98,6 +133,9 @@ func (a *API) Lookup(ctx context.Context, id string) (*Item, bool) {
 }
 
 func (a *API) None(ctx context.Context, id string) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		a.Mock.None(ctx, id)
 
@@ -110,6 +148,9 @@ func (a *API) None(ctx context.Context, id string) {
 }
 
 func (a *API) Page(ctx context.Context, token string, limit int) ([]Item, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Page(ctx, token, limit)
 	}
@@ -120,6 +161,9 @@ func (a *API) Page(ctx context.Context, token string, limit int) ([]Item, string
 }
 
 func (a *API) Read(ctx context.Context, r io.Reader) (io.ReadCloser, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Read(ctx, r)
 	}
@@ -130,6 +174,9 @@ func (a *API) Read(ctx context.Context, r io.Reader) (io.ReadCloser, error) {
 }
 
 func (a *API) Shadow(ctx context.Context, arg1 string, arg2 Item) (*Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Shadow(ctx, arg1, arg2)
 	}
@@ -140,6 +187,9 @@ func (a *API) Shadow(ctx context.Context, arg1 string, arg2 Item) (*Item, error)
 }
 
 func (a *API) Split(ctx context.Context, s string) (string, string, int, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Split(ctx, s)
 	}
@@ -150,6 +200,9 @@ func (a *API) Split(ctx context.Context, s string) (string, string, int, error) 
 }
 
 func (a *API) Table(ctx context.Context, cfg driver2.TableConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Table(ctx, cfg)
 	}
@@ -160,6 +213,9 @@ func (a *API) Table(ctx context.Context, cfg driver2.TableConfig) error {
 }
 
 func (a *API) Tag(ctx context.Context, id string, tags ...string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Tag(ctx, id, tags...)
 	}
@@ -170,6 +226,9 @@ func (a *API) Tag(ctx context.Context, id string, tags ...string) error {
 }
 
 func (a *API) Unnamed(ctx context.Context, arg1 string, arg2 int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Unnamed(ctx, arg1, arg2)
 	}
@@ -180,6 +239,9 @@ func (a *API) Unnamed(ctx context.Context, arg1 string, arg2 int) error {
 }
 
 func (a *API) Value(ctx context.Context) int {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Value(ctx)
 	}
@@ -190,6 +252,9 @@ func (a *API) Value(ctx context.Context) int {
 }
 
 func (a *API) Watch(ctx context.Context) (<-chan Item, map[string][]*Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Watch(ctx)
 	}

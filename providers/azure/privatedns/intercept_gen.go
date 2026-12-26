@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdatePrivateZone(ctx context.Context, rg string, name string, zone driver.PrivateZone) (*driver.PrivateZone, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdatePrivateZone(ctx, rg, name, zone)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdatePrivateZone(ctx context.Context, rg string, name str
 }
 
 func (a *API) CreateOrUpdateRecordSet(ctx context.Context, rg string, zone string, recordType string, name string, rs driver.RecordSet) (*driver.RecordSet, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateRecordSet(ctx, rg, zone, recordType, name, rs)
 	}
@@ -52,6 +59,9 @@ func (a *API) CreateOrUpdateRecordSet(ctx context.Context, rg string, zone strin
 }
 
 func (a *API) CreateOrUpdateVirtualNetworkLink(ctx context.Context, rg string, zone string, name string, link driver.VirtualNetworkLink) (*driver.VirtualNetworkLink, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, name, link)
 	}
@@ -64,6 +74,9 @@ func (a *API) CreateOrUpdateVirtualNetworkLink(ctx context.Context, rg string, z
 }
 
 func (a *API) DeletePrivateZone(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePrivateZone(ctx, rg, name)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeletePrivateZone(ctx context.Context, rg string, name string) err
 }
 
 func (a *API) DeleteRecordSet(ctx context.Context, rg string, zone string, recordType string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRecordSet(ctx, rg, zone, recordType, name)
 	}
@@ -86,6 +102,9 @@ func (a *API) DeleteRecordSet(ctx context.Context, rg string, zone string, recor
 }
 
 func (a *API) DeleteVirtualNetworkLink(ctx context.Context, rg string, zone string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVirtualNetworkLink(ctx, rg, zone, name)
 	}
@@ -96,6 +115,9 @@ func (a *API) DeleteVirtualNetworkLink(ctx context.Context, rg string, zone stri
 }
 
 func (a *API) GetPrivateZone(ctx context.Context, rg string, name string) (*driver.PrivateZone, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrivateZone(ctx, rg, name)
 	}
@@ -106,6 +128,9 @@ func (a *API) GetPrivateZone(ctx context.Context, rg string, name string) (*driv
 }
 
 func (a *API) GetRecordSet(ctx context.Context, rg string, zone string, recordType string, name string) (*driver.RecordSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRecordSet(ctx, rg, zone, recordType, name)
 	}
@@ -120,6 +145,9 @@ func (a *API) GetRecordSet(ctx context.Context, rg string, zone string, recordTy
 }
 
 func (a *API) GetVirtualNetworkLink(ctx context.Context, rg string, zone string, name string) (*driver.VirtualNetworkLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVirtualNetworkLink(ctx, rg, zone, name)
 	}
@@ -132,6 +160,9 @@ func (a *API) GetVirtualNetworkLink(ctx context.Context, rg string, zone string,
 }
 
 func (a *API) ListPrivateZones(ctx context.Context, rg string) ([]driver.PrivateZone, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrivateZones(ctx, rg)
 	}
@@ -142,6 +173,9 @@ func (a *API) ListPrivateZones(ctx context.Context, rg string) ([]driver.Private
 }
 
 func (a *API) ListRecordSets(ctx context.Context, rg string, zone string) ([]driver.RecordSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRecordSets(ctx, rg, zone)
 	}
@@ -152,6 +186,9 @@ func (a *API) ListRecordSets(ctx context.Context, rg string, zone string) ([]dri
 }
 
 func (a *API) ListRecordSetsByType(ctx context.Context, rg string, zone string, recordType string) ([]driver.RecordSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRecordSetsByType(ctx, rg, zone, recordType)
 	}
@@ -164,6 +201,9 @@ func (a *API) ListRecordSetsByType(ctx context.Context, rg string, zone string, 
 }
 
 func (a *API) ListVirtualNetworkLinks(ctx context.Context, rg string, zone string) ([]driver.VirtualNetworkLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVirtualNetworkLinks(ctx, rg, zone)
 	}

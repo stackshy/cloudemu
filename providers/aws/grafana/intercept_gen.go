@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateLicense(ctx context.Context, in *driver.AssociateLicenseInput) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateLicense(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) AssociateLicense(ctx context.Context, in *driver.AssociateLicenseI
 }
 
 func (a *API) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceInput) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkspace(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceInp
 }
 
 func (a *API) CreateWorkspaceAPIKey(ctx context.Context, in *driver.CreateAPIKeyInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkspaceAPIKey(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateWorkspaceAPIKey(ctx context.Context, in *driver.CreateAPIKey
 }
 
 func (a *API) CreateWorkspaceServiceAccount(ctx context.Context, in *driver.CreateServiceAccountInput) (*driver.ServiceAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkspaceServiceAccount(ctx, in)
 	}
@@ -68,6 +81,9 @@ func (a *API) CreateWorkspaceServiceAccount(ctx context.Context, in *driver.Crea
 }
 
 func (a *API) CreateWorkspaceServiceAccountToken(ctx context.Context, in *driver.CreateServiceAccountTokenInput) (*driver.ServiceAccountToken, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkspaceServiceAccountToken(ctx, in)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateWorkspaceServiceAccountToken(ctx context.Context, in *driver
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, id string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspace(ctx, id)
 	}
@@ -90,6 +109,9 @@ func (a *API) DeleteWorkspace(ctx context.Context, id string) (*driver.Workspace
 }
 
 func (a *API) DeleteWorkspaceAPIKey(ctx context.Context, workspaceID string, keyName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspaceAPIKey(ctx, workspaceID, keyName)
 	}
@@ -100,6 +122,9 @@ func (a *API) DeleteWorkspaceAPIKey(ctx context.Context, workspaceID string, key
 }
 
 func (a *API) DeleteWorkspaceServiceAccount(ctx context.Context, workspaceID string, serviceAccountID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspaceServiceAccount(ctx, workspaceID, serviceAccountID)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeleteWorkspaceServiceAccount(ctx context.Context, workspaceID str
 }
 
 func (a *API) DeleteWorkspaceServiceAccountToken(ctx context.Context, workspaceID string, serviceAccountID string, tokenID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspaceServiceAccountToken(ctx, workspaceID, serviceAccountID, tokenID)
 	}
@@ -128,6 +156,9 @@ func (a *API) DeleteWorkspaceServiceAccountToken(ctx context.Context, workspaceI
 }
 
 func (a *API) DescribeWorkspace(ctx context.Context, id string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeWorkspace(ctx, id)
 	}
@@ -138,6 +169,9 @@ func (a *API) DescribeWorkspace(ctx context.Context, id string) (*driver.Workspa
 }
 
 func (a *API) DescribeWorkspaceAuthentication(ctx context.Context, id string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeWorkspaceAuthentication(ctx, id)
 	}
@@ -150,6 +184,9 @@ func (a *API) DescribeWorkspaceAuthentication(ctx context.Context, id string) (*
 }
 
 func (a *API) DescribeWorkspaceConfiguration(ctx context.Context, id string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeWorkspaceConfiguration(ctx, id)
 	}
@@ -162,6 +199,9 @@ func (a *API) DescribeWorkspaceConfiguration(ctx context.Context, id string) (st
 }
 
 func (a *API) DisassociateLicense(ctx context.Context, workspaceID string, licenseType string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateLicense(ctx, workspaceID, licenseType)
 	}
@@ -174,6 +214,9 @@ func (a *API) DisassociateLicense(ctx context.Context, workspaceID string, licen
 }
 
 func (a *API) ListPermissions(ctx context.Context, in *driver.ListPermissionsInput) ([]driver.PermissionEntry, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPermissions(ctx, in)
 	}
@@ -186,6 +229,9 @@ func (a *API) ListPermissions(ctx context.Context, in *driver.ListPermissionsInp
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -198,6 +244,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) ListVersions(ctx context.Context, workspaceID string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVersions(ctx, workspaceID, page)
 	}
@@ -210,6 +259,9 @@ func (a *API) ListVersions(ctx context.Context, workspaceID string, page driver.
 }
 
 func (a *API) ListWorkspaceServiceAccountTokens(ctx context.Context, workspaceID string, serviceAccountID string, page driver.Page) ([]driver.ServiceAccountToken, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspaceServiceAccountTokens(ctx, workspaceID, serviceAccountID, page)
 	}
@@ -224,6 +276,9 @@ func (a *API) ListWorkspaceServiceAccountTokens(ctx context.Context, workspaceID
 }
 
 func (a *API) ListWorkspaceServiceAccounts(ctx context.Context, workspaceID string, page driver.Page) ([]driver.ServiceAccount, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspaceServiceAccounts(ctx, workspaceID, page)
 	}
@@ -236,6 +291,9 @@ func (a *API) ListWorkspaceServiceAccounts(ctx context.Context, workspaceID stri
 }
 
 func (a *API) ListWorkspaces(ctx context.Context, page driver.Page) ([]driver.Workspace, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspaces(ctx, page)
 	}
@@ -246,6 +304,9 @@ func (a *API) ListWorkspaces(ctx context.Context, page driver.Page) ([]driver.Wo
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -256,6 +317,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -266,6 +330,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdatePermissions(ctx context.Context, workspaceID string, batch []driver.UpdateInstruction) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePermissions(ctx, workspaceID, batch)
 	}
@@ -276,6 +343,9 @@ func (a *API) UpdatePermissions(ctx context.Context, workspaceID string, batch [
 }
 
 func (a *API) UpdateWorkspace(ctx context.Context, in *driver.UpdateWorkspaceInput) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkspace(ctx, in)
 	}
@@ -286,6 +356,9 @@ func (a *API) UpdateWorkspace(ctx context.Context, in *driver.UpdateWorkspaceInp
 }
 
 func (a *API) UpdateWorkspaceAuthentication(ctx context.Context, in *driver.UpdateAuthenticationInput) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkspaceAuthentication(ctx, in)
 	}
@@ -298,6 +371,9 @@ func (a *API) UpdateWorkspaceAuthentication(ctx context.Context, in *driver.Upda
 }
 
 func (a *API) UpdateWorkspaceConfiguration(ctx context.Context, in *driver.UpdateConfigurationInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkspaceConfiguration(ctx, in)
 	}

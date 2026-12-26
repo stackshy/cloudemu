@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/fis/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateExperimentTemplate(ctx context.Context, in *driver.CreateExperimentTemplateInput) (*driver.ExperimentTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateExperimentTemplate(ctx, in)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateExperimentTemplate(ctx context.Context, in *driver.CreateExp
 }
 
 func (a *API) DeleteExperimentTemplate(ctx context.Context, id string) (*driver.ExperimentTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteExperimentTemplate(ctx, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteExperimentTemplate(ctx context.Context, id string) (*driver.
 }
 
 func (a *API) GetExperiment(ctx context.Context, id string) (*driver.Experiment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExperiment(ctx, id)
 	}
@@ -60,6 +70,9 @@ func (a *API) GetExperiment(ctx context.Context, id string) (*driver.Experiment,
 }
 
 func (a *API) GetExperimentTemplate(ctx context.Context, id string) (*driver.ExperimentTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExperimentTemplate(ctx, id)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetExperimentTemplate(ctx context.Context, id string) (*driver.Exp
 }
 
 func (a *API) ListExperimentTemplates(ctx context.Context, page driver.Page) ([]*driver.ExperimentTemplate, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExperimentTemplates(ctx, page)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListExperimentTemplates(ctx context.Context, page driver.Page) ([]
 }
 
 func (a *API) ListExperiments(ctx context.Context, page driver.Page) ([]*driver.Experiment, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExperiments(ctx, page)
 	}
@@ -96,6 +115,9 @@ func (a *API) ListExperiments(ctx context.Context, page driver.Page) ([]*driver.
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -108,6 +130,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) StartExperiment(ctx context.Context, in *driver.StartExperimentInput) (*driver.Experiment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartExperiment(ctx, in)
 	}
@@ -118,6 +143,9 @@ func (a *API) StartExperiment(ctx context.Context, in *driver.StartExperimentInp
 }
 
 func (a *API) StopExperiment(ctx context.Context, id string) (*driver.Experiment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopExperiment(ctx, id)
 	}
@@ -128,6 +156,9 @@ func (a *API) StopExperiment(ctx context.Context, id string) (*driver.Experiment
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -138,6 +169,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -148,6 +182,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateExperimentTemplate(ctx context.Context, in *driver.UpdateExperimentTemplateInput) (*driver.ExperimentTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateExperimentTemplate(ctx, in)
 	}

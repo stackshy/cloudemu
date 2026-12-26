@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AgenticRetrieveStream(ctx context.Context, in driver.AgenticRetrieveInput) (*driver.AgenticRetrieveResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AgenticRetrieveStream(ctx, in)
 	}
@@ -38,6 +42,9 @@ func (a *API) AgenticRetrieveStream(ctx context.Context, in driver.AgenticRetrie
 }
 
 func (a *API) CreateInvocation(ctx context.Context, sessionID string, invocationID string, description string) (*driver.Invocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInvocation(ctx, sessionID, invocationID, description)
 	}
@@ -52,6 +59,9 @@ func (a *API) CreateInvocation(ctx context.Context, sessionID string, invocation
 }
 
 func (a *API) CreateSession(ctx context.Context, cfg driver.SessionConfig) (*driver.Session, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSession(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateSession(ctx context.Context, cfg driver.SessionConfig) (*dri
 }
 
 func (a *API) DeleteAgentMemory(ctx context.Context, agentID string, aliasID string, memoryID string, sessionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAgentMemory(ctx, agentID, aliasID, memoryID, sessionID)
 	}
@@ -76,6 +89,9 @@ func (a *API) DeleteAgentMemory(ctx context.Context, agentID string, aliasID str
 }
 
 func (a *API) DeleteSession(ctx context.Context, sessionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSession(ctx, sessionID)
 	}
@@ -86,6 +102,9 @@ func (a *API) DeleteSession(ctx context.Context, sessionID string) error {
 }
 
 func (a *API) EndSession(ctx context.Context, sessionID string) (*driver.Session, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EndSession(ctx, sessionID)
 	}
@@ -96,6 +115,9 @@ func (a *API) EndSession(ctx context.Context, sessionID string) (*driver.Session
 }
 
 func (a *API) GenerateQuery(ctx context.Context, text string, knowledgeBaseARN string) ([]driver.GeneratedQuery, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateQuery(ctx, text, knowledgeBaseARN)
 	}
@@ -108,6 +130,9 @@ func (a *API) GenerateQuery(ctx context.Context, text string, knowledgeBaseARN s
 }
 
 func (a *API) GetAgentMemory(ctx context.Context, agentID string, aliasID string, memoryID string, memoryType string, page driver.Page) ([]driver.MemorySummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgentMemory(ctx, agentID, aliasID, memoryID, memoryType, page)
 	}
@@ -122,6 +147,9 @@ func (a *API) GetAgentMemory(ctx context.Context, agentID string, aliasID string
 }
 
 func (a *API) GetDocumentContent(ctx context.Context, kbID string, dsID string, documentID string, format string) (*driver.DocumentContent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocumentContent(ctx, kbID, dsID, documentID, format)
 	}
@@ -136,6 +164,9 @@ func (a *API) GetDocumentContent(ctx context.Context, kbID string, dsID string, 
 }
 
 func (a *API) GetExecutionFlowSnapshot(ctx context.Context, flowID string, aliasID string, executionID string) (*driver.FlowSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExecutionFlowSnapshot(ctx, flowID, aliasID, executionID)
 	}
@@ -150,6 +181,9 @@ func (a *API) GetExecutionFlowSnapshot(ctx context.Context, flowID string, alias
 }
 
 func (a *API) GetFlowExecution(ctx context.Context, flowID string, aliasID string, executionID string) (*driver.FlowExecution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFlowExecution(ctx, flowID, aliasID, executionID)
 	}
@@ -164,6 +198,9 @@ func (a *API) GetFlowExecution(ctx context.Context, flowID string, aliasID strin
 }
 
 func (a *API) GetInvocationStep(ctx context.Context, sessionID string, invocationID string, stepID string) (*driver.InvocationStep, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInvocationStep(ctx, sessionID, invocationID, stepID)
 	}
@@ -178,6 +215,9 @@ func (a *API) GetInvocationStep(ctx context.Context, sessionID string, invocatio
 }
 
 func (a *API) GetSession(ctx context.Context, sessionID string) (*driver.Session, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSession(ctx, sessionID)
 	}
@@ -188,6 +228,9 @@ func (a *API) GetSession(ctx context.Context, sessionID string) (*driver.Session
 }
 
 func (a *API) InvokeAgent(ctx context.Context, in driver.InvokeAgentInput) (*driver.InvokeAgentResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeAgent(ctx, in)
 	}
@@ -198,6 +241,9 @@ func (a *API) InvokeAgent(ctx context.Context, in driver.InvokeAgentInput) (*dri
 }
 
 func (a *API) InvokeFlow(ctx context.Context, in driver.FlowInvocationInput) (*driver.FlowInvocationResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeFlow(ctx, in)
 	}
@@ -208,6 +254,9 @@ func (a *API) InvokeFlow(ctx context.Context, in driver.FlowInvocationInput) (*d
 }
 
 func (a *API) InvokeInlineAgent(ctx context.Context, in driver.InlineAgentInput) (*driver.InvokeAgentResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeInlineAgent(ctx, in)
 	}
@@ -218,6 +267,9 @@ func (a *API) InvokeInlineAgent(ctx context.Context, in driver.InlineAgentInput)
 }
 
 func (a *API) ListFlowExecutionEvents(ctx context.Context, flowID string, aliasID string, executionID string, eventType string, page driver.Page) ([]driver.FlowExecutionEvent, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlowExecutionEvents(ctx, flowID, aliasID, executionID, eventType, page)
 	}
@@ -232,6 +284,9 @@ func (a *API) ListFlowExecutionEvents(ctx context.Context, flowID string, aliasI
 }
 
 func (a *API) ListFlowExecutions(ctx context.Context, flowID string, aliasID string, page driver.Page) ([]driver.FlowExecution, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlowExecutions(ctx, flowID, aliasID, page)
 	}
@@ -244,6 +299,9 @@ func (a *API) ListFlowExecutions(ctx context.Context, flowID string, aliasID str
 }
 
 func (a *API) ListInvocationSteps(ctx context.Context, sessionID string, invocationID string, page driver.Page) ([]driver.InvocationStep, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInvocationSteps(ctx, sessionID, invocationID, page)
 	}
@@ -258,6 +316,9 @@ func (a *API) ListInvocationSteps(ctx context.Context, sessionID string, invocat
 }
 
 func (a *API) ListInvocations(ctx context.Context, sessionID string, page driver.Page) ([]driver.Invocation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInvocations(ctx, sessionID, page)
 	}
@@ -270,6 +331,9 @@ func (a *API) ListInvocations(ctx context.Context, sessionID string, page driver
 }
 
 func (a *API) ListSessions(ctx context.Context, page driver.Page) ([]driver.Session, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSessions(ctx, page)
 	}
@@ -280,6 +344,9 @@ func (a *API) ListSessions(ctx context.Context, page driver.Page) ([]driver.Sess
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -292,6 +359,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) OptimizePrompt(ctx context.Context, text string, targetModelID string) (*driver.OptimizedPrompt, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.OptimizePrompt(ctx, text, targetModelID)
 	}
@@ -304,6 +374,9 @@ func (a *API) OptimizePrompt(ctx context.Context, text string, targetModelID str
 }
 
 func (a *API) PutInvocationStep(ctx context.Context, in driver.InvocationStepInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutInvocationStep(ctx, in)
 	}
@@ -314,6 +387,9 @@ func (a *API) PutInvocationStep(ctx context.Context, in driver.InvocationStepInp
 }
 
 func (a *API) ReadDocumentContent(ctx context.Context, token string) ([]byte, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReadDocumentContent(ctx, token)
 	}
@@ -324,6 +400,9 @@ func (a *API) ReadDocumentContent(ctx context.Context, token string) ([]byte, st
 }
 
 func (a *API) Rerank(ctx context.Context, in driver.RerankInput) ([]driver.RerankResult, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Rerank(ctx, in)
 	}
@@ -334,6 +413,9 @@ func (a *API) Rerank(ctx context.Context, in driver.RerankInput) ([]driver.Reran
 }
 
 func (a *API) Retrieve(ctx context.Context, in driver.RetrieveInput) (*driver.RetrieveResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Retrieve(ctx, in)
 	}
@@ -344,6 +426,9 @@ func (a *API) Retrieve(ctx context.Context, in driver.RetrieveInput) (*driver.Re
 }
 
 func (a *API) RetrieveAndGenerate(ctx context.Context, in driver.RetrieveAndGenerateInput) (*driver.RetrieveAndGenerateResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RetrieveAndGenerate(ctx, in)
 	}
@@ -356,6 +441,9 @@ func (a *API) RetrieveAndGenerate(ctx context.Context, in driver.RetrieveAndGene
 }
 
 func (a *API) RetrieveAndGenerateStream(ctx context.Context, in driver.RetrieveAndGenerateInput) (*driver.RetrieveAndGenerateResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RetrieveAndGenerateStream(ctx, in)
 	}
@@ -368,6 +456,9 @@ func (a *API) RetrieveAndGenerateStream(ctx context.Context, in driver.RetrieveA
 }
 
 func (a *API) StartFlowExecution(ctx context.Context, in driver.FlowInvocationInput) (*driver.FlowExecution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartFlowExecution(ctx, in)
 	}
@@ -378,6 +469,9 @@ func (a *API) StartFlowExecution(ctx context.Context, in driver.FlowInvocationIn
 }
 
 func (a *API) StopFlowExecution(ctx context.Context, flowID string, aliasID string, executionID string) (*driver.FlowExecution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopFlowExecution(ctx, flowID, aliasID, executionID)
 	}
@@ -392,6 +486,9 @@ func (a *API) StopFlowExecution(ctx context.Context, flowID string, aliasID stri
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -402,6 +499,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -412,6 +512,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateSession(ctx context.Context, sessionID string, metadata map[string]string) (*driver.Session, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSession(ctx, sessionID, metadata)
 	}

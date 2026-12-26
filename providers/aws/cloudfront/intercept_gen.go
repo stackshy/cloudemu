@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateCachePolicy(ctx context.Context, in *driver.PolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCachePolicy(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateCachePolicy(ctx context.Context, in *driver.PolicyInput) (*d
 }
 
 func (a *API) CreateDistribution(ctx context.Context, in *driver.CreateDistributionInput) (*driver.Distribution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDistribution(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateDistribution(ctx context.Context, in *driver.CreateDistribut
 }
 
 func (a *API) CreateEntity(ctx context.Context, kind string, in *driver.EntityInput) (*driver.Entity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEntity(ctx, kind, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateEntity(ctx context.Context, kind string, in *driver.EntityIn
 }
 
 func (a *API) CreateFunction(ctx context.Context, in *driver.FunctionInput) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFunction(ctx, in)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateFunction(ctx context.Context, in *driver.FunctionInput) (*dr
 }
 
 func (a *API) CreateInvalidation(ctx context.Context, distributionID string, in *driver.CreateInvalidationInput) (*driver.Invalidation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInvalidation(ctx, distributionID, in)
 	}
@@ -78,6 +94,9 @@ func (a *API) CreateInvalidation(ctx context.Context, distributionID string, in 
 }
 
 func (a *API) CreateOriginAccessControl(ctx context.Context, cfg *driver.OriginAccessControlConfig) (*driver.OriginAccessControl, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOriginAccessControl(ctx, cfg)
 	}
@@ -90,6 +109,9 @@ func (a *API) CreateOriginAccessControl(ctx context.Context, cfg *driver.OriginA
 }
 
 func (a *API) CreateOriginRequestPolicy(ctx context.Context, in *driver.PolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOriginRequestPolicy(ctx, in)
 	}
@@ -100,6 +122,9 @@ func (a *API) CreateOriginRequestPolicy(ctx context.Context, in *driver.PolicyIn
 }
 
 func (a *API) CreateResponseHeadersPolicy(ctx context.Context, in *driver.PolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResponseHeadersPolicy(ctx, in)
 	}
@@ -110,6 +135,9 @@ func (a *API) CreateResponseHeadersPolicy(ctx context.Context, in *driver.Policy
 }
 
 func (a *API) DeleteCachePolicy(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCachePolicy(ctx, id, ifMatch)
 	}
@@ -120,6 +148,9 @@ func (a *API) DeleteCachePolicy(ctx context.Context, id string, ifMatch string) 
 }
 
 func (a *API) DeleteDistribution(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDistribution(ctx, id, ifMatch)
 	}
@@ -130,6 +161,9 @@ func (a *API) DeleteDistribution(ctx context.Context, id string, ifMatch string)
 }
 
 func (a *API) DeleteEntity(ctx context.Context, kind string, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEntity(ctx, kind, id, ifMatch)
 	}
@@ -140,6 +174,9 @@ func (a *API) DeleteEntity(ctx context.Context, kind string, id string, ifMatch 
 }
 
 func (a *API) DeleteFunction(ctx context.Context, name string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunction(ctx, name, ifMatch)
 	}
@@ -150,6 +187,9 @@ func (a *API) DeleteFunction(ctx context.Context, name string, ifMatch string) e
 }
 
 func (a *API) DeleteOriginAccessControl(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOriginAccessControl(ctx, id, ifMatch)
 	}
@@ -160,6 +200,9 @@ func (a *API) DeleteOriginAccessControl(ctx context.Context, id string, ifMatch 
 }
 
 func (a *API) DeleteOriginRequestPolicy(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOriginRequestPolicy(ctx, id, ifMatch)
 	}
@@ -170,6 +213,9 @@ func (a *API) DeleteOriginRequestPolicy(ctx context.Context, id string, ifMatch 
 }
 
 func (a *API) DeleteResponseHeadersPolicy(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResponseHeadersPolicy(ctx, id, ifMatch)
 	}
@@ -180,6 +226,9 @@ func (a *API) DeleteResponseHeadersPolicy(ctx context.Context, id string, ifMatc
 }
 
 func (a *API) DescribeFunction(ctx context.Context, name string, stage string) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFunction(ctx, name, stage)
 	}
@@ -190,6 +239,9 @@ func (a *API) DescribeFunction(ctx context.Context, name string, stage string) (
 }
 
 func (a *API) GetCachePolicy(ctx context.Context, id string) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCachePolicy(ctx, id)
 	}
@@ -200,6 +252,9 @@ func (a *API) GetCachePolicy(ctx context.Context, id string) (*driver.Policy, er
 }
 
 func (a *API) GetDistribution(ctx context.Context, id string) (*driver.Distribution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDistribution(ctx, id)
 	}
@@ -210,6 +265,9 @@ func (a *API) GetDistribution(ctx context.Context, id string) (*driver.Distribut
 }
 
 func (a *API) GetEntity(ctx context.Context, kind string, id string) (*driver.Entity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEntity(ctx, kind, id)
 	}
@@ -220,6 +278,9 @@ func (a *API) GetEntity(ctx context.Context, kind string, id string) (*driver.En
 }
 
 func (a *API) GetInvalidation(ctx context.Context, distributionID string, invalidationID string) (*driver.Invalidation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInvalidation(ctx, distributionID, invalidationID)
 	}
@@ -234,6 +295,9 @@ func (a *API) GetInvalidation(ctx context.Context, distributionID string, invali
 }
 
 func (a *API) GetOriginAccessControl(ctx context.Context, id string) (*driver.OriginAccessControl, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOriginAccessControl(ctx, id)
 	}
@@ -246,6 +310,9 @@ func (a *API) GetOriginAccessControl(ctx context.Context, id string) (*driver.Or
 }
 
 func (a *API) GetOriginRequestPolicy(ctx context.Context, id string) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOriginRequestPolicy(ctx, id)
 	}
@@ -256,6 +323,9 @@ func (a *API) GetOriginRequestPolicy(ctx context.Context, id string) (*driver.Po
 }
 
 func (a *API) GetResponseHeadersPolicy(ctx context.Context, id string) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResponseHeadersPolicy(ctx, id)
 	}
@@ -266,6 +336,9 @@ func (a *API) GetResponseHeadersPolicy(ctx context.Context, id string) (*driver.
 }
 
 func (a *API) ListCachePolicies(ctx context.Context, policyType string, marker string, maxItems int) ([]driver.Policy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCachePolicies(ctx, policyType, marker, maxItems)
 	}
@@ -280,6 +353,9 @@ func (a *API) ListCachePolicies(ctx context.Context, policyType string, marker s
 }
 
 func (a *API) ListDistributionIDsByRef(ctx context.Context, refKind string, refID string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDistributionIDsByRef(ctx, refKind, refID)
 	}
@@ -292,6 +368,9 @@ func (a *API) ListDistributionIDsByRef(ctx context.Context, refKind string, refI
 }
 
 func (a *API) ListDistributions(ctx context.Context) ([]driver.Distribution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDistributions(ctx)
 	}
@@ -302,6 +381,9 @@ func (a *API) ListDistributions(ctx context.Context) ([]driver.Distribution, err
 }
 
 func (a *API) ListEntities(ctx context.Context, kind string, marker string, maxItems int) ([]driver.Entity, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEntities(ctx, kind, marker, maxItems)
 	}
@@ -314,6 +396,9 @@ func (a *API) ListEntities(ctx context.Context, kind string, marker string, maxI
 }
 
 func (a *API) ListFunctions(ctx context.Context, stage string, marker string, maxItems int) ([]driver.Function, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctions(ctx, stage, marker, maxItems)
 	}
@@ -326,6 +411,9 @@ func (a *API) ListFunctions(ctx context.Context, stage string, marker string, ma
 }
 
 func (a *API) ListInvalidations(ctx context.Context, distributionID string) ([]driver.Invalidation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInvalidations(ctx, distributionID)
 	}
@@ -338,6 +426,9 @@ func (a *API) ListInvalidations(ctx context.Context, distributionID string) ([]d
 }
 
 func (a *API) ListOriginAccessControls(ctx context.Context, marker string, maxItems int) ([]driver.OriginAccessControl, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOriginAccessControls(ctx, marker, maxItems)
 	}
@@ -350,6 +441,9 @@ func (a *API) ListOriginAccessControls(ctx context.Context, marker string, maxIt
 }
 
 func (a *API) ListOriginRequestPolicies(ctx context.Context, policyType string, marker string, maxItems int) ([]driver.Policy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOriginRequestPolicies(ctx, policyType, marker, maxItems)
 	}
@@ -364,6 +458,9 @@ func (a *API) ListOriginRequestPolicies(ctx context.Context, policyType string, 
 }
 
 func (a *API) ListResponseHeadersPolicies(ctx context.Context, policyType string, marker string, maxItems int) ([]driver.Policy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResponseHeadersPolicies(ctx, policyType, marker, maxItems)
 	}
@@ -378,6 +475,9 @@ func (a *API) ListResponseHeadersPolicies(ctx context.Context, policyType string
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -388,6 +488,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) PublishFunction(ctx context.Context, name string, ifMatch string) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishFunction(ctx, name, ifMatch)
 	}
@@ -398,6 +501,9 @@ func (a *API) PublishFunction(ctx context.Context, name string, ifMatch string) 
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -408,6 +514,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) TestFunction(ctx context.Context, name string, ifMatch string, stage string, event []byte) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestFunction(ctx, name, ifMatch, stage, event)
 	}
@@ -420,6 +529,9 @@ func (a *API) TestFunction(ctx context.Context, name string, ifMatch string, sta
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -430,6 +542,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateCachePolicy(ctx context.Context, id string, ifMatch string, in *driver.PolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCachePolicy(ctx, id, ifMatch, in)
 	}
@@ -442,6 +557,9 @@ func (a *API) UpdateCachePolicy(ctx context.Context, id string, ifMatch string, 
 }
 
 func (a *API) UpdateDistribution(ctx context.Context, in *driver.UpdateDistributionInput) (*driver.Distribution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDistribution(ctx, in)
 	}
@@ -452,6 +570,9 @@ func (a *API) UpdateDistribution(ctx context.Context, in *driver.UpdateDistribut
 }
 
 func (a *API) UpdateEntity(ctx context.Context, kind string, id string, ifMatch string, in *driver.EntityInput) (*driver.Entity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEntity(ctx, kind, id, ifMatch, in)
 	}
@@ -464,6 +585,9 @@ func (a *API) UpdateEntity(ctx context.Context, kind string, id string, ifMatch 
 }
 
 func (a *API) UpdateFunction(ctx context.Context, name string, ifMatch string, in *driver.FunctionInput) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFunction(ctx, name, ifMatch, in)
 	}
@@ -476,6 +600,9 @@ func (a *API) UpdateFunction(ctx context.Context, name string, ifMatch string, i
 }
 
 func (a *API) UpdateOriginAccessControl(ctx context.Context, id string, ifMatch string, cfg *driver.OriginAccessControlConfig) (*driver.OriginAccessControl, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOriginAccessControl(ctx, id, ifMatch, cfg)
 	}
@@ -488,6 +615,9 @@ func (a *API) UpdateOriginAccessControl(ctx context.Context, id string, ifMatch 
 }
 
 func (a *API) UpdateOriginRequestPolicy(ctx context.Context, id string, ifMatch string, in *driver.PolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOriginRequestPolicy(ctx, id, ifMatch, in)
 	}
@@ -500,6 +630,9 @@ func (a *API) UpdateOriginRequestPolicy(ctx context.Context, id string, ifMatch 
 }
 
 func (a *API) UpdateResponseHeadersPolicy(ctx context.Context, id string, ifMatch string, in *driver.PolicyInput) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResponseHeadersPolicy(ctx, id, ifMatch, in)
 	}

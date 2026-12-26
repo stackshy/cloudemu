@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSecret(ctx, cfg, value)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value [
 }
 
 func (a *API) DeleteSecret(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSecret(ctx, name)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteSecret(ctx context.Context, name string) error {
 }
 
 func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecret(ctx, name)
 	}
@@ -56,6 +66,9 @@ func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, e
 }
 
 func (a *API) GetSecretValue(ctx context.Context, name string, versionID string) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecretValue(ctx, name, versionID)
 	}
@@ -68,6 +81,9 @@ func (a *API) GetSecretValue(ctx context.Context, name string, versionID string)
 }
 
 func (a *API) ListSecretVersions(ctx context.Context, name string) ([]driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecretVersions(ctx, name)
 	}
@@ -78,6 +94,9 @@ func (a *API) ListSecretVersions(ctx context.Context, name string) ([]driver.Sec
 }
 
 func (a *API) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecrets(ctx)
 	}
@@ -88,6 +107,9 @@ func (a *API) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
 }
 
 func (a *API) PutSecretValue(ctx context.Context, name string, value []byte) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSecretValue(ctx, name, value)
 	}

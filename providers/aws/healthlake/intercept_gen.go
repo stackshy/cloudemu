@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/healthlake/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateFHIRDatastore(ctx context.Context, in *driver.CreateFHIRDatastoreInput) (*driver.Datastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFHIRDatastore(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateFHIRDatastore(ctx context.Context, in *driver.CreateFHIRData
 }
 
 func (a *API) DeleteFHIRDatastore(ctx context.Context, datastoreID string) (*driver.Datastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFHIRDatastore(ctx, datastoreID)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteFHIRDatastore(ctx context.Context, datastoreID string) (*dri
 }
 
 func (a *API) DescribeFHIRDatastore(ctx context.Context, datastoreID string) (*driver.Datastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFHIRDatastore(ctx, datastoreID)
 	}
@@ -60,6 +70,9 @@ func (a *API) DescribeFHIRDatastore(ctx context.Context, datastoreID string) (*d
 }
 
 func (a *API) ListFHIRDatastores(ctx context.Context, filter driver.ListFilter, page driver.Page) ([]driver.Datastore, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFHIRDatastores(ctx, filter, page)
 	}
@@ -72,6 +85,9 @@ func (a *API) ListFHIRDatastores(ctx context.Context, filter driver.ListFilter, 
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -82,6 +98,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]dr
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -92,6 +111,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}

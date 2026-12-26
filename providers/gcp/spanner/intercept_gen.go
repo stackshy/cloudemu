@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ApplyDatabaseDdl(ctx context.Context, name string, cfg spdriver.UpdateDdlConfig) (*spdriver.Database, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ApplyDatabaseDdl(ctx, name, cfg)
 	}
@@ -39,6 +43,9 @@ func (a *API) ApplyDatabaseDdl(ctx context.Context, name string, cfg spdriver.Up
 }
 
 func (a *API) CopyBackup(ctx context.Context, cfg spdriver.CopyBackupConfig) (*spdriver.Backup, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyBackup(ctx, cfg)
 	}
@@ -51,6 +58,9 @@ func (a *API) CopyBackup(ctx context.Context, cfg spdriver.CopyBackupConfig) (*s
 }
 
 func (a *API) CreateBackup(ctx context.Context, cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackup(ctx, cfg)
 	}
@@ -63,6 +73,9 @@ func (a *API) CreateBackup(ctx context.Context, cfg *spdriver.CreateBackupConfig
 }
 
 func (a *API) CreateDatabase(ctx context.Context, cfg spdriver.CreateDatabaseConfig) (*spdriver.Database, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDatabase(ctx, cfg)
 	}
@@ -75,6 +88,9 @@ func (a *API) CreateDatabase(ctx context.Context, cfg spdriver.CreateDatabaseCon
 }
 
 func (a *API) CreateInstance(ctx context.Context, cfg spdriver.CreateInstanceConfig) (*spdriver.Instance, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstance(ctx, cfg)
 	}
@@ -87,6 +103,9 @@ func (a *API) CreateInstance(ctx context.Context, cfg spdriver.CreateInstanceCon
 }
 
 func (a *API) DeleteBackup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackup(ctx, name)
 	}
@@ -97,6 +116,9 @@ func (a *API) DeleteBackup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteInstance(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstance(ctx, name)
 	}
@@ -107,6 +129,9 @@ func (a *API) DeleteInstance(ctx context.Context, name string) error {
 }
 
 func (a *API) DropDatabase(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DropDatabase(ctx, name)
 	}
@@ -117,6 +142,9 @@ func (a *API) DropDatabase(ctx context.Context, name string) error {
 }
 
 func (a *API) GetBackup(ctx context.Context, name string) (*spdriver.Backup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackup(ctx, name)
 	}
@@ -127,6 +155,9 @@ func (a *API) GetBackup(ctx context.Context, name string) (*spdriver.Backup, err
 }
 
 func (a *API) GetDatabase(ctx context.Context, name string) (*spdriver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDatabase(ctx, name)
 	}
@@ -137,6 +168,9 @@ func (a *API) GetDatabase(ctx context.Context, name string) (*spdriver.Database,
 }
 
 func (a *API) GetDatabaseDdl(ctx context.Context, name string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDatabaseDdl(ctx, name)
 	}
@@ -147,6 +181,9 @@ func (a *API) GetDatabaseDdl(ctx context.Context, name string) ([]string, error)
 }
 
 func (a *API) GetInstance(ctx context.Context, name string) (*spdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstance(ctx, name)
 	}
@@ -157,6 +194,9 @@ func (a *API) GetInstance(ctx context.Context, name string) (*spdriver.Instance,
 }
 
 func (a *API) GetInstanceConfig(ctx context.Context, name string) (*spdriver.InstanceConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstanceConfig(ctx, name)
 	}
@@ -169,6 +209,9 @@ func (a *API) GetInstanceConfig(ctx context.Context, name string) (*spdriver.Ins
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -179,6 +222,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*spdriver.Operatio
 }
 
 func (a *API) ListBackups(ctx context.Context, parent string) ([]spdriver.Backup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackups(ctx, parent)
 	}
@@ -189,6 +235,9 @@ func (a *API) ListBackups(ctx context.Context, parent string) ([]spdriver.Backup
 }
 
 func (a *API) ListDatabaseRoles(ctx context.Context, database string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatabaseRoles(ctx, database)
 	}
@@ -199,6 +248,9 @@ func (a *API) ListDatabaseRoles(ctx context.Context, database string) ([]string,
 }
 
 func (a *API) ListDatabases(ctx context.Context, parent string) ([]spdriver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatabases(ctx, parent)
 	}
@@ -209,6 +261,9 @@ func (a *API) ListDatabases(ctx context.Context, parent string) ([]spdriver.Data
 }
 
 func (a *API) ListInstanceConfigs(ctx context.Context, project string) ([]spdriver.InstanceConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstanceConfigs(ctx, project)
 	}
@@ -221,6 +276,9 @@ func (a *API) ListInstanceConfigs(ctx context.Context, project string) ([]spdriv
 }
 
 func (a *API) ListInstances(ctx context.Context, project string) ([]spdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstances(ctx, project)
 	}
@@ -231,6 +289,9 @@ func (a *API) ListInstances(ctx context.Context, project string) ([]spdriver.Ins
 }
 
 func (a *API) ListOperations(ctx context.Context, parent string) ([]spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOperations(ctx, parent)
 	}
@@ -241,6 +302,9 @@ func (a *API) ListOperations(ctx context.Context, parent string) ([]spdriver.Ope
 }
 
 func (a *API) RestoreDatabase(ctx context.Context, name string, backup string) (*spdriver.Database, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreDatabase(ctx, name, backup)
 	}
@@ -253,6 +317,9 @@ func (a *API) RestoreDatabase(ctx context.Context, name string, backup string) (
 }
 
 func (a *API) UpdateBackupExpireTime(ctx context.Context, name string, expire time.Time) (*spdriver.Backup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBackupExpireTime(ctx, name, expire)
 	}
@@ -265,6 +332,9 @@ func (a *API) UpdateBackupExpireTime(ctx context.Context, name string, expire ti
 }
 
 func (a *API) UpdateDatabase(ctx context.Context, name string, cfg spdriver.UpdateDatabaseConfig) (*spdriver.Database, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDatabase(ctx, name, cfg)
 	}
@@ -277,6 +347,9 @@ func (a *API) UpdateDatabase(ctx context.Context, name string, cfg spdriver.Upda
 }
 
 func (a *API) UpdateDatabaseDdl(ctx context.Context, name string, statements []string) (*spdriver.Database, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDatabaseDdl(ctx, name, statements)
 	}
@@ -289,6 +362,9 @@ func (a *API) UpdateDatabaseDdl(ctx context.Context, name string, statements []s
 }
 
 func (a *API) UpdateInstance(ctx context.Context, name string, cfg spdriver.UpdateInstanceConfig) (*spdriver.Instance, *spdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateInstance(ctx, name, cfg)
 	}
