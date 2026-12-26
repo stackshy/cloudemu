@@ -206,7 +206,12 @@ func collectTargets(root string) ([]target, error) {
 		dirs := driverscan.ProviderMockDirsByField(root, file, driverscan.ImportAliases(file))
 
 		for _, name := range sortedPaths(dirs) {
-			if err := l.add(dirs[name], prov, name, labelFor(labels[prov], name)); err != nil {
+			label := labelFor(labels[prov], name)
+			if !strings.HasPrefix(dirs[name], filepath.Join(root, "providers", prov)+string(filepath.Separator)) {
+				label = "" // shared by the clouds, so no cloud's service names it
+			}
+
+			if err := l.add(dirs[name], prov, name, label); err != nil {
 				return nil, err
 			}
 		}
@@ -217,7 +222,8 @@ func collectTargets(root string) ([]target, error) {
 	for _, dir := range sortedPaths(l.service) {
 		label := l.service[dir]
 		if label == "" {
-			// A field docs/coverage does not credit: label it by package.
+			// A shared package, or a field docs/coverage does not credit:
+			// label it by package.
 			label = filepath.Base(dir)
 		}
 

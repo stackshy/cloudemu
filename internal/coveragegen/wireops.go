@@ -119,6 +119,9 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"Create", "Delete", "DeleteMessage", "DequeueMessages", "EnqueueMessage", "List",
 	},
 
+	"azure/operations": {
+		"GetOperationResult", "GetOperationStatus",
+	},
 	// GCP: REST handlers, routed on method + resource path / custom verb.
 	"gcp/cloudasset": {
 		"BatchGetAssetsHistory", "CreateFeed", "DeleteFeed", "ExportAssets", "GetFeed",
