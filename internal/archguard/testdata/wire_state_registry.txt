@@ -7,7 +7,5 @@ server/azure/azure.go:databricksDataPlane:azure/databricks/secrets	debt	A5	WS2-3
 server/azure/azure.go:databricksDataPlane:azure/databricks/serving	debt	A5	WS2-36	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/sqlwarehouses	debt	A5	WS2-33	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/token	debt	A5	WS2-31	2
-server/azure/azure.go:databricksDataPlane:azure/databricks/ucstorage	debt	A5	WS2-34	2
-server/azure/azure.go:databricksDataPlane:azure/databricks/unitycatalog	debt	A5	WS2-34	2
 server/azure/azure.go:databricksDataPlane:azure/databricks/wsfs	debt	A5	WS2-32	2
 server/azure/azure.go:persistHandlerState	debt	A1	WS2-46	2

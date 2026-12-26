@@ -1727,6 +1727,44 @@ services/databricks/driver.Databricks.GetWorkspace(context.Context, string, stri
 services/databricks/driver.Databricks.ListWorkspaces(context.Context) ([]Workspace, error)
 services/databricks/driver.Databricks.ListWorkspacesByResourceGroup(context.Context, string) ([]Workspace, error)
 services/databricks/driver.Databricks.UpdateWorkspaceTags(context.Context, string, string, map[string]string) (*Workspace, error)
+services/databricks/driver.Metastores.AssignMetastore(context.Context, string, MetastoreAssignment) error
+services/databricks/driver.Metastores.CreateMetastore(context.Context, string, MetastoreConfig) (*Metastore, error)
+services/databricks/driver.Metastores.CurrentMetastore(context.Context, string) (*MetastoreAssignment, error)
+services/databricks/driver.Metastores.DeleteMetastore(context.Context, string, string, bool) error
+services/databricks/driver.Metastores.GetMetastore(context.Context, string, string) (*Metastore, error)
+services/databricks/driver.Metastores.ListMetastores(context.Context, string) ([]Metastore, error)
+services/databricks/driver.Metastores.MetastoreSummary(context.Context, string) (*Metastore, error)
+services/databricks/driver.Metastores.UnassignMetastore(context.Context, string, string, string) error
+services/databricks/driver.Metastores.UpdateMetastore(context.Context, string, string, MetastoreUpdate) (*Metastore, error)
+services/databricks/driver.UCStorage.CreateExternalLocation(context.Context, string, ExternalLocationConfig) (*ExternalLocation, error)
+services/databricks/driver.UCStorage.CreateStorageCredential(context.Context, string, StorageCredentialConfig) (*StorageCredential, error)
+services/databricks/driver.UCStorage.CreateVolume(context.Context, string, VolumeConfig) (*Volume, error)
+services/databricks/driver.UCStorage.DeleteExternalLocation(context.Context, string, string) error
+services/databricks/driver.UCStorage.DeleteStorageCredential(context.Context, string, string, bool) error
+services/databricks/driver.UCStorage.DeleteVolume(context.Context, string, string) error
+services/databricks/driver.UCStorage.GetExternalLocation(context.Context, string, string) (*ExternalLocation, error)
+services/databricks/driver.UCStorage.GetStorageCredential(context.Context, string, string) (*StorageCredential, error)
+services/databricks/driver.UCStorage.GetVolume(context.Context, string, string) (*Volume, error)
+services/databricks/driver.UCStorage.ListExternalLocations(context.Context, string) ([]ExternalLocation, error)
+services/databricks/driver.UCStorage.ListStorageCredentials(context.Context, string) ([]StorageCredential, error)
+services/databricks/driver.UCStorage.ListVolumes(context.Context, string, string, string) ([]Volume, error)
+services/databricks/driver.UCStorage.UpdateExternalLocation(context.Context, string, string, ExternalLocationUpdate) (*ExternalLocation, error)
+services/databricks/driver.UCStorage.UpdateStorageCredential(context.Context, string, string, StorageCredentialUpdate) (*StorageCredential, error)
+services/databricks/driver.UCStorage.UpdateVolume(context.Context, string, string, VolumeUpdate) (*Volume, error)
+services/databricks/driver.UnityCatalogs.CreateCatalog(context.Context, string, CatalogConfig) (*Catalog, error)
+services/databricks/driver.UnityCatalogs.CreateSchema(context.Context, string, SchemaConfig) (*Schema, error)
+services/databricks/driver.UnityCatalogs.CreateTable(context.Context, string, TableConfig) (*Table, error)
+services/databricks/driver.UnityCatalogs.DeleteCatalog(context.Context, string, string, bool) error
+services/databricks/driver.UnityCatalogs.DeleteSchema(context.Context, string, string, bool) error
+services/databricks/driver.UnityCatalogs.DeleteTable(context.Context, string, string) error
+services/databricks/driver.UnityCatalogs.GetCatalog(context.Context, string, string) (*Catalog, error)
+services/databricks/driver.UnityCatalogs.GetSchema(context.Context, string, string) (*Schema, error)
+services/databricks/driver.UnityCatalogs.GetTable(context.Context, string, string) (*Table, error)
+services/databricks/driver.UnityCatalogs.ListCatalogs(context.Context, string) ([]Catalog, error)
+services/databricks/driver.UnityCatalogs.ListSchemas(context.Context, string, string) ([]Schema, error)
+services/databricks/driver.UnityCatalogs.ListTables(context.Context, string, string, string) ([]Table, error)
+services/databricks/driver.UnityCatalogs.UpdateCatalog(context.Context, string, string, CatalogUpdate) (*Catalog, error)
+services/databricks/driver.UnityCatalogs.UpdateSchema(context.Context, string, string, SchemaUpdate) (*Schema, error)
 services/databricks/driver.WorkspaceResolver.ResolveWorkspace(context.Context, string) (string, error)
 services/datacatalog/driver.DataCatalog.CreateEntry(context.Context, *EntryConfig) (*Entry, error)
 services/datacatalog/driver.DataCatalog.CreateEntryGroup(context.Context, *EntryGroupConfig) (*EntryGroup, error)

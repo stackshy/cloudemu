@@ -100,15 +100,6 @@ server/azure/databricks/sqlwarehouses.Handler.nextID	debt	A5	WS2-33
 server/azure/databricks/token.Handler.mu	debt	A5	WS2-31
 server/azure/databricks/token.Handler.nextID	debt	A5	WS2-31
 server/azure/databricks/token.Handler.tokens	debt	A5	WS2-31
-server/azure/databricks/ucstorage.Handler.credentials	debt	A5	WS2-34
-server/azure/databricks/ucstorage.Handler.extLocs	debt	A5	WS2-34
-server/azure/databricks/ucstorage.Handler.metastores	debt	A5	WS2-34
-server/azure/databricks/ucstorage.Handler.mu	debt	A5	WS2-34
-server/azure/databricks/ucstorage.Handler.volumes	debt	A5	WS2-34
-server/azure/databricks/unitycatalog.Handler.catalogs	debt	A5	WS2-34
-server/azure/databricks/unitycatalog.Handler.mu	debt	A5	WS2-34
-server/azure/databricks/unitycatalog.Handler.schemas	debt	A5	WS2-34
-server/azure/databricks/unitycatalog.Handler.tables	debt	A5	WS2-34
 server/azure/databricks/wsfs.Handler.mu	debt	A5	WS2-32
 server/azure/databricks/wsfs.Handler.nextID	debt	A5	WS2-32
 server/azure/databricks/wsfs.Handler.objects	debt	A5	WS2-32

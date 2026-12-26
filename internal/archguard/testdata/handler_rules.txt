@@ -65,8 +65,6 @@ server/azure/databricks/secrets	debt	G1	G1-def-server-rules	10
 server/azure/databricks/serving	debt	G1	G1-def-server-rules	6
 server/azure/databricks/sqlwarehouses	debt	G1	G1-def-server-rules	8
 server/azure/databricks/token	debt	G1	G1-def-server-rules	2
-server/azure/databricks/ucstorage	debt	G1	G1-def-server-rules	23
-server/azure/databricks/unitycatalog	debt	G1	G1-def-server-rules	16
 server/azure/databricks/wsfs	debt	G1	G1-def-server-rules	17
 server/azure/deployments	debt	G1	G1-def-server-rules	15
 server/azure/disks	debt	G1	G1-def-server-rules	7

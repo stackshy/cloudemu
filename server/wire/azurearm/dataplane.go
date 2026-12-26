@@ -95,6 +95,8 @@ func DatabricksErrors() wire.Table[JSONDataPlaneEntry] {
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: "TEMPORARILY_UNAVAILABLE", Field: fieldErrorCode},
 		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: "UNAUTHENTICATED", Field: fieldErrorCode},
 		cerrors.Aborted:            {Status: http.StatusConflict, Code: "ABORTED", Field: fieldErrorCode},
+	}, Reasons: map[string]JSONDataPlaneEntry{
+		"MetastoreDoesNotExist": {Status: http.StatusNotFound, Code: "METASTORE_DOES_NOT_EXIST", Field: fieldErrorCode},
 	}}
 }
 

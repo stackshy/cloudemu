@@ -683,12 +683,15 @@ const (
 	dbxCredential = "rt-credential"
 	dbxLocation   = "rt-location"
 	dbxVolume     = "rtvol"
+
+	// Not dbxCatalog: the rows share a metastore.
+	dbxVolumeCatalog = "rtvolcat"
 )
 
 func dbxStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	return dbxCreate(ctx, e, func(w *databricks.WorkspaceClient) (servetest.Ref, error) {
 		ms, err := w.Metastores.Create(ctx, catalog.CreateMetastore{
-			Name: "rt-metastore", Region: azLocation, StorageRoot: "abfss://root@rtacct.dfs.core.windows.net/",
+			Name: "rt-metastore", Region: otherAzLocation, StorageRoot: "abfss://root@rtacct.dfs.core.windows.net/",
 		})
 		if err != nil {
 			return nil, err
@@ -709,8 +712,16 @@ func dbxStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 			return nil, err
 		}
 
+		if _, err := w.Catalogs.Create(ctx, catalog.CreateCatalog{Name: dbxVolumeCatalog}); err != nil {
+			return nil, err
+		}
+
+		if _, err := w.Schemas.Create(ctx, catalog.CreateSchema{Name: dbxSchema, CatalogName: dbxVolumeCatalog}); err != nil {
+			return nil, err
+		}
+
 		_, err = w.Volumes.Create(ctx, catalog.CreateVolumeRequestContent{
-			CatalogName: dbxCatalog, SchemaName: dbxSchema, Name: dbxVolume, VolumeType: catalog.VolumeTypeManaged, Comment: "kept",
+			CatalogName: dbxVolumeCatalog, SchemaName: dbxSchema, Name: dbxVolume, VolumeType: catalog.VolumeTypeManaged, Comment: "kept",
 		})
 
 		return servetest.Ref{"metastore": ms.MetastoreId}, err
@@ -728,7 +739,7 @@ func dbxStorageWant() servetest.Observed {
 		"location.url":             `"abfss://data@rtacct.dfs.core.windows.net/dir"`,
 		"metastore.name":           `"rt-metastore"`,
 		"metastore.storage_root":   `"abfss://root@rtacct.dfs.core.windows.net/"`,
-		"volume.catalog_name":      `"rtcat"`,
+		"volume.catalog_name":      `"rtvolcat"`,
 		"volume.comment":           `"kept"`,
 		"volume.name":              `"rtvol"`,
 		"volume.schema_name":       `"rtsch"`,
@@ -741,7 +752,7 @@ func dbxStorageRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 			{"metastore", func() (any, error) { return w.Metastores.GetById(ctx, r["metastore"]) }},
 			{"credential", func() (any, error) { return w.StorageCredentials.GetByName(ctx, dbxCredential) }},
 			{"location", func() (any, error) { return w.ExternalLocations.GetByName(ctx, dbxLocation) }},
-			{"volume", func() (any, error) { return w.Volumes.ReadByName(ctx, dbxCatalog+"."+dbxSchema+"."+dbxVolume) }},
+			{"volume", func() (any, error) { return w.Volumes.ReadByName(ctx, dbxVolumeCatalog+"."+dbxSchema+"."+dbxVolume) }},
 		}
 	})
 }

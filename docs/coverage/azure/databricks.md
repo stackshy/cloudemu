@@ -122,6 +122,65 @@ Databricks is the interface that workspace service implementations must
 | `UpdateAccessConnector` |  |
 | `UpdateWorkspaceTags` |  |
 
+### Metastores
+
+Metastores manages the Unity Catalog metastores of the account and which
+
+| Operation | Description |
+| --- | --- |
+| `AssignMetastore` | AssignMetastore gives the target workspace a metastore of its region, in |
+| `CreateMetastore` | CreateMetastore makes the metastore of a region, by default the region of |
+| `CurrentMetastore` | CurrentMetastore returns the assignment of the calling workspace, and |
+| `DeleteMetastore` | DeleteMetastore deletes a metastore and unassigns its workspaces. One that |
+| `GetMetastore` |  |
+| `ListMetastores` |  |
+| `MetastoreSummary` |  |
+| `UnassignMetastore` |  |
+| `UpdateMetastore` |  |
+
+### UCStorage
+
+UCStorage manages the storage credentials, external locations and volumes of
+
+| Operation | Description |
+| --- | --- |
+| `CreateExternalLocation` |  |
+| `CreateStorageCredential` |  |
+| `CreateVolume` |  |
+| `DeleteExternalLocation` |  |
+| `DeleteStorageCredential` | DeleteStorageCredential deletes a credential. One that external locations |
+| `DeleteVolume` |  |
+| `GetExternalLocation` |  |
+| `GetStorageCredential` |  |
+| `GetVolume` |  |
+| `ListExternalLocations` |  |
+| `ListStorageCredentials` |  |
+| `ListVolumes` | ListVolumes lists the volumes of a catalog and schema; "" is any. |
+| `UpdateExternalLocation` |  |
+| `UpdateStorageCredential` |  |
+| `UpdateVolume` |  |
+
+### UnityCatalogs
+
+UnityCatalogs manages the catalogs, schemas and tables of the metastore that
+
+| Operation | Description |
+| --- | --- |
+| `CreateCatalog` | CreateCatalog also makes the catalog's schema "default". |
+| `CreateSchema` |  |
+| `CreateTable` |  |
+| `DeleteCatalog` | DeleteCatalog deletes a catalog. One that has schemas is |
+| `DeleteSchema` | DeleteSchema deletes a schema. One that has tables or volumes is |
+| `DeleteTable` |  |
+| `GetCatalog` |  |
+| `GetSchema` |  |
+| `GetTable` |  |
+| `ListCatalogs` |  |
+| `ListSchemas` | ListSchemas lists the schemas of a catalog, or all for "". |
+| `ListTables` | ListTables lists the tables of a catalog and schema; "" is any. |
+| `UpdateCatalog` |  |
+| `UpdateSchema` |  |
+
 ### WorkspaceResolver
 
 WorkspaceResolver finds the workspace a data-plane request belongs to.

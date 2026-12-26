@@ -11,11 +11,4 @@ server/azure/databricks/secrets.secretEntry	debt	A5	WS2-31	2
 server/azure/databricks/serving.endpoint	debt	A5	WS2-36	10
 server/azure/databricks/sqlwarehouses.warehouse	debt	A5	WS2-33	14
 server/azure/databricks/token.tokenInfo	debt	A5	WS2-31	4
-server/azure/databricks/ucstorage.externalLocation	debt	A5	WS2-34	7
-server/azure/databricks/ucstorage.metastore	debt	A5	WS2-34	6
-server/azure/databricks/ucstorage.storageCredential	debt	A5	WS2-34	7
-server/azure/databricks/ucstorage.volume	debt	A5	WS2-34	8
-server/azure/databricks/unitycatalog.catalog	debt	A5	WS2-34	2
-server/azure/databricks/unitycatalog.schema	debt	A5	WS2-34	3
-server/azure/databricks/unitycatalog.table	debt	A5	WS2-34	4
 server/azure/databricks/wsfs.object	debt	A5	WS2-32	4

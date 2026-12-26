@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	databricks "github.com/databricks/databricks-sdk-go"
+	"github.com/databricks/databricks-sdk-go/apierr"
 	"github.com/databricks/databricks-sdk-go/config"
 	"github.com/databricks/databricks-sdk-go/service/catalog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/unitycatalog"
 )
@@ -18,7 +20,7 @@ import (
 func newWorkspace(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, unitycatalog.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, unitycatalog.New(cloudemu.NewAzure().Databricks))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -57,6 +59,9 @@ func TestSDKCatalogLifecycle(t *testing.T) {
 	assert.Equal(t, "main", all[0].Name)
 
 	err = w.Catalogs.DeleteByName(ctx, "main")
+	require.ErrorIs(t, err, apierr.ErrBadRequest, "the catalog holds its default schema")
+
+	err = w.Catalogs.Delete(ctx, catalog.DeleteCatalogRequest{Name: "main", Force: true})
 	require.NoError(t, err)
 
 	_, err = w.Catalogs.GetByName(ctx, "main")
@@ -84,8 +89,9 @@ func TestSDKSchemaLifecycle(t *testing.T) {
 
 	all, err := w.Schemas.ListAll(ctx, catalog.ListSchemasRequest{CatalogName: "main"})
 	require.NoError(t, err)
-	assert.Len(t, all, 1)
-	assert.Equal(t, "main.sales", all[0].FullName)
+	require.Len(t, all, 2)
+	assert.Equal(t, "main.default", all[0].FullName)
+	assert.Equal(t, "main.sales", all[1].FullName)
 
 	err = w.Schemas.DeleteByFullName(ctx, "main.sales")
 	require.NoError(t, err)

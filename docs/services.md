@@ -2841,7 +2841,7 @@ AWS-only. Backs the real `aws-sdk-go-v2/service/bedrock` and `.../bedrockruntime
 **Driver interfaces:** `services/databricks/driver/driver.go` (control plane), `services/databricks/driver/dataplane.go` (data plane)
 **AWS:** none | **Azure:** `databricks` | **GCP:** none
 
-Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses, pipelines, serving endpoints, SCIM identity, Unity Catalog) have no portable Go API; see [sdk-server.md](sdk-server.md).
+Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses, pipelines, serving endpoints, SCIM identity) have no portable Go API; see [sdk-server.md](sdk-server.md).
 
 ### Workspace Operations (control plane)
 
@@ -2881,6 +2881,14 @@ peering does not actually peer networks. The provider operations list is a
 static catalog of the RBAC operations the namespace exposes.
 
 The data-plane operations below take the `WorkspaceID` of a workspace, or `""` for the default workspace, which needs no ARM resource. Their data goes when the workspace is deleted.
+
+Optional interfaces, which `cp.Databricks` implements and other code finds by type assertion on `DataPlane`:
+
+| Interface | File in `services/databricks/driver` | Data |
+|-----------|--------------------------------------|------|
+| `Metastores` | `metastore.go` | Unity Catalog metastores and their workspaces, one metastore per region |
+| `UnityCatalogs` | `unitycatalog.go` | catalogs, schemas and tables of a metastore |
+| `UCStorage` | `ucstorage.go` | storage credentials, external locations and volumes of a metastore |
 
 ### Instance Pool Operations
 

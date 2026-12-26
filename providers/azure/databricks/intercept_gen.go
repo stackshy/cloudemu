@@ -41,6 +41,19 @@ func (a *API) AllClusterLibraryStatuses(ctx context.Context, arg1 string) ([]dri
 		})
 }
 
+func (a *API) AssignMetastore(ctx context.Context, arg1 string, arg2 driver.MetastoreAssignment) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AssignMetastore(ctx, arg1, arg2)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "AssignMetastore", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "a": arg2} },
+		func(ctx context.Context) error { return a.Mock.AssignMetastore(ctx, arg1, arg2) })
+}
+
 func (a *API) CancelAllRuns(ctx context.Context, arg1 string, jobID int64) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -82,6 +95,19 @@ func (a *API) ClusterLibraryStatuses(ctx context.Context, arg1 string, clusterID
 		})
 }
 
+func (a *API) CreateCatalog(ctx context.Context, arg1 string, cfg driver.CatalogConfig) (*driver.Catalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateCatalog(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateCatalog", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.Catalog, error) { return a.Mock.CreateCatalog(ctx, arg1, cfg) })
+}
+
 func (a *API) CreateCluster(ctx context.Context, arg1 string, cfg driver.ClusterConfig) (*driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -107,6 +133,21 @@ func (a *API) CreateClusterPolicy(ctx context.Context, arg1 string, cfg driver.C
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
 		func(ctx context.Context) (*driver.ClusterPolicy, error) {
 			return a.Mock.CreateClusterPolicy(ctx, arg1, cfg)
+		})
+}
+
+func (a *API) CreateExternalLocation(ctx context.Context, arg1 string, cfg driver.ExternalLocationConfig) (*driver.ExternalLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateExternalLocation(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateExternalLocation", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.ExternalLocation, error) {
+			return a.Mock.CreateExternalLocation(ctx, arg1, cfg)
 		})
 }
 
@@ -136,6 +177,19 @@ func (a *API) CreateJob(ctx context.Context, arg1 string, cfg driver.JobConfig) 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateJob", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
 		func(ctx context.Context) (int64, error) { return a.Mock.CreateJob(ctx, arg1, cfg) })
+}
+
+func (a *API) CreateMetastore(ctx context.Context, arg1 string, cfg driver.MetastoreConfig) (*driver.Metastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateMetastore(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateMetastore", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.Metastore, error) { return a.Mock.CreateMetastore(ctx, arg1, cfg) })
 }
 
 func (a *API) CreateOrUpdateAccessConnector(ctx context.Context, cfg driver.AccessConnectorConfig) (*driver.AccessConnector, error) {
@@ -170,6 +224,60 @@ func (a *API) CreateOrUpdateVNetPeering(ctx context.Context, resourceGroup strin
 		})
 }
 
+func (a *API) CreateSchema(ctx context.Context, arg1 string, cfg driver.SchemaConfig) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateSchema(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.Schema, error) { return a.Mock.CreateSchema(ctx, arg1, cfg) })
+}
+
+func (a *API) CreateStorageCredential(ctx context.Context, arg1 string, cfg driver.StorageCredentialConfig) (*driver.StorageCredential, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateStorageCredential(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateStorageCredential", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.StorageCredential, error) {
+			return a.Mock.CreateStorageCredential(ctx, arg1, cfg)
+		})
+}
+
+func (a *API) CreateTable(ctx context.Context, arg1 string, cfg driver.TableConfig) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateTable(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateTable", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.Table, error) { return a.Mock.CreateTable(ctx, arg1, cfg) })
+}
+
+func (a *API) CreateVolume(ctx context.Context, arg1 string, cfg driver.VolumeConfig) (*driver.Volume, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateVolume(ctx, arg1, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateVolume", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "cfg": cfg} },
+		func(ctx context.Context) (*driver.Volume, error) { return a.Mock.CreateVolume(ctx, arg1, cfg) })
+}
+
 func (a *API) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) (*driver.Workspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -181,6 +289,21 @@ func (a *API) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) (
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreateWorkspace", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.Workspace, error) { return a.Mock.CreateWorkspace(ctx, cfg) })
+}
+
+func (a *API) CurrentMetastore(ctx context.Context, arg1 string) (*driver.MetastoreAssignment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CurrentMetastore(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CurrentMetastore", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) (*driver.MetastoreAssignment, error) {
+			return a.Mock.CurrentMetastore(ctx, arg1)
+		})
 }
 
 func (a *API) CurrentUser(ctx context.Context, arg1 string) (*driver.CurrentUserInfo, error) {
@@ -209,6 +332,19 @@ func (a *API) DeleteAccessConnector(ctx context.Context, resourceGroup string, n
 		func(ctx context.Context) error { return a.Mock.DeleteAccessConnector(ctx, resourceGroup, name) })
 }
 
+func (a *API) DeleteCatalog(ctx context.Context, arg1 string, name string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteCatalog(ctx, arg1, name, force)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteCatalog", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name, "force": force} },
+		func(ctx context.Context) error { return a.Mock.DeleteCatalog(ctx, arg1, name, force) })
+}
+
 func (a *API) DeleteCluster(ctx context.Context, arg1 string, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -235,6 +371,19 @@ func (a *API) DeleteClusterPolicy(ctx context.Context, arg1 string, policyID str
 		func(ctx context.Context) error { return a.Mock.DeleteClusterPolicy(ctx, arg1, policyID) })
 }
 
+func (a *API) DeleteExternalLocation(ctx context.Context, arg1 string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteExternalLocation(ctx, arg1, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteExternalLocation", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteExternalLocation(ctx, arg1, name) })
+}
+
 func (a *API) DeleteInstancePool(ctx context.Context, arg1 string, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -259,6 +408,19 @@ func (a *API) DeleteJob(ctx context.Context, arg1 string, id int64) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteJob", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
 		func(ctx context.Context) error { return a.Mock.DeleteJob(ctx, arg1, id) })
+}
+
+func (a *API) DeleteMetastore(ctx context.Context, arg1 string, id string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteMetastore(ctx, arg1, id, force)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteMetastore", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id, "force": force} },
+		func(ctx context.Context) error { return a.Mock.DeleteMetastore(ctx, arg1, id, force) })
 }
 
 func (a *API) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup string, workspace string, name string) error {
@@ -291,6 +453,47 @@ func (a *API) DeleteRun(ctx context.Context, arg1 string, runID int64) error {
 		func(ctx context.Context) error { return a.Mock.DeleteRun(ctx, arg1, runID) })
 }
 
+func (a *API) DeleteSchema(ctx context.Context, arg1 string, fullName string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteSchema(ctx, arg1, fullName, force)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteSchema", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"workspaceID": arg1, "fullName": fullName, "force": force}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteSchema(ctx, arg1, fullName, force) })
+}
+
+func (a *API) DeleteStorageCredential(ctx context.Context, arg1 string, name string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteStorageCredential(ctx, arg1, name, force)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteStorageCredential", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name, "force": force} },
+		func(ctx context.Context) error { return a.Mock.DeleteStorageCredential(ctx, arg1, name, force) })
+}
+
+func (a *API) DeleteTable(ctx context.Context, arg1 string, fullName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteTable(ctx, arg1, fullName)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteTable", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName} },
+		func(ctx context.Context) error { return a.Mock.DeleteTable(ctx, arg1, fullName) })
+}
+
 func (a *API) DeleteVNetPeering(ctx context.Context, resourceGroup string, workspace string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -304,6 +507,19 @@ func (a *API) DeleteVNetPeering(ctx context.Context, resourceGroup string, works
 			return map[string]any{"resourceGroup": resourceGroup, "workspace": workspace, "name": name}
 		},
 		func(ctx context.Context) error { return a.Mock.DeleteVNetPeering(ctx, resourceGroup, workspace, name) })
+}
+
+func (a *API) DeleteVolume(ctx context.Context, arg1 string, fullName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteVolume(ctx, arg1, fullName)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteVolume", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName} },
+		func(ctx context.Context) error { return a.Mock.DeleteVolume(ctx, arg1, fullName) })
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, resourceGroup string, name string) error {
@@ -373,6 +589,19 @@ func (a *API) GetAccessConnector(ctx context.Context, resourceGroup string, name
 		})
 }
 
+func (a *API) GetCatalog(ctx context.Context, arg1 string, name string) (*driver.Catalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetCatalog(ctx, arg1, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetCatalog", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name} },
+		func(ctx context.Context) (*driver.Catalog, error) { return a.Mock.GetCatalog(ctx, arg1, name) })
+}
+
 func (a *API) GetCluster(ctx context.Context, arg1 string, id string) (*driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -401,6 +630,21 @@ func (a *API) GetClusterPolicy(ctx context.Context, arg1 string, policyID string
 		})
 }
 
+func (a *API) GetExternalLocation(ctx context.Context, arg1 string, name string) (*driver.ExternalLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetExternalLocation(ctx, arg1, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetExternalLocation", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name} },
+		func(ctx context.Context) (*driver.ExternalLocation, error) {
+			return a.Mock.GetExternalLocation(ctx, arg1, name)
+		})
+}
+
 func (a *API) GetInstancePool(ctx context.Context, arg1 string, id string) (*driver.InstancePool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -425,6 +669,19 @@ func (a *API) GetJob(ctx context.Context, arg1 string, id int64) (*driver.Job, e
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetJob", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
 		func(ctx context.Context) (*driver.Job, error) { return a.Mock.GetJob(ctx, arg1, id) })
+}
+
+func (a *API) GetMetastore(ctx context.Context, arg1 string, id string) (*driver.Metastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetMetastore(ctx, arg1, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetMetastore", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id} },
+		func(ctx context.Context) (*driver.Metastore, error) { return a.Mock.GetMetastore(ctx, arg1, id) })
 }
 
 func (a *API) GetPermissions(ctx context.Context, arg1 string, objectType string, objectID string) (*driver.ObjectPermissions, error) {
@@ -504,6 +761,47 @@ func (a *API) GetRunOutput(ctx context.Context, arg1 string, runID int64) (*driv
 		func(ctx context.Context) (*driver.RunOutput, error) { return a.Mock.GetRunOutput(ctx, arg1, runID) })
 }
 
+func (a *API) GetSchema(ctx context.Context, arg1 string, fullName string) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSchema(ctx, arg1, fullName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName} },
+		func(ctx context.Context) (*driver.Schema, error) { return a.Mock.GetSchema(ctx, arg1, fullName) })
+}
+
+func (a *API) GetStorageCredential(ctx context.Context, arg1 string, name string) (*driver.StorageCredential, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetStorageCredential(ctx, arg1, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetStorageCredential", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name} },
+		func(ctx context.Context) (*driver.StorageCredential, error) {
+			return a.Mock.GetStorageCredential(ctx, arg1, name)
+		})
+}
+
+func (a *API) GetTable(ctx context.Context, arg1 string, fullName string) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTable(ctx, arg1, fullName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetTable", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName} },
+		func(ctx context.Context) (*driver.Table, error) { return a.Mock.GetTable(ctx, arg1, fullName) })
+}
+
 func (a *API) GetVNetPeering(ctx context.Context, resourceGroup string, workspace string, name string) (*driver.VirtualNetworkPeering, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -519,6 +817,19 @@ func (a *API) GetVNetPeering(ctx context.Context, resourceGroup string, workspac
 		func(ctx context.Context) (*driver.VirtualNetworkPeering, error) {
 			return a.Mock.GetVNetPeering(ctx, resourceGroup, workspace, name)
 		})
+}
+
+func (a *API) GetVolume(ctx context.Context, arg1 string, fullName string) (*driver.Volume, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVolume(ctx, arg1, fullName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetVolume", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName} },
+		func(ctx context.Context) (*driver.Volume, error) { return a.Mock.GetVolume(ctx, arg1, fullName) })
 }
 
 func (a *API) GetWorkspace(ctx context.Context, resourceGroup string, name string) (*driver.Workspace, error) {
@@ -579,6 +890,19 @@ func (a *API) ListAccessConnectorsByResourceGroup(ctx context.Context, resourceG
 		})
 }
 
+func (a *API) ListCatalogs(ctx context.Context, arg1 string) ([]driver.Catalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListCatalogs(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListCatalogs", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) ([]driver.Catalog, error) { return a.Mock.ListCatalogs(ctx, arg1) })
+}
+
 func (a *API) ListClusterPolicies(ctx context.Context, arg1 string) ([]driver.ClusterPolicy, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -607,6 +931,21 @@ func (a *API) ListClusters(ctx context.Context, arg1 string) ([]driver.Cluster, 
 		func(ctx context.Context) ([]driver.Cluster, error) { return a.Mock.ListClusters(ctx, arg1) })
 }
 
+func (a *API) ListExternalLocations(ctx context.Context, arg1 string) ([]driver.ExternalLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListExternalLocations(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListExternalLocations", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) ([]driver.ExternalLocation, error) {
+			return a.Mock.ListExternalLocations(ctx, arg1)
+		})
+}
+
 func (a *API) ListInstancePools(ctx context.Context, arg1 string) ([]driver.InstancePool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -631,6 +970,19 @@ func (a *API) ListJobs(ctx context.Context, arg1 string) ([]driver.Job, error) {
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListJobs", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1} },
 		func(ctx context.Context) ([]driver.Job, error) { return a.Mock.ListJobs(ctx, arg1) })
+}
+
+func (a *API) ListMetastores(ctx context.Context, arg1 string) ([]driver.Metastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListMetastores(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListMetastores", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) ([]driver.Metastore, error) { return a.Mock.ListMetastores(ctx, arg1) })
 }
 
 func (a *API) ListNodeTypes(ctx context.Context, arg1 string) ([]driver.NodeType, error) {
@@ -717,6 +1069,19 @@ func (a *API) ListRuns(ctx context.Context, arg1 string, jobID int64) ([]driver.
 		func(ctx context.Context) ([]driver.Run, error) { return a.Mock.ListRuns(ctx, arg1, jobID) })
 }
 
+func (a *API) ListSchemas(ctx context.Context, arg1 string, catalog string) ([]driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSchemas(ctx, arg1, catalog)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListSchemas", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "catalog": catalog} },
+		func(ctx context.Context) ([]driver.Schema, error) { return a.Mock.ListSchemas(ctx, arg1, catalog) })
+}
+
 func (a *API) ListSparkVersions(ctx context.Context, arg1 string) ([]driver.SparkVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -728,6 +1093,38 @@ func (a *API) ListSparkVersions(ctx context.Context, arg1 string) ([]driver.Spar
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListSparkVersions", CanFail: true},
 		func() map[string]any { return map[string]any{"arg1": arg1} },
 		func(ctx context.Context) ([]driver.SparkVersion, error) { return a.Mock.ListSparkVersions(ctx, arg1) })
+}
+
+func (a *API) ListStorageCredentials(ctx context.Context, arg1 string) ([]driver.StorageCredential, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListStorageCredentials(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListStorageCredentials", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) ([]driver.StorageCredential, error) {
+			return a.Mock.ListStorageCredentials(ctx, arg1)
+		})
+}
+
+func (a *API) ListTables(ctx context.Context, arg1 string, catalog string, schema string) ([]driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTables(ctx, arg1, catalog, schema)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListTables", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"workspaceID": arg1, "catalog": catalog, "schema": schema}
+		},
+		func(ctx context.Context) ([]driver.Table, error) {
+			return a.Mock.ListTables(ctx, arg1, catalog, schema)
+		})
 }
 
 func (a *API) ListVNetPeerings(ctx context.Context, resourceGroup string, workspace string) ([]driver.VirtualNetworkPeering, error) {
@@ -742,6 +1139,23 @@ func (a *API) ListVNetPeerings(ctx context.Context, resourceGroup string, worksp
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "workspace": workspace} },
 		func(ctx context.Context) ([]driver.VirtualNetworkPeering, error) {
 			return a.Mock.ListVNetPeerings(ctx, resourceGroup, workspace)
+		})
+}
+
+func (a *API) ListVolumes(ctx context.Context, arg1 string, catalog string, schema string) ([]driver.Volume, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListVolumes(ctx, arg1, catalog, schema)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListVolumes", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"workspaceID": arg1, "catalog": catalog, "schema": schema}
+		},
+		func(ctx context.Context) ([]driver.Volume, error) {
+			return a.Mock.ListVolumes(ctx, arg1, catalog, schema)
 		})
 }
 
@@ -784,6 +1198,19 @@ func (a *API) ListZones(ctx context.Context, arg1 string) ([]string, string, err
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListZones", CanFail: true},
 		func() map[string]any { return map[string]any{"arg1": arg1} },
 		func(ctx context.Context) ([]string, string, error) { return a.Mock.ListZones(ctx, arg1) })
+}
+
+func (a *API) MetastoreSummary(ctx context.Context, arg1 string) (*driver.Metastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.MetastoreSummary(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "MetastoreSummary", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1} },
+		func(ctx context.Context) (*driver.Metastore, error) { return a.Mock.MetastoreSummary(ctx, arg1) })
 }
 
 func (a *API) PermanentDeleteCluster(ctx context.Context, arg1 string, id string) error {
@@ -956,6 +1383,21 @@ func (a *API) SubmitRun(ctx context.Context, arg1 string, runName string) (int64
 		func(ctx context.Context) (int64, error) { return a.Mock.SubmitRun(ctx, arg1, runName) })
 }
 
+func (a *API) UnassignMetastore(ctx context.Context, arg1 string, target string, metastoreID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UnassignMetastore(ctx, arg1, target, metastoreID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UnassignMetastore", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"workspaceID": arg1, "target": target, "metastoreID": metastoreID}
+		},
+		func(ctx context.Context) error { return a.Mock.UnassignMetastore(ctx, arg1, target, metastoreID) })
+}
+
 func (a *API) UninstallLibraries(ctx context.Context, arg1 string, clusterID string, libs []driver.LibrarySpec) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1001,6 +1443,34 @@ func (a *API) UpdateAccessConnector(ctx context.Context, resourceGroup string, n
 		})
 }
 
+func (a *API) UpdateCatalog(ctx context.Context, arg1 string, name string, upd driver.CatalogUpdate) (*driver.Catalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateCatalog(ctx, arg1, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateCatalog", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name, "upd": upd} },
+		func(ctx context.Context) (*driver.Catalog, error) { return a.Mock.UpdateCatalog(ctx, arg1, name, upd) })
+}
+
+func (a *API) UpdateExternalLocation(ctx context.Context, arg1 string, name string, upd driver.ExternalLocationUpdate) (*driver.ExternalLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateExternalLocation(ctx, arg1, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateExternalLocation", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name, "upd": upd} },
+		func(ctx context.Context) (*driver.ExternalLocation, error) {
+			return a.Mock.UpdateExternalLocation(ctx, arg1, name, upd)
+		})
+}
+
 func (a *API) UpdateJob(ctx context.Context, arg1 string, id int64, cfg driver.JobConfig) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1012,6 +1482,21 @@ func (a *API) UpdateJob(ctx context.Context, arg1 string, id int64, cfg driver.J
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateJob", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id, "cfg": cfg} },
 		func(ctx context.Context) error { return a.Mock.UpdateJob(ctx, arg1, id, cfg) })
+}
+
+func (a *API) UpdateMetastore(ctx context.Context, arg1 string, id string, upd driver.MetastoreUpdate) (*driver.Metastore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateMetastore(ctx, arg1, id, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateMetastore", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id, "upd": upd} },
+		func(ctx context.Context) (*driver.Metastore, error) {
+			return a.Mock.UpdateMetastore(ctx, arg1, id, upd)
+		})
 }
 
 func (a *API) UpdatePermissions(ctx context.Context, arg1 string, objectType string, objectID string, acl []driver.AccessControl) (*driver.ObjectPermissions, error) {
@@ -1028,6 +1513,51 @@ func (a *API) UpdatePermissions(ctx context.Context, arg1 string, objectType str
 		},
 		func(ctx context.Context) (*driver.ObjectPermissions, error) {
 			return a.Mock.UpdatePermissions(ctx, arg1, objectType, objectID, acl)
+		})
+}
+
+func (a *API) UpdateSchema(ctx context.Context, arg1 string, fullName string, upd driver.SchemaUpdate) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateSchema(ctx, arg1, fullName, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateSchema", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName, "upd": upd} },
+		func(ctx context.Context) (*driver.Schema, error) {
+			return a.Mock.UpdateSchema(ctx, arg1, fullName, upd)
+		})
+}
+
+func (a *API) UpdateStorageCredential(ctx context.Context, arg1 string, name string, upd driver.StorageCredentialUpdate) (*driver.StorageCredential, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateStorageCredential(ctx, arg1, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateStorageCredential", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "name": name, "upd": upd} },
+		func(ctx context.Context) (*driver.StorageCredential, error) {
+			return a.Mock.UpdateStorageCredential(ctx, arg1, name, upd)
+		})
+}
+
+func (a *API) UpdateVolume(ctx context.Context, arg1 string, fullName string, upd driver.VolumeUpdate) (*driver.Volume, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateVolume(ctx, arg1, fullName, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "UpdateVolume", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "fullName": fullName, "upd": upd} },
+		func(ctx context.Context) (*driver.Volume, error) {
+			return a.Mock.UpdateVolume(ctx, arg1, fullName, upd)
 		})
 }
 

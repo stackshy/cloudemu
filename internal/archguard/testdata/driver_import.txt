@@ -8,8 +8,6 @@ server/azure/databricks/secrets	debt	G1	WS2-31..36
 server/azure/databricks/serving	debt	G1	WS2-31..36
 server/azure/databricks/sqlwarehouses	debt	G1	WS2-31..36
 server/azure/databricks/token	debt	G1	WS2-31..36
-server/azure/databricks/ucstorage	debt	G1	WS2-31..36
-server/azure/databricks/unitycatalog	debt	G1	WS2-31..36
 server/azure/databricks/wsfs	debt	G1	WS2-31..36
 server/azure/subscriptions	debt	G1	WS3-36
 server/azure/tenants	debt	G1	WS3-36

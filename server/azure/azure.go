@@ -1432,20 +1432,24 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 	servingHandler := serving.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
 
-	catalogHandler := unitycatalog.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/unitycatalog", catalogHandler)
-
-	ucStorageHandler := ucstorage.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/ucstorage", ucStorageHandler)
-
 	scimHandler := scim.New(callers)
 	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
 
-	return []server.Handler{
+	hs := []server.Handler{
 		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
 		secretsHandler, tokenHandler, gitCredHandler, reposHandler, dbfsHandler, wsfsHandler,
-		warehousesHandler, pipelinesHandler, servingHandler, catalogHandler, ucStorageHandler, scimHandler,
+		warehousesHandler, pipelinesHandler, servingHandler, scimHandler,
 	}
+
+	if uc, ok := d.DatabricksDataPlane.(dbxdriver.UnityCatalogs); ok {
+		hs = append(hs, unitycatalog.New(uc))
+	}
+
+	if uc, ok := d.DatabricksDataPlane.(ucstorage.Backend); ok {
+		hs = append(hs, ucstorage.New(uc))
+	}
+
+	return hs
 }
 
 // persistHandlerState registers h with the handler-state store so a snapshot

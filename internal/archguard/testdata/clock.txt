@@ -23,12 +23,5 @@ server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-33
 server/azure/blobstorage/sas.go:enforceSAS	debt	G1	WS3-33
 server/azure/databricks/secrets/secrets.go:Handler.putSecret	debt	G1	WS2-30..36
 server/azure/databricks/token/token.go:Handler.create	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/external_locations.go:Handler.createExternalLocation	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/helpers.go:updateResource	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/metastores.go:Handler.createMetastore	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/metastores.go:Handler.updateMetastore	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/storage_credentials.go:Handler.createStorageCredential	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/volumes.go:Handler.createVolume	debt	G1	WS2-30..36
-server/azure/databricks/ucstorage/volumes.go:Handler.updateVolume	debt	G1	WS2-30..36
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	G1	WS3-33
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	G1	WS3-33

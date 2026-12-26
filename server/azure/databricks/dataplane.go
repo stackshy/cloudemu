@@ -14,11 +14,13 @@
 package databricks
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -242,6 +244,16 @@ func dpError(w http.ResponseWriter, status int, code, msg string) {
 // WriteDataPlaneError answers with err as a Databricks error response. The
 // server uses it for a request whose workspace does not exist.
 func WriteDataPlaneError(w http.ResponseWriter, err error) { dpWriteErr(w, err) }
+
+// CallerContext returns ctx with the authenticated caller for the driver.
+func CallerContext(ctx context.Context) context.Context {
+	p, ok := authctx.AzurePrincipalFrom(ctx)
+	if !ok {
+		return ctx
+	}
+
+	return dbxdriver.WithCaller(ctx, dbxdriver.Caller{ObjectID: p.ObjectID, AppID: p.AppID})
+}
 
 // dpWriteErr maps a cloudemu canonical error to a Databricks error response.
 func dpWriteErr(w http.ResponseWriter, err error) {

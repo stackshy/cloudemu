@@ -44,9 +44,18 @@ func (m *Mock) CurrentUser(ctx context.Context, workspaceID string) (*driver.Cur
 	// the application id Databricks uses as its user name.
 	if c, ok := driver.CallerFrom(ctx); ok {
 		u.ID = numericID(cmp.Or(c.ObjectID, c.AppID))
-		u.UserName = cmp.Or(c.AppID, c.ObjectID)
+		u.UserName = callerName(ctx)
 		u.DisplayName, u.Email = u.UserName, ""
 	}
 
 	return u, nil
+}
+
+// callerName returns the user name CurrentUser gives the caller.
+func callerName(ctx context.Context) string {
+	if c, ok := driver.CallerFrom(ctx); ok {
+		return cmp.Or(c.AppID, c.ObjectID)
+	}
+
+	return adminEmail
 }

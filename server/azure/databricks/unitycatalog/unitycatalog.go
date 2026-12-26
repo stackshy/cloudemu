@@ -27,9 +27,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -52,51 +53,19 @@ const (
 
 // Databricks error codes.
 const (
-	codeNotFound      = "RESOURCE_DOES_NOT_EXIST"
-	codeAlreadyExists = "RESOURCE_ALREADY_EXISTS"
-	codeInvalidParam  = "INVALID_PARAMETER_VALUE"
-	codeMalformed     = "MALFORMED_REQUEST"
-	codeNotFoundPath  = "ENDPOINT_NOT_FOUND"
+	codeInvalidParam = "INVALID_PARAMETER_VALUE"
+	codeMalformed    = "MALFORMED_REQUEST"
+	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
 )
 
-// catalog is the in-memory state for a single catalog.
-type catalog struct {
-	Name    string
-	Comment string
-}
-
-// schema is the in-memory state for a single schema, keyed by "catalog.schema".
-type schema struct {
-	Name        string
-	CatalogName string
-	Comment     string
-}
-
-// table is the in-memory state for a single table, keyed by
-// "catalog.schema.table".
-type table struct {
-	Name        string
-	CatalogName string
-	SchemaName  string
-	Comment     string
-}
-
-// Handler serves the Unity Catalog core REST API backed by in-memory maps.
-// It is safe for concurrent use.
+// Handler serves the Unity Catalog core REST API.
 type Handler struct {
-	mu       sync.RWMutex
-	catalogs map[string]*catalog
-	schemas  map[string]*schema
-	tables   map[string]*table
+	dp driver.UnityCatalogs
 }
 
-// New returns a Unity Catalog handler with empty in-memory state.
-func New() *Handler {
-	return &Handler{
-		catalogs: make(map[string]*catalog),
-		schemas:  make(map[string]*schema),
-		tables:   make(map[string]*table),
-	}
+// New returns a Unity Catalog handler backed by dp.
+func New(dp driver.UnityCatalogs) *Handler {
+	return &Handler{dp: dp}
 }
 
 // claims accepts /api/{ver}/unity-catalog/{catalogs,schemas,tables}/... paths.
@@ -133,6 +102,8 @@ func (h *Handler) Routes() []server.Route {
 
 // ServeHTTP routes by the resource segment after "unity-catalog".
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(databricks.CallerContext(r.Context()))
+
 	parts := split(r.URL.Path)
 	if len(parts) < ucSegs {
 		writeErr(w, http.StatusNotFound, codeNotFoundPath, "unsupported path")
@@ -185,12 +156,6 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	return true
-}
-
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 // errorBody is the Databricks error envelope shape.

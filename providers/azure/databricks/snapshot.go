@@ -27,6 +27,7 @@ type databricksSnapshot struct {
 	AccessConnectors json.RawMessage `json:"accessConnectors,omitempty"`
 	PrivateEndpoints json.RawMessage `json:"privateEndpoints,omitempty"`
 	VNetPeerings     json.RawMessage `json:"vnetPeerings,omitempty"`
+	UnityCatalog     json.RawMessage `json:"unityCatalog,omitempty"`
 	JobSeq           int64           `json:"jobSeq,omitempty"`
 	RunSeq           int64           `json:"runSeq,omitempty"`
 }
@@ -61,6 +62,7 @@ func (m *Mock) snapshotStores(snap *databricksSnapshot) error {
 		{&snap.AccessConnectors, m.accessConnectors.Snapshot},
 		{&snap.PrivateEndpoints, m.privateEndpoints.Snapshot},
 		{&snap.VNetPeerings, m.vnetPeerings.Snapshot},
+		{&snap.UnityCatalog, m.uc.snapshot},
 	}
 
 	for _, d := range dumps {
@@ -109,6 +111,7 @@ func (m *Mock) restoreStores(snap *databricksSnapshot) error {
 		{snap.AccessConnectors, m.accessConnectors.LoadSnapshot},
 		{snap.PrivateEndpoints, m.privateEndpoints.LoadSnapshot},
 		{snap.VNetPeerings, m.vnetPeerings.LoadSnapshot},
+		{snap.UnityCatalog, m.uc.restore},
 	}
 
 	for _, l := range loads {

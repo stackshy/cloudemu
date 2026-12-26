@@ -8367,6 +8367,149 @@
         ]
       },
       {
+        "name": "Metastores",
+        "doc": "Metastores manages the Unity Catalog metastores of the account and which",
+        "operations": [
+          {
+            "name": "AssignMetastore",
+            "doc": "AssignMetastore gives the target workspace a metastore of its region, in"
+          },
+          {
+            "name": "CreateMetastore",
+            "doc": "CreateMetastore makes the metastore of a region, by default the region of"
+          },
+          {
+            "name": "CurrentMetastore",
+            "doc": "CurrentMetastore returns the assignment of the calling workspace, and"
+          },
+          {
+            "name": "DeleteMetastore",
+            "doc": "DeleteMetastore deletes a metastore and unassigns its workspaces. One that"
+          },
+          {
+            "name": "GetMetastore"
+          },
+          {
+            "name": "ListMetastores"
+          },
+          {
+            "name": "MetastoreSummary"
+          },
+          {
+            "name": "UnassignMetastore"
+          },
+          {
+            "name": "UpdateMetastore"
+          }
+        ]
+      },
+      {
+        "name": "UCStorage",
+        "doc": "UCStorage manages the storage credentials, external locations and volumes of",
+        "operations": [
+          {
+            "name": "CreateExternalLocation"
+          },
+          {
+            "name": "CreateStorageCredential"
+          },
+          {
+            "name": "CreateVolume"
+          },
+          {
+            "name": "DeleteExternalLocation"
+          },
+          {
+            "name": "DeleteStorageCredential",
+            "doc": "DeleteStorageCredential deletes a credential. One that external locations"
+          },
+          {
+            "name": "DeleteVolume"
+          },
+          {
+            "name": "GetExternalLocation"
+          },
+          {
+            "name": "GetStorageCredential"
+          },
+          {
+            "name": "GetVolume"
+          },
+          {
+            "name": "ListExternalLocations"
+          },
+          {
+            "name": "ListStorageCredentials"
+          },
+          {
+            "name": "ListVolumes",
+            "doc": "ListVolumes lists the volumes of a catalog and schema; \"\" is any."
+          },
+          {
+            "name": "UpdateExternalLocation"
+          },
+          {
+            "name": "UpdateStorageCredential"
+          },
+          {
+            "name": "UpdateVolume"
+          }
+        ]
+      },
+      {
+        "name": "UnityCatalogs",
+        "doc": "UnityCatalogs manages the catalogs, schemas and tables of the metastore that",
+        "operations": [
+          {
+            "name": "CreateCatalog",
+            "doc": "CreateCatalog also makes the catalog's schema \"default\"."
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "CreateTable"
+          },
+          {
+            "name": "DeleteCatalog",
+            "doc": "DeleteCatalog deletes a catalog. One that has schemas is"
+          },
+          {
+            "name": "DeleteSchema",
+            "doc": "DeleteSchema deletes a schema. One that has tables or volumes is"
+          },
+          {
+            "name": "DeleteTable"
+          },
+          {
+            "name": "GetCatalog"
+          },
+          {
+            "name": "GetSchema"
+          },
+          {
+            "name": "GetTable"
+          },
+          {
+            "name": "ListCatalogs"
+          },
+          {
+            "name": "ListSchemas",
+            "doc": "ListSchemas lists the schemas of a catalog, or all for \"\"."
+          },
+          {
+            "name": "ListTables",
+            "doc": "ListTables lists the tables of a catalog and schema; \"\" is any."
+          },
+          {
+            "name": "UpdateCatalog"
+          },
+          {
+            "name": "UpdateSchema"
+          }
+        ]
+      },
+      {
         "name": "WorkspaceResolver",
         "doc": "WorkspaceResolver finds the workspace a data-plane request belongs to.",
         "operations": [

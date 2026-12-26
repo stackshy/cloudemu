@@ -603,7 +603,7 @@ func TestAzureDatabricksDataPlaneSurvivesRestore(t *testing.T) {
 		api + "secrets/list?scope=s", api + "secrets/get?scope=s&key=k", api + "token/list", api + "git-credentials/1",
 		api + "repos/1", api + "dbfs/get-status?path=/d/f", api + "dbfs/read?path=/d/f", api + "workspace/get-status?path=/Users/a",
 		api + "sql/warehouses/1", api + "pipelines/pipe-1", api + "serving-endpoints/ep", uc + "catalogs/c",
-		uc + "metastores/metastore-m", scim + "Users/1",
+		uc + "metastores", scim + "Users/1",
 	})
 }
 

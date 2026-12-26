@@ -56,6 +56,8 @@ type Mock struct {
 	libraries   *memstore.Store[[]driver.LibraryStatus]
 	permissions *memstore.Store[*driver.ObjectPermissions]
 
+	uc *unityCatalog
+
 	// Extended ARM control-plane resources (issue #209).
 	accessConnectors *memstore.Store[*driver.AccessConnector]
 	privateEndpoints *memstore.Store[*driver.PrivateEndpointConnection]
@@ -78,6 +80,8 @@ func New(opts *config.Options) *Mock {
 		policies:    memstore.New[*driver.ClusterPolicy](),
 		libraries:   memstore.New[[]driver.LibraryStatus](),
 		permissions: memstore.New[*driver.ObjectPermissions](),
+
+		uc: newUnityCatalog(),
 
 		accessConnectors: memstore.New[*driver.AccessConnector](),
 		privateEndpoints: memstore.New[*driver.PrivateEndpointConnection](),
@@ -108,7 +112,7 @@ func (m *Mock) subOrDefault(subscription string) string {
 // CreateWorkspace creates a workspace, completing provisioning synchronously.
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
-func (m *Mock) CreateWorkspace(_ context.Context, cfg driver.WorkspaceConfig) (*driver.Workspace, error) {
+func (m *Mock) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) (*driver.Workspace, error) {
 	switch {
 	case cfg.Name == "":
 		return nil, errors.New(errors.InvalidArgument, "workspace name is required")
@@ -159,6 +163,7 @@ func (m *Mock) CreateWorkspace(_ context.Context, cfg driver.WorkspaceConfig) (*
 		WorkspaceExtendedProperties: cfg.WorkspaceExtendedProperties,
 	}
 
+	m.joinRegionalMetastore(ctx, wsID, cfg.Location)
 	m.workspaces.Set(k, ws)
 
 	return cloneWorkspace(ws), nil
