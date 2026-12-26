@@ -126,7 +126,7 @@ func (s *ClusterState) collectServicesLocked(namespace string) []corev1.Service 
 	return items
 }
 
-func (s *ClusterState) getService(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getService(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

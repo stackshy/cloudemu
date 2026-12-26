@@ -124,7 +124,7 @@ func (s *ClusterState) listNamespaces(req *Request) (*Result, error) {
 	}), nil
 }
 
-func (s *ClusterState) getNamespace(req *Request, name string) (*Result, error) {
+func (s *ClusterState) getNamespace(_ *Request, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
