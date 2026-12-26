@@ -145,7 +145,7 @@ func (h *Handler) checkSubnetRanges(ctx context.Context, vpcID, selfID, primary 
 		return err
 	}
 
-	if err := h.checkNetworkRanges(ctx, vpcID, selfID, "", mine); err != nil {
+	if err = h.checkNetworkRanges(ctx, vpcID, selfID, "", mine); err != nil {
 		return err
 	}
 
