@@ -62,7 +62,7 @@ func awsRows() []servetest.Case {
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{
 			Name: "aws/sts/session", EnforceAuth: true, Create: stsSessionCreate, Read: stsSessionRead, Check: stsSessionCheck,
-			Want: stsSessionWant(), Gap: &servetest.Gap{Issues: []string{"A7"}, Symptom: "InvalidClientTokenId"},
+			Want: stsSessionWant(),
 		},
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
 	}

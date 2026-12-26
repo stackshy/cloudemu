@@ -177,18 +177,18 @@ func (*gateConfig) jsonRPCPlan(probe *http.Request, h server.Handler) authzPlan 
 
 // forbiddenFor returns the first action of the plan that a credential of kind
 // may never perform, or "".
-func (p authzPlan) forbiddenFor(kind stssrv.SessionKind) string {
-	if kind == stssrv.KindNone {
+func (p authzPlan) forbiddenFor(kind iamdriver.SessionKind) string {
+	if kind == iamdriver.SessionNone {
 		return ""
 	}
 
 	for _, c := range p.checks {
-		if kind.Forbids(c.Action) {
+		if stssrv.Forbids(kind, c.Action) {
 			return c.Action
 		}
 	}
 
-	if p.action != "" && kind.Forbids(p.action) {
+	if p.action != "" && stssrv.Forbids(kind, p.action) {
 		return p.action
 	}
 
@@ -240,10 +240,10 @@ func rawOperation(probe *http.Request) string {
 // strict: its principal is the role, which is evaluated on its policies
 // alone, so the root and no-policies bootstrap shortcuts that apply to IAM
 // users do not apply. Every session kind is also barred from the STS and IAM
-// operations AWS never lets it call (stssrv.SessionKind.Forbids), whatever
+// operations AWS never lets it call (stssrv.Forbids), whatever
 // its policies say.
 func (g *gateConfig) authorize(
-	w http.ResponseWriter, r *http.Request, h server.Handler, plan authzPlan, p *authctx.Principal, kind stssrv.SessionKind,
+	w http.ResponseWriter, r *http.Request, h server.Handler, plan authzPlan, p *authctx.Principal, kind iamdriver.SessionKind,
 ) (*http.Request, bool) {
 	if plan.kind == planNoHandler || plan.kind == planAuthnOnly {
 		return withPrincipal(r, *p), true
@@ -262,7 +262,7 @@ func (g *gateConfig) authorize(
 
 	ev := awsauthz.Evaluation{Principal: *p, CondCtx: awsauthz.ConditionContext(r, p, g.scope, g.clock.Now())}
 	awsauthz.MergeContext(ev.CondCtx, plan.cond, iamService(h))
-	strict := kind == stssrv.KindRole
+	strict := kind == iamdriver.SessionRole
 	shortcut := !strict && (isAdminPrincipal(*p) || !principalHasPolicies(r, *p, g.iam))
 
 	if msg := g.decide(r, p, plan, &ev, shortcut); msg != "" {

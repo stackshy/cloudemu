@@ -11,7 +11,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -36,7 +35,7 @@ const (
 // GetCallerIdentity URL whose signed x-k8s-aws-id header is the cluster's name,
 // signed by an IAM access key or an STS session the AWS gate knows, at most
 // 15 minutes old.
-func EKSTokenVerifier(iam iamdriver.IAM, sessions *stssrv.SessionStore, accountID string, clock config.Clock) kubeserver.Verifier {
+func EKSTokenVerifier(iam iamdriver.IAM, sessions iamdriver.Sessions, accountID string, clock config.Clock) kubeserver.Verifier {
 	resolver, _ := iam.(iamdriver.AccessKeyResolver)
 
 	return func(r *http.Request, cluster k8s.ClusterCredentials, token string) bool {
@@ -63,14 +62,6 @@ func EKSTokenVerifier(iam iamdriver.IAM, sessions *stssrv.SessionStore, accountI
 			_, aerr := sigv4.Verify(req, nil, resolverLookup(req, resolver), at)
 
 			return aerr == nil
-		}
-
-		if sessions == nil {
-			return false
-		}
-
-		if sess, ok := sessions.Lookup(akid); !ok || now.After(sess.Expiration) {
-			return false
 		}
 
 		_, _, aerr := verifyTempCredential(req, nil, akid, accountID, sessions, at)
