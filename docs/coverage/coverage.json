@@ -15404,6 +15404,76 @@
         ]
       },
       {
+        "name": "GCPNetworkRules",
+        "doc": "GCPNetworkRules checks requests against the rules of the compute networking",
+        "operations": [
+          {
+            "name": "CheckGCPAddressInsert",
+            "doc": "CheckGCPAddressInsert checks the name and body of a new address."
+          },
+          {
+            "name": "CheckGCPFirewallActions",
+            "doc": "CheckGCPFirewallActions checks the allowed and denied lists of a firewall"
+          },
+          {
+            "name": "CheckGCPFirewallChange",
+            "doc": "CheckGCPFirewallChange checks the fields a patch or update sends for the"
+          },
+          {
+            "name": "CheckGCPFirewallInsert",
+            "doc": "CheckGCPFirewallInsert checks the name and fields of a new firewall rule."
+          },
+          {
+            "name": "CheckGCPNetworkInsert",
+            "doc": "CheckGCPNetworkInsert checks the name and settings of a new network."
+          },
+          {
+            "name": "CheckGCPNetworkPatch",
+            "doc": "CheckGCPNetworkPatch checks the settings a patch changes on a network."
+          },
+          {
+            "name": "CheckGCPPeeringChange",
+            "doc": "CheckGCPPeeringChange checks a request that updates or removes the peering"
+          },
+          {
+            "name": "CheckGCPPeeringInsert",
+            "doc": "CheckGCPPeeringInsert checks the fields of a new network peering."
+          },
+          {
+            "name": "CheckGCPRouteInsert",
+            "doc": "CheckGCPRouteInsert checks the name and fields of a new route, and returns"
+          },
+          {
+            "name": "CheckGCPRouterChange",
+            "doc": "CheckGCPRouterChange checks the body a patch or update sends for the Cloud"
+          },
+          {
+            "name": "CheckGCPRouterInsert",
+            "doc": "CheckGCPRouterInsert checks the name and fields of a new Cloud Router."
+          },
+          {
+            "name": "CheckGCPSubnetworkExpansion",
+            "doc": "CheckGCPSubnetworkExpansion checks that expanded is a valid primary range"
+          },
+          {
+            "name": "CheckGCPSubnetworkInsert",
+            "doc": "CheckGCPSubnetworkInsert checks the fields of a new subnetwork that do not"
+          },
+          {
+            "name": "CheckGCPSubnetworkPatch",
+            "doc": "CheckGCPSubnetworkPatch checks a patch of the subnetwork cur, and returns"
+          },
+          {
+            "name": "CheckGCPSubnetworkRanges",
+            "doc": "CheckGCPSubnetworkRanges checks a subnetwork's own ranges: the syntax, size"
+          },
+          {
+            "name": "GCPFirewallDefaults",
+            "doc": "GCPFirewallDefaults returns spec with an omitted network, direction and"
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
