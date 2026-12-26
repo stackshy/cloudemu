@@ -16,6 +16,8 @@ GET - /20160918/compartments?compartmentId=ocid1.tenancy.oc1..x1 -> *identity.Ha
 POST - /20160918/compartments body={} -> *identity.Handler
 GET - /20160918/compartments/ocid1.compartment.oc1..x1 -> *identity.Handler
 GET - /20160918/users -> *identity.Handler
+GET - /20160918/users/ocid1.user.oc1..aaaa/apiKeys -> *identity.Handler
+DELETE - /20160918/users/ocid1.user.oc1..aaaa/apiKeys/20:3b:97 -> *identity.Handler
 GET - /20160918/groups -> *identity.Handler
 GET - /20160918/policies -> *identity.Handler
 GET - /20160918/tenancies/ocid1.tenancy.oc1..x1 -> <nil>

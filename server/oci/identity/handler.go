@@ -192,13 +192,15 @@ func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 	return h
 }
 
-// Routes declares the six identity collections, each item and its actions,
-// and the Quotas API.
+// Routes declares the six identity collections, each item and its actions, the
+// API keys of a user, and the Quotas API.
 func (*Handler) Routes() []server.Route {
 	collections := []string{segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments}
 
-	routes := make([]server.Route, 0, 1+2*len(collections))
-	routes = append(routes, server.Route{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}})
+	routes := []server.Route{
+		{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}},
+		{Service: routeService, Match: server.Match{Template: pathPrefix + segUsers + "/{id}/" + segAPIKeys + "/{fingerprint?}"}},
+	}
 
 	for _, c := range collections {
 		base := pathPrefix + c
