@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +74,7 @@ func gcpRows() []servetest.Case {
 			Name: "gcp/monitoring/timeseries", Create: timeSeriesCreate, Read: timeSeriesRead, Check: timeSeriesCheck,
 			Want: timeSeriesWant(),
 		},
+		{Name: "gcp/pubsub/seek", Create: seekCreate, Read: seekRead, Check: seekCheck, Want: seekWant()},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
@@ -548,6 +550,126 @@ func ackIDCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	}
 
 	return nil
+}
+
+const (
+	rtSeekTopic    = "projects/" + gcpProject + "/topics/rt-seek-topic"
+	rtSeekSub      = "projects/" + gcpProject + "/subscriptions/rt-seek-subscription"
+	rtSeekSnapshot = "projects/" + gcpProject + "/snapshots/rt-seek-snapshot"
+	rtSeekBody     = "before the snapshot"
+)
+
+// seekCreate takes a snapshot while a message is unacknowledged, then
+// acknowledges the message.
+func seekCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Projects.Topics.Create(rtSeekTopic, &pubsub.Topic{}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Projects.Subscriptions.Create(rtSeekSub, &pubsub.Subscription{Topic: rtSeekTopic}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if err := pubsubPublish(ctx, svc, rtSeekTopic, rtSeekBody); err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Projects.Snapshots.Create(rtSeekSnapshot, &pubsub.CreateSnapshotRequest{
+		Subscription: rtSeekSub, Labels: map[string]string{"env": "prod"},
+	}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if err := seekPullAck(ctx, svc, rtSeekBody); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"snapshot": rtSeekSnapshot}, nil
+}
+
+// seekPullAck pulls and acknowledges what the subscription has ready, which
+// must be the messages with the given bodies.
+func seekPullAck(ctx context.Context, svc *pubsub.Service, want ...string) error {
+	resp, err := svc.Projects.Subscriptions.Pull(rtSeekSub, &pubsub.PullRequest{MaxMessages: 10}).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+
+	var got, ids []string
+
+	for _, m := range resp.ReceivedMessages {
+		body, err := base64.StdEncoding.DecodeString(m.Message.Data)
+		if err != nil {
+			return err
+		}
+
+		got, ids = append(got, string(body)), append(ids, m.AckId)
+	}
+
+	if !slices.Equal(got, want) {
+		return fmt.Errorf("%w: pulled %q, want %q", errMismatch, got, want)
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	_, err = svc.Projects.Subscriptions.Acknowledge(rtSeekSub, &pubsub.AcknowledgeRequest{AckIds: ids}).Context(ctx).Do()
+
+	return err
+}
+
+// seekWant is what seekCreate wrote, as seekRead reports it.
+func seekWant() servetest.Observed {
+	return servetest.Observed{
+		"snapshot.labels.env": `"prod"`,
+		"snapshot.name":       strconv.Quote(rtSeekSnapshot),
+		"snapshot.topic":      strconv.Quote(rtSeekTopic),
+	}
+}
+
+func seekRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := svc.Projects.Snapshots.Get(r["snapshot"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "snapshot", s)
+}
+
+// seekCheck runs after the round trip: the acknowledged message stays away
+// until the subscription seeks to the snapshot, which brings it back.
+func seekCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	if err := seekPullAck(ctx, svc); err != nil {
+		return err
+	}
+
+	if _, err := svc.Projects.Subscriptions.Seek(rtSeekSub, &pubsub.SeekRequest{Snapshot: r["snapshot"]}).Context(ctx).Do(); err != nil {
+		return err
+	}
+
+	return seekPullAck(ctx, svc, rtSeekBody)
 }
 
 const (
