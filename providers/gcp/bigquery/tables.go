@@ -34,6 +34,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
 	stored.Type = tableType(tbl)
+	stored.View = mergeView(nil, tbl.View, true)
 	upperEnums(stored.Schema)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
@@ -189,8 +190,7 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 
 	if patch.View != nil {
-		v := *patch.View
-		tbl.View = &v
+		tbl.View = mergeView(tbl.View, patch.View, replace)
 	} else if replace {
 		tbl.View = nil
 	}
@@ -200,6 +200,32 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	} else if replace {
 		tbl.ExpirationTime = time.Time{}
 	}
+}
+
+// mergeView returns the view a table has after it is given v. A replace, or the
+// first view of a table, takes v as it is; a merge keeps the fields v omits.
+// Views use legacy SQL unless told otherwise.
+func mergeView(existing, v *driver.ViewDefinition, replace bool) *driver.ViewDefinition {
+	if v == nil {
+		return nil
+	}
+
+	out := cloneView(v)
+
+	if existing != nil && !replace {
+		out.Query = firstNonEmpty(v.Query, existing.Query)
+
+		if out.UseLegacySQL == nil {
+			out.UseLegacySQL = cloneView(existing).UseLegacySQL
+		}
+	}
+
+	if out.UseLegacySQL == nil {
+		legacy := true
+		out.UseLegacySQL = &legacy
+	}
+
+	return out
 }
 
 // upperEnums writes every type and mode of a schema in upper case, the form

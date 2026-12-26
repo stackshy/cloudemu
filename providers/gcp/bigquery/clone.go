@@ -113,9 +113,22 @@ func cloneTable(tbl *driver.Table) *driver.Table {
 		out.TimePartitioning = &tp
 	}
 
-	if tbl.View != nil {
-		v := *tbl.View
-		out.View = &v
+	out.View = cloneView(tbl.View)
+
+	return &out
+}
+
+// cloneView returns a deep copy of a view definition.
+func cloneView(v *driver.ViewDefinition) *driver.ViewDefinition {
+	if v == nil {
+		return nil
+	}
+
+	out := *v
+
+	if v.UseLegacySQL != nil {
+		legacy := *v.UseLegacySQL
+		out.UseLegacySQL = &legacy
 	}
 
 	return &out

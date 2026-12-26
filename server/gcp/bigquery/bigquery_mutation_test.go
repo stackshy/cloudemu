@@ -503,3 +503,39 @@ func TestGetViews(t *testing.T) {
 	wantInvalid(t, ts, http.MethodGet, ds+"?datasetView=SOME", "", "SOME")
 	wantInvalid(t, ts, http.MethodGet, tbl+"?view=SOME", "", "SOME")
 }
+
+// wantView fails unless the table resource holds the view.
+func wantView(t *testing.T, tbl map[string]any, query string, useLegacySQL bool) {
+	t.Helper()
+
+	want := map[string]any{"query": query, "useLegacySql": useLegacySQL}
+	if !reflect.DeepEqual(tbl["view"], want) {
+		t.Fatalf("view = %v, want %v", tbl["view"], want)
+	}
+}
+
+// TestViewUseLegacySQL covers the documented default, true, and the PATCH
+// merge of a view: a field the body omits keeps its value.
+func TestViewUseLegacySQL(t *testing.T) {
+	ts := newServer(t)
+	tables := datasetsPath() + "/ds1/tables"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+
+	wantView(t, mustDo(t, ts, http.MethodPost, tables,
+		`{"tableReference":{"tableId":"legacy"},"view":{"query":"SELECT 1"}}`), "SELECT 1", true)
+	wantView(t, mustDo(t, ts, http.MethodPost, tables,
+		`{"tableReference":{"tableId":"std"},"view":{"query":"SELECT 1","useLegacySql":false}}`), "SELECT 1", false)
+
+	for id, legacy := range map[string]bool{"legacy": true, "std": false} {
+		path := tables + "/" + id
+
+		wantView(t, mustDo(t, ts, http.MethodPatch, path, `{"view":{"query":"SELECT 2"}}`), "SELECT 2", legacy)
+		wantView(t, mustDo(t, ts, http.MethodPatch, path, `{"view":{"useLegacySql":false}}`), "SELECT 2", false)
+		wantView(t, mustDo(t, ts, http.MethodPatch, path, `{"description":"d"}`), "SELECT 2", false)
+
+		// PUT replaces the view, so an omitted flag takes the default again.
+		wantView(t, mustDo(t, ts, http.MethodPut, path, `{"view":{"query":"SELECT 3"}}`), "SELECT 3", true)
+		wantView(t, mustDo(t, ts, http.MethodGet, path, ""), "SELECT 3", true)
+	}
+}

@@ -241,7 +241,7 @@ func TestInsertTableViewImpliesType(t *testing.T) {
 
 	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
 		TableID: "v1",
-		View:    &driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: false},
+		View:    &driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: new(bool)},
 	})
 	requireNoError(t, err)
 
@@ -284,5 +284,32 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if len(tbl.Schema) != 1 || tbl.Schema[0].Name != "c" {
 		t.Fatalf("table schema lost after restore: %+v", tbl)
+	}
+}
+
+func TestViewUseLegacySQLDefaultAndCopy(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID: "v1", View: &driver.ViewDefinition{Query: "SELECT 1"},
+	})
+	requireNoError(t, err)
+
+	if legacy := created.View.UseLegacySQL; legacy == nil || !*legacy {
+		t.Fatalf("useLegacySql = %v, want the default true", legacy)
+	}
+
+	// Changing a returned view must not reach the stored one.
+	*created.View.UseLegacySQL = false
+
+	got, err := m.GetTable(ctx, testProject, "ds1", "v1")
+	requireNoError(t, err)
+
+	if !*got.View.UseLegacySQL {
+		t.Fatal("changing a returned view changed the stored one")
 	}
 }

@@ -244,8 +244,7 @@ func tableToWire(host string, t *driver.Table) wireTable {
 	}
 
 	if t.View != nil {
-		useLegacy := t.View.UseLegacySQL
-		out.View = &wireView{Query: t.View.Query, UseLegacySQL: &useLegacy}
+		out.View = &wireView{Query: t.View.Query, UseLegacySQL: t.View.UseLegacySQL}
 	}
 
 	return out

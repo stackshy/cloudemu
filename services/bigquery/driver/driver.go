@@ -175,7 +175,7 @@ type TablePatch struct {
 	TimePartitioning *TimePartitioning
 	Clustering       []string
 	ClusteringSet    bool
-	View             *ViewDefinition
+	View             *ViewDefinition // a patch keeps the query or dialect it omits
 	ExpirationTime   *time.Time
 	Etag             string   // as DatasetPatch.Etag
 	IfMatch          []string // as DatasetPatch.IfMatch
@@ -207,6 +207,8 @@ type TimePartitioning struct {
 // ViewDefinition is a logical view's SQL. It round-trips as metadata; the
 // query is never executed by the control plane.
 type ViewDefinition struct {
-	Query        string
-	UseLegacySQL bool
+	Query string
+	// UseLegacySQL selects the SQL dialect. Nil means the default, true, on an
+	// insert or update and no change on a patch; a returned view always has it.
+	UseLegacySQL *bool
 }
