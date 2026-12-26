@@ -8,74 +8,90 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // newVersionID mints an object version id. OCI version ids are opaque UUIDs.
 func newVersionID() string { return idgen.UUID() }
 
-// setVersioningLocked applies a versioning state to a bucket. Enabling it
-// seeds every current object that has no history yet into its chain, so the
-// first overwrite after enabling keeps the original as a prior version.
-// Callers hold mu for writing.
-func (m *Mock) setVersioningLocked(ctx context.Context, bucket string, bkt *bucketData, status string) error {
-	bkt.Versioning = status
+// seedVersionsLocked mints a version id for every current object that has no
+// history yet, as enabling versioning does, so the first overwrite after it
+// keeps the original as a prior version. Callers hold mu.
+func seedVersionsLocked(bkt *bucketData) map[string]string {
+	seeded := make(map[string]string)
 
-	if status != VersioningEnabled {
-		return nil
+	for _, name := range bkt.objects.Keys() {
+		if len(bkt.versions[name]) == 0 {
+			seeded[name] = newVersionID()
+		}
 	}
 
-	if bkt.versions == nil {
+	return seeded
+}
+
+// setVersioningLocked applies a versioning state to a bucket and starts the
+// history of the seeded objects. Callers hold mu for writing.
+func setVersioningLocked(bkt *bucketData, status string, seeded map[string]string) {
+	bkt.Versioning = status
+
+	if status == VersioningEnabled && bkt.versions == nil {
 		bkt.versions = make(map[string][]*objectVersion)
 	}
 
-	for _, name := range bkt.objects.Keys() {
-		obj, ok := bkt.objects.Get(name)
-		if !ok || len(bkt.versions[name]) > 0 {
-			continue
+	for name, version := range seeded {
+		if obj, ok := bkt.objects.Get(name); ok {
+			obj.VersionID = version
+			appendVersion(bkt, name, versionOf(obj))
 		}
+	}
+}
 
-		if err := m.assignVersionLocked(ctx, bucket, obj); err != nil {
-			return err
-		}
+// changeVersioning moves a bucket to a versioning state that check accepts.
+func (m *Mock) changeVersioning(ctx context.Context, bucket, status string, check func(*bucketData) error) error {
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
 
-		appendVersion(bkt, name, versionOf(obj))
+	bkt, seeded, moves, err := m.planBucketChange(bucket, &BucketUpdate{Versioning: &status}, check)
+	if err != nil {
+		return err
+	}
+
+	if err := m.moveBytes(ctx, moves); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	setVersioningLocked(bkt, status, seeded)
+	m.mu.Unlock()
+
+	for _, mv := range moves {
+		m.purge(ctx, mv.from)
 	}
 
 	return nil
 }
 
-// assignVersionLocked gives a pre-versioning object a version id, moving its
-// engine bytes to the versioned reference. Callers hold mu for writing.
-func (m *Mock) assignVersionLocked(ctx context.Context, bucket string, obj *objectData) error {
-	prev := obj.VersionID
-	next := newVersionID()
-
-	if m.engineWired() {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			engineRef(bucket, obj.Name, next), engineRef(bucket, obj.Name, prev)); err != nil {
-			return err
-		}
-
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, engineRef(bucket, obj.Name, prev))
+// stampVersionLocked gives an object about to be stored the version id the
+// bucket's versioning state calls for. The caller holds the bucket's key, so
+// the state cannot change before the object is stored, and mu.
+func stampVersionLocked(bkt *bucketData, obj *objectData) {
+	switch bkt.Versioning {
+	case VersioningEnabled:
+		obj.VersionID = newVersionID()
+	case VersioningSuspended:
+		obj.VersionID = nullVersionID
 	}
-
-	obj.VersionID = next
-
-	return nil
 }
 
 // storeObjectLocked writes an object as the bucket's current version and, on a
 // versioned bucket, records it in history. Enabled appends a fresh version;
 // Suspended overwrites the reusable "null" version; a bucket that never had
-// versioning keeps no history. Callers hold mu.
+// versioning keeps no history. The object was stamped by stampVersionLocked.
+// Callers hold mu.
 func storeObjectLocked(bkt *bucketData, obj *objectData) {
 	switch bkt.Versioning {
 	case VersioningEnabled:
-		obj.VersionID = newVersionID()
 		appendVersion(bkt, obj.Name, versionOf(obj))
 	case VersioningSuspended:
-		obj.VersionID = nullVersionID
 		replaceNullVersion(bkt, obj.Name, versionOf(obj))
 	}
 
@@ -189,15 +205,7 @@ func (m *Mock) SetBucketVersioning(ctx context.Context, bucket string, enabled b
 		status = VersioningEnabled
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
-
-	return m.setVersioningLocked(ctx, bucket, bkt, status)
+	return m.changeVersioning(ctx, bucket, status, func(*bucketData) error { return nil })
 }
 
 func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, error) {
@@ -219,20 +227,14 @@ func (m *Mock) SetVersioningStatus(ctx context.Context, bucket, status string) e
 		return cerrors.Newf(cerrors.InvalidArgument, "invalid versioning status %q", status)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.changeVersioning(ctx, bucket, status, func(bkt *bucketData) error {
+		if status == VersioningDisabled && bkt.Versioning != VersioningDisabled {
+			return cerrors.New(cerrors.InvalidArgument,
+				"versioning cannot be set back to Disabled once enabled; use Suspended")
+		}
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
-
-	if status == VersioningDisabled && bkt.Versioning != VersioningDisabled {
-		return cerrors.New(cerrors.InvalidArgument,
-			"versioning cannot be set back to Disabled once enabled; use Suspended")
-	}
-
-	return m.setVersioningLocked(ctx, bucket, bkt, status)
+		return nil
+	})
 }
 
 // VersioningStatus returns "Disabled", "Enabled" or "Suspended".
@@ -255,20 +257,34 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return m.GetObject(ctx, bucket, key)
 	}
 
+	release := m.bucketOps.ShareKey(ctx, bucket)
+	defer release()
+
+	info, inMemory, err := m.versionRecord(bucket, key, versionID)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := m.engineLoad(ctx, engineRef(bucket, key, versionID), inMemory)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: info, Data: cloneBytes(data)}, nil
+}
+
+// versionRecord returns a stored version's info and its bytes when they are on
+// the heap.
+func (m *Mock) versionRecord(bucket, key, versionID string) (driver.ObjectInfo, []byte, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, err := m.findVersionLocked(bucket, key, versionID)
 	if err != nil {
-		return nil, err
+		return driver.ObjectInfo{}, nil, err
 	}
 
-	data, err := m.engineLoad(ctx, engineRef(bucket, key, versionID), v.data)
-	if err != nil {
-		return nil, err
-	}
-
-	return &driver.Object{Info: infoOfVersion(key, v), Data: cloneBytes(data)}, nil
+	return infoOfVersion(key, v), v.data, nil
 }
 
 // HeadObjectVersion returns metadata for a specific version.
@@ -328,6 +344,24 @@ func (m *Mock) DeleteObjectVersion(
 func (m *Mock) DeleteObjectIf(
 	ctx context.Context, bucket, key, versionID, ifMatch string,
 ) (deletedVersionID string, deleteMarker bool, err error) {
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
+
+	deletedVersionID, deleteMarker, err = m.deleteRecord(bucket, key, versionID, ifMatch)
+	if err != nil {
+		return "", false, err
+	}
+
+	m.purgeDeleted(ctx, bucket, key, deletedVersionID, deleteMarker)
+
+	return deletedVersionID, deleteMarker, nil
+}
+
+// deleteRecord removes one version's record, or the current object's when
+// versionID is empty, once the preconditions and retention rules allow it.
+func (m *Mock) deleteRecord(
+	bucket, key, versionID, ifMatch string,
+) (deletedVersionID string, deleteMarker bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -352,8 +386,6 @@ func (m *Mock) DeleteObjectIf(
 			return "", false, objectNotFound(bucket, key)
 		}
 
-		m.purgeLocked(ctx, bucket, key, vid, marker)
-
 		return vid, marker, nil
 	}
 
@@ -361,8 +393,6 @@ func (m *Mock) DeleteObjectIf(
 	if err != nil {
 		return "", false, err
 	}
-
-	m.purgeLocked(ctx, bucket, key, versionID, removed.deleteMarker)
 
 	return versionID, removed.deleteMarker, nil
 }

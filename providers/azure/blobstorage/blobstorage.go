@@ -15,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -190,6 +191,10 @@ type Mock struct {
 	// creates, so a container can never be created under an account that is
 	// being deleted.
 	accountMu sync.Mutex
+	// engineOps holds an account while a delete removes its blobs' bytes from a
+	// storage engine, so no engine call runs under accountMu and an account
+	// created again under the name cannot lose new bytes.
+	engineOps idempotency.Keys
 	// bucketAttrs holds Azure storage-account attributes (SKU/kind/access tier/
 	// location/tags) per container, for the BucketAttributes discovery capability.
 	bucketAttrs *memstore.Store[driver.AccountAttributes]

@@ -597,7 +597,8 @@ func isMemstore(f *ast.File, e ast.Expr) (ast.Expr, bool) {
 
 // syncKind names the concurrency type of a field type in file f: "mutex",
 // "rwmutex", "syncmap", "once", "waitgroup", "cond", "pool", "atomic",
-// "memstore", "chan", or "" for anything else.
+// "memstore", "chan", or "" for anything else. The keyed locks of
+// internal/idempotency are a mutex.
 func syncKind(f *ast.File, e ast.Expr) string {
 	e = derefType(e)
 
@@ -612,6 +613,10 @@ func syncKind(f *ast.File, e ast.Expr) string {
 	if name, ok := isPkgSel(e, importName(f, "sync")); ok {
 		return map[string]string{"Mutex": "mutex", "RWMutex": "rwmutex", "Map": "syncmap", "Once": "once",
 			"WaitGroup": "waitgroup", "Cond": "cond", "Pool": "pool"}[name]
+	}
+
+	if name, ok := isPkgSel(e, importName(f, modulePath+"/internal/idempotency")); ok && name == "Keys" {
+		return "mutex"
 	}
 
 	if _, ok := isPkgSel(derefType(genericBase(e)), importName(f, "sync/atomic")); ok {

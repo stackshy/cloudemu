@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -74,6 +75,10 @@ type Mock struct {
 	// mu guards the info held by each cache, which updates and instance verbs
 	// rewrite in place.
 	mu sync.RWMutex
+
+	// engineOps holds an instance while its real Redis is removed,
+	// so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	caches *memstore.Store[*cacheData]
 
@@ -254,23 +259,39 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 // DeleteCache deletes a Memorystore instance by name.
 func (m *Mock) DeleteCache(ctx context.Context, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", name)
-	}
-
-	// Tear down the real cache server backing the instance, if any.
-	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info); err != nil {
+	info, err := m.storedInfo(name)
+	if err != nil {
 		return err
 	}
 
+	// Tear down the real cache server backing the instance, if any.
+	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &info); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.caches.Delete(name)
-	m.instSettle.Clear(cd.info.Name)
+	m.instSettle.Clear(info.Name)
 
 	return nil
+}
+
+// storedInfo returns a copy of the info of the instance called name.
+func (m *Mock) storedInfo(name string) (driver.CacheInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cd, ok := m.caches.Get(name)
+	if !ok {
+		return driver.CacheInfo{}, errors.Newf(errors.NotFound, "cache %q not found", name)
+	}
+
+	return cd.info, nil
 }
 
 // GetCache retrieves information about a Memorystore instance.

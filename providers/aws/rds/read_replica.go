@@ -33,6 +33,10 @@ func (m *Mock) CreateDBInstanceReadReplica(ctx context.Context, cfg rdsdriver.Re
 		return nil, cerrors.New(cerrors.InvalidArgument, "SourceDBInstanceIdentifier is required")
 	}
 
+	// The source cannot be deleted while a replica of it is made.
+	release := m.engineOps.HoldKeys(ctx, instanceOp(cfg.ID), instanceOp(cfg.SourceInstanceID))
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

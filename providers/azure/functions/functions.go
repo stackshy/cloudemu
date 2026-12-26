@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
@@ -73,6 +74,10 @@ type Mock struct {
 	logs       logdriver.Logging // optional: Log Analytics sink for invocation logs
 	mu         sync.Mutex        // guards PublishVersion read-modify-write on funcData
 	sitesMu    sync.RWMutex      // guards SiteMeta read-modify-write
+
+	// engineOps holds a function while its code is deployed to or removed from a
+	// function engine, so no engine call runs under sitesMu.
+	engineOps idempotency.Keys
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -126,6 +131,9 @@ func New(opts *config.Options) *Mock {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	release := m.engineOps.HoldKeys(ctx, cfg.Name)
+	defer release()
+
 	if _, ok := m.funcs.Get(cfg.Name); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
 	}
@@ -160,6 +168,15 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 
 // DeleteFunction deletes an Azure Function by name.
 func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
+
+	return m.removeFunction(ctx, name)
+}
+
+// removeFunction takes a function off its engine, if any, and deletes it. The
+// caller holds the function's engine key and no lock.
+func (m *Mock) removeFunction(ctx context.Context, name string) error {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
@@ -206,6 +223,9 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
+
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)

@@ -23,13 +23,25 @@ var errNotFound = cerrors.New(cerrors.NotFound, "enginetest: no such object")
 type Recorder struct {
 	mu    sync.Mutex
 	calls []string
+	held  *held
 }
 
 func (r *Recorder) record(name string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	r.calls = append(r.calls, name)
+
+	h := r.held
+	if h == nil || h.name != name {
+		r.mu.Unlock()
+
+		return
+	}
+
+	r.held = nil
+	r.mu.Unlock()
+
+	close(h.entered)
+	<-h.release
 }
 
 // Calls returns a copy of the calls so far.

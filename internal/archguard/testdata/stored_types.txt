@@ -16,7 +16,7 @@ providers/gcp/cloudfunctions/functions.go:funcData	debt	A10	WS4-25
 providers/gcp/cloudlogging/cloudlogging.go:logStream	debt	A10	WS4-25
 providers/gcp/eventarc/eventarc.go:busData	debt	A10	WS4-25
 providers/gcp/fcm/fcm.go:topicData	debt	A10	WS4-25
-providers/gcp/gcs/gcs.go:bucketMeta	debt	A10	WS4-25	2
+providers/gcp/gcs/gcs.go:bucketMeta	debt	A10	WS4-25
 providers/gcp/gcs/gcs.go:gcsMultipartUpload	debt	A10	WS4-25
 providers/gcp/pubsub/pubsub.go:queueData	debt	A10	WS4-25
 providers/gcp/secretmanager/secretmanager.go:secretData	debt	A10	WS4-25

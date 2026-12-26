@@ -5,7 +5,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
-	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -110,16 +109,41 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 		return nil, cerrors.New(cerrors.InvalidArgument, "TargetDBInstanceIdentifier is required")
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, instanceOp(input.TargetInstanceID))
+	defer release()
+
+	inst, cfg, err := m.planInstanceToPointInTime(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.createRestored(ctx, inst, cfg); err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evRestoredFromInstance, inst.ID, inst.ARN, input.SourceInstanceID, inst.ID)
+
+	return inst, nil
+}
+
+// planInstanceToPointInTime builds the instance a point-in-time restore creates
+// and the engine request that backs it, which inherits the source's master
+// login so it authenticates.
+func (m *Mock) planInstanceToPointInTime(
+	ctx context.Context, input *rdsdriver.RestoreInstanceToPointInTimeInput,
+) (*rdsdriver.Instance, *rdsdriver.InstanceConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	src, ok := m.instances.Get(input.SourceInstanceID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", input.SourceInstanceID)
+		return nil, nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", input.SourceInstanceID)
 	}
 
 	if m.instances.Has(input.TargetInstanceID) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.TargetInstanceID)
+		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.TargetInstanceID)
 	}
 
 	instanceClass := input.InstanceClass
@@ -144,29 +168,12 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 
 	inst.VPCSecurityGroups = append([]string(nil), src.VPCSecurityGroups...)
 
-	// Provision the restored instance's OWN database (keyed by the target id, so
-	// it never aliases the source) through the same engine path CreateInstance
-	// uses, inheriting the source's master login so it authenticates. A no-engine
-	// or non-backable family keeps the synthetic endpoint untouched.
-	restoreCfg := rdsdriver.InstanceConfig{
+	return &inst, &rdsdriver.InstanceConfig{
 		ID:                 input.TargetInstanceID,
 		Engine:             inst.Engine,
 		MasterUsername:     src.MasterUsername,
 		MasterUserPassword: m.rootPasswords[input.SourceInstanceID],
-	}
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
-		return nil, err
-	}
-
-	m.instances.Set(inst.ID, inst)
-	m.rootPasswords[inst.ID] = restoreCfg.MasterUserPassword
-
-	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(ctx, evRestoredFromInstance, inst.ID, inst.ARN, input.SourceInstanceID, inst.ID)
-
-	out := inst
-
-	return &out, nil
+	}, nil
 }
 
 // RestoreDBClusterToPointInTime creates a new cluster cloned from a source
@@ -181,16 +188,32 @@ func (m *Mock) RestoreDBClusterToPointInTime(
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterIdentifier is required")
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, clusterOp(input.TargetClusterID))
+	defer release()
+
+	cluster, creds, err := m.planClusterToPointInTime(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.createRestoredCluster(ctx, cluster, creds)
+}
+
+// planClusterToPointInTime builds the cluster a point-in-time restore creates,
+// with the master credentials of the source.
+func (m *Mock) planClusterToPointInTime(
+	ctx context.Context, input *rdsdriver.RestoreClusterToPointInTimeInput,
+) (*rdsdriver.Cluster, clusterCred, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	src, ok := m.clusters.Get(input.SourceClusterID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", input.SourceClusterID)
+		return nil, clusterCred{}, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", input.SourceClusterID)
 	}
 
 	if m.clusters.Has(input.TargetClusterID) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.TargetClusterID)
+		return nil, clusterCred{}, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.TargetClusterID)
 	}
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
@@ -204,34 +227,5 @@ func (m *Mock) RestoreDBClusterToPointInTime(
 	cluster.CreatedAt = m.opts.Clock.Now().UTC()
 	cluster.Tags = copyTags(input.Tags)
 
-	// Provision the shared database keyed and named by the new cluster id (an
-	// Aurora cluster's members share ONE database), inheriting the source
-	// cluster's master credentials. A no-engine or non-backable family keeps the
-	// synthetic endpoints untouched.
-	creds := m.clusterCreds[input.SourceClusterID]
-	shared := rdsdriver.Instance{ID: input.TargetClusterID, Engine: cluster.Engine}
-	sharedCfg := rdsdriver.InstanceConfig{
-		ID:                 input.TargetClusterID,
-		Engine:             cluster.Engine,
-		DBName:             input.TargetClusterID,
-		MasterUsername:     creds.user,
-		MasterUserPassword: creds.pass,
-	}
-
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &shared, &sharedCfg); err != nil {
-		return nil, err
-	}
-
-	if shared.Endpoint != "" {
-		cluster.Endpoint = shared.Endpoint
-		cluster.ReaderEndpoint = shared.Endpoint
-		cluster.Port = shared.Port
-	}
-
-	m.clusters.Set(cluster.ID, cluster)
-	m.clusterCreds[cluster.ID] = clusterCred{user: creds.user, pass: creds.pass}
-
-	out := cluster
-
-	return &out, nil
+	return &cluster, m.clusterCreds[input.SourceClusterID], nil
 }

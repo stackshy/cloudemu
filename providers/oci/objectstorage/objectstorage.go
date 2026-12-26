@@ -21,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -182,6 +183,10 @@ type Mock struct {
 	// is rewritten.
 	mu sync.RWMutex
 
+	// bucketOps orders the operations that write a bucket or its objects, so
+	// object bytes can move to and from a storage engine without mu.
+	bucketOps idempotency.Keys
+
 	buckets    *memstore.Store[*bucketData]
 	namespace  string
 	opts       *config.Options
@@ -250,7 +255,10 @@ func (m *Mock) DeleteBucket(ctx context.Context, name string) error {
 }
 
 // DeleteBucketIf is DeleteBucket guarded by an if-match ETag.
-func (m *Mock) DeleteBucketIf(_ context.Context, name, ifMatch string) error {
+func (m *Mock) DeleteBucketIf(ctx context.Context, name, ifMatch string) error {
+	release := m.bucketOps.HoldKeys(ctx, name)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

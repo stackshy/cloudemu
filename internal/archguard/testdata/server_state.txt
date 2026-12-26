@@ -19,10 +19,10 @@ features/timetravel.Registry.mu	process	-	serve feature: named snapshots and the
 features/vcr.Cassette.Interactions	process	-	serve feature: named snapshots and the VCR cassette belong to the process
 features/vcr.Cassette.mu	process	-	serve feature: named snapshots and the VCR cassette belong to the process
 internal/awspolicy.Document.Statement	building-block	-	a parsed policy document value; its owner holds and saves it
+internal/idempotency.Keys.held	building-block	-	keyed lock building block; it orders the calls running now and holds no saved state
+internal/idempotency.Keys.mu	building-block	-	keyed lock building block; it orders the calls running now and holds no saved state
 internal/idempotency.Store.entries	building-block	-	storage building block; the provider that holds it saves it
-internal/idempotency.Store.locks	building-block	-	storage building block; the provider that holds it saves it
-internal/idempotency.Store.mu	building-block	-	storage building block; the provider that holds it saves it
-internal/idempotency.tokenLock.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/idempotency.keyLock.mu	building-block	-	keyed lock building block; it orders the calls running now and holds no saved state
 internal/lifecycle.Group.closed	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/lifecycle.Group.mu	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/lifecycle.Group.wg	building-block	-	lifecycle building block; the provider service that holds it closes it

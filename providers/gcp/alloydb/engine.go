@@ -16,18 +16,23 @@ import (
 // passes its databaseVersion. Each instance gets its own database: the engine
 // dedup key is the unique "{cluster}/{instance}", while the database is named by
 // the bare instance ID so a client connects with a clean dbname. The caller
-// holds m.mu.
-func (m *Mock) provisionInstanceEngine(ctx context.Context, cluster *rdsdriver.Cluster, instanceID string) (string, error) {
+// holds the cluster's engine key and not m.mu: the engine can take seconds.
+func (m *Mock) provisionInstanceEngine(ctx context.Context, clusterID, instanceID string) (string, error) {
 	if m.opts.DatabaseEngine == nil {
 		return "", nil
 	}
 
+	m.mu.RLock()
+	cluster, _ := m.clusters.Get(clusterID)
+	password := m.initialPasswords[clusterID]
+	m.mu.RUnlock()
+
 	cfg := rdsdriver.InstanceConfig{
-		ID:                 instanceKey(cluster.ID, instanceID),
+		ID:                 instanceKey(clusterID, instanceID),
 		Engine:             cluster.EngineVersion,
 		DBName:             instanceID,
 		MasterUsername:     cluster.MasterUsername,
-		MasterUserPassword: m.initialPasswords[cluster.ID],
+		MasterUserPassword: password,
 	}
 
 	var inst rdsdriver.Instance
@@ -41,7 +46,8 @@ func (m *Mock) provisionInstanceEngine(ctx context.Context, cluster *rdsdriver.C
 // deprovisionInstanceEngine tears down the real database backing an AlloyDB
 // instance, if any. It mirrors provisionInstanceEngine's Postgres-family and
 // key choices: engineKey is the "{cluster}/{instance}" store key and
-// engineVersion is the cluster's databaseVersion. The caller holds m.mu.
+// engineVersion is the cluster's databaseVersion. The caller holds the cluster's
+// engine key and not m.mu.
 func (m *Mock) deprovisionInstanceEngine(ctx context.Context, engineKey, engineVersion string) error {
 	if m.opts.DatabaseEngine == nil {
 		return nil

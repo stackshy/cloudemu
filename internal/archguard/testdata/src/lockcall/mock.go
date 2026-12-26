@@ -4,8 +4,12 @@ import (
 	"context"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	snap "github.com/stackshy/cloudemu/v2/internal/snapshot"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 type queue struct {
@@ -111,4 +115,66 @@ func (g *gateless) Wait(ctx context.Context) {
 	defer g.mu.Unlock()
 
 	snap.Park(ctx)() // want
+}
+
+// database reaches a real engine through the helper package, through the
+// option and through a local that holds it.
+type database struct {
+	mu        sync.RWMutex
+	ops       idempotency.Keys
+	opts      *config.Options
+	instances map[string]rdsdriver.Instance
+}
+
+func (d *database) Delete(ctx context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	inst := d.instances[id]
+	if d.opts.DatabaseEngine != nil && dbengine.IsPostgresFamily(inst.Engine) {
+		delete(d.instances, id)
+	}
+
+	return dbengine.Deprovision(ctx, d.opts.DatabaseEngine, &inst) // want
+}
+
+func (d *database) teardown(ctx context.Context, id string) error {
+	return d.opts.DatabaseEngine.Deprovision(ctx, id)
+}
+
+func (d *database) DeleteAll(ctx context.Context) {
+	engine := d.opts.DatabaseEngine
+
+	d.mu.Lock()
+
+	for id := range d.instances {
+		_ = d.teardown(ctx, id)         // want
+		_ = engine.Deprovision(ctx, id) // want
+	}
+
+	d.instances = nil
+	d.mu.Unlock()
+
+	_ = engine.Deprovision(ctx, "last")
+	_ = d.teardown(ctx, "last")
+}
+
+// Resize orders its engine work by key; the key is taken before the lock.
+func (d *database) Resize(ctx context.Context, id string) error {
+	release := d.ops.HoldKeys(ctx, id)
+	defer release()
+
+	d.mu.RLock()
+	inst := d.instances[id]
+	d.mu.RUnlock()
+
+	return dbengine.RotatePassword(ctx, d.opts.DatabaseEngine, &inst, "x")
+}
+
+func (d *database) Rename(ctx context.Context, id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	defer d.ops.HoldKeys(ctx, id)() // want
+	_ = d.Resize(ctx, id)           // want
 }

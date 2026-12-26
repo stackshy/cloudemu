@@ -488,26 +488,22 @@ func (m *Mock) GetFunctionScoped(ctx context.Context, subscription, resourceGrou
 
 // DeleteFunctionScoped deletes the function and its site metadata only when
 // the site belongs to the given subscription and resource group (see
-// GetFunctionScoped). The scope check, function delete and site-metadata
-// delete run under a single sitesMu hold so a concurrent
-// UpsertSiteMeta/DeleteSiteMeta for the same name can't interleave and shift
-// which resource group "owns" the name mid-operation.
+// GetFunctionScoped). The site keeps its name until the function is gone, so
+// no other resource group can take the name while a function engine removes the
+// code, which runs without sitesMu.
 func (m *Mock) DeleteFunctionScoped(ctx context.Context, subscription, resourceGroup, name string) error {
-	m.sitesMu.Lock()
-	defer m.sitesMu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
 
-	meta, ok := m.sites.Get(name)
-	if !ok || meta.Subscription != subscription || !strings.EqualFold(meta.ResourceGroup, resourceGroup) {
-		return cerrors.Newf(cerrors.NotFound, "site %s not found", name)
-	}
-
-	if err := m.DeleteFunction(ctx, name); err != nil {
+	if _, err := m.GetFunctionScoped(ctx, subscription, resourceGroup, name); err != nil {
 		return err
 	}
 
-	m.sites.Delete(name)
+	if err := m.removeFunction(ctx, name); err != nil {
+		return err
+	}
 
-	return nil
+	return m.DeleteSiteMeta(ctx, subscription, resourceGroup, name)
 }
 
 // ListSiteMeta returns the sites in the given resource group, or all sites in

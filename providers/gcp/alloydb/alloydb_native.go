@@ -2,6 +2,7 @@ package alloydb
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -240,12 +241,34 @@ func (m *Mock) CreateAlloyDBInstance(
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, cfg.ClusterID)
+	defer release()
 
-	cluster, err := m.checkNewInstance(&cfg, instType)
+	inst, extra, err := m.planInstance(&cfg, instType)
 	if err != nil {
 		return nil, err
+	}
+
+	out, err := m.addInstance(ctx, &inst, &extra)
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(out.ClusterID, out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// planInstance builds the instance cfg describes, or says why its cluster
+// cannot take it.
+func (m *Mock) planInstance(cfg *rdsdriver.AlloyDBInstanceConfig, instType string) (rdsdriver.Instance, instanceExtra, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cluster, err := m.checkNewInstance(cfg, instType)
+	if err != nil {
+		return rdsdriver.Instance{}, instanceExtra{}, err
 	}
 
 	cpu := cfg.CPUCount
@@ -274,39 +297,50 @@ func (m *Mock) CreateAlloyDBInstance(
 		Tags:             copyTags(cfg.Tags),
 	}
 
-	// Opt-in: back the instance with a real Postgres, replacing the synthetic IP
-	// with the real reachable host a client connects to.
-	ip := syntheticInstanceIP
+	return inst, instanceExtra{
+		InstanceType:     instType,
+		CPUCount:         cpu,
+		NodeCount:        cfg.NodeCount,
+		AvailabilityType: availability,
+		IPAddress:        syntheticInstanceIP,
+		GceZone:          zone,
+	}, nil
+}
 
-	host, err := m.provisionInstanceEngine(ctx, &cluster, cfg.ID)
+// addInstance stores a new instance in its cluster. With an engine wired it is
+// first backed with a real Postgres, whose reachable host replaces the synthetic
+// IP. The caller holds the cluster's engine key.
+func (m *Mock) addInstance(ctx context.Context, inst *rdsdriver.Instance, extra *instanceExtra) (*rdsdriver.Instance, error) {
+	host, err := m.provisionInstanceEngine(ctx, inst.ClusterID, inst.ID)
 	if err != nil {
 		return nil, err
 	}
 
 	if host != "" {
-		ip = host
+		extra.IPAddress = host
 		inst.Endpoint = host
 	}
 
-	key := instanceKey(cfg.ClusterID, cfg.ID)
-	m.instances.Set(key, inst)
-	m.instanceExtra[key] = instanceExtra{
-		InstanceType:     instType,
-		CPUCount:         cpu,
-		NodeCount:        cfg.NodeCount,
-		AvailabilityType: availability,
-		IPAddress:        ip,
-		GceZone:          zone,
-	}
+	m.storeInstance(inst, extra)
 
-	cluster.Members = append(cluster.Members, cfg.ID)
-	m.clusters.Set(cfg.ClusterID, cluster)
-
-	m.emitInstanceMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(inst)
+	out := cloneInstance(*inst)
 
 	return &out, nil
+}
+
+// storeInstance records an instance and lists it as a member of its cluster.
+func (m *Mock) storeInstance(inst *rdsdriver.Instance, extra *instanceExtra) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := instanceKey(inst.ClusterID, inst.ID)
+	m.instances.Set(key, *inst)
+	m.instanceExtra[key] = *extra
+
+	if cluster, ok := m.clusters.Get(inst.ClusterID); ok {
+		cluster.Members = append(slices.Clone(cluster.Members), inst.ID)
+		m.clusters.Set(inst.ClusterID, cluster)
+	}
 }
 
 // instanceZone is the zone an instance serves from: the requested gceZone,

@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -127,10 +128,6 @@ type bucketMeta struct {
 	encryption    *driver.EncryptionConfig
 	tags          map[string]string
 
-	// writeMu serializes object writes so a precondition check and the write it
-	// guards are atomic. It is taken before mu, never after.
-	writeMu sync.Mutex
-
 	// mu guards the GCS-specific mutable fields below (location/storageClass,
 	// metageneration/updated, iamPolicy, lifecycle, and the archived version
 	// history).
@@ -186,7 +183,13 @@ type bucketMeta struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Storage.
 type Mock struct {
-	buckets    *memstore.Store[*bucketMeta]
+	buckets *memstore.Store[*bucketMeta]
+
+	// objectOps holds an object while it is written, copied or deleted, so its
+	// precondition check, its bytes in a storage engine and its record change as
+	// one step while other objects stay available.
+	objectOps idempotency.Keys
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 	// gen is the source of unique, monotonically increasing object generations.
@@ -401,6 +404,9 @@ func (m *Mock) ListBuckets(_ context.Context) ([]driver.BucketInfo, error) {
 	return result, nil
 }
 
+// objectOp is the objectOps key of an object; a bucket name has no slash.
+func objectOp(bucket, key string) string { return bucket + "/" + key }
+
 func (m *Mock) PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error {
 	_, err := m.putObject(ctx, bucket, key, data, contentType, metadata, nil, driver.GCSPrecondition{})
 
@@ -438,8 +444,8 @@ func (m *Mock) storeObject(
 		return nil, err
 	}
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, key))
+	defer release()
 
 	current, exists, err := m.checkWrite(bkt, key, pre, &oa)
 	if err != nil {
@@ -510,6 +516,7 @@ func (m *Mock) storeObject(
 
 	m.retire(bkt, key, replaced, now)
 	bkt.objects.Set(key, obj)
+	release()
 
 	dims := map[string]string{"bucket_name": bucket}
 	m.emitMetric(ctx, "api/request_count", 1, dims)
@@ -523,7 +530,7 @@ func (m *Mock) storeObject(
 
 // checkWrite returns the live object under key after evaluating the write's
 // preconditions. A bad retention is rejected here, before any bytes reach the
-// storage engine. The caller holds bkt.writeMu.
+// storage engine. The caller holds the object's key.
 func (m *Mock) checkWrite(
 	bkt *bucketMeta, key string, pre driver.GCSPrecondition, attrs *driver.GCSObjectAttrs,
 ) (current *gcsObject, exists bool, err error) {
@@ -696,8 +703,20 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
+	if err := m.removeObject(ctx, bkt, bucket, key, generation, pre); err != nil {
+		return err
+	}
+
+	m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
+
+	return nil
+}
+
+func (m *Mock) removeObject(
+	ctx context.Context, bkt *bucketMeta, bucket, key string, generation *int64, pre driver.GCSPrecondition,
+) error {
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, key))
+	defer release()
 
 	current, exists := bkt.objects.Get(key)
 	if err := checkPrecondition(pre, current, exists); err != nil {
@@ -730,7 +749,6 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 		now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 		archiveVersion(bkt, key, gone, true, now)
 		bkt.objects.Delete(key)
-		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
 		return nil
 	}
@@ -744,8 +762,6 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 	// Best-effort byte purge: the in-memory delete already succeeded, so a
 	// backing cleanup failure must not fail an idempotent object delete.
 	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key})
-
-	m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
 	return nil
 }
@@ -772,7 +788,6 @@ func (m *Mock) deleteGeneration(
 
 		bkt.objects.Delete(key)
 		m.purgeIfGone(ctx, bkt, bucket, key)
-		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
 		return nil
 	}
@@ -799,7 +814,6 @@ func (m *Mock) deleteGeneration(
 
 		bkt.mu.Unlock()
 		m.purgeIfGone(ctx, bkt, bucket, key)
-		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
 		return nil
 	}
@@ -1023,6 +1037,11 @@ func splitListPage(items []gcsListEntry) (objects []driver.ObjectInfo, prefixes 
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
+	// Both objects are held: the source's bytes must not change between reading
+	// its metadata and the storage engine copying them.
+	release := m.objectOps.HoldKeys(ctx, objectOp(dstBucket, dstKey), objectOp(src.Bucket, src.Key))
+	defer release()
+
 	srcBkt, ok := m.buckets.Get(src.Bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "source bucket %q not found", src.Bucket)
@@ -1037,9 +1056,6 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "destination bucket %q not found", dstBucket)
 	}
-
-	dstBkt.writeMu.Lock()
-	defer dstBkt.writeMu.Unlock()
 
 	dstCurrent, dstExists := dstBkt.objects.Get(dstKey)
 
@@ -1091,6 +1107,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		CustomerKeySHA256: srcObj.CustomerKeySHA256,
 		EventBasedHold:    bucketDefaultHold(dstBkt),
 	})
+	release()
 
 	dims := map[string]string{"bucket_name": dstBucket}
 	m.emitMetric(ctx, "api/request_count", 1, dims)
@@ -1242,8 +1259,8 @@ func (m *Mock) CompleteMultipartUpload(
 
 	md5b64, crc32cb64 := checksums(data)
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, key))
+	defer release()
 
 	current, exists := bkt.objects.Get(key)
 
@@ -1293,6 +1310,7 @@ func (m *Mock) CompleteMultipartUpload(
 	})
 
 	bkt.multiparts.Delete(uploadID)
+	release()
 
 	dims := map[string]string{"bucket_name": bucket}
 	m.emitMetric(ctx, "api/request_count", 1, dims)
@@ -1599,16 +1617,18 @@ func (m *Mock) PutObjectGCS(
 // UpdateObjectGCS mutates an existing object's system properties and/or custom
 // metadata without touching its data, bumping metageneration. A failed pre
 // returns a *driver.GCSPreconditionError.
+//
+//nolint:gocritic // upd is passed by value to match the driver interface contract.
 func (m *Mock) UpdateObjectGCS(
-	_ context.Context, bucket, key string, upd driver.GCSObjectUpdate, pre driver.GCSPrecondition,
+	ctx context.Context, bucket, key string, upd driver.GCSObjectUpdate, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, key))
+	defer release()
 
 	cur, ok := bkt.objects.Get(key)
 	if !ok {

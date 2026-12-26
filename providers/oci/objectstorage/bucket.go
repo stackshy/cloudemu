@@ -10,7 +10,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // Encryption algorithms the bucket reports: the Oracle-managed default, or a
@@ -136,36 +135,40 @@ func validateBucketName(name string) error {
 }
 
 // renameBucketLocked moves a bucket and everything under it to a new name. Its
-// PARs follow it, and with a storage engine wired the object bytes move to the
-// new name's references. Callers hold mu for writing.
-func (m *Mock) renameBucketLocked(ctx context.Context, bkt *bucketData, newName string) error {
-	oldName := bkt.Name
-
-	if m.engineWired() {
-		for _, ref := range engineRefsLocked(bkt) {
-			if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-				engineRef(newName, ref.Key, ref.Version), engineRef(oldName, ref.Key, ref.Version)); err != nil {
-				return err
-			}
-		}
-
-		for _, ref := range engineRefsLocked(bkt) {
-			_ = storageengine.Delete(ctx, m.opts.StorageEngine, engineRef(oldName, ref.Key, ref.Version))
-		}
-	}
-
+// PARs follow it. Callers hold mu for writing.
+func (m *Mock) renameBucketLocked(bkt *bucketData, newName string) {
 	for _, id := range bkt.pars.Keys() {
 		if par, ok := bkt.pars.Get(id); ok {
 			par.Bucket = newName
 		}
 	}
 
+	m.buckets.Delete(bkt.Name)
+
 	bkt.Name = newName
 
-	m.buckets.Delete(oldName)
 	m.buckets.Set(newName, bkt)
+}
 
-	return nil
+// bucketMovesLocked lists the byte moves that put a bucket's objects under
+// newName and the objects in seeded (name to version id) under that version.
+// Callers hold mu.
+func bucketMovesLocked(bkt *bucketData, newName string, seeded map[string]string) []engineMove {
+	var moves []engineMove
+
+	for _, ref := range engineRefsLocked(bkt) {
+		version := ref.Version
+		if next, ok := seeded[ref.Key]; ok {
+			version = next
+		}
+
+		mv := engineMove{from: engineRef(bkt.Name, ref.Key, ref.Version), to: engineRef(newName, ref.Key, version)}
+		if mv.from != mv.to {
+			moves = append(moves, mv)
+		}
+	}
+
+	return moves
 }
 
 // engineRefsLocked lists every engine reference a bucket's current objects and
@@ -205,7 +208,7 @@ func engineRefsLocked(bkt *bucketData) []config.StorageRef {
 // compartment it lands in.
 //
 //nolint:gocritic // BucketSpec is a request shape, passed by value like the driver's own config structs.
-func (m *Mock) CreateBucketWith(_ context.Context, spec BucketSpec) (*Bucket, error) {
+func (m *Mock) CreateBucketWith(ctx context.Context, spec BucketSpec) (*Bucket, error) {
 	if err := validateBucketName(spec.Name); err != nil {
 		return nil, err
 	}
@@ -213,6 +216,9 @@ func (m *Mock) CreateBucketWith(_ context.Context, spec BucketSpec) (*Bucket, er
 	if err := validateSpec(spec); err != nil {
 		return nil, err
 	}
+
+	release := m.bucketOps.HoldKeys(ctx, spec.Name)
+	defer release()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -295,34 +301,86 @@ func (m *Mock) UpdateBucket(ctx context.Context, name string, upd BucketUpdate) 
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	keys := []string{name}
+	if renamed(name, &upd) {
+		keys = append(keys, *upd.Name)
+	}
 
-	bkt, err := m.bucketLocked(name)
+	release := m.bucketOps.HoldKeys(ctx, keys...)
+	defer release()
+
+	return m.changeBucket(ctx, name, &upd, func(bkt *bucketData) error { return m.checkUpdateLocked(bkt, &upd) })
+}
+
+// changeBucket applies an update to a bucket: it checks it, moves the object
+// bytes a rename or a new versioning state re-addresses, and then changes the
+// bucket in one step. The caller holds the keys of the old and the new name.
+func (m *Mock) changeBucket(
+	ctx context.Context, name string, upd *BucketUpdate, check func(*bucketData) error,
+) (*Bucket, error) {
+	bkt, seeded, moves, err := m.planBucketChange(name, upd, check)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := m.checkUpdateLocked(bkt, &upd); err != nil {
+	if err := m.moveBytes(ctx, moves); err != nil {
 		return nil, err
 	}
 
+	out := m.commitBucketChange(bkt, upd, seeded)
+
+	for _, mv := range moves {
+		m.purge(ctx, mv.from)
+	}
+
+	return out, nil
+}
+
+// planBucketChange checks an update and returns the version ids it gives to
+// objects without history and the byte moves it needs.
+func (m *Mock) planBucketChange(
+	name string, upd *BucketUpdate, check func(*bucketData) error,
+) (bkt *bucketData, seeded map[string]string, moves []engineMove, err error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, err = m.bucketLocked(name)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	if err := check(bkt); err != nil {
+		return nil, nil, nil, err
+	}
+
+	if upd.Versioning != nil && *upd.Versioning == VersioningEnabled {
+		seeded = seedVersionsLocked(bkt)
+	}
+
+	newName := name
+	if upd.Name != nil {
+		newName = *upd.Name
+	}
+
+	return bkt, seeded, bucketMovesLocked(bkt, newName, seeded), nil
+}
+
+func (m *Mock) commitBucketChange(bkt *bucketData, upd *BucketUpdate, seeded map[string]string) *Bucket {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if upd.Versioning != nil {
-		if err := m.setVersioningLocked(ctx, name, bkt, *upd.Versioning); err != nil {
-			return nil, err
-		}
+		setVersioningLocked(bkt, *upd.Versioning, seeded)
 	}
 
-	if renamed(name, &upd) {
-		if err := m.renameBucketLocked(ctx, bkt, *upd.Name); err != nil {
-			return nil, err
-		}
+	if renamed(bkt.Name, upd) {
+		m.renameBucketLocked(bkt, *upd.Name)
 	}
 
-	applyUpdate(bkt, &upd)
+	applyUpdate(bkt, upd)
 	bkt.ETag = newETag()
 
-	return projectBucket(bkt), nil
+	return projectBucket(bkt)
 }
 
 // checkUpdateLocked applies the update's if-match and refuses a rename onto an

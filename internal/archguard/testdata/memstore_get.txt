@@ -52,7 +52,6 @@ providers/azure/blobstorage/pageblob.go:Mock.ClearPage	debt	A10	WS4-24	4
 providers/azure/blobstorage/pageblob.go:Mock.CreatePageBlob	debt	A10	WS4-24
 providers/azure/blobstorage/pageblob.go:Mock.PutPage	debt	A10	WS4-24	4
 providers/azure/containerapps/containerapps.go:Mock.putAppLocked	debt	A10	WS4-24	2
-providers/azure/containerinstances/containerinstances.go:Mock.UpdateContainerGroupTags	debt	A10	WS4-24
 providers/azure/cosmospostgresql/cosmospostgresql.go:Mock.UpdateCluster	debt	A10	WS4-24
 providers/azure/eventgrid/eventgrid.go:Mock.PutEvents	debt	A10	WS4-24
 providers/azure/eventgrid/eventgrid.go:Mock.PutTargets	debt	A10	WS4-24
@@ -182,7 +181,7 @@ providers/gcp/gcs/gcs.go:Mock.SetBucketVersioning	debt	A10	WS4-25	2
 providers/gcp/gcs/gcs.go:Mock.TouchBucket	debt	A10	WS4-25	2
 providers/gcp/gcs/gcs.go:Mock.UpdateObjectGCS	debt	A10	WS4-25	5
 providers/gcp/gcs/gcs.go:Mock.UploadPart	debt	A10	WS4-25
-providers/gcp/gcs/gcs.go:Mock.deleteObject	debt	A10	WS4-25	3
+providers/gcp/gcs/gcs.go:Mock.deleteObject	debt	A10	WS4-25
 providers/gcp/gcs/gcs.go:Mock.storeObject	debt	A10	WS4-25
 providers/gcp/gcs/iamconfig.go:Mock.SetBucketIAMConfigGCS	debt	A10	WS4-25	5
 providers/gcp/gcs/lifecycle.go:Mock.ApplyLifecycleGCS	debt	A10	WS4-25
@@ -290,23 +289,21 @@ providers/oci/notifications/subscriptions.go:Mock.UpdateSubscription	debt	A10	WS
 providers/oci/objectstorage/bucket.go:Mock.DeleteBucketTagging	debt	A10	WS4-26
 providers/oci/objectstorage/bucket.go:Mock.PutBucketTagging	debt	A10	WS4-26
 providers/oci/objectstorage/bucket.go:Mock.PutEncryptionConfig	debt	A10	WS4-26	2
-providers/oci/objectstorage/bucket.go:Mock.UpdateBucket	debt	A10	WS4-26	4
+providers/oci/objectstorage/bucket.go:Mock.changeBucket	debt	A10	WS4-26
 providers/oci/objectstorage/bucket.go:Mock.renameBucketLocked	debt	A10	WS4-26
 providers/oci/objectstorage/lifecycle.go:Mock.DeleteLifecyclePolicy	debt	A10	WS4-26
 providers/oci/objectstorage/lifecycle.go:Mock.PutLifecyclePolicy	debt	A10	WS4-26
-providers/oci/objectstorage/multipart.go:Mock.CompleteMultipartUpload	debt	A10	WS4-26	2
+providers/oci/objectstorage/multipart.go:Mock.CompleteMultipartUpload	debt	A10	WS4-26
 providers/oci/objectstorage/multipart.go:Mock.UploadPart	debt	A10	WS4-26
-providers/oci/objectstorage/object.go:Mock.CopyObjectWith	debt	A10	WS4-26	2
-providers/oci/objectstorage/object.go:Mock.DeleteObject	debt	A10	WS4-26
-providers/oci/objectstorage/object.go:Mock.PutObjectWith	debt	A10	WS4-26	2
-providers/oci/objectstorage/object.go:Mock.RenameObject	debt	A10	WS4-26	3
+providers/oci/objectstorage/object.go:Mock.CopyObjectWith	debt	A10	WS4-26
+providers/oci/objectstorage/object.go:Mock.RenameObject	debt	A10	WS4-26	2
 providers/oci/objectstorage/object.go:Mock.UpdateObjectMetadata	debt	A10	WS4-26	2
 providers/oci/objectstorage/object.go:Mock.UpdateObjectStorageTier	debt	A10	WS4-26
+providers/oci/objectstorage/object.go:Mock.storeNew	debt	A10	WS4-26
 providers/oci/objectstorage/retention.go:Mock.UpdateRetentionRule	debt	A10	WS4-26	5
-providers/oci/objectstorage/versioning.go:Mock.DeleteObjectIf	debt	A10	WS4-26	2
-providers/oci/objectstorage/versioning.go:Mock.SetBucketVersioning	debt	A10	WS4-26
-providers/oci/objectstorage/versioning.go:Mock.SetVersioningStatus	debt	A10	WS4-26
-providers/oci/objectstorage/versioning.go:Mock.setVersioningLocked	debt	A10	WS4-26
+providers/oci/objectstorage/versioning.go:Mock.changeVersioning	debt	A10	WS4-26
+providers/oci/objectstorage/versioning.go:Mock.deleteRecord	debt	A10	WS4-26	2
+providers/oci/objectstorage/versioning.go:setVersioningLocked	debt	A10	WS4-26
 providers/oci/vault/key.go:Mock.CancelKeyDeletion	debt	A10	WS4-26
 providers/oci/vault/key.go:Mock.ChangeKeyCompartment	debt	A10	WS4-26	2
 providers/oci/vault/key.go:Mock.CreateKeyVersion	debt	A10	WS4-26	2

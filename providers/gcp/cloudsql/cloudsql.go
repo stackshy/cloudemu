@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -49,6 +50,10 @@ var _ rdsdriver.BackupRestorer = (*Mock)(nil)
 // Mock is the in-memory GCP Cloud SQL implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds an instance while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	instances *memstore.Store[rdsdriver.Instance]
 	snapshots *memstore.Store[rdsdriver.Snapshot]
@@ -208,6 +213,15 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
+	// A replica also holds its primary, which cannot be deleted meanwhile.
+	keys := []string{cfg.ID}
+	if cfg.MasterInstanceName != "" {
+		keys = append(keys, cfg.MasterInstanceName)
+	}
+
+	release := m.engineOps.HoldKeys(ctx, keys...)
+	defer release()
+
 	inst, err := m.reserveInstance(cfg)
 	if err != nil {
 		return nil, err
@@ -229,6 +243,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out.State = m.settleState(cfg.ID, out.State)
 
+	release()
 	m.emitInstanceMetrics(cfg.ID, cpuMetricRunning, connRunning)
 
 	return &out, nil
@@ -417,6 +432,13 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.rotateRootPassword(ctx, id, &input); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -427,16 +449,6 @@ func (m *Mock) ModifyInstance(
 
 	if err := m.checkModifyLocked(&inst, &input); err != nil {
 		return nil, err
-	}
-
-	// Rotate the master password on the backing engine so the new credential
-	// actually authenticates.
-	if input.MasterUserPassword != "" {
-		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
-			return nil, err
-		}
-
-		m.rootPasswords[id] = input.MasterUserPassword
 	}
 
 	if input.InstanceClass != "" {
@@ -494,6 +506,45 @@ func (m *Mock) ModifyInstance(
 	out.State = m.settleState(id, out.State)
 
 	return &out, nil
+}
+
+// rotateRootPassword sets a new root password on the real database backing the
+// instance, if any, so the new credential authenticates, once the whole patch
+// is known to be valid. A patch without a password is a no-op. The caller holds
+// the instance's engine key and not mu: the engine can take seconds.
+func (m *Mock) rotateRootPassword(ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
+		return nil
+	}
+
+	inst, err := m.checkModify(id, input)
+	if err != nil {
+		return err
+	}
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, inst, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.rootPasswords[id] = input.MasterUserPassword
+
+	return nil
+}
+
+// checkModify returns the instance input may be applied to.
+func (m *Mock) checkModify(id string, input *rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+	}
+
+	return &inst, m.checkModifyLocked(&inst, input)
 }
 
 // applyGCPSettings merges the Cloud SQL settings sub-object blobs from a Patch
@@ -560,18 +611,50 @@ func mergeSettingsExtra(stored, incoming string) string {
 // DeleteInstance removes an instance, unlinks it from any replica relationship,
 // and cascades to its children.
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	inst, err := m.checkDelete(id)
+	if err != nil {
+		return err
+	}
+
+	// Tear down the real database backing the instance, if any.
+	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, inst); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// The instance may have been changed during the teardown.
+	if cur, ok := m.instances.Get(id); ok {
+		inst = &cur
+	}
+
+	m.instances.Delete(id)
+	delete(m.rootPasswords, id)
+	m.instSettle.Clear(id)
+	m.unlinkReplicas(inst)
+	m.deleteChildren(id)
+
+	return nil
+}
+
+// checkDelete returns the instance called id, or why it cannot be deleted.
+func (m *Mock) checkDelete(id string) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	// Deletion protection blocks the delete until the guard is cleared, matching
 	// real Cloud SQL (settings.deletionProtectionEnabled).
 	if inst.DeletionProtection {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q has deletion protection enabled", id)
 	}
 
@@ -579,22 +662,11 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	// the delete until every replica is promoted or removed first, rather than
 	// silently orphaning them.
 	if reps := m.liveReplicas(&inst); len(reps) > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q cannot be deleted because it has read replicas %v; delete or promote them first", id, reps)
 	}
 
-	// Tear down the real database backing the instance, if any.
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
-	m.instances.Delete(id)
-	delete(m.rootPasswords, id)
-	m.instSettle.Clear(id)
-	m.unlinkReplicas(&inst)
-	m.deleteChildren(id)
-
-	return nil
+	return &inst, nil
 }
 
 // unlinkReplicas keeps the replica graph consistent when inst is removed: a
@@ -883,16 +955,67 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		return nil, cerrors.New(cerrors.InvalidArgument, "new instance id is required")
 	}
 
+	release := m.engineOps.HoldKeys(ctx, input.NewInstanceID)
+	defer release()
+
+	inst, cfg, err := m.planRestore(&input)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.createFrom(ctx, &inst, &cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// createFrom provisions the real database of an instance made from another
+// one, if an engine is wired, and stores the instance. link, when not nil, runs
+// under mu right after. The caller holds the new instance's engine key.
+func (m *Mock) createFrom(
+	ctx context.Context, inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig, link func(),
+) (*rdsdriver.Instance, error) {
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, inst, cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.instances.Set(inst.ID, *inst)
+	m.rootPasswords[inst.ID] = cfg.MasterUserPassword
+
+	if link != nil {
+		link()
+	}
+
+	m.mu.Unlock()
+
+	out := cloneInstance(*inst)
+
+	return &out, nil
+}
+
+// planRestore builds the instance a backup restore creates and the engine
+// request that backs it.
+func (m *Mock) planRestore(input *rdsdriver.RestoreInstanceInput) (rdsdriver.Instance, rdsdriver.InstanceConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	fail := func(err error) (rdsdriver.Instance, rdsdriver.InstanceConfig, error) {
+		return rdsdriver.Instance{}, rdsdriver.InstanceConfig{}, err
+	}
 
 	snap, ok := m.snapshots.Get(input.SnapshotID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "backup run %q not found", input.SnapshotID)
+		return fail(cerrors.Newf(cerrors.NotFound, "backup run %q not found", input.SnapshotID))
 	}
 
 	if _, ok := m.instances.Get(input.NewInstanceID); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", input.NewInstanceID)
+		return fail(cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", input.NewInstanceID))
 	}
 
 	tier := input.InstanceClass
@@ -929,26 +1052,14 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		GCPStorageAutoResize: true,
 	}
 
-	// Provision the restored instance's OWN database (keyed by the new id, so it
+	// The restored instance gets its OWN database (keyed by the new id, so it
 	// never aliases the source) through the same engine path CreateInstance uses.
-	restoreCfg := rdsdriver.InstanceConfig{
+	return inst, rdsdriver.InstanceConfig{
 		ID:                 input.NewInstanceID,
 		Engine:             snap.Engine,
 		MasterUsername:     username,
 		MasterUserPassword: password,
-	}
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
-		return nil, err
-	}
-
-	m.instances.Set(input.NewInstanceID, inst)
-	m.rootPasswords[input.NewInstanceID] = password
-
-	m.emitInstanceMetrics(input.NewInstanceID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(inst)
-
-	return &out, nil
+	}, nil
 }
 
 // RestoreBackup restores a backup run in place onto an existing instance,

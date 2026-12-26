@@ -23,23 +23,45 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "ClusterID (AlloyDB cluster) is required to create an instance")
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, cfg.ClusterID)
+	defer release()
+
+	inst, extra, err := m.planPrimary(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.addInstance(ctx, &inst, &extra)
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(out.ClusterID, out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// planPrimary builds the PRIMARY instance cfg describes, or says why its
+// cluster cannot take it.
+func (m *Mock) planPrimary(cfg *rdsdriver.InstanceConfig) (rdsdriver.Instance, instanceExtra, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	cluster, ok := m.clusters.Get(cfg.ClusterID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", cfg.ClusterID)
+		return rdsdriver.Instance{}, instanceExtra{}, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", cfg.ClusterID)
 	}
 
 	key := instanceKey(cfg.ClusterID, cfg.ID)
 	if _, ok := m.instances.Get(key); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists,
+		return rdsdriver.Instance{}, instanceExtra{}, cerrors.Newf(cerrors.AlreadyExists,
 			"AlloyDB instance %q already exists in cluster %q", cfg.ID, cfg.ClusterID)
 	}
 
 	// The base create always makes a PRIMARY; a cluster may have at most one.
 	if m.clusterHasPrimary(cfg.ClusterID) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+		return rdsdriver.Instance{}, instanceExtra{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"AlloyDB cluster %q already has a PRIMARY instance", cfg.ClusterID)
 	}
 
@@ -63,37 +85,13 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		Tags:             copyTags(cfg.Tags),
 	}
 
-	// Opt-in: back the instance with a real Postgres, replacing the synthetic IP
-	// with the real reachable host a client connects to.
-	ip := syntheticInstanceIP
-
-	host, err := m.provisionInstanceEngine(ctx, &cluster, cfg.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	if host != "" {
-		ip = host
-		inst.Endpoint = host
-	}
-
-	m.instances.Set(key, inst)
-	m.instanceExtra[key] = instanceExtra{
+	return inst, instanceExtra{
 		InstanceType:     instanceTypePrimary,
 		CPUCount:         defaultCPUCount,
 		AvailabilityType: "REGIONAL",
-		IPAddress:        ip,
+		IPAddress:        syntheticInstanceIP,
 		GceZone:          zone,
-	}
-
-	cluster.Members = append(cluster.Members, cfg.ID)
-	m.clusters.Set(cfg.ClusterID, cluster)
-
-	m.emitInstanceMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(inst)
-
-	return &out, nil
+	}, nil
 }
 
 // lookupInstanceKey resolves an id (composite "{cluster}/{instance}" or bare
@@ -130,6 +128,14 @@ func (m *Mock) lookupInstanceKey(id string) (string, error) {
 	default:
 		return "", cerrors.Newf(cerrors.InvalidArgument, "AlloyDB instance %q is ambiguous; qualify as cluster/instance", id)
 	}
+}
+
+// instanceKeyOf is lookupInstanceKey for a caller that holds no lock.
+func (m *Mock) instanceKeyOf(id string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.lookupInstanceKey(id)
 }
 
 // DescribeInstances returns all instances when ids is empty, else the named
@@ -203,19 +209,28 @@ func (m *Mock) ModifyInstance(
 // DeleteInstance removes an instance and detaches it from its cluster, tearing
 // down its real database if one backs it.
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	key, err := m.lookupInstanceKey(id)
+	key, err := m.instanceKeyOf(id)
 	if err != nil {
 		return err
 	}
 
-	inst, _ := m.instances.Get(key)
+	clusterID, _, _ := splitInstanceKey(key)
+
+	release := m.engineOps.HoldKeys(ctx, clusterID)
+	defer release()
+
+	// Another delete may have won while this one waited for the cluster.
+	inst, ok := m.instances.Get(key)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "AlloyDB instance %q not found", id)
+	}
 
 	if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
 		return err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	m.instances.Delete(key)
 	delete(m.instanceExtra, key)

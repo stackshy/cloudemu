@@ -709,7 +709,14 @@ func (m *Mock) StopTask(ctx context.Context, cluster, task, reason string) (*dri
 // replacement for a task it is deliberately draining), and it publishes the
 // STOPPED events only once the service record is committed.
 func (m *Mock) stopTaskQuiet(ctx context.Context, cluster, task, reason string) (*driver.Task, bool, error) {
-	updated, alreadyStopped, err := m.stopTaskLocked(ctx, cluster, task, reason)
+	t, err := m.clusterTask(cluster, task)
+	if err != nil {
+		return nil, false, err
+	}
+
+	m.stopEngineTask(ctx, t.ARN)
+
+	updated, alreadyStopped, err := m.stopTaskLocked(cluster, task, reason)
 	if err != nil {
 		return nil, false, err
 	}
@@ -721,34 +728,45 @@ func (m *Mock) stopTaskQuiet(ctx context.Context, cluster, task, reason string) 
 	return updated, !alreadyStopped, nil
 }
 
-// stopTaskLocked performs the placeMu-guarded core of stopTask: resolving the
-// task, tearing down its engine backing, releasing any reserved capacity, and
-// flipping it to STOPPED. It returns the stored (post-mutation) task and
-// whether it was already stopped before this call.
-func (m *Mock) stopTaskLocked(ctx context.Context, cluster, task, reason string) (*driver.Task, bool, error) {
-	m.placeMu.Lock()
-	defer m.placeMu.Unlock()
+// stopEngineTask tears down the engine workload behind a task, if any. It runs
+// before the task flips to STOPPED and never under placeMu: an engine can take
+// seconds to stop a container. The caller that drops the handle does the stop.
+func (m *Mock) stopEngineTask(ctx context.Context, arn string) {
+	if handle, backed := m.taskHandle(arn); backed && m.engineHandles.Delete(arn) {
+		_ = containerengine.Stop(ctx, m.opts.ContainerEngine, handle)
+	}
+}
 
+// clusterTask resolves a task within a cluster.
+func (m *Mock) clusterTask(cluster, task string) (*driver.Task, error) {
 	// The cluster scopes the task lookup: a missing cluster is
 	// ClusterNotFoundException, matching real ECS (StopTask lists
 	// ClusterNotFoundException + InvalidParameterException).
 	want := resolveClusterName(cluster)
 	if !m.clusterExists(want) {
-		return nil, false, apiErrf(errors.NotFound, excClusterNotFound, "cluster %q not found", want)
+		return nil, apiErrf(errors.NotFound, excClusterNotFound, "cluster %q not found", want)
 	}
 
 	// A task that resolves but lives in a different cluster is not visible to this
 	// StopTask, same as a task that does not exist at all: InvalidParameterException.
 	t, ok := m.resolveTask(task)
 	if !ok || clusterNameFromARN(t.ClusterARN) != want {
-		return nil, false, apiErrf(errors.NotFound, excInvalidParameter, "task %q not found", task)
+		return nil, apiErrf(errors.NotFound, excInvalidParameter, "task %q not found", task)
 	}
 
-	// Tear down the backing engine workload (if any) before flipping to STOPPED,
-	// then drop the handle so a repeated StopTask is a no-op.
-	if handle, backed := m.taskHandle(t.ARN); backed {
-		_ = containerengine.Stop(ctx, m.opts.ContainerEngine, handle)
-		m.engineHandles.Delete(t.ARN)
+	return t, nil
+}
+
+// stopTaskLocked performs the placeMu-guarded core of stopTask: resolving the
+// task, releasing any reserved capacity, and flipping it to STOPPED. It returns the stored (post-mutation) task and
+// whether it was already stopped before this call.
+func (m *Mock) stopTaskLocked(cluster, task, reason string) (*driver.Task, bool, error) {
+	m.placeMu.Lock()
+	defer m.placeMu.Unlock()
+
+	t, err := m.clusterTask(cluster, task)
+	if err != nil {
+		return nil, false, err
 	}
 
 	// alreadyStopped is computed once from the task's stored (final) status,

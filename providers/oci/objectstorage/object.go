@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // defaultListLimit is the page size OCI applies when the caller names none.
@@ -65,12 +65,49 @@ func (m *Mock) PutObjectWith(
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", opts.StorageTier)
 	}
 
+	details, err := m.storeNew(ctx, bucket, key, data, &opts)
+	if err != nil {
+		return nil, err
+	}
+
+	m.emitMetric("PutRequests", 1, "Count", bucket)
+	m.emitMetric("StoredBytes", float64(len(data)), "Bytes", bucket)
+
+	return details, nil
+}
+
+func (m *Mock) storeNew(ctx context.Context, bucket, key string, data []byte, opts *PutOptions) (*ObjectDetails, error) {
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
+
+	bkt, obj, err := m.planPut(bucket, key, data, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.offload(ctx, bucket, obj); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	storeObjectLocked(bkt, obj)
+
+	details := detailsOf(obj)
+
+	return &details, nil
+}
+
+// planPut builds the object a put stores, once its preconditions and the
+// bucket's retention rules allow it.
+func (m *Mock) planPut(bucket, key string, data []byte, opts *PutOptions) (*bucketData, *objectData, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
-		m.mu.Unlock()
-		return nil, err
+		return nil, nil, err
 	}
 
 	existing, exists := bkt.objects.Get(key)
@@ -81,13 +118,11 @@ func (m *Mock) PutObjectWith(
 	}
 
 	if err := checkETag(currentETag, opts.IfMatch, opts.IfNoneMatch); err != nil {
-		m.mu.Unlock()
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err := retentionBlocksLocked(bkt, key, m.opts.Clock.Now()); err != nil {
-		m.mu.Unlock()
-		return nil, err
+		return nil, nil, err
 	}
 
 	now := m.now()
@@ -109,49 +144,56 @@ func (m *Mock) PutObjectWith(
 		Metadata:     cloneMeta(opts.Metadata),
 		StorageTier:  orDefault(opts.StorageTier, bkt.StorageTier),
 	}
-	storeObjectLocked(bkt, obj)
+	stampVersionLocked(bkt, obj)
 
-	if err := m.offloadLocked(ctx, bkt, bucket, obj); err != nil {
-		m.mu.Unlock()
-		return nil, err
-	}
-
-	details := detailsOf(obj)
-	m.mu.Unlock()
-
-	m.emitMetric("PutRequests", 1, "Count", bucket)
-	m.emitMetric("StoredBytes", float64(len(data)), "Bytes", bucket)
-
-	return &details, nil
+	return bkt, obj, nil
 }
 
 func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
-	m.mu.RLock()
-
-	bkt, err := m.bucketLocked(bucket)
+	out, err := m.loadObject(ctx, bucket, key)
 	if err != nil {
-		m.mu.RUnlock()
 		return nil, err
 	}
-
-	obj, err := objectLocked(bkt, key)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, err
-	}
-
-	data, err := m.engineLoad(ctx, engineRef(bucket, key, obj.VersionID), obj.Data)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, err
-	}
-
-	out := &driver.Object{Info: infoOf(obj), Data: cloneBytes(data)}
-	m.mu.RUnlock()
 
 	m.emitMetric("GetRequests", 1, "Count", bucket)
 
 	return out, nil
+}
+
+func (m *Mock) loadObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
+	release := m.bucketOps.ShareKey(ctx, bucket)
+	defer release()
+
+	info, inMemory, err := m.objectRecord(bucket, key)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := m.engineLoad(ctx, engineRef(bucket, key, info.VersionID), inMemory)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: info, Data: cloneBytes(data)}, nil
+}
+
+// objectRecord returns a current object's info and its bytes when they are on
+// the heap.
+func (m *Mock) objectRecord(bucket, key string) (driver.ObjectInfo, []byte, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, err := m.bucketLocked(bucket)
+	if err != nil {
+		return driver.ObjectInfo{}, nil, err
+	}
+
+	obj, err := objectLocked(bkt, key)
+	if err != nil {
+		return driver.ObjectInfo{}, nil, err
+	}
+
+	return infoOf(obj), obj.Data, nil
 }
 
 func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.ObjectInfo, error) {
@@ -195,25 +237,8 @@ func (m *Mock) ObjectDetailsOf(_ context.Context, bucket, key string) (*ObjectDe
 }
 
 func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
-	m.mu.Lock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		m.mu.Unlock()
+	if _, _, err := m.DeleteObjectIf(ctx, bucket, key, "", ""); err != nil {
 		return err
-	}
-
-	if err := retentionBlocksLocked(bkt, key, m.opts.Clock.Now()); err != nil {
-		m.mu.Unlock()
-		return err
-	}
-
-	vid, marker, existed := m.deleteCurrentLocked(bkt, key)
-	m.purgeLocked(ctx, bucket, key, vid, marker)
-	m.mu.Unlock()
-
-	if !existed {
-		return objectNotFound(bucket, key)
 	}
 
 	m.emitMetric("DeleteRequests", 1, "Count", bucket)
@@ -232,28 +257,56 @@ func (m *Mock) RenameObject(ctx context.Context, bucket, sourceName, newName str
 		return nil, cerrors.New(cerrors.InvalidArgument, "newName must differ from sourceName")
 	}
 
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
+
+	bkt, moved, from, err := m.planRename(bucket, sourceName, newName)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.moveObject(ctx, from, bucket, moved); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	storeObjectLocked(bkt, moved)
+	vid, marker, _ := m.deleteCurrentLocked(bkt, sourceName)
+	details := detailsOf(moved)
+	m.mu.Unlock()
+
+	m.purgeDeleted(ctx, bucket, sourceName, vid, marker)
+
+	return &details, nil
+}
+
+// planRename builds the object a rename stores and returns the reference its
+// bytes are at now.
+func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *objectData, config.StorageRef, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	fail := func(err error) (*bucketData, *objectData, config.StorageRef, error) {
+		return nil, nil, config.StorageRef{}, err
+	}
 
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 
 	src, err := objectLocked(bkt, sourceName)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 
 	if bkt.objects.Has(newName) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "object %q already exists in bucket %q", newName, bucket)
+		return fail(cerrors.Newf(cerrors.AlreadyExists, "object %q already exists in bucket %q", newName, bucket))
 	}
 
 	if err := retentionBlocksLocked(bkt, sourceName, m.opts.Clock.Now()); err != nil {
-		return nil, err
+		return fail(err)
 	}
-
-	srcVersion := src.VersionID
 
 	moved := *src
 	moved.Name = newName
@@ -261,23 +314,9 @@ func (m *Mock) RenameObject(ctx context.Context, bucket, sourceName, newName str
 	moved.Data = cloneBytes(src.Data)
 	moved.Metadata = cloneMeta(src.Metadata)
 
-	storeObjectLocked(bkt, &moved)
+	stampVersionLocked(bkt, &moved)
 
-	if m.engineWired() {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			engineRef(bucket, newName, moved.VersionID), engineRef(bucket, sourceName, srcVersion)); err != nil {
-			return nil, err
-		}
-
-		dropBytesLocked(bkt, &moved)
-	}
-
-	vid, marker, _ := m.deleteCurrentLocked(bkt, sourceName)
-	m.purgeLocked(ctx, bucket, sourceName, vid, marker)
-
-	details := detailsOf(&moved)
-
-	return &details, nil
+	return bkt, &moved, engineRef(bucket, sourceName, src.VersionID), nil
 }
 
 // CopyObject copies an object between buckets in this namespace. OCI runs the
@@ -315,22 +354,51 @@ func (m *Mock) CopyObjectWith(ctx context.Context, spec CopySpec) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", spec.StorageTier)
 	}
 
+	release := m.bucketOps.HoldKeys(ctx, spec.SourceBucket, spec.DestinationBucket)
+	defer release()
+
+	dstBkt, dstObj, from, err := m.planCopy(spec)
+	if err != nil {
+		return err
+	}
+
+	if err := m.moveObject(ctx, from, spec.DestinationBucket, dstObj); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	storeObjectLocked(dstBkt, dstObj)
+
+	return nil
+}
+
+// planCopy builds the object a copy stores and returns the reference its bytes
+// come from.
+//
+//nolint:gocritic // mirrors CopyObjectWith's by-value spec.
+func (m *Mock) planCopy(spec CopySpec) (*bucketData, *objectData, config.StorageRef, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	fail := func(err error) (*bucketData, *objectData, config.StorageRef, error) {
+		return nil, nil, config.StorageRef{}, err
+	}
+
 	srcBkt, err := m.bucketLocked(spec.SourceBucket)
 	if err != nil {
-		return cerrors.Newf(cerrors.NotFound, "source bucket %q not found", spec.SourceBucket)
+		return fail(cerrors.Newf(cerrors.NotFound, "source bucket %q not found", spec.SourceBucket))
 	}
 
 	src, err := copySourceLocked(srcBkt, spec)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 
 	dstBkt, err := m.copyDestinationLocked(spec, src.etag)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 
 	metadata := cloneMeta(src.metadata)
@@ -352,19 +420,9 @@ func (m *Mock) CopyObjectWith(ctx context.Context, spec CopySpec) error {
 		Metadata:     metadata,
 		StorageTier:  orDefault(spec.StorageTier, src.storageTier),
 	}
-	storeObjectLocked(dstBkt, dstObj)
+	stampVersionLocked(dstBkt, dstObj)
 
-	if m.engineWired() {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			engineRef(spec.DestinationBucket, spec.DestinationObject, dstObj.VersionID),
-			engineRef(spec.SourceBucket, spec.SourceObject, src.versionID)); err != nil {
-			return err
-		}
-
-		dropBytesLocked(dstBkt, dstObj)
-	}
-
-	return nil
+	return dstBkt, dstObj, engineRef(spec.SourceBucket, spec.SourceObject, src.versionID), nil
 }
 
 // copyDestinationLocked resolves a copy's destination bucket once both sides'
@@ -564,7 +622,10 @@ func detailsOf(obj *objectData) ObjectDetails {
 
 // UpdateObjectMetadata replaces an object's opc-meta- user metadata, OCI's
 // updateObjectStorageTier sibling for metadata-only changes.
-func (m *Mock) UpdateObjectMetadata(_ context.Context, bucket, key string, metadata map[string]string) error {
+func (m *Mock) UpdateObjectMetadata(ctx context.Context, bucket, key string, metadata map[string]string) error {
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -585,10 +646,13 @@ func (m *Mock) UpdateObjectMetadata(_ context.Context, bucket, key string, metad
 }
 
 // UpdateObjectStorageTier moves an object between storage tiers.
-func (m *Mock) UpdateObjectStorageTier(_ context.Context, bucket, key, tier string) error {
+func (m *Mock) UpdateObjectStorageTier(ctx context.Context, bucket, key, tier string) error {
 	if !validStorageTier(tier) {
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", tier)
 	}
+
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

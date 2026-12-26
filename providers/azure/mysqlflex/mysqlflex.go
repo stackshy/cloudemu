@@ -18,6 +18,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -57,6 +58,10 @@ var (
 // Mock is the in-memory Azure MySQL Flexible Server implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a server while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	instances *memstore.Store[rdsdriver.Instance]
 	snapshots *memstore.Store[rdsdriver.Snapshot]
@@ -160,6 +165,9 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		cfg.Engine = defaultEngine
 	}
 
+	release := m.engineOps.HoldKeys(ctx, cfg.ID)
+	defer release()
+
 	inst, err := m.reserveInstance(cfg)
 	if err != nil {
 		return nil, err
@@ -181,6 +189,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out.State = m.settleState(cfg.ID, out.State)
 
+	release()
 	m.emitInstanceMetrics(cfg.ID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return &out, nil
@@ -339,19 +348,19 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.rotatePassword(ctx, id, input.MasterUserPassword); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
-	}
-
-	// Rotate the administrator password on the backing engine (a no-op when the
-	// request carries none) so the new credential actually authenticates (the
-	// MySQL engine recreates the user).
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
-		return nil, err
 	}
 
 	applyModify(&inst, &input)
@@ -367,6 +376,19 @@ func (m *Mock) ModifyInstance(
 	out.State = m.settleState(id, out.State)
 
 	return &out, nil
+}
+
+// rotatePassword sets a new administrator password on the real database backing
+// the server, if any, so the new credential authenticates. An empty password is
+// a no-op. The caller holds the server's engine key and not mu: the engine can
+// take seconds.
+func (m *Mock) rotatePassword(ctx context.Context, id, password string) error {
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
+	}
+
+	return dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, password)
 }
 
 // applyModify overlays the non-empty fields of input onto inst; a zero-valued
@@ -486,13 +508,14 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGro
 	return errors.Join(errs...)
 }
 
-// deleteInstanceScoped performs the get-check-delete under a single lock
-// acquisition so the scope check and the delete are atomic. A zero filter
+// deleteInstanceScoped checks the scope, tears the real database down without
+// holding mu, then removes the server. The engine key keeps a create, a
+// password change or another delete of the same server out meanwhile. A zero filter
 // matches any scope (see scope.Scope.Matches), so DeleteInstance's unscoped
 // callers are unaffected.
 func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope.Scope) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
 
 	inst, ok := m.instances.Get(id)
 	if !ok || !inst.Scope.Matches(filter) {
@@ -503,6 +526,9 @@ func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope
 	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
 		return err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	m.instances.Delete(id)
 	m.instSettle.Clear(id)

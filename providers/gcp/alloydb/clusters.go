@@ -151,8 +151,8 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 // cluster that still has instances is rejected with FailedPrecondition unless
 // force is set, in which case the instances, users and databases cascade.
 func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
 
 	if _, ok := m.clusters.Get(id); !ok {
 		return cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
@@ -163,9 +163,14 @@ func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) 
 			"cluster %q contains instances; delete them first or set force=true to delete them with the cluster", id)
 	}
 
-	if err := m.deleteClusterChildren(ctx, id); err != nil {
+	if err := m.deleteClusterInstances(ctx, id); err != nil {
 		return err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.deleteClusterChildren(id)
 
 	m.clusters.Delete(id)
 	delete(m.clusterExtra, id)
@@ -176,7 +181,7 @@ func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) 
 }
 
 // clusterHasInstances reports whether any instance lives under the cluster.
-// The caller holds the lock.
+// The caller holds the cluster's engine key, so no instance comes or goes.
 func (m *Mock) clusterHasInstances(cluster string) bool {
 	prefix := cluster + "/"
 
@@ -205,10 +210,11 @@ func (m *Mock) detachSecondaries(primaryID string) {
 	}
 }
 
-// deleteClusterChildren removes instances, users and databases under a cluster,
-// tearing down each instance's real database first. The caller holds the write
-// lock. The trailing '/' prefix guard prevents "foo" from sweeping "foo2/…".
-func (m *Mock) deleteClusterChildren(ctx context.Context, cluster string) error {
+// deleteClusterInstances removes the instances under a cluster, tearing down
+// each one's real database first. The caller holds the cluster's engine key and
+// not mu: the engine can take seconds. The trailing '/' prefix guard prevents
+// "foo" from sweeping "foo2/…".
+func (m *Mock) deleteClusterInstances(ctx context.Context, cluster string) error {
 	prefix := cluster + "/"
 
 	for _, key := range m.instances.Keys() {
@@ -218,10 +224,20 @@ func (m *Mock) deleteClusterChildren(ctx context.Context, cluster string) error 
 				return err
 			}
 
+			m.mu.Lock()
 			m.instances.Delete(key)
 			delete(m.instanceExtra, key)
+			m.mu.Unlock()
 		}
 	}
+
+	return nil
+}
+
+// deleteClusterChildren removes the users and databases under a cluster. The
+// caller holds the write lock.
+func (m *Mock) deleteClusterChildren(cluster string) {
+	prefix := cluster + "/"
 
 	for _, key := range m.users.Keys() {
 		if hasPrefix(key, prefix) {
@@ -234,8 +250,6 @@ func (m *Mock) deleteClusterChildren(ctx context.Context, cluster string) error 
 			m.databases.Delete(key)
 		}
 	}
-
-	return nil
 }
 
 func hasPrefix(s, prefix string) bool {

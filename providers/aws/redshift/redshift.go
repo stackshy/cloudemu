@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -109,6 +110,10 @@ type Subnet struct {
 // Mock is the in-memory AWS Redshift implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	clusters         *memstore.Store[rdbdriver.Cluster]
 	clusterSnapshots *memstore.Store[rdbdriver.ClusterSnapshot]
@@ -559,6 +564,9 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 		return nil, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, cfg.ID)
+	defer release()
+
 	cluster, err := m.reserveCluster(cfg)
 	if err != nil {
 		return nil, err
@@ -576,6 +584,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 		m.finalizeCluster(cluster.ID, cluster.Endpoint, cluster.Port)
 	}
 
+	release()
 	m.emitClusterMetrics(cfg.ID, cpuUtilizationRunning, databaseConnectionsRun,
 		readIOPSRunning, writeIOPSRunning, networkReceiveThroughput)
 
@@ -794,6 +803,38 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdbdriver.Cl
 	return out, nil
 }
 
+// rotatePassword sets a new master password on the real database backing the
+// cluster, if any, after validation and before anything is stored, so a failed
+// rotation leaves the cluster row untouched. The caller holds the cluster's
+// engine key and not mu: the engine can take seconds.
+func (m *Mock) rotatePassword(ctx context.Context, id string, input *rdbdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
+		return nil
+	}
+
+	cluster, err := m.checkModify(id, input)
+	if err != nil {
+		return err
+	}
+
+	inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
+
+	return dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword)
+}
+
+// checkModify returns the cluster input may be applied to.
+func (m *Mock) checkModify(id string, input *rdbdriver.ModifyInstanceInput) (*rdbdriver.Cluster, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cluster, ok := m.clusters.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
+	}
+
+	return &cluster, m.validateModifyIdentity(&cluster, input)
+}
+
 // ModifyCluster applies only the fields present in input, preserving every
 // attribute the request omitted (a field-level merge matching real Redshift
 // ModifyCluster semantics).
@@ -803,6 +844,13 @@ func (m *Mock) ModifyCluster(
 	ctx context.Context, id string, input rdbdriver.ModifyInstanceInput,
 ) (*rdbdriver.Cluster, error) {
 	if err := validateTags(nil, input.Tags); err != nil {
+		return nil, err
+	}
+
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.rotatePassword(ctx, id, &input); err != nil {
 		return nil, err
 	}
 
@@ -816,16 +864,6 @@ func (m *Mock) ModifyCluster(
 
 	if err := m.validateModifyIdentity(&cluster, &input); err != nil {
 		return nil, err
-	}
-
-	// Rotate the master password on the backing engine (if one is wired) after validation
-	// and before persisting anything else, so a failed rotation leaves the cluster row
-	// untouched.
-	if input.MasterUserPassword != "" {
-		inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
-		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
-			return nil, err
-		}
 	}
 
 	applyClusterModify(&cluster, &input)
@@ -943,6 +981,9 @@ func applyResize(cluster *rdbdriver.Cluster, input *rdbdriver.ModifyInstanceInpu
 // DeleteCluster removes a cluster and tears down the real database backing it,
 // if any. The engine Deprovision runs WITHOUT the provider lock held.
 func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
 	// No engine wired in: remove the row under a single lock, as before.
 	if m.opts.DatabaseEngine == nil {
 		m.mu.Lock()

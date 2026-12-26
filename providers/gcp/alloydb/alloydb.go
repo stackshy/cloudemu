@@ -30,6 +30,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -108,6 +109,10 @@ type backupExtra struct {
 // Mock is the in-memory GCP AlloyDB implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while the real database of one of its instances
+	// is created or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	// clusters key = cluster ID; instances key = "cluster/instance";
 	// backups key = backup ID.

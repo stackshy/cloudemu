@@ -17,10 +17,10 @@ package idempotency
 import (
 	"context"
 	"strings"
-	"sync"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
 // DefaultTTL is the dedup window for operations whose API reference documents
@@ -50,27 +50,18 @@ type entry struct {
 	expireAt time.Time
 }
 
-// tokenLock serializes the creates carrying one token; refs counts the callers
-// holding or waiting on it so the lock is dropped once nobody needs it.
-type tokenLock struct {
-	mu   sync.Mutex
-	refs int
-}
-
 // Store is a thread-safe token -> resource-id map with a per-entry TTL. The zero
 // value is not usable; construct with New.
 type Store struct {
-	ttl time.Duration
-
-	mu      sync.Mutex
-	entries map[string]entry
-	locks   map[string]*tokenLock
+	ttl     time.Duration
+	entries *memstore.Store[entry]
+	tokens  Keys // serializes the creates carrying one token
 }
 
 // New returns an empty Store whose entries live for ttl after the create that
 // recorded them.
 func New(ttl time.Duration) *Store {
-	return &Store{ttl: ttl, entries: make(map[string]entry), locks: make(map[string]*tokenLock)}
+	return &Store{ttl: ttl, entries: memstore.New[entry]()}
 }
 
 // Do runs one idempotent create keyed by token and returns its result.
@@ -95,8 +86,8 @@ func Do[R any](
 		return create()
 	}
 
-	unlock := s.lock(token)
-	defer unlock()
+	release := s.tokens.HoldKeys(ctx, token)
+	defer release()
 
 	if id, ok := s.lookup(token, now); ok {
 		out, err := replay(ctx, id)
@@ -123,47 +114,10 @@ func Do[R any](
 	return out, nil
 }
 
-// lock acquires token's per-token lock and returns its release.
-func (s *Store) lock(token string) func() {
-	s.mu.Lock()
-
-	l := s.locks[token]
-	if l == nil {
-		l = &tokenLock{}
-		s.locks[token] = l
-	}
-
-	l.refs++
-	s.mu.Unlock()
-
-	l.mu.Lock()
-
-	return func() {
-		l.mu.Unlock()
-
-		s.mu.Lock()
-		defer s.mu.Unlock()
-
-		l.refs--
-		if l.refs == 0 {
-			delete(s.locks, token)
-		}
-	}
-}
-
 // lookup returns the id recorded under token, if it has not expired as of now.
 func (s *Store) lookup(token string, now time.Time) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	e, ok := s.entries[token]
-	if !ok {
-		return "", false
-	}
-
-	if now.After(e.expireAt) {
-		delete(s.entries, token)
-
+	e, ok := s.entries.Get(token)
+	if !ok || now.After(e.expireAt) {
 		return "", false
 	}
 
@@ -177,30 +131,23 @@ func (s *Store) put(token string, now time.Time, id string) {
 		return
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	// Sweep expired entries so a long-lived server's token map stays bounded by
 	// the tokens seen within one TTL, not every token ever sent.
-	for k, e := range s.entries {
-		if now.After(e.expireAt) {
-			delete(s.entries, k)
-		}
-	}
+	s.drop(func(e entry) bool { return now.After(e.expireAt) })
 
-	s.entries[token] = entry{id: id, expireAt: now.Add(s.ttl)}
+	s.entries.Set(token, entry{id: id, expireAt: now.Add(s.ttl)})
 }
 
 // Forget drops every token recorded for id. A provider calls it when it deletes
 // a resource whose id is derived from its name, so a later same-name resource
 // created by a different request is never replayed to the original token.
 func (s *Store) Forget(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.drop(func(e entry) bool { return e.id == id })
+}
 
-	for k, e := range s.entries {
-		if e.id == id {
-			delete(s.entries, k)
-		}
+// drop removes the entries gone reports.
+func (s *Store) drop(gone func(entry) bool) {
+	for _, token := range s.entries.Keys() {
+		s.entries.UpdateOrDelete(token, func(e entry) (entry, bool) { return e, !gone(e) })
 	}
 }

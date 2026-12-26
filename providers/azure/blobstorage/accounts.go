@@ -21,7 +21,7 @@ var _ driver.AzureStorageAccountMover = (*Mock)(nil)
 // no subscription (a Go library caller that sent none) matches any caller and
 // is stamped with the caller's subscription. Any other owner is reported as
 // *driver.AccountExistsError so the caller can choose the real error code.
-func (m *Mock) CreateStorageAccount(_ context.Context, a driver.StorageAccountRef) (bool, error) {
+func (m *Mock) CreateStorageAccount(ctx context.Context, a driver.StorageAccountRef) (bool, error) {
 	if a.Name == "" {
 		return false, cerrors.New(cerrors.InvalidArgument, "storage account name cannot be empty")
 	}
@@ -31,6 +31,10 @@ func (m *Mock) CreateStorageAccount(_ context.Context, a driver.StorageAccountRe
 	if isDefaultAccount(a.Name) {
 		return false, &driver.AccountExistsError{Name: a.Name}
 	}
+
+	// Wait for a delete of the same name to finish removing its blobs' bytes.
+	release := m.engineOps.HoldKeys(ctx, a.Name)
+	defer release()
 
 	m.accountMu.Lock()
 	defer m.accountMu.Unlock()
@@ -98,15 +102,32 @@ func (m *Mock) ListStorageAccounts(_ context.Context) ([]driver.StorageAccountRe
 // A default-namespace container that merely shares the account's name is not
 // the account's data and survives.
 func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
+
+	blobs, err := m.dropAccount(name)
+	if err != nil {
+		return err
+	}
+
+	m.purgeBytes(ctx, blobs)
+
+	return nil
+}
+
+// dropAccount removes the records of an account and of everything it holds,
+// and returns the blobs whose bytes a wired storage engine still keeps.
+func (m *Mock) dropAccount(name string) ([]config.StorageRef, error) {
 	m.accountMu.Lock()
 	defer m.accountMu.Unlock()
 
 	if !m.accounts.Has(name) {
-		return cerrors.Newf(cerrors.NotFound, "storage account %q not found", name)
+		return nil, cerrors.Newf(cerrors.NotFound, "storage account %q not found", name)
 	}
 
+	var blobs []config.StorageRef
 	for _, key := range m.accountContainerKeys(name) {
-		m.dropContainer(ctx, key)
+		blobs = append(blobs, m.dropContainer(key)...)
 	}
 
 	m.accountKeys.Delete(name)
@@ -117,7 +138,7 @@ func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
 	m.bucketAttrs.Delete(name)
 	m.accounts.Delete(name)
 
-	return nil
+	return blobs, nil
 }
 
 // PurgeResourceGroup deletes every account recorded under the resource group,
@@ -172,7 +193,7 @@ func (m *Mock) ForceDeleteContainer(ctx context.Context, container string) error
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	m.dropContainer(ctx, container)
+	m.purgeBytes(ctx, m.dropContainer(container))
 
 	return nil
 }
@@ -235,22 +256,33 @@ func (m *Mock) accountContainerKeys(account string) []string {
 	return out
 }
 
-// dropContainer removes a container and purges the bytes of its live blobs
-// from a wired storage engine (best effort, like DeleteObject).
-func (m *Mock) dropContainer(ctx context.Context, key string) {
+// dropContainer removes a container and returns the live blobs whose bytes a
+// wired storage engine still keeps.
+func (m *Mock) dropContainer(key string) []config.StorageRef {
 	ctr, ok := m.containers.Get(key)
 	if !ok {
-		return
+		return nil
 	}
 
 	m.containers.Delete(key)
 
 	if m.opts.StorageEngine == nil {
-		return
+		return nil
 	}
 
+	blobs := make([]config.StorageRef, 0, ctr.objects.Len())
 	for blobKey := range ctr.objects.All() {
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: key, Key: blobKey})
+		blobs = append(blobs, config.StorageRef{Bucket: key, Key: blobKey})
+	}
+
+	return blobs
+}
+
+// purgeBytes deletes blob bytes from the storage engine (best effort, like
+// DeleteObject). The caller holds no lock: the engine is real I/O.
+func (m *Mock) purgeBytes(ctx context.Context, blobs []config.StorageRef) {
+	for _, ref := range blobs {
+		_ = storageengine.Delete(ctx, m.opts.StorageEngine, ref)
 	}
 }
 

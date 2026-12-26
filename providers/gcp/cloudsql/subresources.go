@@ -8,7 +8,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -457,16 +456,39 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, destID)
+	defer release()
+
+	clone, cfg, err := m.planClone(sourceID, destID)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.createFrom(ctx, &clone, &cfg, func() { m.cloneDatabases(sourceID, destID) })
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// planClone builds the instance a clone creates and the engine request that
+// backs it.
+func (m *Mock) planClone(sourceID, destID string) (rdsdriver.Instance, rdsdriver.InstanceConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	src, ok := m.instances.Get(sourceID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", sourceID)
+		return rdsdriver.Instance{}, rdsdriver.InstanceConfig{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", sourceID)
 	}
 
 	if _, ok := m.instances.Get(destID); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", destID)
+		return rdsdriver.Instance{}, rdsdriver.InstanceConfig{},
+			cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", destID)
 	}
 
 	clone := src
@@ -503,27 +525,13 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 	// the source's database. In the emulator a clone is therefore schema-isolated:
 	// an independent, empty-schema database, not a byte-for-byte data copy of the
 	// source (a real embedded-postgres data copy is out of scope).
-	cloneCfg := rdsdriver.InstanceConfig{
+	return clone, rdsdriver.InstanceConfig{
 		ID:                 destID,
 		Engine:             src.Engine,
 		MasterUsername:     src.MasterUsername,
 		MasterUserPassword: m.rootPasswords[sourceID],
 		DBName:             destID,
-	}
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &clone, &cloneCfg); err != nil {
-		return nil, err
-	}
-
-	m.rootPasswords[destID] = m.rootPasswords[sourceID]
-	m.instances.Set(destID, clone)
-
-	m.cloneDatabases(sourceID, destID)
-
-	m.emitInstanceMetrics(destID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(clone)
-
-	return &out, nil
+	}, nil
 }
 
 // cloneDatabases copies the source instance's logical databases onto dest.

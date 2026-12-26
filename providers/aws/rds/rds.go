@@ -21,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
@@ -89,6 +90,10 @@ type clusterCred struct {
 // Mock is the in-memory AWS RDS implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds an instance or cluster while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	instances          *memstore.Store[rdsdriver.Instance]
 	clusters           *memstore.Store[rdsdriver.Cluster]
@@ -356,6 +361,11 @@ type createPlan struct {
 	password      string
 }
 
+// instanceOp and clusterOp are the engineOps keys of an instance and of a
+// cluster, whose identifiers are separate namespaces.
+func instanceOp(id string) string { return "db/" + id }
+func clusterOp(id string) string  { return "cluster/" + id }
+
 // CreateInstance creates a new database instance. The in-memory row is reserved
 // under the provider lock, then the (potentially slow, cold-start) engine
 // provisioning runs WITHOUT the lock so concurrent reads are never blocked, and
@@ -389,6 +399,15 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
+	// A member is backed by its cluster's shared database.
+	keys := []string{instanceOp(cfg.ID)}
+	if cfg.ClusterID != "" {
+		keys = append(keys, clusterOp(cfg.ClusterID))
+	}
+
+	release := m.engineOps.HoldKeys(ctx, keys...)
+	defer release()
+
 	inst, plan, err := m.reserveInstance(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -401,6 +420,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out := m.finalizeInstance(cfg.ID, cfg.ClusterID, inst, plan)
 
+	release()
 	m.emitInstanceMetrics(cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
 
 	m.recordEvent(ctx, evInstanceCreated, out.ID, out.ARN)
@@ -852,6 +872,19 @@ func (m *Mock) ModifyInstance(
 ) (*rdsdriver.Instance, error) {
 	defer m.flushEvents(ctx)
 
+	keys := []string{instanceOp(id)}
+	if renameRequested(id, &input) {
+		keys = append(keys, instanceOp(input.NewInstanceID))
+	}
+
+	release := m.engineOps.HoldKeys(ctx, keys...)
+	defer release()
+
+	// MasterUserPassword applies as soon as possible regardless of ApplyImmediately.
+	if err := m.rotateEnginePassword(ctx, id, &input); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -868,11 +901,6 @@ func (m *Mock) ModifyInstance(
 	}
 
 	before := inst
-
-	// MasterUserPassword applies as soon as possible regardless of ApplyImmediately.
-	if err := m.rotateEnginePassword(ctx, &inst, input.MasterUserPassword); err != nil {
-		return nil, err
-	}
 
 	applyModifyInstanceInMemory(&inst, &input)
 	applyImmediateMods(&inst, &input)
@@ -1175,27 +1203,52 @@ func (m *Mock) movePendingMaintOnRenameLocked(oldARN, newID, newARN string) {
 // rotateEnginePassword re-runs the engine role upsert so a new master password
 // authenticates. A cluster member shares the cluster-owned database whose
 // password is managed at the cluster scope, so instance-level rotation applies
-// only to standalone instances; an empty password is a no-op.
-func (m *Mock) rotateEnginePassword(ctx context.Context, inst *rdsdriver.Instance, newPassword string) error {
-	if newPassword == "" || inst.ClusterID != "" {
+// only to standalone instances; an empty password is a no-op. It runs once
+// input is known to be valid. The caller holds the instance's engine key and
+// not mu: the engine can take seconds.
+func (m *Mock) rotateEnginePassword(ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
 		return nil
 	}
 
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, inst, newPassword); err != nil {
+	inst, err := m.checkModifyInstance(id, input)
+	if err != nil || inst.ClusterID != "" {
 		return err
 	}
 
-	m.rootPasswords[inst.ID] = newPassword
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, inst, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.rootPasswords[id] = input.MasterUserPassword
 
 	return nil
+}
+
+// checkModifyInstance returns a copy of the instance input may be applied to.
+func (m *Mock) checkModifyInstance(id string, input *rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	stored, ok := m.instances.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
+	}
+
+	inst := stored.Clone()
+
+	return &inst, m.validateModifyInstanceLocked(id, &inst, input)
 }
 
 // DeleteInstance removes an instance.
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	defer m.flushEvents(ctx)
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, instanceOp(id))
+	defer release()
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
@@ -1208,6 +1261,19 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"DB instance %q has read replicas %v; promote or delete them first", id, inst.ReadReplicaTargets)
 	}
+
+	// Tear down the real database backing the instance, if any. A cluster member
+	// shares the cluster-owned database (keyed by the cluster, not the member), so
+	// it is left for DeleteCluster to tear down once. Deleting one member must
+	// not drop a database its siblings still use.
+	if inst.ClusterID == "" {
+		if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
+			return err
+		}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if inst.ClusterID != "" {
 		cluster, ok := m.clusters.Get(inst.ClusterID)
@@ -1223,16 +1289,6 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 		if src, ok := m.instances.Get(inst.ReadReplicaSource); ok {
 			src.ReadReplicaTargets = removeString(src.ReadReplicaTargets, id)
 			m.instances.Set(src.ID, src)
-		}
-	}
-
-	// Tear down the real database backing the instance, if any. A cluster member
-	// shares the cluster-owned database (keyed by the cluster, not the member), so
-	// it is left for DeleteCluster to tear down once. Deleting one member must
-	// not drop a database its siblings still use.
-	if inst.ClusterID == "" {
-		if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-			return err
 		}
 	}
 
@@ -1475,6 +1531,16 @@ func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstan
 func (m *Mock) ModifyCluster(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
+	release := m.engineOps.HoldKeys(ctx, clusterOp(id))
+	defer release()
+
+	// An Aurora cluster owns the shared database, so its master password is
+	// rotated at the cluster scope (instance-level rotation skips members). Rotate
+	// the shared engine role so the new credential AWS reports authenticates.
+	if err := m.rotateClusterPassword(ctx, id, &input); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1486,40 +1552,11 @@ func (m *Mock) ModifyCluster(
 	// Edit a private copy: the stored value is shared with readers.
 	cluster := stored.Clone()
 
+	if err := m.checkModifyClusterLocked(&cluster, &input); err != nil {
+		return nil, err
+	}
+
 	oldVersion := cluster.EngineVersion
-
-	check := upgradeCheck{
-		engine: cluster.Engine, current: oldVersion, next: input.EngineVersion,
-		allowMajor: input.AllowMajorVersionUpgrade, currentGroup: cluster.DBClusterParameterGroupName,
-		newGroup: input.DBClusterParameterGroupName, lookupFamily: m.clusterGroupFamily, kind: "DB cluster",
-	}
-	if err := check.validate(); err != nil {
-		return nil, err
-	}
-
-	if err := validateModifyWindows(
-		cluster.PreferredBackupWindow, cluster.PreferredMaintenanceWindow,
-		input.PreferredBackupWindow, input.PreferredMaintenanceWindow,
-	); err != nil {
-		return nil, err
-	}
-
-	if input.BackupRetentionPeriodSet || input.BackupRetentionPeriod != 0 {
-		if err := validateBackupRetentionPeriod(input.BackupRetentionPeriod); err != nil {
-			return nil, err
-		}
-	}
-
-	if err := m.checkModifyClusterGroup(&cluster, &input); err != nil {
-		return nil, err
-	}
-
-	// An Aurora cluster owns the shared database, so its master password is
-	// rotated at the cluster scope (instance-level rotation skips members). Rotate
-	// the shared engine role so the new credential AWS reports authenticates.
-	if err := m.rotateClusterPassword(ctx, id, cluster.Engine, input.MasterUserPassword); err != nil {
-		return nil, err
-	}
 
 	applyClusterModify(&cluster, input)
 	m.applyModifyClusterVersionLocked(&cluster, oldVersion, &input)
@@ -1529,6 +1566,33 @@ func (m *Mock) ModifyCluster(
 	out := cluster.Clone()
 
 	return &out, nil
+}
+
+// checkModifyClusterLocked reports why input cannot be applied to cluster.
+func (m *Mock) checkModifyClusterLocked(cluster *rdsdriver.Cluster, input *rdsdriver.ModifyInstanceInput) error {
+	check := upgradeCheck{
+		engine: cluster.Engine, current: cluster.EngineVersion, next: input.EngineVersion,
+		allowMajor: input.AllowMajorVersionUpgrade, currentGroup: cluster.DBClusterParameterGroupName,
+		newGroup: input.DBClusterParameterGroupName, lookupFamily: m.clusterGroupFamily, kind: "DB cluster",
+	}
+	if err := check.validate(); err != nil {
+		return err
+	}
+
+	if err := validateModifyWindows(
+		cluster.PreferredBackupWindow, cluster.PreferredMaintenanceWindow,
+		input.PreferredBackupWindow, input.PreferredMaintenanceWindow,
+	); err != nil {
+		return err
+	}
+
+	if input.BackupRetentionPeriodSet || input.BackupRetentionPeriod != 0 {
+		if err := validateBackupRetentionPeriod(input.BackupRetentionPeriod); err != nil {
+			return err
+		}
+	}
+
+	return m.checkModifyClusterGroup(cluster, input)
 }
 
 func (m *Mock) applyModifyClusterVersionLocked(
@@ -1591,29 +1655,53 @@ func (m *Mock) propagateClusterVersion(cluster *rdsdriver.Cluster, oldVersion, n
 }
 
 // rotateClusterPassword re-runs the shared engine role upsert for an Aurora
-// cluster's cluster-scoped master password. An empty password is a no-op.
-func (m *Mock) rotateClusterPassword(ctx context.Context, id, engine, newPassword string) error {
-	if newPassword == "" {
+// cluster's cluster-scoped master password. An empty password is a no-op. It
+// runs once input is known to be valid. The caller holds the cluster's engine
+// key and not mu: the engine can take seconds.
+func (m *Mock) rotateClusterPassword(ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
 		return nil
 	}
 
-	creds := m.clusterCreds[id]
-	shared := rdsdriver.Instance{ID: id, Engine: engine, MasterUsername: creds.user}
-
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &shared, newPassword); err != nil {
+	shared, err := m.checkModifyCluster(id, input)
+	if err != nil {
 		return err
 	}
 
-	creds.pass = newPassword
-	m.clusterCreds[id] = creds
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, shared, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.clusterCreds[id] = clusterCred{user: shared.MasterUsername, pass: input.MasterUserPassword}
 
 	return nil
 }
 
+// checkModifyCluster returns the shared database of the cluster input may be
+// applied to.
+func (m *Mock) checkModifyCluster(id string, input *rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cluster, ok := m.clusters.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", id)
+	}
+
+	if err := m.checkModifyClusterLocked(&cluster, input); err != nil {
+		return nil, err
+	}
+
+	return &rdsdriver.Instance{ID: id, Engine: cluster.Engine, MasterUsername: m.clusterCreds[id].user}, nil
+}
+
 // DeleteCluster removes a cluster (only if it has no members).
 func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, clusterOp(id))
+	defer release()
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
@@ -1631,6 +1719,9 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &shared); err != nil {
 		return err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	m.clusters.Delete(id)
 	delete(m.clusterCreds, id)
@@ -1795,24 +1886,65 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBInstanceIdentifier is required")
 	}
 
+	release := m.engineOps.HoldKeys(ctx, instanceOp(input.NewInstanceID))
+	defer release()
+
+	inst, cfg, err := m.planInstanceRestore(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.createRestored(ctx, inst, cfg); err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evRestoredFromSnapshot, inst.ID, inst.ARN, input.SnapshotID)
+
+	return inst, nil
+}
+
+// createRestored provisions the real database of an instance restored from
+// another one, if an engine is wired, and stores the instance. The database is
+// the instance's OWN (keyed by the new id, so it never aliases the source). The
+// caller holds the new instance's engine key.
+func (m *Mock) createRestored(ctx context.Context, inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig) error {
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, inst, cfg); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.instances.Set(inst.ID, *inst)
+	m.rootPasswords[inst.ID] = cfg.MasterUserPassword
+	m.mu.Unlock()
+
+	return nil
+}
+
+// planInstanceRestore builds the instance a snapshot restore creates and the
+// engine request that backs it.
+func (m *Mock) planInstanceRestore(
+	ctx context.Context, input *rdsdriver.RestoreInstanceInput,
+) (*rdsdriver.Instance, *rdsdriver.InstanceConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	snap, ok := m.snapshots.Get(input.SnapshotID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "DB snapshot %q not found", input.SnapshotID)
+		return nil, nil, cerrors.Newf(cerrors.NotFound, "DB snapshot %q not found", input.SnapshotID)
 	}
 
 	if _, ok := m.instances.Get(input.NewInstanceID); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.NewInstanceID)
+		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.NewInstanceID)
 	}
 
-	defaults := m.restoreAttrsFromSnapshot(&snap, &input)
+	defaults := m.restoreAttrsFromSnapshot(&snap, input)
 
 	password := m.rootPasswords[snap.InstanceID]
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
-	inst := rdsdriver.Instance{
+	inst := &rdsdriver.Instance{
 		ID:                         input.NewInstanceID,
 		ARN:                        instanceARN(region, m.opts.AccountID, input.NewInstanceID),
 		Engine:                     snap.Engine,
@@ -1842,27 +1974,12 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		Tags:                       copyTags(input.Tags),
 	}
 
-	// Provision the restored instance's OWN database (keyed by the new id, so it
-	// never aliases the source) through the same engine path CreateInstance uses.
-	restoreCfg := rdsdriver.InstanceConfig{
+	return inst, &rdsdriver.InstanceConfig{
 		ID:                 input.NewInstanceID,
 		Engine:             snap.Engine,
 		MasterUsername:     defaults.username,
 		MasterUserPassword: password,
-	}
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
-		return nil, err
-	}
-
-	m.instances.Set(input.NewInstanceID, inst)
-	m.rootPasswords[input.NewInstanceID] = password
-
-	m.emitInstanceMetrics(input.NewInstanceID, snap.Engine, cpuMetricRunning, connectionsRunning)
-	m.recordEvent(ctx, evRestoredFromSnapshot, input.NewInstanceID, inst.ARN, input.SnapshotID)
-
-	out := inst
-
-	return &out, nil
+	}, nil
 }
 
 // restoreDefaults holds the per-instance attributes a snapshot restore
@@ -2077,16 +2194,64 @@ func (m *Mock) RestoreClusterFromSnapshot(
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterIdentifier is required")
 	}
 
+	release := m.engineOps.HoldKeys(ctx, clusterOp(input.NewClusterID))
+	defer release()
+
+	cluster, creds, err := m.planClusterRestore(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.createRestoredCluster(ctx, cluster, creds)
+}
+
+// createRestoredCluster provisions the shared real database of a cluster made
+// from another one, if an engine is wired, and stores the cluster. The database
+// is keyed and named by the new cluster id (an Aurora cluster's members share
+// ONE database). A no-engine or non-backable family keeps the synthetic
+// endpoints untouched. The caller holds the new cluster's engine key.
+func (m *Mock) createRestoredCluster(ctx context.Context, cluster *rdsdriver.Cluster, creds clusterCred) (*rdsdriver.Cluster, error) {
+	shared := rdsdriver.Instance{ID: cluster.ID, Engine: cluster.Engine}
+	cfg := rdsdriver.InstanceConfig{
+		ID:                 cluster.ID,
+		Engine:             cluster.Engine,
+		DBName:             cluster.ID,
+		MasterUsername:     creds.user,
+		MasterUserPassword: creds.pass,
+	}
+
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &shared, &cfg); err != nil {
+		return nil, err
+	}
+
+	if shared.Endpoint != "" {
+		cluster.Endpoint = shared.Endpoint
+		cluster.ReaderEndpoint = shared.Endpoint
+		cluster.Port = shared.Port
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	m.clusters.Set(cluster.ID, *cluster)
+	m.clusterCreds[cluster.ID] = creds
+
+	return cluster, nil
+}
+
+// planClusterRestore builds the cluster a snapshot restore creates, with the
+// master credentials of the source.
+func (m *Mock) planClusterRestore(ctx context.Context, input rdsdriver.RestoreClusterInput) (*rdsdriver.Cluster, clusterCred, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	snap, ok := m.clusterSnapshots.Get(input.SnapshotID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster snapshot %q not found", input.SnapshotID)
+		return nil, clusterCred{}, cerrors.Newf(cerrors.NotFound, "DB cluster snapshot %q not found", input.SnapshotID)
 	}
 
 	if _, ok := m.clusters.Get(input.NewClusterID); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.NewClusterID)
+		return nil, clusterCred{}, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.NewClusterID)
 	}
 
 	// Inherit the source cluster's master credentials so the restored shared
@@ -2107,7 +2272,8 @@ func (m *Mock) RestoreClusterFromSnapshot(
 	}
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
-	cluster := rdsdriver.Cluster{
+
+	return &rdsdriver.Cluster{
 		ID:                  input.NewClusterID,
 		ARN:                 clusterARN(region, m.opts.AccountID, input.NewClusterID),
 		Engine:              snap.Engine,
@@ -2123,37 +2289,7 @@ func (m *Mock) RestoreClusterFromSnapshot(
 		AvailabilityZones:   availabilityZones(region),
 		CreatedAt:           m.opts.Clock.Now().UTC(),
 		Tags:                copyTags(input.Tags),
-	}
-
-	// Provision the shared database keyed and named by the new cluster id (an
-	// Aurora cluster's members share ONE database), through the same engine path
-	// CreateInstance uses. A no-engine or non-backable family keeps the synthetic
-	// endpoints untouched.
-	shared := rdsdriver.Instance{ID: input.NewClusterID, Engine: snap.Engine}
-	sharedCfg := rdsdriver.InstanceConfig{
-		ID:                 input.NewClusterID,
-		Engine:             snap.Engine,
-		DBName:             input.NewClusterID,
-		MasterUsername:     creds.user,
-		MasterUserPassword: creds.pass,
-	}
-
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &shared, &sharedCfg); err != nil {
-		return nil, err
-	}
-
-	if shared.Endpoint != "" {
-		cluster.Endpoint = shared.Endpoint
-		cluster.ReaderEndpoint = shared.Endpoint
-		cluster.Port = shared.Port
-	}
-
-	m.clusters.Set(input.NewClusterID, cluster)
-	m.clusterCreds[input.NewClusterID] = clusterCred{user: creds.user, pass: creds.pass}
-
-	out := cluster
-
-	return &out, nil
+	}, creds, nil
 }
 
 // removeString returns a NEW slice with target removed. It never mutates the
