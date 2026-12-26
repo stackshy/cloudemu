@@ -237,6 +237,19 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^servicenetworking-googleapis-com\s+cli-range-a,cli-range-b$`,
 		},
+		{
+			name: "gcloud-asset-feed", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "asset", "feeds", "create", "cli-feed", "--project=cloudemu-local", "--content-type=resource",
+				"--asset-types=storage.googleapis.com/Bucket", "--pubsub-topic=projects/cloudemu-local/topics/cli-feed-topic",
+			}},
+			after: [][]string{{
+				"gcloud", "asset", "feeds", "describe", "cli-feed", "--project=cloudemu-local",
+				"--format=value(contentType,feedOutputConfig.pubsubDestination.topic)",
+			}},
+			want: `(?m)^RESOURCE\s+projects/cloudemu-local/topics/cli-feed-topic$`,
+			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: `NOT_FOUND: feed not found: projects/\d+/feeds/cli-feed`},
+		},
 	})
 }
 
@@ -1266,6 +1279,7 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDASSET="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
