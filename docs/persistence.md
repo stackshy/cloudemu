@@ -131,7 +131,8 @@ Deploy, Cloud IDS, Composer, Data Fusion, Dataplex, Datastream, Bigtable, Cloud
 DNS, Dataproc, GKE, Spanner, Vertex AI, Resource Manager, the Firestore Admin
 API, Service Networking and Cloud Asset exports so far. A client that started one
 before a restart can still poll it afterwards, and list it where the API has a
-list.
+list. The provider keeps the newest 1,000 operations of each parent, such as a
+project's location.
 
 ### A state file serve cannot read or write
 
