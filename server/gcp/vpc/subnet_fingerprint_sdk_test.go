@@ -7,6 +7,7 @@ import (
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/iterator"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestSDKSubnetFingerprintChangesAndGuards(t *testing.T) {
@@ -229,5 +230,51 @@ func TestSDKProxyOnlySubnetRoleAndListUsable(t *testing.T) {
 	// The regional path is not a real method.
 	if st, _ := rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/listUsable", ""); st != 404 {
 		t.Errorf("regional listUsable status = %d, want 404", st)
+	}
+}
+
+// TestSDKListUsablePagesSameNameSubnets (GCP-119): the subnetworks of an auto
+// mode network share one name across regions, and paging must return each once.
+func TestSDKListUsablePagesSameNameSubnets(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := t.Context()
+
+	st, body := rawCall(t, ts, "POST", "global/networks", `{"name":"auto","autoCreateSubnetworks":true}`)
+	wantCode(t, "insert auto network", st, 200, body)
+
+	_, all := rawCall(t, ts, "GET", "aggregated/subnetworks/listUsable", "")
+	items, _ := all["items"].([]any)
+
+	const pageSize = 5
+	if len(items) <= pageSize {
+		t.Fatalf("auto network has %d usable subnetworks, want more than a page", len(items))
+	}
+
+	it := newSubClient(t, ts.URL, ts.Client()).ListUsable(ctx, &computepb.ListUsableSubnetworksRequest{
+		Project: testProject, MaxResults: proto.Uint32(pageSize),
+	})
+	seen := map[string]int{}
+
+	for {
+		u, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+
+		if err != nil {
+			t.Fatalf("ListUsable: %v", err)
+		}
+
+		seen[u.GetSubnetwork()]++
+	}
+
+	for _, raw := range items {
+		if link, _ := raw.(map[string]any)["subnetwork"].(string); seen[link] != 1 {
+			t.Errorf("paging returned %s %d times, want once", link, seen[link])
+		}
+	}
+
+	if len(seen) != len(items) {
+		t.Errorf("paging returned %d subnetworks, want %d", len(seen), len(items))
 	}
 }

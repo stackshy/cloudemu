@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -391,7 +392,12 @@ func (h *Handler) listUsableSubnetworks(w http.ResponseWriter, r *http.Request, 
 		})
 	}
 
-	page, next, ok := gcplist.FilterPage(w, r, items, func(u usableSubnetwork) string { return lastSegment(u.Subnetwork) })
+	page, next, ok := gcplist.FilterPage(w, r, items, func(u usableSubnetwork) string {
+		// Page by region and name: a name alone is unique only within a region.
+		_, key, _ := strings.Cut(u.Subnetwork, "/"+gcprest.ScopeRegions+"/")
+
+		return key
+	})
 	if !ok {
 		return
 	}
