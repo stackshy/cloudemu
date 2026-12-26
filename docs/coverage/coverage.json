@@ -4730,7 +4730,7 @@
   },
   {
     "service": "cloudbilling",
-    "interface": "provider-native",
+    "interface": "CloudBilling",
     "operations": [
       {
         "name": "CreateBillingAccount"
@@ -4748,31 +4748,40 @@
         "name": "GetBudget"
       },
       {
-        "name": "GetProjectBillingInfo"
+        "name": "GetProjectBillingInfo",
+        "doc": "GetProjectBillingInfo reports a project with no link as a record with"
       },
       {
-        "name": "ListBillingAccounts"
+        "name": "ListBillingAccounts",
+        "doc": "ListBillingAccounts returns every account sorted by name."
       },
       {
-        "name": "ListBudgets"
+        "name": "ListBudgets",
+        "doc": "ListBudgets returns the budgets of an account sorted by name."
       },
       {
-        "name": "ListProjectBillingInfo"
+        "name": "ListProjectBillingInfo",
+        "doc": "ListProjectBillingInfo returns the links to an account sorted by project."
       },
       {
-        "name": "ListServices"
+        "name": "ListServices",
+        "doc": "ListServices returns the public service catalog."
       },
       {
-        "name": "ListSkus"
+        "name": "ListSkus",
+        "doc": "ListSkus returns the SKUs of one catalog service."
       },
       {
-        "name": "PatchBillingAccount"
+        "name": "PatchBillingAccount",
+        "doc": "PatchBillingAccount sets the display name; an empty one changes nothing."
       },
       {
-        "name": "PatchBudget"
+        "name": "PatchBudget",
+        "doc": "PatchBudget overlays the set fields of patch; its name and etag are"
       },
       {
-        "name": "UpdateProjectBillingInfo"
+        "name": "UpdateProjectBillingInfo",
+        "doc": "UpdateProjectBillingInfo links a project to the account named"
       }
     ],
     "providers": {

@@ -140,6 +140,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "core-services", Leg: legAWS, Backends: both},
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
+		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
@@ -858,6 +859,7 @@ func importIgnore() map[string][]string {
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
 		"google_container_cluster":         {"deletion_protection"},
+		"google_project":                   {"auto_create_network", "deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
 		"kubernetes_deployment_v1":         {"wait_for_rollout"},
@@ -1087,6 +1089,12 @@ func importMissingErrors() map[string]string {
 	}
 }
 
+// outlivesDestroy lists the resource types a destroy only drops from the
+// state, because the cloud's API has no delete for them.
+func outlivesDestroy() []string {
+	return []string{"google_billing_subaccount"}
+}
+
 // importMissing imports every destroyed resource into an empty workdir; each
 // import must fail because the read finds nothing.
 func (w *workdir) importMissing(ctx context.Context, t *testing.T) error {
@@ -1102,6 +1110,10 @@ func (w *workdir) importMissing(ctx context.Context, t *testing.T) error {
 	var problems []string
 
 	for _, r := range w.resources {
+		if slices.Contains(outlivesDestroy(), r.Type) {
+			continue
+		}
+
 		want, ok := importMissingErrors()[r.Type]
 		if !ok {
 			want = errNonExistent
