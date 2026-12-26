@@ -19,8 +19,8 @@ type incidentFire struct {
 // Tick evaluates every alert policy that is due at now and reports whether
 // any policy changed state. It has the Tickable signature of the shared
 // scheduler seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
-	return m.evaluateDue(now)
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	return m.evaluateDue(ctx, now)
 }
 
 // TickPhase runs the alert policies after the services that publish metrics in the same tick.
@@ -28,7 +28,7 @@ func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alert policy whose evaluation interval has
 // passed since it was last evaluated. It reports whether any policy changed.
-func (m *Mock) evaluateDue(now time.Time) bool {
+func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 	var (
 		fires   []*incidentFire
 		changed bool
@@ -46,14 +46,14 @@ func (m *Mock) evaluateDue(now time.Time) bool {
 
 	m.alarmMu.Unlock()
 
-	m.deliver(fires)
+	m.deliver(ctx, fires)
 
 	return changed
 }
 
 // evaluateMetricAlarms evaluates, right away, every alert policy on one of
 // the given metrics.
-func (m *Mock) evaluateMetricAlarms(keys map[metricKey]bool) {
+func (m *Mock) evaluateMetricAlarms(ctx context.Context, keys map[metricKey]bool) {
 	now := m.opts.Clock.Now()
 
 	var fires []*incidentFire
@@ -69,7 +69,7 @@ func (m *Mock) evaluateMetricAlarms(keys map[metricKey]bool) {
 
 	m.alarmMu.Unlock()
 
-	m.deliver(fires)
+	m.deliver(ctx, fires)
 }
 
 // evaluateStoredLocked evaluates the stored alert policy a at now on a copy, stores
@@ -132,10 +132,10 @@ func (m *Mock) transitionLocked(alarm *alarmData, newState, reason string, now t
 // deliver sends each pending incident to its channels. Incidents open on ALARM
 // and close on OK. Callers must not hold alarmMu or mu, because a channel
 // may call back into this mock.
-func (m *Mock) deliver(fires []*incidentFire) {
+func (m *Mock) deliver(ctx context.Context, fires []*incidentFire) {
 	for _, f := range fires {
 		if f != nil {
-			m.fireNotificationChannels(&f.alarm, f.newState, f.now)
+			m.fireNotificationChannels(ctx, &f.alarm, f.newState, f.now)
 		}
 	}
 }

@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"net/http"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -17,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 )
 
 // ClusterState is the in-memory backing store for one Kubernetes cluster's
@@ -154,7 +154,7 @@ type ClusterState struct {
 	// webhook chain (see APIServer.SetAdmissionEnabled and admission.go).
 	// Set once at registration; admissionClient is never nil.
 	admissionEnabled bool
-	admissionClient  *http.Client
+	admissionClient  outbound.Client
 
 	// graceMayPend and foregroundMayPend are set when a deletion starts waiting
 	// on time or on dependents, so settle scans only while one may be waiting.
@@ -204,7 +204,7 @@ const firstClusterIPOffset uint32 = 1
 // ServiceAccount in each, matching the bootstrap state of a fresh real
 // cluster.
 func newClusterState(
-	clock config.Clock, admissionEnabled bool, admissionClient *http.Client, lifecycleProgression bool, nodeCount int,
+	clock config.Clock, admissionEnabled bool, admissionClient outbound.Client, lifecycleProgression bool, nodeCount int,
 	flavor Flavor,
 ) *ClusterState {
 	if clock == nil {
@@ -212,7 +212,7 @@ func newClusterState(
 	}
 
 	if admissionClient == nil {
-		admissionClient = &http.Client{Timeout: defaultAdmissionTimeout}
+		admissionClient = outbound.New(defaultAdmissionTimeout, outbound.WithMaxResponseBytes(maxAdmissionResponse))
 	}
 
 	if nodeCount < 1 {

@@ -53,7 +53,7 @@ func (m *Mock) GCPCreate(ctx context.Context, kind, parent, id string, doc map[s
 	out, fire, err := m.createUnderLock(ctx, kind, parent, id, cloneDoc(doc))
 
 	// A new policy may fire at once. Deliver after gcpMu is released.
-	m.deliver([]*incidentFire{fire})
+	m.deliver(ctx, []*incidentFire{fire})
 
 	return out, err
 }

@@ -4,14 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -45,9 +45,10 @@ const (
 	retryBaseDelay = 50 * time.Millisecond
 	retryMaxDelay  = time.Second
 
-	// maxResponseBody bounds how much of a response is read before it is
-	// discarded.
-	maxResponseBody = 1 << 20
+	// The statuses other than 429 and 5xx that EventBridge retries.
+	statusUnauthorized      = 401
+	statusProxyAuthRequired = 407
+	statusConflict          = 409
 
 	apiDestinationUserAgent = "Amazon/EventBridge/ApiDestinations"
 	apiDestinationRange     = "bytes=0-1048575"
@@ -56,22 +57,9 @@ const (
 	defaultContentType      = "application/json; charset=utf-8"
 )
 
-// HTTPDoer is the outbound HTTP seam API destination targets are called
-// through. The default is a client with EventBridge's 5-second timeout that does
-// not follow redirects; callers can wire their own with SetHTTPClient.
-type HTTPDoer interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
-// SetHTTPClient wires the client API destination targets call out with.
-func (m *Mock) SetHTTPClient(c HTTPDoer) { m.httpClient = c }
-
-func defaultHTTPClient() HTTPDoer {
-	return &http.Client{
-		Timeout:       apiDestinationTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
+// SetHTTPClient wires the client API destination targets call out with. The
+// default has EventBridge's 5-second timeout and does not follow redirects.
+func (m *Mock) SetHTTPClient(c outbound.Client) { m.httpClient = c }
 
 // removedHeaders are the headers EventBridge strips from every API destination
 // request, whatever the connection or target sets. User-Agent and Range are
@@ -87,7 +75,7 @@ func removedHeaders() map[string]bool {
 
 	out := make(map[string]bool, len(names))
 	for _, n := range names {
-		out[http.CanonicalHeaderKey(n)] = true
+		out[textproto.CanonicalMIMEHeaderKey(n)] = true
 	}
 
 	return out
@@ -256,41 +244,39 @@ func (m *Mock) callOnce(ctx context.Context, call *destinationCall) (delivered, 
 		return false, false, 0
 	}
 
-	status, retryAfter, err := m.sendToDestination(ctx, call)
-	if err == nil && status >= http.StatusOK && status < http.StatusMultipleChoices {
+	resp, err := m.sendToDestination(ctx, call)
+	if err == nil && resp.OK() {
 		return true, false, 0
 	}
 
-	if status == http.StatusUnauthorized || status == http.StatusProxyAuthRequired {
+	if resp.Status == statusUnauthorized || resp.Status == statusProxyAuthRequired {
 		m.tokens.forget(call.conn.ARN)
 	}
 
-	return false, shouldRetry(status, retryAfter, err), retryAfter
+	// Negative when the endpoint asked for no retry, zero when it said nothing.
+	retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+
+	return false, shouldRetry(resp, retryAfter, err), retryAfter
 }
 
 // shouldRetry reports whether a failed call may be retried: not when no OAuth
 // token could be had, not when the endpoint sent a negative Retry-After, and
 // otherwise only for the outcomes EventBridge retries.
-func shouldRetry(status int, retryAfter time.Duration, err error) bool {
+func shouldRetry(resp outbound.Response, retryAfter time.Duration, err error) bool {
 	if errors.Is(err, errOAuthFailed) || retryAfter < 0 {
 		return false
 	}
 
-	return retryable(status, err)
+	return err != nil || retryable(resp)
 }
 
-// retryable reports whether EventBridge retries a call that ended with status
-// (or with a transport error such as a timeout).
-func retryable(status int, err error) bool {
-	if err != nil {
-		return true
-	}
-
-	switch status {
-	case http.StatusUnauthorized, http.StatusProxyAuthRequired, http.StatusConflict, http.StatusTooManyRequests:
+// retryable reports whether EventBridge retries a call that got this answer.
+func retryable(resp outbound.Response) bool {
+	switch resp.Status {
+	case statusUnauthorized, statusProxyAuthRequired, statusConflict:
 		return true
 	default:
-		return status >= http.StatusInternalServerError
+		return resp.Retryable()
 	}
 }
 
@@ -306,30 +292,18 @@ func retryDelay(attempt int, retryAfter time.Duration) time.Duration {
 	return max(backoff, min(retryAfter, maxRetryAfter))
 }
 
-// sendToDestination makes one request and returns its status and Retry-After
-// (negative when the endpoint asked for no retry, zero when it said nothing).
-func (m *Mock) sendToDestination(ctx context.Context, call *destinationCall) (status int, retryAfter time.Duration, err error) {
-	rctx, cancel := context.WithTimeout(ctx, apiDestinationTimeout)
+// sendToDestination makes one request, the token request before it included, and
+// returns the answer.
+func (m *Mock) sendToDestination(ctx context.Context, call *destinationCall) (outbound.Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, apiDestinationTimeout)
 	defer cancel()
 
-	req, err := m.buildDestinationRequest(rctx, call)
+	req, err := m.buildDestinationRequest(ctx, call)
 	if err != nil {
-		return 0, 0, err
+		return outbound.Response{}, err
 	}
 
-	// The endpoint may take its time, and the call changes no state.
-	defer snapshot.Park(ctx)()
-
-	resp, err := m.httpClient.Do(req)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBody))
-
-	return resp.StatusCode, parseRetryAfter(resp.Header.Get("Retry-After")), nil
+	return m.httpClient.Do(ctx, req)
 }
 
 func parseRetryAfter(v string) time.Duration {
@@ -349,10 +323,10 @@ func parseRetryAfter(v string) time.Duration {
 // with "*" path parameters filled in, the target's then the connection's query
 // and header parameters (the connection wins on a clash), the connection's
 // authorization, and the shaped event as the body.
-func (m *Mock) buildDestinationRequest(ctx context.Context, call *destinationCall) (*http.Request, error) {
+func (m *Mock) buildDestinationRequest(ctx context.Context, call *destinationCall) (outbound.Request, error) {
 	target, err := url.Parse(fillPathParameters(call.dest.InvocationEndpoint, call.params.PathParameterValues))
 	if err != nil {
-		return nil, err
+		return outbound.Request{}, err
 	}
 
 	inv := call.conn.AuthParameters.InvocationHTTPParameters
@@ -370,20 +344,15 @@ func (m *Mock) buildDestinationRequest(ctx context.Context, call *destinationCal
 
 	target.RawQuery = query.Encode()
 
-	var body io.Reader
-	if call.dest.HTTPMethod != http.MethodGet && call.dest.HTTPMethod != http.MethodHead {
-		body = strings.NewReader(mergeBodyParameters(call.body, inv))
-	}
-
-	req, err := http.NewRequestWithContext(ctx, call.dest.HTTPMethod, target.String(), body)
-	if err != nil {
-		return nil, err
+	req := outbound.Request{Method: call.dest.HTTPMethod, URL: target.String(), Header: outbound.Header{}}
+	if req.Method != httpGET && req.Method != "HEAD" {
+		req.Body = []byte(mergeBodyParameters(call.body, inv))
 	}
 
 	applyHeaders(req.Header, call.params.HeaderParameters, inv)
 
-	if err := m.authorizeRequest(ctx, req, &call.conn); err != nil {
-		return nil, err
+	if err := m.authorizeRequest(ctx, req.Header, &call.conn); err != nil {
+		return outbound.Request{}, err
 	}
 
 	return req, nil
@@ -407,11 +376,11 @@ func fillPathParameters(endpoint string, values []string) string {
 // applyHeaders sets the target's headers, then the connection's (which win on
 // a clash), drops the headers EventBridge removes, and adds EventBridge's own
 // fixed User-Agent, Range, Accept-Encoding and Connection headers.
-func applyHeaders(h http.Header, target map[string]string, inv *driver.ConnectionHTTPParameters) {
+func applyHeaders(h outbound.Header, target map[string]string, inv *driver.ConnectionHTTPParameters) {
 	removed := removedHeaders()
 
 	set := func(k, v string) {
-		if !removed[http.CanonicalHeaderKey(k)] {
+		if !removed[textproto.CanonicalMIMEHeaderKey(k)] {
 			h.Set(k, v)
 		}
 	}
@@ -462,21 +431,21 @@ func mergeBodyParameters(body string, inv *driver.ConnectionHTTPParameters) stri
 
 // authorizeRequest adds the connection's credentials: Basic auth, the API key
 // header, or an OAuth bearer token.
-func (m *Mock) authorizeRequest(ctx context.Context, req *http.Request, conn *driver.Connection) error {
+func (m *Mock) authorizeRequest(ctx context.Context, h outbound.Header, conn *driver.Connection) error {
 	ap := &conn.AuthParameters
 
 	switch {
 	case ap.Basic != nil:
-		req.SetBasicAuth(ap.Basic.Username, ap.Basic.Password)
+		h.SetBasicAuth(ap.Basic.Username, ap.Basic.Password)
 	case ap.APIKey != nil:
-		req.Header.Set(ap.APIKey.APIKeyName, ap.APIKey.APIKeyValue)
+		h.Set(ap.APIKey.APIKeyName, ap.APIKey.APIKeyValue)
 	case ap.OAuth != nil:
 		token, err := m.oauthToken(ctx, conn)
 		if err != nil {
 			return err
 		}
 
-		req.Header.Set("Authorization", "Bearer "+token)
+		h.Set("Authorization", "Bearer "+token)
 	}
 
 	return nil
